@@ -230,6 +230,30 @@ services:
     restart: unless-stopped
 
   # ---------------------------------------------------------------- storage
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.3.74.3
+    profiles: [clickhouse]
+    environment:
+      CLICKHOUSE_USER: telemetry_admin
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    entrypoint:
+      - /bin/bash
+      - -ec
+      - ': "$${CLICKHOUSE_PASSWORD:?Run python3 init_env.py first}"; exec /entrypoint.sh'
+    ports:
+      - "127.0.0.1:8123:8123"
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+      - ./clickhouse/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'clickhouse-client --user "$$CLICKHOUSE_USER" --password "$$CLICKHOUSE_PASSWORD" --query "EXISTS TABLE analytics.receipt_deliveries" | grep -qx 1'
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
   influxdb:
     image: influxdb:2.7
     environment:
@@ -647,6 +671,7 @@ services:
     restart: on-failure
 
 volumes:
+  clickhouse_data:
   influxdb_data:
   postgres_data:
   grafana_data:

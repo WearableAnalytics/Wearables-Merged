@@ -12,6 +12,7 @@ from sqlalchemy import (
     MetaData,
     Numeric,
     String,
+    UniqueConstraint,
     Uuid,
     event,
     text,
@@ -255,6 +256,7 @@ class Case(Base):
         secondary="case_contexts", back_populates="cases", lazy="raise", passive_deletes=True
     )
     __table_args__ = (
+        UniqueConstraint("id", "patient_id", name="uq_cases_id_patient"),
         # patient -> cases filtering by status
         Index("ix_cases_patient_status", "patient_id", "status"),
         # patient -> cases connection ordered by newest case id (proxy for creation time since UUIDv7 is time ordered)

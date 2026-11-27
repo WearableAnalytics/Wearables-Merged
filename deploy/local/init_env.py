@@ -35,7 +35,7 @@ def configure(path):
         values["JWT_SECRET"] = ""
     for key in ("JWT_SECRET", "CONTROL_WRITE_TOKEN", "API_TOKEN_SERVICE_TOKEN", "DATABASE_OPERATOR_TOKEN",
                 "INGEST_RUNTIME_PASSWORD", "INGEST_MIGRATION_PASSWORD", "POSTGRES_PASSWORD",
-                "INFLUX_TOKEN", "INFLUX_PASSWORD", "GRAFANA_ADMIN_PASSWORD"):
+                "INFLUX_TOKEN", "INFLUX_PASSWORD", "GRAFANA_ADMIN_PASSWORD", "CLICKHOUSE_PASSWORD"):
         if not values.get(key):
             values[key] = secrets.token_hex(32)
     for key in ("INGEST_ARCHIVE_KEY", "INGEST_SIGNING_KEY"):
