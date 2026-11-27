@@ -82,6 +82,8 @@ class Worker:
                 await asyncio.sleep(1)
 
     async def storage_observed(self, row):
+        if self.settings.telemetry_storage_backend == "clickhouse":
+            return await self.clickhouse_storage_observed(row)
         timestamp = row["timestamp_ns"]
         query = (
             f"from(bucket: {json.dumps(self.settings.influxdb_bucket)}) "
@@ -105,10 +107,33 @@ class Worker:
         lines = (line for line in io.StringIO(body.decode()) if not line.startswith("#"))
         return any(record.get("_value") == row["output_sha256"] for record in csv.DictReader(lines))
 
+    async def clickhouse_storage_observed(self, row):
+        query = """
+            SELECT count() = 1 AND countIf(source_row = 0 AND source_row_count = 1) = 1
+            FROM analytics.receipt_deliveries
+            WHERE receipt_id = {receipt:UUID} AND output_sha256 = {hash:String}
+                AND storage_time_ns = {timestamp:Int64}
+            FORMAT TabSeparated
+        """
+        response = await self.http.post(
+            self.settings.clickhouse_receipt_url,
+            auth=(self.settings.clickhouse_receipt_user, self.settings.clickhouse_receipt_password),
+            params={
+                "param_receipt": str(row["id"]),
+                "param_hash": row["output_sha256"],
+                "param_timestamp": row["timestamp_ns"],
+                "max_execution_time": 2,
+                "wait_end_of_query": 1,
+            },
+            content=query,
+        )
+        response.raise_for_status()
+        return response.content == b"1\n"
+
     async def observe(self):
         while True:
             try:
-                if self.settings.influxdb_token:
+                if self.settings.telemetry_storage_backend == "clickhouse" or self.settings.influxdb_token:
                     for row in await self.repo.unconfirmed():
                         if await self.storage_observed(row):
                             await self.repo.confirm_storage(row)
