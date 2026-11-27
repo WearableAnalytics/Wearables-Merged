@@ -323,6 +323,12 @@ services:
     build: ../../services/backend/db_lord
     environment:
       <<: *influx-env
+      TELEMETRY_STORAGE_BACKEND: ${TELEMETRY_STORAGE_BACKEND:-influxdb}
+      TELEMETRY_SCOPE_ID: ${TELEMETRY_SCOPE_ID:-}
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_USER: ${CLICKHOUSE_DB_LORD_USER:-telemetry_db_lord_api}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_DB_LORD_PASSWORD:-}
+      TELEMETRY_KAFKA_BROKERS: kafka:9092
       POSTGRES_SERVER: postgres
       POSTGRES_PORT: 5432
       POSTGRES_DB: db_lord
