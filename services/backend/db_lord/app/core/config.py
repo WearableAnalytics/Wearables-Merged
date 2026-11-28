@@ -1,6 +1,7 @@
 from typing import Literal
 from uuid import UUID
 
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -46,6 +47,25 @@ class Settings(BaseSettings):
     CLICKHOUSE_USER: str = ""
     CLICKHOUSE_PASSWORD: str = ""
     TELEMETRY_KAFKA_BROKERS: str = ""
+    TELEMETRY_AUTO_REGISTER_CASES: bool = False
+    TELEMETRY_KAFKA_SECURITY_JSON: dict[str, str] = Field(default_factory=dict, repr=False)
+
+    @field_validator("TELEMETRY_KAFKA_SECURITY_JSON")
+    @classmethod
+    def validate_kafka_security(cls, value: dict[str, str]) -> dict[str, str]:
+        allowed = {
+            "security.protocol",
+            "ssl.ca.location",
+            "ssl.certificate.location",
+            "ssl.key.location",
+            "ssl.key.password",
+            "sasl.mechanism",
+            "sasl.username",
+            "sasl.password",
+        }
+        if set(value) - allowed:
+            raise ValueError("Unsupported Kafka transport setting")
+        return value
 
     # Runtime / concurrency
     WEB_CONCURRENCY: int = 4
@@ -100,7 +120,7 @@ class Settings(BaseSettings):
             database=self.POSTGRES_DB,
         )
 
-    model_config = SettingsConfigDict(env_file=".env", env_ignore_empty=True, extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", env_ignore_empty=True, extra="ignore", hide_input_in_errors=True)
 
 
 settings = Settings()

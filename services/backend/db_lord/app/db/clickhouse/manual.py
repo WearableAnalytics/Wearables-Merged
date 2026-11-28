@@ -25,6 +25,7 @@ class ManualWriter:
     def __init__(self):
         self.producer = Producer(
             {
+                **settings.TELEMETRY_KAFKA_SECURITY_JSON,
                 "bootstrap.servers": settings.TELEMETRY_KAFKA_BROKERS,
                 "enable.idempotence": True,
                 "acks": "all",
@@ -45,18 +46,16 @@ class ManualWriter:
     async def __call__(self, repo, dataset, points):
         events = []
         ids = []
-        async with AsyncSessionLocal() as session:
+        async with AsyncSessionLocal.begin() as session:
             for point in points:
-                identity = (
-                    await session.execute(
-                        text("""
-                        SELECT subject_key, case_key
-                        FROM telemetry.case_identity
-                        WHERE scope_id = :scope AND patient_id = :patient AND case_id = :case
-                    """),
-                        {"scope": repo.scope_id, "patient": point.patient_id, "case": point.case_id},
-                    )
-                ).one_or_none()
+                params = {"scope": repo.scope_id, "patient": point.patient_id, "case": point.case_id}
+                lookup = (
+                    "SELECT subject_key, case_key FROM telemetry.register_case_identity(:scope, :patient, :case)"
+                    if settings.TELEMETRY_AUTO_REGISTER_CASES
+                    else "SELECT subject_key, case_key FROM telemetry.case_identity "
+                    "WHERE scope_id = :scope AND patient_id = :patient AND case_id = :case"
+                )
+                identity = (await session.execute(text(lookup), params)).one_or_none()
                 if identity is None:
                     raise BadRequestError("Telemetry point case and patient are not linked in the catalog")
                 event = make_event(point, repo.scope_id, dataset, *identity)
