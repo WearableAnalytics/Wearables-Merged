@@ -11,7 +11,8 @@ persistence:
   storage: 1Gi
   storageClassName: cinder-csi
   accessModes: ["ReadWriteOnce"]
-ingress: 
+ingress:
+  enabled: true
   host: "wearables.charite.de"
   prefix: "/grafana"
   httpOnly: false
@@ -38,6 +39,8 @@ server:
 # reference it by uid.
 influxDatasource:
   enabled: false
+  name: InfluxDB
+  secretName: ""
   uid: ""
   url: ""
   bucket: ""

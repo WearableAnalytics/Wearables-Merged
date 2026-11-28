@@ -1,0 +1,14 @@
+public_host = "wearables.example.test"
+storage_class = "cinder-csi"
+kafka_bootstrap = "kafka-kafka-bootstrap.kafka.svc.cluster.local:9095"
+scope = "10000000-0000-4000-8000-000000000001"
+dataset = "10000000-0000-4000-8000-000000000002"
+prediction_influx_url = "http://influxdb-service.influx.svc.cluster.local:8086"
+
+[images]
+importservice = "wearables-local/importservice:server-candidate"
+db-lord = "wearables-local/db-lord:server-candidate"
+mapper-validator = "wearables-local/mapper-validator:server-candidate"
+extraction-service = "wearables-local/extraction-service:server-candidate"
+grafana-proxy = "wearables-local/grafana-proxy:server-candidate"
+grafana = "wearables-local/grafana:server-candidate"

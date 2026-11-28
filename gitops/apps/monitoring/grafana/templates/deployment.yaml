@@ -33,6 +33,13 @@ spec:
               value: "true"
             - name: GF_SECURITY_ALLOW_EMBEDDING
               value: "true"
+            {{- if and .Values.influxDatasource.enabled .Values.influxDatasource.secretName }}
+            - name: GRAFANA_INFLUX_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.influxDatasource.secretName }}
+                  key: token
+            {{- end }}
             {{- if .Values.telemetryDatasource.enabled }}
             - name: GRAFANA_CLICKHOUSE_PASSWORD
               valueFrom:

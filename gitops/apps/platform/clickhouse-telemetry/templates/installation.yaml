@@ -129,6 +129,9 @@ spec:
             - {name: grafana-pg-ca, mountPath: /etc/grafana-pg-ca, readOnly: true}
             {{- end }}
             - {name: kafka-ca, mountPath: /etc/kafka-ca, readOnly: true}
+            {{- with .Values.keeperConfigMap }}
+            - {name: keeper, mountPath: /etc/clickhouse-server/config.d/keeper.xml, subPath: keeper.xml, readOnly: true}
+            {{- end }}
       volumes:
         {{- if .Values.backup.enabled }}
         - name: backup
@@ -147,6 +150,10 @@ spec:
         {{- end }}
         - name: kafka-ca
           configMap: {name: {{ .Values.kafkaCAConfigMapName }}}
+        {{- with .Values.keeperConfigMap }}
+        - name: keeper
+          configMap: {name: {{ . }}}
+        {{- end }}
   volumeClaimTemplates:
     - metadata: {name: data}
       spec:
@@ -194,6 +201,7 @@ spec:
       containers:
         - name: adapter
           image: {{ required "adapter.image is required when enabling the adapter" .Values.adapter.image | quote }}
+          imagePullPolicy: {{ .Values.adapter.imagePullPolicy | default "IfNotPresent" }}
           command: [python, -m, app.telemetry_adapter]
           envFrom:
             - secretRef: {name: {{ .Values.adapter.configSecretName }}}

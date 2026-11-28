@@ -23,6 +23,18 @@ kafka:
             advertisedHost: localhost
             advertisedPort: 19092
 
+telemetry:
+  enabled: false
+  listener:
+    name: telemetry
+    port: 9095
+    type: internal
+    tls: true
+    authentication: {type: scram-sha-512}
+  topics:
+    - {name: wearables-telemetry-v1, partitions: 9, replicas: 3, retentionMs: 604800000, segmentBytes: 1073741824}
+    - {name: wearables-telemetry-rejected-v1, partitions: 3, replicas: 3, retentionMs: 604800000, segmentBytes: 1073741824}
+
 kafkaNodePools:
   replicas: 3
   volume:

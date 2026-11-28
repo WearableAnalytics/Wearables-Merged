@@ -26,6 +26,17 @@ spec:
           envFrom:
             - secretRef:
                 name: {{ .Values.secretRef }}
+            {{- range .Values.extraSecretRefs }}
+            - secretRef:
+                name: {{ . | quote }}
+            {{- end }}
+          {{- with .Values.env }}
+          env:
+            {{- range $name, $value := . }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
+          {{- end }}
           readinessProbe:
             httpGet: { path: /readyz, port: http }
             periodSeconds: 10

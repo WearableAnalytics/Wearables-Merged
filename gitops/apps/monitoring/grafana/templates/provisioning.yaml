@@ -63,7 +63,7 @@ data:
       {{- with .Values.influxDatasource }}
       {{- if .enabled }}
       # The patient dashboards use InfluxQL; InfluxDB 2.x maps the database name to the bucket.
-      - name: InfluxDB
+      - name: {{ .name | default "InfluxDB" | quote }}
         uid: {{ .uid }}
         type: influxdb
         access: proxy
@@ -74,7 +74,7 @@ data:
           httpMode: GET
           httpHeaderName1: Authorization
         secureJsonData:
-          httpHeaderValue1: Token {{ .token }}
+          httpHeaderValue1: Token {{ if .secretName }}$GRAFANA_INFLUX_TOKEN{{ else }}{{ .token }}{{ end }}
       {{- end }}
       {{- end }}
 ---

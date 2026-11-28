@@ -17,9 +17,11 @@ kafkaUser: telemetry-sink
 landingSql: ""
 ingestionSql: ""
 readersSql: ""
+keeperConfigMap: ""
 adapter:
   enabled: false
   image: ""
+  imagePullPolicy: IfNotPresent
   configSecretName: telemetry-adapter
   replicas: 1
   postgresCAConfigMapName: ""

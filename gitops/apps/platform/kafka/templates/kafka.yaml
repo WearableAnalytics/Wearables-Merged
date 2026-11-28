@@ -1,3 +1,9 @@
+{{- $listeners := .Values.kafka.listeners }}
+{{- with .Values.telemetry }}
+{{- if .enabled }}
+{{- $listeners = append $listeners .listener }}
+{{- end }}
+{{- end }}
 apiVersion: kafka.strimzi.io/v1
 kind: Kafka
 metadata:
@@ -9,7 +15,7 @@ spec:
     metricsConfig:
       type: strimziMetricsReporter
     listeners:
-      {{- toYaml .Values.kafka.listeners | nindent 6 }}
+      {{- toYaml $listeners | nindent 6 }}
     {{- with .Values.kafka.authorization }}
     authorization:
       {{- toYaml . | nindent 6 }}
