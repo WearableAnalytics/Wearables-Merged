@@ -8,7 +8,7 @@ from contextlib import ExitStack
 from uuid import UUID
 
 import psycopg
-from confluent_kafka import KafkaError, KafkaException, Consumer, Producer
+from confluent_kafka import Consumer, KafkaError, KafkaException, Producer
 
 from .config import get_settings
 from .telemetry_events import make_event, parse_point
@@ -32,23 +32,26 @@ class Catalog:
             raise ValueError("Unknown telemetry bucket alias for scope")
         self.dataset = dataset[0]
 
+    def resolve_receipt(self, event, tags):
+        identity = self.journal.execute(
+            "SELECT patient_id, case_id FROM ingestion.receipt_identity(%s::uuid, %s, %s::bigint)",
+            (event["receipt_id"], event["output_sha256"], event["storage_time_ns"]),
+        ).fetchone()
+        if identity is None:
+            raise ValueError("receipt projection does not match the journal")
+        patient, case = identity
+        if tags.get("device-id-reference") != f"Patient/{patient}":
+            raise ValueError("receipt subject does not match the journal")
+        if tags.get("device-id") != patient:
+            raise ValueError("receipt selector does not match the journal")
+        return self.connection.execute(
+            "SELECT subject_key, case_key FROM telemetry.register_case_identity(%s, %s::uuid, %s::uuid)",
+            (self.scope_id, patient, case),
+        ).fetchone()
+
     def resolve(self, point, event):
         if event["receipt_id"] and self.journal is not None:
-            identity = self.journal.execute(
-                "SELECT patient_id, case_id FROM ingestion.receipt_identity(%s::uuid, %s, %s::bigint)",
-                (event["receipt_id"], event["output_sha256"], event["storage_time_ns"]),
-            ).fetchone()
-            if identity is None:
-                raise ValueError("receipt projection does not match the journal")
-            patient, case = identity
-            if point.tags.get("device-id-reference") != f"Patient/{patient}":
-                raise ValueError("receipt subject does not match the journal")
-            if point.tags.get("device-id") != patient:
-                raise ValueError("receipt selector does not match the journal")
-            return self.connection.execute(
-                "SELECT subject_key, case_key FROM telemetry.register_case_identity(%s, %s::uuid, %s::uuid)",
-                (self.scope_id, patient, case),
-            ).fetchone()
+            return self.resolve_receipt(event, point.tags)
 
         references = [
             (authority, point.tags[authority])
@@ -93,8 +96,14 @@ def translate(message, catalog, generation):
     events = []
     for row, point in enumerate(points):
         event = make_event(
-            point, scope=catalog.scope_id, dataset=catalog.dataset, identity=None,
-            coordinate=coordinate, row=row, row_count=len(points), kafka_key=message.key(),
+            point,
+            scope=catalog.scope_id,
+            dataset=catalog.dataset,
+            identity=None,
+            coordinate=coordinate,
+            row=row,
+            row_count=len(points),
+            kafka_key=message.key(),
         )
         identity = catalog.resolve(point, event)
         if identity:
@@ -125,19 +134,29 @@ def main():
     generation = os.environ["TELEMETRY_SOURCE_GENERATION"]
     if not generation or len(generation) > 128:
         raise ValueError("Invalid source generation")
-    starting_offsets = {int(key): int(value) for key, value in json.loads(
-        os.getenv("TELEMETRY_START_OFFSETS") or "{}"
-    ).items()}
+    starting_offsets = {
+        int(key): int(value) for key, value in json.loads(os.getenv("TELEMETRY_START_OFFSETS") or "{}").items()
+    }
     common = {"bootstrap.servers": settings.kafka_bootstrap_servers, **json.loads(settings.kafka_security_json)}
-    producer = Producer({
-        **common, "enable.idempotence": True, "acks": "all", "partitioner": "murmur2",
-        "message.timeout.ms": 10_000,
-    })
-    consumer = Consumer({
-        **common, "group.id": os.environ["TELEMETRY_ADAPTER_GROUP"],
-        "enable.auto.commit": False, "enable.auto.offset.store": False,
-        "auto.offset.reset": "error", "allow.auto.create.topics": False,
-    })
+    producer = Producer(
+        {
+            **common,
+            "enable.idempotence": True,
+            "acks": "all",
+            "partitioner": "murmur2",
+            "message.timeout.ms": 10_000,
+        }
+    )
+    consumer = Consumer(
+        {
+            **common,
+            "group.id": os.environ["TELEMETRY_ADAPTER_GROUP"],
+            "enable.auto.commit": False,
+            "enable.auto.offset.store": False,
+            "auto.offset.reset": "error",
+            "allow.auto.create.topics": False,
+        }
+    )
     consumer.subscribe([SOURCE], on_assign=lambda client, parts: assign_offsets(client, parts, starting_offsets))
     running = True
 
@@ -153,9 +172,11 @@ def main():
                 psycopg.connect(os.environ["TELEMETRY_CATALOG_DSN"], autocommit=True, connect_timeout=10)
             )
             journal_dsn = os.getenv("TELEMETRY_JOURNAL_DSN")
-            journal = connections.enter_context(
-                psycopg.connect(journal_dsn, autocommit=True, connect_timeout=10)
-            ) if journal_dsn else None
+            journal = (
+                connections.enter_context(psycopg.connect(journal_dsn, autocommit=True, connect_timeout=10))
+                if journal_dsn
+                else None
+            )
             catalog = Catalog(connection, scope_id, os.environ["TELEMETRY_BUCKET_ALIAS"], journal)
             while running:
                 message = consumer.poll(1)
@@ -170,12 +191,22 @@ def main():
                 except (UnicodeError, ValueError) as error:
                     # Recover the original from the shared topic while its retention permits.
                     coordinate = f"{generation}:{message.partition()}:{message.offset()}"
-                    publish(producer, REJECTS, [(coordinate, {
-                        "generation": generation, "topic": SOURCE, "partition": message.partition(),
-                        "offset": message.offset(), "reason": (
-                            "invalid UTF-8" if isinstance(error, UnicodeError) else str(error)
-                        ),
-                    })])
+                    publish(
+                        producer,
+                        REJECTS,
+                        [
+                            (
+                                coordinate,
+                                {
+                                    "generation": generation,
+                                    "topic": SOURCE,
+                                    "partition": message.partition(),
+                                    "offset": message.offset(),
+                                    "reason": ("invalid UTF-8" if isinstance(error, UnicodeError) else str(error)),
+                                },
+                            )
+                        ],
+                    )
                     logger.warning("telemetry_adapter_rejected_point")
                 else:
                     publish(producer, TARGET, events)
