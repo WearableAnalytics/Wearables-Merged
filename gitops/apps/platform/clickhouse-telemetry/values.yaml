@@ -23,3 +23,8 @@ adapter:
   configSecretName: telemetry-adapter
   replicas: 1
   postgresCAConfigMapName: ""
+
+grafanaCatalog:
+  secretName: ""
+  postgresCAConfigMapName: ""
+  installerUser: telemetry_admin

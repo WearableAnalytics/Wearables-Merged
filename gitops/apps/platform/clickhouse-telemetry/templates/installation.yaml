@@ -1,3 +1,5 @@
+{{- $grafanaCatalog := .Values.grafanaCatalog | default dict -}}
+{{- $grafanaInstaller := $grafanaCatalog.installerUser | default "telemetry_admin" -}}
 {{- $broker := required "Kafka broker is required" .Values.kafkaBroker }}
 {{- if not (regexMatch "^[a-zA-Z0-9.-]+:[0-9]+$" $broker) }}{{ fail "invalid Kafka broker host and port" }}{{ end }}
 apiVersion: v1
@@ -21,6 +23,16 @@ data:
     CREATE USER IF NOT EXISTS telemetry_verifier IDENTIFIED WITH sha256_password BY {receipt:String};
     GRANT telemetry_receipt TO telemetry_verifier;
     SQL
+  {{- if $grafanaCatalog.secretName }}
+  grafana-user.xml: |
+    <clickhouse>
+      <users>
+        <{{ $grafanaInstaller }}>
+          <named_collection_control>1</named_collection_control>
+        </{{ $grafanaInstaller }}>
+      </users>
+    </clickhouse>
+  {{- end }}
   transport.xml: |
     <clickhouse>
       <http_port remove="1"/>
@@ -79,6 +91,12 @@ spec:
             - secretRef: {name: {{ .Values.credentialsSecretName }}}
           env:
             - {name: CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT, value: "1"}
+            {{- if $grafanaCatalog.secretName }}
+            - {name: PGSSLMODE, value: verify-full}
+            - {name: PGSSLROOTCERT, value: /etc/grafana-pg-ca/ca.crt}
+            - {name: PGSSLCERT, value: /etc/grafana-pg-ca/client.crt}
+            - {name: PGSSLKEY, value: /etc/grafana-pg-ca/client.key}
+            {{- end }}
             - name: TELEMETRY_KAFKA_PASSWORD
               valueFrom:
                 secretKeyRef: {name: {{ .Values.kafkaPasswordSecretName }}, key: password}
@@ -105,6 +123,11 @@ spec:
             - {name: sql, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
             - {name: sql, mountPath: /etc/clickhouse-server/config.d/transport.xml, subPath: transport.xml, readOnly: true}
             - {name: tls, mountPath: /etc/clickhouse-server/tls, readOnly: true}
+            {{- if $grafanaCatalog.secretName }}
+            - {name: grafana-catalog, mountPath: /etc/clickhouse-server/config.d/grafana-catalog.xml, subPath: catalog.xml, readOnly: true}
+            - {name: sql, mountPath: /etc/clickhouse-server/users.d/grafana-catalog.xml, subPath: grafana-user.xml, readOnly: true}
+            - {name: grafana-pg-ca, mountPath: /etc/grafana-pg-ca, readOnly: true}
+            {{- end }}
             - {name: kafka-ca, mountPath: /etc/kafka-ca, readOnly: true}
       volumes:
         {{- if .Values.backup.enabled }}
@@ -115,6 +138,13 @@ spec:
           configMap: {name: {{ .Release.Name }}-sql}
         - name: tls
           secret: {secretName: {{ .Values.tlsSecretName }}, defaultMode: 0440}
+        {{- if $grafanaCatalog.secretName }}
+        - name: grafana-catalog
+          secret: {secretName: {{ $grafanaCatalog.secretName }}, defaultMode: 0440}
+        - name: grafana-pg-ca
+          configMap:
+            name: {{ required "configure grafanaCatalog.postgresCAConfigMapName" $grafanaCatalog.postgresCAConfigMapName }}
+        {{- end }}
         - name: kafka-ca
           configMap: {name: {{ .Values.kafkaCAConfigMapName }}}
   volumeClaimTemplates:
