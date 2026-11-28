@@ -9,23 +9,11 @@ spec:
     metricsConfig:
       type: strimziMetricsReporter
     listeners:
-      - name: plain
-        port: 9092
-        type: internal
-        tls: false
-      - name: tls
-        port: 9093
-        type: internal
-        tls: true
-      - name: bench
-        port: 9094
-        type: internal
-        tls: false
-        configuration:
-          brokers:
-            - broker: 0
-              advertisedHost: localhost
-              advertisedPort: 19092
+      {{- toYaml .Values.kafka.listeners | nindent 6 }}
+    {{- with .Values.kafka.authorization }}
+    authorization:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
     config:
       offsets.topic.replication.factor: {{ index .Values "offsets.topic.replication.factor" }}
       transaction.state.log.replication.factor: {{ index .Values "transaction.state.log.replication.factor" }}

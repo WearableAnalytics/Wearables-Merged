@@ -51,6 +51,8 @@ kafkaSecuritySecret:
   name: "" # Optional Python Kafka TLS/SASL JSON; TLS certificates can be mounted below.
   key: KAFKA_SECURITY_JSON
 
+clickhouseSecret: "" # Optional dedicated receipt connection Secret.
+
 migration:
   enabled: true
   secretName: importservice-migration # Must differ from runtimeSecret.name.
@@ -88,6 +90,7 @@ readinessProbe:
   periodSeconds: 10
 
 ingress:
+  enabled: true
   host: "wearables.charite.de"
   prefix: "/import"
   httpOnly: false

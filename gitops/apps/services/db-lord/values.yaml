@@ -20,3 +20,9 @@ service:
 # Keys: POSTGRES_SERVER, POSTGRES_PORT, POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD,
 #       INFLUX_URL, INFLUX_ORG, INFLUX_BUCKET, INFLUX_TOKEN
 secretRef: "db-lord-secrets"
+
+extraVolumes: []
+extraVolumeMounts: []
+migration:
+  extraVolumes: []
+  extraVolumeMounts: []

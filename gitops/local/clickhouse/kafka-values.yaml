@@ -1,0 +1,18 @@
+kafka:
+  listeners:
+    - name: telemetry
+      port: 9095
+      type: internal
+      tls: true
+      authentication:
+        type: scram-sha-512
+  authorization:
+    type: simple
+
+topics:
+  - {name: dlq, partitions: 1, replicas: 1, retentionMs: 7200000, segmentBytes: 10485760}
+  - {name: wearables-raw, partitions: 30, replicas: 1, retentionMs: 7200000, segmentBytes: 10485760}
+  - {name: wearables-ingestion-results, partitions: 30, replicas: 1, retentionMs: 604800000, segmentBytes: 10485760}
+  - {name: wearables-lp, partitions: 9, replicas: 1, retentionMs: 43200000, segmentBytes: 10485760}
+  - {name: wearables-telemetry-v1, partitions: 9, replicas: 1, retentionMs: 604800000, segmentBytes: 10485760}
+  - {name: wearables-telemetry-rejected-v1, partitions: 3, replicas: 1, retentionMs: 604800000, segmentBytes: 10485760}

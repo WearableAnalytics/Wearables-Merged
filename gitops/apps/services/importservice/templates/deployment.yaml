@@ -29,6 +29,10 @@ spec:
           envFrom:
             - configMapRef:
                 name: "{{ .Release.Name }}-config"
+            {{- with .Values.clickhouseSecret }}
+            - secretRef:
+                name: {{ . }}
+            {{- end }}
           env:
             - name: JWT_SECRET
               valueFrom:

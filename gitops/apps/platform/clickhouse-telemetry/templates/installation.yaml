@@ -1,0 +1,185 @@
+{{- $broker := required "Kafka broker is required" .Values.kafkaBroker }}
+{{- if not (regexMatch "^[a-zA-Z0-9.-]+:[0-9]+$" $broker) }}{{ fail "invalid Kafka broker host and port" }}{{ end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-sql
+data:
+  001-landing.sql: |
+    {{- required "provide 001_telemetry.sql with --set-file landingSql" .Values.landingSql | nindent 4 }}
+  002-ingestion.sql: |
+    {{- required "provide 002_kafka.sql with --set-file ingestionSql" .Values.ingestionSql | replace "kafka:9092" $broker | nindent 4 }}
+  003-readers.sql: |
+    {{- required "provide 003_readers.sql with --set-file readersSql" .Values.readersSql | nindent 4 }}
+  004-users.sh: |
+    #!/bin/bash
+    set -e
+    clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --multiquery \
+      --param_reader="$TELEMETRY_READER_PASSWORD" --param_receipt="$TELEMETRY_RECEIPT_PASSWORD" <<'SQL'
+    CREATE USER IF NOT EXISTS telemetry_reader IDENTIFIED WITH sha256_password BY {reader:String};
+    GRANT telemetry_db_lord TO telemetry_reader;
+    CREATE USER IF NOT EXISTS telemetry_verifier IDENTIFIED WITH sha256_password BY {receipt:String};
+    GRANT telemetry_receipt TO telemetry_verifier;
+    SQL
+  transport.xml: |
+    <clickhouse>
+      <http_port remove="1"/>
+      <https_port>8443</https_port>
+      {{- if .Values.backup.enabled }}
+      <backups><allowed_path>/var/lib/clickhouse-backups</allowed_path></backups>
+      {{- end }}
+      <openSSL>
+        <server>
+          <certificateFile>/etc/clickhouse-server/tls/tls.crt</certificateFile>
+          <privateKeyFile>/etc/clickhouse-server/tls/tls.key</privateKeyFile>
+          <disableProtocols>sslv2,sslv3,tlsv1,tlsv1_1</disableProtocols>
+        </server>
+      </openSSL>
+      <kafka>
+        <security_protocol>SASL_SSL</security_protocol>
+        <sasl_mechanisms>SCRAM-SHA-512</sasl_mechanisms>
+        <sasl_username>{{ .Values.kafkaUser | html }}</sasl_username>
+        <sasl_password from_env="TELEMETRY_KAFKA_PASSWORD"/>
+        <ssl_ca_location>/etc/kafka-ca/ca.crt</ssl_ca_location>
+      </kafka>
+    </clickhouse>
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  selector: {app.kubernetes.io/instance: {{ .Release.Name }}}
+  ports:
+    - {name: https, port: 8443, targetPort: https}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  serviceName: {{ .Release.Name }}
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/instance: {{ .Release.Name }}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: clickhouse
+          image: {{ .Values.image | quote }}
+          ports:
+            - {name: https, containerPort: 8443}
+          envFrom:
+            - secretRef: {name: {{ .Values.credentialsSecretName }}}
+          env:
+            - {name: CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT, value: "1"}
+            - name: TELEMETRY_KAFKA_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.kafkaPasswordSecretName }}, key: password}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          startupProbe:
+            tcpSocket: {port: https}
+            failureThreshold: 60
+            periodSeconds: 3
+          readinessProbe:
+            exec:
+              command:
+                - /bin/bash
+                - -ec
+                - |
+                  clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" \
+                    --query 'EXISTS TABLE analytics.compatibility_fields' | grep -qx 1
+            periodSeconds: 5
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/clickhouse}
+            {{- if .Values.backup.enabled }}
+            - {name: backup, mountPath: /var/lib/clickhouse-backups}
+            {{- end }}
+            - {name: sql, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
+            - {name: sql, mountPath: /etc/clickhouse-server/config.d/transport.xml, subPath: transport.xml, readOnly: true}
+            - {name: tls, mountPath: /etc/clickhouse-server/tls, readOnly: true}
+            - {name: kafka-ca, mountPath: /etc/kafka-ca, readOnly: true}
+      volumes:
+        {{- if .Values.backup.enabled }}
+        - name: backup
+          persistentVolumeClaim: {claimName: {{ .Release.Name }}-backup}
+        {{- end }}
+        - name: sql
+          configMap: {name: {{ .Release.Name }}-sql}
+        - name: tls
+          secret: {secretName: {{ .Values.tlsSecretName }}, defaultMode: 0440}
+        - name: kafka-ca
+          configMap: {name: {{ .Values.kafkaCAConfigMapName }}}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .Values.storage.className }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.storage.size }}
+{{- if .Values.backup.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Release.Name }}-backup
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.storage.className }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.backup.size }}
+{{- end }}
+{{- if .Values.adapter.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-adapter
+spec:
+  replicas: {{ .Values.adapter.replicas }}
+  selector:
+    matchLabels: {app.kubernetes.io/name: {{ .Release.Name }}-adapter}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: {{ .Release.Name }}-adapter}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: adapter
+          image: {{ required "adapter.image is required when enabling the adapter" .Values.adapter.image | quote }}
+          command: [python, -m, app.telemetry_adapter]
+          envFrom:
+            - secretRef: {name: {{ .Values.adapter.configSecretName }}}
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {cpu: "1", memory: 256Mi}
+          volumeMounts:
+            - {name: kafka-ca, mountPath: /etc/kafka-ca, readOnly: true}
+            {{- if .Values.adapter.postgresCAConfigMapName }}
+            - {name: postgres-ca, mountPath: /etc/clickhouse-ca, readOnly: true}
+            {{- end }}
+      volumes:
+        {{- with .Values.adapter.postgresCAConfigMapName }}
+        - name: postgres-ca
+          configMap: {name: {{ . }}}
+        {{- end }}
+        - name: kafka-ca
+          configMap: {name: {{ .Values.kafkaCAConfigMapName }}}
+{{- end }}

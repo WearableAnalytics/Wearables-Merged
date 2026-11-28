@@ -1,0 +1,25 @@
+image: clickhouse/clickhouse-server:26.3.74.3
+storage:
+  size: 10Gi
+  className: ""
+backup:
+  enabled: false
+  size: 2Gi
+resources:
+  requests: {cpu: 250m, memory: 512Mi}
+  limits: {cpu: "2", memory: 2Gi}
+tlsSecretName: clickhouse-telemetry-tls
+credentialsSecretName: clickhouse-telemetry-users
+kafkaPasswordSecretName: clickhouse-telemetry-kafka
+kafkaCAConfigMapName: telemetry-kafka-ca
+kafkaBroker: kafka-kafka-bootstrap.kafka.svc.cluster.local:9095
+kafkaUser: telemetry-sink
+landingSql: ""
+ingestionSql: ""
+readersSql: ""
+adapter:
+  enabled: false
+  image: ""
+  configSecretName: telemetry-adapter
+  replicas: 1
+  postgresCAConfigMapName: ""
