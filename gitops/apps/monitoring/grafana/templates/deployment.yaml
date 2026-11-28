@@ -33,6 +33,18 @@ spec:
               value: "true"
             - name: GF_SECURITY_ALLOW_EMBEDDING
               value: "true"
+            {{- if .Values.telemetryDatasource.enabled }}
+            - name: GRAFANA_CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.telemetryDatasource.secretName }}
+                  key: password
+            - name: GRAFANA_CLICKHOUSE_CA
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.telemetryDatasource.secretName }}
+                  key: ca.crt
+            {{- end }}
             # - name: GF_SECURITY_COOKIE_SAMESITE
             #   value: "none"
             {{- if .Values.security.csrfTrustedOrigins }}
@@ -95,6 +107,11 @@ spec:
             - name: dashboards
               mountPath: /var/lib/grafana-dashboards
               readOnly: true
+            {{- if .Values.telemetryDatasource.enabled }}
+            - name: telemetry-jwt
+              mountPath: /etc/grafana/staff-jwt
+              readOnly: true
+            {{- end }}
             {{- if .Values.extraDashboardsConfigMap }}
             - name: extra-dashboards
               mountPath: /var/lib/grafana-dashboards-extra
@@ -116,6 +133,11 @@ spec:
         - name: dashboards
           configMap:
             name: grafana-dashboards
+        {{- if .Values.telemetryDatasource.enabled }}
+        - name: telemetry-jwt
+          configMap:
+            name: {{ required "configure telemetryDatasource.jwtPublicKeyConfigMap" .Values.telemetryDatasource.jwtPublicKeyConfigMap }}
+        {{- end }}
         {{- if .Values.extraDashboardsConfigMap }}
         - name: extra-dashboards
           configMap:

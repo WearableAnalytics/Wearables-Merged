@@ -37,6 +37,29 @@ data:
         editable: false
         jsonData:
           timeInterval: 60s
+      {{- with .Values.telemetryDatasource }}
+      {{- if .enabled }}
+      - name: Wearables Telemetry
+        uid: wearables-telemetry
+        type: grafana-clickhouse-datasource
+        access: proxy
+        editable: false
+        jsonData:
+          host: {{ required "configure telemetryDatasource.host with the ClickHouse TLS hostname" .host | quote }}
+          port: {{ .port }}
+          protocol: http
+          secure: true
+          tlsAuthWithCACert: true
+          username: telemetry_grafana
+          defaultDatabase: analytics
+          defaultTable: grafana_telemetry
+          forwardGrafanaHeaders: true
+          maxIdleConns: 1
+        secureJsonData:
+          password: $GRAFANA_CLICKHOUSE_PASSWORD
+          tlsCACert: $GRAFANA_CLICKHOUSE_CA
+      {{- end }}
+      {{- end }}
       {{- with .Values.influxDatasource }}
       {{- if .enabled }}
       # The patient dashboards use InfluxQL; InfluxDB 2.x maps the database name to the bucket.

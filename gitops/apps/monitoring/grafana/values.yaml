@@ -45,3 +45,14 @@ influxDatasource:
 
 # Optional ConfigMap with more dashboard JSON files, shown in the folder "Wearables".
 extraDashboardsConfigMap: ""
+
+# Provision the signed ClickHouse plugin and authenticate staff proxy JWTs.
+telemetryDatasource:
+  enabled: false
+  host: ""
+  port: 8443
+  secretName: grafana-clickhouse
+  jwtPublicKeyConfigMap: ""
+  jwtHeader: X-JWT-Assertion
+  jwtIssuer: wearables-grafana-proxy
+  jwtAudience: grafana
