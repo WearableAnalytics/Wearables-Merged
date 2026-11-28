@@ -43,7 +43,7 @@ async def database(settings):
 async def test_fresh_and_concurrent_repeated_migration(database, settings):
     connection, role, _ = database
     await asyncio.gather(migration.migrate(settings.database_url, role), migration.migrate(settings.database_url, role))
-    assert (await (await connection.execute("SELECT count(*) FROM ingestion.schema_migrations")).fetchone())[0] == 1
+    assert (await (await connection.execute("SELECT count(*) FROM ingestion.schema_migrations")).fetchone())[0] == 2
     assert not (await (await connection.execute("SELECT to_regclass('ingestion.uploads') IS NULL")).fetchone())[0]
 
 
@@ -88,10 +88,13 @@ async def test_changed_applied_migration_fails_without_modifying_journal(databas
     await migration.migrate(settings.database_url, role)
     original = (migration.MIGRATIONS / "001_ingestion.sql").read_text()
     (tmp_path / "001_ingestion.sql").write_text(original + "\n-- changed after application\n")
+    (tmp_path / "002_receipt_identity.sql").write_bytes(
+        (migration.MIGRATIONS / "002_receipt_identity.sql").read_bytes()
+    )
     monkeypatch.setattr(migration, "MIGRATIONS", tmp_path)
     with pytest.raises(RuntimeError, match="applied ingestion migration was changed"):
         await migration.migrate(settings.database_url, role)
-    assert (await (await connection.execute("SELECT count(*) FROM ingestion.schema_migrations")).fetchone())[0] == 1
+    assert (await (await connection.execute("SELECT count(*) FROM ingestion.schema_migrations")).fetchone())[0] == 2
 
 
 async def test_windows_line_endings_keep_same_migration_checksum(database, settings, monkeypatch, tmp_path):
@@ -99,6 +102,9 @@ async def test_windows_line_endings_keep_same_migration_checksum(database, setti
     await migration.migrate(settings.database_url, role)
     raw = (migration.MIGRATIONS / "001_ingestion.sql").read_bytes()
     (tmp_path / "001_ingestion.sql").write_bytes(raw.replace(b"\n", b"\r\n"))
+    (tmp_path / "002_receipt_identity.sql").write_bytes(
+        (migration.MIGRATIONS / "002_receipt_identity.sql").read_bytes()
+    )
     monkeypatch.setattr(migration, "MIGRATIONS", tmp_path)
     await migration.migrate(settings.database_url, role)
 

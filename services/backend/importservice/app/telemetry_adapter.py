@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import signal
+from contextlib import ExitStack
 from uuid import UUID
 
 import psycopg
@@ -19,8 +20,9 @@ REJECTS = "wearables-telemetry-rejected-v1"
 
 
 class Catalog:
-    def __init__(self, connection, scope_id, bucket):
+    def __init__(self, connection, scope_id, bucket, journal=None):
         self.connection = connection
+        self.journal = journal
         self.scope_id = scope_id
         dataset = connection.execute(
             "SELECT dataset_id FROM telemetry.bucket_alias WHERE scope_id = %s AND alias = %s",
@@ -30,7 +32,24 @@ class Catalog:
             raise ValueError("Unknown telemetry bucket alias for scope")
         self.dataset = dataset[0]
 
-    def resolve(self, point):
+    def resolve(self, point, event):
+        if event["receipt_id"] and self.journal is not None:
+            identity = self.journal.execute(
+                "SELECT patient_id, case_id FROM ingestion.receipt_identity(%s::uuid, %s, %s::bigint)",
+                (event["receipt_id"], event["output_sha256"], event["storage_time_ns"]),
+            ).fetchone()
+            if identity is None:
+                raise ValueError("receipt projection does not match the journal")
+            patient, case = identity
+            if point.tags.get("device-id-reference") != f"Patient/{patient}":
+                raise ValueError("receipt subject does not match the journal")
+            if point.tags.get("device-id") != patient:
+                raise ValueError("receipt selector does not match the journal")
+            return self.connection.execute(
+                "SELECT subject_key, case_key FROM telemetry.register_case_identity(%s, %s::uuid, %s::uuid)",
+                (self.scope_id, patient, case),
+            ).fetchone()
+
         references = [
             (authority, point.tags[authority])
             for authority in ("device-id-reference", "device-id")
@@ -71,14 +90,18 @@ def translate(message, catalog, generation):
         raise ValueError("invalid Kafka point count")
     points = [parse_point(line) for line in lines]
     coordinate = (generation, message.partition(), message.offset())
-    events = [
-        make_event(
-            point, scope=catalog.scope_id, dataset=catalog.dataset, identity=catalog.resolve(point),
+    events = []
+    for row, point in enumerate(points):
+        event = make_event(
+            point, scope=catalog.scope_id, dataset=catalog.dataset, identity=None,
             coordinate=coordinate, row=row, row_count=len(points), kafka_key=message.key(),
         )
-        for row, point in enumerate(points)
-    ]
-    return [(event["point_id"], event) for event in events]
+        identity = catalog.resolve(point, event)
+        if identity:
+            subject, case = identity
+            event.update(subject_key=str(subject), case_key=str(case) if case else None, identity_quality="resolved")
+        events.append((event["point_id"], event))
+    return events
 
 
 def assign_offsets(consumer, partitions, starting_offsets):
@@ -125,8 +148,15 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     try:
-        with psycopg.connect(os.environ["TELEMETRY_CATALOG_DSN"], autocommit=True) as connection:
-            catalog = Catalog(connection, scope_id, os.environ["TELEMETRY_BUCKET_ALIAS"])
+        with ExitStack() as connections:
+            connection = connections.enter_context(
+                psycopg.connect(os.environ["TELEMETRY_CATALOG_DSN"], autocommit=True, connect_timeout=10)
+            )
+            journal_dsn = os.getenv("TELEMETRY_JOURNAL_DSN")
+            journal = connections.enter_context(
+                psycopg.connect(journal_dsn, autocommit=True, connect_timeout=10)
+            ) if journal_dsn else None
+            catalog = Catalog(connection, scope_id, os.environ["TELEMETRY_BUCKET_ALIAS"], journal)
             while running:
                 message = consumer.poll(1)
                 if message is None:
