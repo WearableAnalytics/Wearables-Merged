@@ -38,6 +38,11 @@ class Settings:
     observation_retry_max_seconds: float = field(
         default_factory=lambda: float(os.getenv("INGEST_OBSERVATION_RETRY_MAX", "30"))
     )
+    # Stop checking a record this long after it was normalized. Must stay below the
+    # 30-day retention of analytics.receipt_index.
+    observation_give_up_seconds: float = field(
+        default_factory=lambda: float(os.getenv("INGEST_OBSERVATION_GIVE_UP", str(7 * 86400)))
+    )
     replay_seconds: int = 300
     max_attempts: int = 12
     influxdb_url: str = env("INFLUXDB_URL", "http://localhost:8086")
@@ -88,6 +93,8 @@ class Settings:
             raise ValueError("Invalid storage observation batch or poll interval")
         if not 0.5 <= self.observation_retry_seconds <= self.observation_retry_max_seconds <= 3600:
             raise ValueError("Invalid storage observation retry interval")
+        if not 3600 <= self.observation_give_up_seconds <= 20 * 86400:
+            raise ValueError("Invalid storage observation give-up age")
         if self.is_reliable_configured:
             if not 1 <= self.max_body_bytes <= 700_000 or not 1 <= self.max_readings <= 10_000:
                 raise ValueError("Invalid ingestion body or reading limit")

@@ -445,6 +445,22 @@ class Repository:
                 )
             ).fetchall()
 
+    async def give_up_unverified(self, max_age_seconds, limit=500):
+        """Stop checking records normalized longer ago than max_age_seconds and record why."""
+        async with self.pool.connection() as conn, conn.transaction():
+            cursor = await conn.execute(
+                "WITH stale AS (SELECT id FROM ingestion.records WHERE outcome='normalized' "
+                "AND confirmed_at IS NULL AND next_observation_at<>'infinity' "
+                "AND updated_at<clock_timestamp()-make_interval(secs => %s::float8) "
+                "FOR UPDATE SKIP LOCKED LIMIT %s), changed AS ("
+                "UPDATE ingestion.records r SET next_observation_at='infinity' FROM stale s "
+                "WHERE r.id=s.id RETURNING r.id, r.generation) "
+                "INSERT INTO ingestion.events (code,record_id,generation) "
+                "SELECT 'storage_unverified', id, generation FROM changed",
+                (max_age_seconds, limit),
+            )
+            return cursor.rowcount
+
     async def confirm_storage_batch(self, rows):
         """Mark the observed rows as stored in one transaction and return how many changed."""
         if not rows:

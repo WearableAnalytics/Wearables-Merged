@@ -11,6 +11,7 @@ import httpx
 
 from .contracts import RESULT_KIND
 from .crypto import verify
+from .metrics import STORAGE_UNVERIFIED
 from .pipeline import ProcessingResult
 
 logger = logging.getLogger(__name__)
@@ -19,6 +20,7 @@ logger = logging.getLogger(__name__)
 # ClickHouse, not the client, ends a slow query and reports why.
 RECEIPT_QUERY_SECONDS = 8
 RECEIPT_CLIENT_SECONDS = RECEIPT_QUERY_SECONDS + 2
+INFLUXDB_POLL_SECONDS = 5
 
 
 class Worker:
@@ -87,8 +89,6 @@ class Worker:
                 await asyncio.sleep(1)
 
     async def storage_observed(self, row):
-        if self.settings.telemetry_storage_backend == "clickhouse":
-            return await self.clickhouse_storage_observed(row)
         timestamp = row["timestamp_ns"]
         query = (
             f"from(bucket: {json.dumps(self.settings.influxdb_bucket)}) "
@@ -111,9 +111,6 @@ class Worker:
                     raise ValueError("Storage observation response is too large")
         lines = (line for line in io.StringIO(body.decode()) if not line.startswith("#"))
         return any(record.get("_value") == row["output_sha256"] for record in csv.DictReader(lines))
-
-    async def clickhouse_storage_observed(self, row):
-        return bool(await self.clickhouse_observed_batch([row]))
 
     async def clickhouse_observed_batch(self, rows):
         """Return the ids of rows whose single delivery is stored with the expected hash and time.
@@ -151,24 +148,43 @@ class Worker:
         return set(response.text.split())
 
     async def observed_rows(self, rows):
-        if self.settings.telemetry_storage_backend == "clickhouse":
-            found = await self.clickhouse_observed_batch(rows)
-            return [row for row in rows if str(row["id"]) in found]
-        return [row for row in rows if await self.storage_observed(row)]
+        found = await self.clickhouse_observed_batch(rows)
+        return [row for row in rows if str(row["id"]) in found]
 
     async def observe(self):
+        if self.settings.telemetry_storage_backend == "clickhouse":
+            await self.observe_clickhouse()
+        else:
+            await self.observe_influxdb()
+
+    async def observe_influxdb(self):
+        while True:
+            try:
+                if self.settings.influxdb_token:
+                    for row in await self.repo.unconfirmed():
+                        if await self.storage_observed(row):
+                            await self.repo.confirm_storage_batch([row])
+            except Exception as error:
+                # Exception messages can contain query text or row values.
+                logger.warning("ingestion_storage_observation_unavailable: %s", type(error).__name__)
+            await asyncio.sleep(INFLUXDB_POLL_SECONDS)
+
+    async def observe_clickhouse(self):
         batch_size = self.settings.observation_batch_size
         while True:
             full = False
             try:
-                if self.settings.telemetry_storage_backend == "clickhouse" or self.settings.influxdb_token:
-                    rows = await self.repo.unconfirmed(
-                        batch_size, self.settings.observation_retry_seconds, self.settings.observation_retry_max_seconds
-                    )
-                    if rows:
-                        await self.repo.confirm_storage_batch(await self.observed_rows(rows))
-                    # Set only after a successful pass, so a failure always waits for the poll interval.
-                    full = len(rows) == batch_size
+                expired = await self.repo.give_up_unverified(self.settings.observation_give_up_seconds)
+                if expired:
+                    STORAGE_UNVERIFIED.inc(expired)
+                    logger.warning("ingestion_storage_unverified: %d", expired)
+                rows = await self.repo.unconfirmed(
+                    batch_size, self.settings.observation_retry_seconds, self.settings.observation_retry_max_seconds
+                )
+                if rows:
+                    await self.repo.confirm_storage_batch(await self.observed_rows(rows))
+                # Set only after a successful pass, so a failure always waits for the poll interval.
+                full = len(rows) == batch_size
             except Exception as error:
                 # Exception messages can contain query text or row values.
                 logger.warning("ingestion_storage_observation_unavailable: %s", type(error).__name__)

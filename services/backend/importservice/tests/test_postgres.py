@@ -318,3 +318,20 @@ async def test_parallel_importers_never_claim_the_same_record(repository, batch,
         await second.close()
     assert len(claimed) == 60
     assert len(set(claimed)) == 60, "a record was claimed by two importers"
+
+
+async def test_records_past_the_give_up_age_are_no_longer_checked(repository, batch, claims):
+    await _normalized_records(repository, batch, claims, 3)
+    async with repository.pool.connection() as conn:
+        ids = [r["id"] for r in await (await conn.execute("SELECT id FROM ingestion.records ORDER BY id")).fetchall()]
+        await conn.execute(
+            "UPDATE ingestion.records SET updated_at=clock_timestamp()-interval '8 days' WHERE id=ANY(%s)", (ids[:2],)
+        )
+    assert await repository.give_up_unverified(7 * 86400) == 2
+    assert await repository.give_up_unverified(7 * 86400) == 0
+    assert [r["id"] for r in await repository.unconfirmed(10, 60)] == [ids[2]]
+    async with await AsyncConnection.connect(os.environ["INGEST_TEST_DATABASE_URL"]) as conn:
+        events = await (
+            await conn.execute("SELECT count(*) FROM ingestion.events WHERE code='storage_unverified'")
+        ).fetchone()
+    assert events[0] == 2

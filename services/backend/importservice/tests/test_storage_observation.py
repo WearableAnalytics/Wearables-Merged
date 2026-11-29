@@ -18,6 +18,10 @@ def worker_for(settings, handler, backend="clickhouse"):
     return worker
 
 
+async def none_expired(max_age):
+    return 0
+
+
 def row(index):
     return {"id": uuid4(), "generation": 1, "output_sha256": f"{index:064x}", "timestamp_ns": 1_700_000_000 + index}
 
@@ -45,7 +49,6 @@ async def test_only_rows_reported_by_clickhouse_are_returned(settings):
     found = f"{rows[1]['id']}\n{rows[3]['id']}\n"
     worker = worker_for(settings, lambda request: httpx.Response(200, text=found))
     assert await worker.observed_rows(rows) == [rows[1], rows[3]]
-    assert await worker.storage_observed(rows[1]) is True
 
 
 async def test_clickhouse_error_raises_so_no_row_is_confirmed(settings):
@@ -69,7 +72,9 @@ async def test_observe_drains_full_batches_without_sleeping_then_polls(settings)
         confirmed.extend(rows)
 
     worker = worker_for(settings, lambda request: httpx.Response(200, text=""))
-    worker.repo = SimpleNamespace(unconfirmed=unconfirmed, confirm_storage_batch=confirm)
+    worker.repo = SimpleNamespace(
+        unconfirmed=unconfirmed, confirm_storage_batch=confirm, give_up_unverified=none_expired
+    )
 
     async def observed(rows):
         return rows
@@ -112,12 +117,68 @@ async def test_a_failed_full_batch_waits_for_the_poll_interval(settings, caplog)
         raise AssertionError("nothing may be confirmed while ClickHouse fails")
 
     worker = worker_for(settings, lambda request: httpx.Response(503, text="unavailable"))
-    worker.repo = SimpleNamespace(unconfirmed=unconfirmed, confirm_storage_batch=confirm)
+    worker.repo = SimpleNamespace(
+        unconfirmed=unconfirmed, confirm_storage_batch=confirm, give_up_unverified=none_expired
+    )
     with pytest.raises(asyncio.CancelledError):
         await worker.observe()
     assert calls[1] - calls[0] >= 0.04, "a failure must not trigger an immediate next batch"
     assert "ingestion_storage_observation_unavailable: HTTPStatusError" in caplog.text
     assert "unavailable" not in caplog.text.replace("observation_unavailable", "")
+
+
+async def test_records_past_the_give_up_age_are_counted_and_logged(settings, caplog):
+    from app.metrics import STORAGE_UNVERIFIED
+
+    ages = []
+
+    async def give_up(max_age):
+        ages.append(max_age)
+        return 3
+
+    async def unconfirmed(limit, retry, retry_max):
+        raise asyncio.CancelledError
+
+    worker = worker_for(settings, lambda request: httpx.Response(200, text=""))
+    worker.repo = SimpleNamespace(give_up_unverified=give_up, unconfirmed=unconfirmed)
+    before = STORAGE_UNVERIFIED._value.get()
+    with pytest.raises(asyncio.CancelledError):
+        await worker.observe()
+    assert ages == [settings.observation_give_up_seconds]
+    assert STORAGE_UNVERIFIED._value.get() - before == 3
+    assert "ingestion_storage_unverified: 3" in caplog.text
+
+
+async def test_influxdb_confirms_each_row_every_five_seconds_and_never_gives_up(settings, monkeypatch):
+    settings.influxdb_token = "token"
+    rows = [row(i) for i in range(3)]
+    claims, confirmed, sleeps = [], [], []
+
+    async def unconfirmed(*args):
+        claims.append(args)
+        return rows
+
+    async def observed(candidate):
+        if candidate is rows[2]:
+            raise httpx.ConnectError("unavailable")
+        return True
+
+    async def confirm(batch):
+        confirmed.append(batch)
+
+    async def sleep(seconds):
+        sleeps.append(seconds)
+        raise asyncio.CancelledError
+
+    worker = worker_for(settings, lambda request: httpx.Response(200, text=""), "influxdb")
+    worker.repo = SimpleNamespace(unconfirmed=unconfirmed, confirm_storage_batch=confirm)
+    worker.storage_observed = observed
+    monkeypatch.setattr("app.worker.asyncio.sleep", sleep)
+    with pytest.raises(asyncio.CancelledError):
+        await worker.observe()
+    assert claims == [()], "the repository defaults apply: 16 records, 10 seconds between checks"
+    assert confirmed == [[rows[0]], [rows[1]]], "a failure keeps the rows confirmed before it"
+    assert sleeps == [5]
 
 
 @pytest.mark.parametrize(
@@ -128,6 +189,8 @@ async def test_a_failed_full_batch_waits_for_the_poll_interval(settings, caplog)
         ("observation_poll_seconds", 0.01),
         ("observation_retry_seconds", 0.1),
         ("observation_retry_max_seconds", 0.9),
+        ("observation_give_up_seconds", 60),
+        ("observation_give_up_seconds", 21 * 86400),
     ],
 )
 def test_observation_limits_are_validated(name, value):
