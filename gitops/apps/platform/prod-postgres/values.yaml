@@ -1,16 +1,19 @@
-# Existing secret with the admin password (key POSTGRES_PASSWORD). The chart never
+# Existing secret with the admin password (key POSTGRES_PASSWORD) and the
+# passwords of the database users (databases[].passwordKey). The chart never
 # creates it: production: scripts/bootstrap-runtime-secrets.sh, locally:
 # gitops/secrets/local. Postgres only reads it when the volume is empty.
 auth:
   secretName: prod-postgres-secret
 
+# Users and databases the init script creates on an empty volume. passwordKey is
+# the key in auth.secretName; if it is missing, the user is skipped.
 databases:
   - name: dblord
     user: dblord
-    password: k052oFSjXuDZjiYcweA5lAb2
+    passwordKey: DBLORD_PASSWORD   # same value as POSTGRES_PASSWORD in db-lord-secrets
   - name: lakefs
     user: lakefs_user
-    password: "ji5VGo7BeAY3DBWa$Yjb"
+    passwordKey: LAKEFS_PASSWORD
 
 image:
   repository: postgres

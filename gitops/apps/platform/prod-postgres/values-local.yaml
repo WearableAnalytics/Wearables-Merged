@@ -1,9 +1,9 @@
-# Local minikube: small volume and footprint, local-only passwords. The admin
-# password (postgres) is in prod-postgres-secret, a Dev Secret in gitops/secrets/local.
+# Local minikube: small volume and footprint. The passwords (admin: postgres,
+# dblord: dblord) are in prod-postgres-secret, a Dev Secret in gitops/secrets/local.
 databases:                     # Prod also creates lakefs (ML pipeline, not part of the local core)
   - name: dblord
     user: dblord
-    password: dblord           # local only
+    passwordKey: DBLORD_PASSWORD
 
 resources:
   requests:
