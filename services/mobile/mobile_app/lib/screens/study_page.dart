@@ -424,6 +424,24 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _importPolarDay() async {
+    final today = DateTime.now();
+    final day = await showDatePicker(
+      context: context,
+      initialDate: today,
+      firstDate: DateTime(2017),
+      lastDate: today,
+      helpText: 'Import available Polar Flow readings for a day',
+    );
+    if (day == null || !mounted) return;
+    try {
+      final count = await state.importPolarDay(day);
+      if (mounted) _toast(count == 0 ? 'No Polar readings available for this day.' : '$count Polar readings sent for processing.');
+    } catch (error) {
+      if (mounted) _toast('Could not import Polar readings: $error');
+    }
+  }
+
   Future<void> _toggleLocalSync(bool enabled) async {
     await state.setLocalHealthSyncEnabled(enabled);
     if (!mounted) return;
@@ -722,6 +740,12 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
                                   onDisconnect: () =>
                                       _confirmDisconnectCloud(provider),
                                 ),
+                              if (activeCloud.any((p) => p.id == 'polar'))
+                                ListTile(
+                                  leading: const Icon(Icons.calendar_today),
+                                  title: const Text('Import a day from Polar Flow'),
+                                  onTap: state.isCloudBusy('polar') ? null : _importPolarDay,
+                                ),
                               if (activeCloud.length > 1) ...[
                                 const Divider(indent: 20, endIndent: 20),
                                 ListTile(
@@ -930,7 +954,7 @@ class _CloudProviderTile extends StatelessWidget {
         color: AppColors.success,
       ),
       title: Text(provider.displayName),
-      subtitle: const Text('Direct cloud sync active'),
+      subtitle: Text(provider.id == 'polar' ? 'Polar Flow account linked' : 'Direct cloud sync active'),
       trailing: busy
           ? const SizedBox(
               width: 20,

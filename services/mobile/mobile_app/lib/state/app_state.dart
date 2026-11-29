@@ -252,6 +252,20 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  Future<int> importPolarDay(DateTime day) async {
+    if (!isCloudConnected('polar') || isCodeUnusable || isCloudBusy('polar')) {
+      throw StateError('A linked Polar account is required');
+    }
+    _busyProviders.add('polar');
+    notifyListeners();
+    try {
+      return await _cloudService.importPolarDay(deviceId, day);
+    } finally {
+      _busyProviders.remove('polar');
+      notifyListeners();
+    }
+  }
+
   /// Queries the Cloud Connector server for a specific provider
   Future<CloudConnectionStatus> refreshCloudStatus(String provider) async {
     final key = provider.toLowerCase();

@@ -56,6 +56,14 @@ spec:
                   name: {{ .Values.secrets.secretName }}
                   key: {{ .Values.secrets.garminClientSecretKey }}
                   optional: true
+            - name: POLAR_DEVICE_TIMEZONE
+              value: {{ .Values.polarDeviceTimezone | quote }}
+            - name: POLAR_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.secretName }}
+                  key: {{ .Values.secrets.polarWebhookSecretKey }}
+                  optional: true
             - name: POLAR_CLIENT_ID
               valueFrom:
                 secretKeyRef:

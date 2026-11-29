@@ -1,11 +1,16 @@
+import httpx
+import asyncio
+from contextlib import suppress
 import logging
 import os
 import secrets
 from datetime import datetime, timezone
 from typing import Optional
-from fastapi import Body, FastAPI, HTTPException, Depends, Query
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from fastapi import Request, Body, FastAPI, HTTPException, Depends, Query
 from fastapi.responses import RedirectResponse, HTMLResponse
 
+from .polar_events import accept_notification, publish_readings, run_polar_worker
 from .models import OAuthInitRequest, SyncRequest, SyncResponse
 from .providers import get_provider, list_available_providers
 from .kafka_publisher import get_publisher, CloudKafkaPublisher
@@ -52,6 +57,14 @@ app = FastAPI(
 @app.on_event("startup")
 async def _start_internal_admin():
     start_internal_server()
+    app.state.polar_worker = asyncio.create_task(run_polar_worker())
+
+
+@app.on_event("shutdown")
+async def _stop_polar_worker():
+    app.state.polar_worker.cancel()
+    with suppress(asyncio.CancelledError):
+        await app.state.polar_worker
 
 
 @app.get("/health")
@@ -77,6 +90,7 @@ def _create_oauth_session(
     redirect_uri: Optional[str],
     return_url: Optional[str],
     store: ConnectionStore,
+    device_timezone: Optional[str] = None,
 ) -> dict:
     """Generates PKCE pair, stores pending state, and builds the provider authorization URL"""
     try:
@@ -84,6 +98,17 @@ def _create_oauth_session(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+    provider_name = provider_name.lower()
+    if provider_name == "polar":
+        device_timezone = device_timezone or get_settings().polar_device_timezone
+        try:
+            ZoneInfo(device_timezone)
+        except (ValueError, ZoneInfoNotFoundError):
+            raise HTTPException(422, "Invalid Polar device time zone")
+        if redirect_uri and redirect_uri != get_settings().oauth_redirect_uri:
+            raise HTTPException(400, "Use the registered Polar callback")
+        if return_url not in (None, "wearables://oauth-callback"):
+            raise HTTPException(400, "Unknown app return URL")
     try:
         code_verifier, code_challenge = provider.generate_pkce_pair()
         state = secrets.token_urlsafe(32)
@@ -94,7 +119,7 @@ def _create_oauth_session(
             redirect_uri=effective_redirect,
         )
     except ValueError as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=503 if provider_name == "polar" else 500, detail=str(e))
     except NotImplementedError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -105,6 +130,7 @@ def _create_oauth_session(
         code_verifier=code_verifier,
         redirect_uri=effective_redirect,
         return_url=return_url,
+        device_timezone=device_timezone,
     )
 
     return {
@@ -129,6 +155,7 @@ async def init_oauth_login(
         patient_id=patient_id,
         redirect_uri=request.redirect_uri if request else None,
         return_url=request.return_url if request else None,
+        device_timezone=request.device_timezone if request else None,
         store=store,
     )
 
@@ -167,6 +194,8 @@ async def start_oauth_login(
 
 def _render_connected_html(provider_name: str, permissions: list[str]) -> str:
     provider_label = provider_name.capitalize()
+    sharing = ("Return to Wearables to import an available day from Polar Flow."
+               if provider_name == "polar" else "Health and activity data will now synchronize automatically.")
     perms_badges = "".join(
         f'<span style="display:inline-block;background:#e0f2fe;color:#0369a1;padding:4px 10px;'
         f'border-radius:999px;font-size:12px;font-weight:600;margin:2px;">{p}</span>'
@@ -184,7 +213,7 @@ def _render_connected_html(provider_name: str, permissions: list[str]) -> str:
     <div style="width:56px;height:56px;border-radius:50%;background:#dcfce7;color:#15803d;display:inline-flex;align-items:center;justify-content:center;font-size:28px;margin-bottom:16px;">&#10003;</div>
     <h1 style="font-size:22px;margin:0 0 8px;">{provider_label} Account Connected</h1>
     <p style="font-size:14px;color:#475569;line-height:1.5;margin:0 0 20px;">
-      Your {provider_label} account has been linked to the <strong>Wearables</strong> platform. Health and activity data will now synchronize automatically.
+      Your {provider_label} account has been linked to the <strong>Wearables</strong> platform. {sharing}
     </p>
     <div style="margin-bottom:24px;">
       <div style="font-size:12px;color:#64748b;margin-bottom:6px;text-transform:uppercase;letter-spacing:0.05em;">Active Permissions</div>
@@ -212,7 +241,11 @@ async def _handle_oauth_callback(
     if not pending:
         raise HTTPException(status_code=400, detail="Invalid or expired OAuth state parameter")
 
-    provider_name = provider_override or pending["provider"]
+    provider_name = pending["provider"].lower()
+    if provider_override and provider_override.lower() != provider_name:
+        raise HTTPException(400, "OAuth provider mismatch")
+    if provider_name == "polar" and (datetime.now(timezone.utc) - datetime.fromisoformat(pending["created_at"])).total_seconds() > 600:
+        raise HTTPException(400, "Polar login expired")
     patient_id = pending["patient_id"]
     code_verifier = pending["code_verifier"]
     redirect_uri = pending.get("redirect_uri")
@@ -235,21 +268,30 @@ async def _handle_oauth_callback(
     refresh_expires_in = token_data.get("refresh_token_expires_in")
     scope = token_data.get("scope", "")
 
-    user_info = await provider.fetch_user_info(access_token)
-    provider_user_id = user_info.get("provider_user_id") or token_data.get("userId") or patient_id
-    permissions = user_info.get("permissions", [])
+    if provider_name == "polar":
+        provider_user_id = str(token_data["x_user_id"])
+        permissions = ["accesslink.read_all"]
+    else:
+        user_info = await provider.fetch_user_info(access_token)
+        provider_user_id = user_info.get("provider_user_id") or token_data.get("userId") or patient_id
+        permissions = user_info.get("permissions", [])
 
-    conn = store.save_connection(
-        provider=provider_name,
-        patient_id=patient_id,
-        provider_user_id=provider_user_id,
-        access_token=access_token,
-        refresh_token=refresh_token,
-        expires_in=expires_in,
-        refresh_token_expires_in=refresh_expires_in,
-        scope=scope,
-        permissions=permissions,
-    )
+    try:
+        conn = store.save_connection(
+            provider=provider_name,
+            patient_id=patient_id,
+            provider_user_id=provider_user_id,
+            device_timezone=pending.get("device_timezone"),
+            access_token=access_token,
+            refresh_token=refresh_token,
+            expires_in=expires_in,
+            refresh_token_expires_in=refresh_expires_in,
+            scope=scope,
+            permissions=permissions,
+        )
+
+    except ValueError as exc:
+        raise HTTPException(409, "Disconnect the existing Polar account link before changing accounts or cases") from exc
 
     logger.info(
         "Linked patient_id='%s' to %s userId='%s' (permissions=%s)",
@@ -373,6 +415,17 @@ async def delete_connection(
     if not conn:
         raise HTTPException(status_code=404, detail="Connection not found")
 
+    if provider_name.lower() == "polar":
+        store.pause_polar_link(patient_id)
+        try:
+            if str(conn["provider_user_id"]).isdecimal():
+                await get_provider("polar").deregister_link(conn)
+        except Exception as exc:
+            raise HTTPException(502, "Local Polar sharing stopped. Retry disconnect to remove the Polar registration.") from exc
+        if store.get_connection("polar", patient_id) is conn:
+            store.delete_connection("polar", patient_id)
+        return {"status": "disconnected", "provider": "polar", "patient_id": patient_id}
+
     try:
         provider = get_provider(provider_name)
         if conn.get("access_token"):
@@ -403,6 +456,17 @@ async def sync_provider(
         raise HTTPException(status_code=400, detail=str(e))
 
     credentials = dict(request.credentials or {})
+    polar_connection = None
+    if provider_name.lower() == "polar":
+        if credentials:
+            raise HTTPException(400, "Polar sync uses the linked account")
+        polar_connection = store.get_connection("polar", request.patient_id)
+        if not polar_connection or polar_connection.get("disconnecting"):
+            raise HTTPException(404, "Connect Polar Flow first")
+        if polar_connection["expires_at"] <= datetime.now(timezone.utc).timestamp():
+            raise HTTPException(409, "Reconnect the expired Polar account")
+        credentials["token"] = polar_connection["access_token"]
+        provider.set_device_timezone(polar_connection.get("device_timezone"))
 
     # If no explicit token was passed in the request, look up patient's linked OAuth account (maybe remove)
     if not credentials.get("token") and not credentials.get("personal_token") and not credentials.get("mock_data"):
@@ -434,18 +498,39 @@ async def sync_provider(
         )
 
     try:
-        payload = await provider.fetch_telemetry(
-            patient_id=request.patient_id,
-            credentials=credentials,
-            start_time=request.start_time,
-            end_time=request.end_time,
-        )
+        if request.polar_date is not None:
+            if not polar_connection or request.start_time or request.end_time:
+                raise ValueError("A Polar day requires a linked account and no separate time range")
+            payload = await provider.fetch_day(polar_connection, request.polar_date)
+        else:
+            payload = await provider.fetch_telemetry(
+                patient_id=request.patient_id,
+                credentials=credentials,
+                start_time=request.start_time,
+                end_time=request.end_time,
+            )
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        if polar_connection and status in (401, 403):
+            raise HTTPException(409, "Check Polar Flow authorization and reconnect the account") from exc
+        if status == 429:
+            raise HTTPException(429, "Provider request limit reached. Retry later.") from exc
+        raise HTTPException(502, "Provider could not supply the requested readings") from exc
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid sync interval or provider measurement") from exc
     except Exception as e:
         logger.error("Error fetching telemetry from %s: %s", provider_name, e, exc_info=True)
         raise HTTPException(status_code=502, detail=f"Failed to fetch data from {provider_name}: {e}")
 
-    payload_dict = payload.model_dump(mode="json")
-    published = publisher.publish_payload(payload_dict)
+    if polar_connection is not None:
+        if store.get_connection("polar", request.patient_id) is not polar_connection or polar_connection.get("disconnecting"):
+            raise HTTPException(409, "Polar account changed during sync")
+        empty = not any((payload.measurements.instantaneous, payload.measurements.cumulative, payload.measurements.duration))
+        published = False if empty else publish_readings(payload, publisher)
+        if not empty and not published:
+            raise HTTPException(503, "Kafka did not confirm delivery")
+    else:
+        published = publisher.publish_payload(payload.model_dump(mode="json"))
 
     return SyncResponse(
         provider=provider_name,
@@ -464,6 +549,7 @@ async def sync_provider(
 async def provider_webhook(
     provider_name: str,
     data: dict,
+    request: Request,
     default_patient_id: Optional[str] = Query(
         None, description="Optional fallback patient_id if webhook items omit a linked userId"
     ),
@@ -475,6 +561,9 @@ async def provider_webhook(
         provider = get_provider(provider_name)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+    if provider_name.lower() == "polar":
+        return accept_notification(await request.body(), request.headers, data, store)
 
     # 1. Handle deregistration notifications
     deregistrations = data.get("deregistrations", [])

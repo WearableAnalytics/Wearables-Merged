@@ -67,13 +67,22 @@ class CloudKafkaPublisher:
             patient_id = payload.get("participantId") or payload.get("deviceInfo", {}).get("deviceId", "unknown")
             key = patient_id.encode('utf-8')
 
+            acknowledged = False
+
+            def delivered(error, message):
+                nonlocal acknowledged
+                acknowledged = error is None
+
             self.producer.produce(
                 topic=self.topic,
                 key=key,
                 value=payload_bytes,
+                on_delivery=delivered,
             )
             self.producer.poll(0)
             self.producer.flush(timeout=5.0)
+            if not acknowledged:
+                return False
             logger.info("Successfully produced cloud telemetry for patient %s to %s", patient_id, self.topic)
             return True
         except Exception as e:

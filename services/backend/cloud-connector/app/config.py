@@ -68,6 +68,8 @@ class Settings:
     polar_client_secret: str = field(
         default_factory=lambda: os.getenv("POLAR_CLIENT_SECRET", "")
     )
+    polar_webhook_secret: str = field(default_factory=lambda: os.getenv("POLAR_WEBHOOK_SECRET", ""))
+    polar_device_timezone: str = field(default_factory=lambda: os.getenv("POLAR_DEVICE_TIMEZONE", "Europe/Berlin"))
     polar_auth_url: str = field(
         default_factory=lambda: os.getenv(
             "POLAR_AUTH_URL", "https://flow.polar.com/oauth2/authorization"

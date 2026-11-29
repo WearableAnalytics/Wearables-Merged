@@ -134,6 +134,22 @@ void main() {
       expect(after.connected, isFalse);
     });
 
+    test('imports the selected Polar calendar day for the linked patient', () async {
+      subscription = server.listen((request) async {
+        expect(request.method, 'POST');
+        expect(request.uri.path, '/cloud/sync/polar');
+        expect(request.headers.value(HttpHeaders.authorizationHeader), 'Bearer $_studyCodeWithPatient');
+        final body = jsonDecode(await utf8.decoder.bind(request).join());
+        expect(body, {'patient_id': 'patient-42', 'polar_date': '2026-11-27'});
+        request.response.write(jsonEncode({
+          'instantaneous_count': 7, 'duration_count': 2, 'cumulative_count': 1,
+          'published_to_kafka': true,
+        }));
+        await request.response.close();
+      });
+      expect(await service.importPolarDay(_studyCodeWithPatient, DateTime(2026, 11, 27)), 10);
+    });
+
     test('initiates OAuth login via authenticated POST and rejects 401', () async {
       subscription = server.listen((request) async {
         if (request.method == 'POST' &&

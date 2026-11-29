@@ -1,4 +1,6 @@
 import json
+import tempfile
+import time
 import logging
 import os
 import threading
@@ -33,30 +35,24 @@ class ConnectionStore:
                     data = json.load(f)
                 self._connections = data.get("connections", {})
                 self._pending_states = data.get("pending_states", {})
-            except Exception as e:
-                logger.warning("Could not load connections store from %s: %s", self._storage_path, e)
+            except (OSError, ValueError) as exc:
+                raise RuntimeError("Cannot load cloud connections store") from exc
 
     def _persist(self) -> None:
         with self._lock:
             if not self._storage_path:
                 return
-            try:
-                parent = os.path.dirname(self._storage_path)
-                if parent:
-                    os.makedirs(parent, exist_ok=True)
-                tmp_path = f"{self._storage_path}.tmp"
-                with open(tmp_path, "w", encoding="utf-8") as f:
-                    json.dump(
-                        {
-                            "connections": self._connections,
-                            "pending_states": self._pending_states,
-                        },
-                        f,
-                        indent=2,
-                    )
-                os.replace(tmp_path, self._storage_path)
-            except Exception as e:
-                logger.debug("Using in-memory store (could not write %s: %s)", self._storage_path, e)
+            parent = os.path.dirname(self._storage_path) or "."
+            os.makedirs(parent, exist_ok=True)
+            with tempfile.NamedTemporaryFile(mode="w", dir=parent, delete=False) as f:
+                try:
+                    json.dump({"connections": self._connections, "pending_states": self._pending_states}, f)
+                    f.flush()
+                    os.fsync(f.fileno())
+                    os.replace(f.name, self._storage_path)
+                finally:
+                    if os.path.exists(f.name):
+                        os.unlink(f.name)
 
     def save_pending_state(
         self,
@@ -66,6 +62,7 @@ class ConnectionStore:
         code_verifier: str,
         redirect_uri: str,
         return_url: Optional[str] = None,
+        device_timezone: Optional[str] = None,
     ) -> None:
         with self._lock:
             self._pending_states[state] = {
@@ -74,6 +71,7 @@ class ConnectionStore:
                 "code_verifier": code_verifier,
                 "redirect_uri": redirect_uri,
                 "return_url": return_url,
+                "device_timezone": device_timezone,
                 "created_at": datetime.now(timezone.utc).isoformat(),
             }
             self._persist()
@@ -96,6 +94,7 @@ class ConnectionStore:
         refresh_token_expires_in: Optional[int] = None,
         scope: Optional[str] = None,
         permissions: Optional[List[str]] = None,
+        device_timezone: Optional[str] = None,
     ) -> Dict[str, Any]:
         now = datetime.now(timezone.utc)
         now_ts = int(now.timestamp())
@@ -107,7 +106,14 @@ class ConnectionStore:
 
         with self._lock:
             key = self._key(provider, patient_id)
+            if provider.lower() == "polar":
+                owner = self.get_connection_by_provider_user_id("polar", provider_user_id)
+                if owner and (owner["patient_id"] != patient_id or owner.get("disconnecting")):
+                    raise ValueError("Polar account already linked")
             existing = self._connections.get(key, {})
+            previous_uid = str(existing.get("provider_user_id", ""))
+            if provider.lower() == "polar" and previous_uid.isdecimal() and previous_uid != provider_user_id:
+                raise ValueError("Disconnect the existing Polar account first")
             record = {
                 "provider": provider.lower(),
                 "patient_id": patient_id,
@@ -121,8 +127,21 @@ class ConnectionStore:
                 "linked_at": existing.get("linked_at", now.isoformat()),
                 "updated_at": now.isoformat(),
             }
+            if provider.lower() == "polar":
+                record["device_timezone"] = device_timezone or existing.get("device_timezone")
+                if existing.get("provider_user_id") != provider_user_id:
+                    record["linked_at"] = now.isoformat()
+                else:
+                    record["events"] = existing.get("events", {})
             self._connections[key] = record
-            self._persist()
+            try:
+                self._persist()
+            except OSError:
+                if existing:
+                    self._connections[key] = existing
+                else:
+                    del self._connections[key]
+                raise
             return record
 
     def get_connection(self, provider: str, patient_id: str) -> Optional[Dict[str, Any]]:
@@ -141,6 +160,49 @@ class ConnectionStore:
                 ):
                     return conn
         return None
+
+    def pause_polar_link(self, patient_id):
+        with self._lock:
+            conn = self.get_connection("polar", patient_id)
+            if conn:
+                conn["disconnecting"] = True
+                conn["events"] = {}
+                self._persist()
+            return conn
+
+    def queue_polar_event(self, uid, key, event, entity, occurred):
+        with self._lock:
+            conn = self.get_connection_by_provider_user_id("polar", uid)
+            if not conn or conn.get("disconnecting") or occurred < datetime.fromisoformat(conn["linked_at"]).replace(microsecond=0):
+                return
+            events = conn.setdefault("events", {})
+            for old in [k for k, v in events.items() if v.get("done", float("inf")) < time.time() - 14 * 86400]:
+                del events[old]
+            if key not in events:
+                events[key] = {"event": event, "entity": entity, "attempts": 0, "next": 0}
+            self._persist()
+
+    def next_polar_event(self):
+        with self._lock:
+            for conn in self._connections.values():
+                if conn["provider"] != "polar":
+                    continue
+                for key, item in conn.get("events", {}).items():
+                    if "done" not in item and item["next"] <= time.time():
+                        return conn, key, item
+        return None
+
+    def finish_polar_event(self, conn, key, *, success, retry_after=0):
+        with self._lock:
+            if self.get_connection("polar", conn["patient_id"]) is not conn or conn.get("disconnecting"):
+                return
+            item = conn["events"][key]
+            if success:
+                item["done"] = time.time()
+            else:
+                item["attempts"] += 1
+                item["next"] = time.time() + max(retry_after, min(3600, 5 * 2 ** min(10, item["attempts"])))
+            self._persist()
 
     def resolve_patient_id(self, provider: str, provider_user_id: str) -> Optional[str]:
         conn = self.get_connection_by_provider_user_id(provider, provider_user_id)

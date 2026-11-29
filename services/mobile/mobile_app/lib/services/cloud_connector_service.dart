@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../storage_service.dart';
@@ -242,6 +243,7 @@ class CloudConnectorService {
       request.write(
         jsonEncode({
           if (returnUrl != null && returnUrl.isNotEmpty) 'return_url': returnUrl,
+          if (provider == 'polar') 'device_timezone': (await FlutterTimezone.getLocalTimezone()).identifier,
         }),
       );
 
@@ -265,6 +267,31 @@ class CloudConnectorService {
         'Failed to initiate $provider OAuth login',
         statusCode: response.statusCode,
       );
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<int> importPolarDay(String deviceId, DateTime day) async {
+    final base = baseUriFor(deviceId);
+    final uri = base.replace(path: '${base.path.replaceFirst(RegExp(r'/$'), '')}/sync/polar');
+    final client = _clientFactory()..connectionTimeout = timeout;
+    try {
+      final request = await client.postUrl(uri).timeout(timeout);
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $deviceId');
+      request.headers.contentType = ContentType.json;
+      request.write(jsonEncode({
+        'patient_id': patientIdFor(deviceId),
+        'polar_date': day.toIso8601String().split('T').first,
+      }));
+      final response = await request.close().timeout(const Duration(minutes: 2));
+      final body = await response.transform(utf8.decoder).join().timeout(timeout);
+      if (response.statusCode != 200) {
+        throw CloudConnectorException('Polar import failed', statusCode: response.statusCode);
+      }
+      final result = jsonDecode(body) as Map<String, dynamic>;
+      return (result['instantaneous_count'] as int) +
+          (result['duration_count'] as int) + (result['cumulative_count'] as int);
     } finally {
       client.close(force: true);
     }

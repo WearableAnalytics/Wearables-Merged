@@ -7,7 +7,7 @@ Registered in `services/backend/cloud-connector/app/providers/__init__.py`.
 | Provider Key | Ecosystem | Auth Flow | Sync & Webhooks |
 |---|---|---|---|
 | `garmin` | [Garmin Connect](https://developer.garmin.com/gc-developer-program/overview/) | OAuth 2.0 PKCE | PUSH webhooks (primary) + REST backfill or `mock_data` (HR, HRV, sleep, SpO2, stress, ECG, activities) |
-| `polar` | [Polar AccessLink v3](https://www.polar.com/accesslink-api/#polar-accesslink-api) | OAuth 2.0 + user registration | REST sync (sleep, continuous HR, exercises; webhooks currently logged only) |
+| `polar` | [Polar AccessLink v3](https://www.polar.com/accesslink-api/#polar-accesslink-api) | OAuth 2.0 + user registration | Signed notifications and selected-day import for heart rate, sleep, activity, workouts and nightly recovery |
 | `google_health` | [Google Health](https://developers.google.com/health) (Fitbit, Pixel Watch & Health Connect) | OAuth 2.0 PKCE | REST sync (sleep stages, 24/7 & resting HR, activities, SpO2, respiration; Pub/Sub pings currently logged only) |
 | `oura` | [Oura Ring Cloud v2](https://cloud.ouraring.com/v2/docs/) | OAuth 2.0 PKCE | REST sync (sleep stages, readiness, resting HR, HRV, continuous HR, workouts, SpO2; webhooks currently logged only) |
 | `whoop` | [WHOOP v2](https://developer.whoop.com/api) | OAuth 2.0 PKCE | REST sync (recovery, HRV, skin temp, sleep stages, workouts, cycles) + v2 webhook parsing |
@@ -22,8 +22,46 @@ Most provider APIs have rate limits alongside different testing limits and produ
 | Provider | Scope | Testing Limit | Production Requirement |
 |---|---|---|---|
 | [Garmin](https://developer.garmin.com/gc-developer-program/overview/) | Garmin Devices (+ Activities & Sleep) | 1000 Users | Approval and/or Contract |
-| [Polar](https://www.polar.com/accesslink-api/#security) | Watches & Straps | No User Limit | No User Limit (Rate-limited) |
+| [Polar](https://www.polar.com/accesslink-api/#security) | Watches & Straps | Shared application quota | Register an AccessLink client and obtain participant authorization |
 | [Google Health](https://support.google.com/cloud/answer/10311615#zippy=%2Ctesting) | Fitbit, Pixel (+ Health Connect) | 100 Users | Unlimited (App Verification & Security) |
 | [Oura](https://cloud.ouraring.com/v2/docs#section/Getting-Started/Common-Questions) | Oura Ring | 10 Users | Unlimited (Approval) |
 | [Whoop](https://developer.whoop.com/docs/developing/rate-limiting) | Whoop Strap | 10 Users | Tiered up to Unlimited |
 | [Withings](https://developer.withings.com/developer-guide/v3/withings-solutions/withings-api-plans) | Scales, Blood Pressure, Watches | Sandbox Limit *(check Withings console)* | Unlimited (Review) |
+
+## Polar Flow setup and verification
+
+1. Register the study application in the [Polar AccessLink portal](https://admin.polaraccesslink.com). Use the project's real application details. Register the exact connector callback URL configured by `OAUTH_REDIRECT_URI`, including its public path (typically `/cloud/callback`).
+2. Supply `POLAR_CLIENT_ID` and `POLAR_CLIENT_SECRET` to the connector at runtime. Use the local environment or the cloud-connector Kubernetes Secret. Polar receives the participant's approval on its own website. The connector registers an opaque member ID with AccessLink and saves the verified Polar user ID against the authenticated study participant. A Polar account can belong to one active study participant in this deployment.
+3. For automatic delivery, expose the connector's HTTPS webhook URL to Polar. AccessLink supports one webhook per application. Check existing registrations with the project owner first. From `services/backend/cloud-connector` with its Python dependencies installed, run the following with the client credentials in the environment. The command creates a new webhook and saves its signing key once to a new, owner-readable private file.
+
+   ```sh
+   python -m app.register_polar_webhook https://YOUR-STUDY-HOST/cloud/webhooks/polar /private/path/polar-webhook.key
+   ```
+
+4. Supply that file's value as `POLAR_WEBHOOK_SECRET` and restart the connector. Keep the key separate from the OAuth client secret. During registration the endpoint accepts Polar's initial PING. Data notifications require a signature over the original request bytes.
+5. In Wearables, link the study QR code, then open **Study → Data sources → Connect Polar Cloud**. After consent, select **Import a day from Polar Flow** under active cloud connections to import available history. This also works independently of webhook setup. A previously linked account with a missing or incorrect Polar ID should be disconnected and linked again.
+6. Sync the participant's band to Flow. Verify the selected day under **Case → General data → Stored readings**, with the case, source and time window selected. A successful mobile import reports records published to Kafka. Verify storage separately in the dashboard.
+
+### Coverage
+
+| Flow data | Imported measurements |
+|---|---|
+| Continuous heart rate | Timestamped heart-rate samples |
+| Sleep | Sleep window, light/deep/REM/awake totals, sleep score and available nightly skin-temperature summary |
+| Activity summary | Steps, active calories and distance estimated from steps |
+| Completed exercise | Elapsed time, distance, energy, mean and maximum heart rate |
+| Nightly Recharge | Time-stamped HRV and breathing samples within the known sleep window |
+
+Polar controls which records are available by device, endpoint, consent and date. A linked account can have days with no readings. Nightly skin temperature is a daily summary assigned to its local calendar date. Time-only samples use the device time zone supplied by the phone at linking. `POLAR_DEVICE_TIMEZONE` is the fallback for older clients and defaults to Europe/Berlin. Re-link when the band changes time zone. Historical device-local times from travel may need independent offset information.
+
+### Operations
+
+The connector acknowledges a signed notification after recording its work in the existing connection store. Its worker fetches only from configured Polar endpoints, retries failed fetches and Kafka deliveries with backoff, and checks the link again before publishing. Stable source record IDs survive replays. The store retains completed notification markers for 14 days during active delivery. A patient disconnect removes queued events along with the link. Delivery is at least once: a crash after Kafka acknowledgement can cause a repeated publication.
+
+Run one connector process on a persistent, access-controlled volume. The existing JSON store holds OAuth tokens and pending work. Use encrypted storage for a deployment. A multi-replica deployment would need a shared transactional store. If Polar deactivates its webhook after prolonged delivery failures, check and reactivate the registered webhook in AccessLink.
+
+The connected regression test uses synthetic Polar API responses and real Kafka, Java/FHIR mapping, Telegraf and InfluxDB. It uses the isolated compose stack in `services/backend/importservice/tests/compose.yaml` (Kafka, InfluxDB and Telegraf) and a packaged mapper JAR. From the connector directory run `POLAR_TEST_STACK=1 python -m pytest tests/test_polar_flow.py` with the same `INGEST_TEST_INFLUX_TOKEN` as that stack. A live acceptance run also requires a registered client, an authorized Flow account, a band synced to that account and a reachable webhook.
+
+### Local verification on 29 November 2026
+
+The local integration test submitted the same synthetic Flow day twice. All 18 expected observations appeared through the case dashboard's stored-readings query with their dates and case identity. The connector tests also exercised a signed event, a restart with pending work, a failed publication followed by a retry, and disconnect during a provider outage. The Flutter tests and the unsigned iOS release build passed. Real Flow authorization and webhook delivery from Polar still require the project's AccessLink client and a participant who has synced a band.

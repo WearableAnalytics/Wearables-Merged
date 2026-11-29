@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import List, Optional, Dict, Any
 from pydantic import BaseModel, Field
 
@@ -82,11 +82,13 @@ class IngestPayload(BaseModel):
 
 
 class OAuthInitRequest(BaseModel):
+    device_timezone: Optional[str] = None
     redirect_uri: Optional[str] = None
     return_url: Optional[str] = None
 
 
 class SyncRequest(BaseModel):
+    polar_date: Optional[date] = None
     patient_id: str
     credentials: Dict[str, Any] = Field(default_factory=dict)
     start_time: Optional[datetime] = None
