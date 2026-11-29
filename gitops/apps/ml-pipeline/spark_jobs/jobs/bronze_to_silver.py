@@ -59,7 +59,7 @@ bronze_stream = spark.readStream.format("delta").load(BRONZE_PATH)
 silver_df = (
     bronze_stream
     .withColumn("header_part", regexp_extract(col("raw_payload"), r"^((?:[^ \\]|\\.)+) ", 1))
-    .withColumn("value", regexp_extract(col("raw_payload"), r"value=([\d\.]+)", 1).cast("double"))
+    .withColumn("value", regexp_extract(col("raw_payload"), r"[ ,]value=(-?[\d.]+(?:[eE][-+]?\d+)?)", 1).cast("double"))
     .withColumn("raw_ts", regexp_extract(col("raw_payload"), r" (\d+)$", 1).cast("long"))
     .withColumn("device_id", regexp_replace(regexp_extract(
         col("header_part"), r"(?:^|,)device-id-reference=Patient/((?:[^,\s\\]|\\.)+)", 1), r"\\(.)", "$1"))
