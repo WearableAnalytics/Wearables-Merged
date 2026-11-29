@@ -148,7 +148,13 @@ def test_bff_uses_existing_secret_without_embedded_credentials_and_keeps_browser
     assert config["COOKIE_SECURE"] == "true"
     for key in ("BACKEND_URL", "FRONTEND_REDIRECT_URL", "FRONTEND_ORIGINS"):
         assert config[key].startswith("https://")
-    for key in ("JWT_SECRET", "CONTROL_WRITE_TOKEN", "API_TOKEN_SERVICE_TOKEN", "DATABASE_OPERATOR_TOKEN", "BREVO_API_KEY"):
+    for key in (
+        "JWT_SECRET",
+        "CONTROL_WRITE_TOKEN",
+        "API_TOKEN_SERVICE_TOKEN",
+        "DATABASE_OPERATOR_TOKEN",
+        "BREVO_API_KEY",
+    ):
         assert key not in config
 
 
@@ -156,7 +162,8 @@ def test_operator_configured_bff_chart_starts_in_production_with_email_disabled(
     documents = render("services/wearables-bff", image=False)
     bff = ROOT / "services/backend/wearables-bff"
     environment = {
-        **os.environ, **resource(documents, "ConfigMap")["data"],
+        **os.environ,
+        **resource(documents, "ConfigMap")["data"],
         "BREVO_API_KEY": "disabled",
         "JWT_SECRET": "synthetic-rendered-production-jwt-at-least-32",
         "CONTROL_WRITE_TOKEN": "synthetic-rendered-control-writer",
@@ -172,11 +179,21 @@ def test_operator_configured_bff_chart_starts_in_production_with_email_disabled(
     )
     result = subprocess.run(
         ["node", "--import", "tsx", "--input-type=module", "-e", script],
-        cwd=bff, env=environment, capture_output=True, text=True, check=False,
+        cwd=bff,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout) == {"production": True, "email": False, "secureCookie": True, "bypass": False,
-                                         "operatorLog": True, "proofTtl": 300}
+    assert json.loads(result.stdout) == {
+        "production": True,
+        "email": False,
+        "secureCookie": True,
+        "bypass": False,
+        "operatorLog": True,
+        "proofTtl": 300,
+    }
 
 
 def test_grafana_chart_can_wire_current_account_authority():
@@ -212,3 +229,43 @@ def test_grafana_proxy_wires_current_authority_over_explicit_private_http():
     config = resource(documents, "ConfigMap")["data"]
     assert config["AUTH_API_URL"] == "http://wearables-bff.wearables-bff.svc.cluster.local:3001/api/me"
     assert config["ALLOW_PRIVATE_AUTHORITY_HTTP"] == "true"
+
+
+CLICKHOUSE_SQL = ROOT / "deploy/local/clickhouse"
+
+
+def render_clickhouse(*arguments, success=True):
+    files = (
+        f"landingSql={CLICKHOUSE_SQL}/init/001_telemetry.sql,"
+        f"ingestionSql={CLICKHOUSE_SQL}/migrations/002_kafka.sql,"
+        f"readersSql={CLICKHOUSE_SQL}/init/003_readers.sql"
+    )
+    return render("platform/clickhouse-telemetry", "--set-file", files, *arguments, image=False, success=success)
+
+
+def test_clickhouse_migrations_run_after_install_and_upgrade_with_ids_substituted():
+    documents = render_clickhouse(
+        "--set-file",
+        f"migrations.006_grafana={CLICKHOUSE_SQL}/migrations/006_grafana.sql",
+        "--set",
+        "scopeId=10000000-0000-4000-8000-000000000001,datasetId=10000000-0000-4000-8000-000000000002",
+    )
+    job = resource(documents, "Job")
+    assert job["metadata"]["annotations"]["helm.sh/hook"] == "post-install,post-upgrade"
+    data = resource(documents, "ConfigMap", "review-migrations")["data"]
+    assert "__SCOPE_UUID__" not in data["006_grafana.sql"]
+    assert "10000000-0000-4000-8000-000000000002" in data["006_grafana.sql"]
+    assert "verificationMode>strict" in data["client.xml"]
+    assert not job["spec"]["template"]["spec"]["automountServiceAccountToken"]
+
+
+def test_clickhouse_migrations_need_ids_and_ordered_names():
+    error = render_clickhouse(
+        "--set-file", f"migrations.006_grafana={CLICKHOUSE_SQL}/migrations/006_grafana.sql", success=False
+    )
+    assert "set scopeId" in error
+    assert "invalid migration name" in render_clickhouse("--set", "migrations.later=SELECT 1", success=False)
+
+
+def test_clickhouse_without_migrations_renders_no_job():
+    assert not any(d["kind"] == "Job" for d in render_clickhouse())

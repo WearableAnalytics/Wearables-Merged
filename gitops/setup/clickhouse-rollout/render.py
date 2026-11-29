@@ -143,6 +143,13 @@ def render_package(config, output):
         "landingSql": (SQL / "init/001_telemetry.sql").read_text(),
         "ingestionSql": (SQL / "migrations/002_kafka.sql").read_text(),
         "readersSql": (SQL / "init/003_readers.sql").read_text(),
+        "scopeId": str(scope),
+        "datasetId": str(dataset),
+        "migrations": {
+            path.stem: path.read_text()
+            for path in sorted((SQL / "migrations").glob("[0-9][0-9][0-9]_*.sql"))
+            if path.stem != "002_kafka"
+        },
         "grafanaCatalog": {
             "secretName": "clickhouse-grafana-catalog",
             "postgresCAConfigMapName": POSTGRES_CA,
@@ -294,13 +301,6 @@ def render_package(config, output):
         "003_grafana_access.sql",
     ):
         (migrations / name).write_text((SQL / "postgres" / name).read_text())
-    for name in ("005_reconcile_identity.sql", "006_grafana.sql"):
-        text = (SQL / "migrations" / name).read_text()
-        (migrations / name).write_text(
-            text.replace("__SCOPE_UUID__", str(scope)).replace(
-                "__DATASET_UUID__", str(dataset)
-            )
-        )
     (migrations / "004_scope.sql").write_text(f"""BEGIN;
 INSERT INTO telemetry.scope (id, code) VALUES ('{scope}', 'wearables') ON CONFLICT DO NOTHING;
 INSERT INTO telemetry.dataset (scope_id, id, code)

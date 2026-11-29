@@ -1,0 +1,104 @@
+{{- if .Values.migrations }}
+{{- $scope := .Values.scopeId | default "__SCOPE_UUID__" }}
+{{- $dataset := .Values.datasetId | default "__DATASET_UUID__" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-migrations
+data:
+  {{- range $name, $sql := .Values.migrations }}
+  {{- if not (regexMatch "^[0-9]{3}_[a-z0-9_]+$" $name) }}{{ fail (printf "invalid migration name %q" $name) }}{{ end }}
+  {{- $text := $sql | replace "__SCOPE_UUID__" $scope | replace "__DATASET_UUID__" $dataset }}
+  {{- if contains "__SCOPE_UUID__" $text }}{{ fail (printf "set scopeId for migration %s" $name) }}{{ end }}
+  {{- if contains "__DATASET_UUID__" $text }}{{ fail (printf "set datasetId for migration %s" $name) }}{{ end }}
+  {{ $name }}.sql: |
+    {{- $text | nindent 4 }}
+  {{- end }}
+  client.xml: |
+    <clickhouse>
+      <openSSL>
+        <client>
+          <caConfig>/etc/clickhouse-ca/ca.crt</caConfig>
+          <verificationMode>strict</verificationMode>
+        </client>
+      </openSSL>
+    </clickhouse>
+  migrate.sh: |
+    #!/bin/bash
+    # Applies each file once, in name order, and records its checksum.
+    # ClickHouse DDL is not transactional: a file that fails part-way is applied
+    # again on the next run, so every statement must be safe to repeat.
+    set -euo pipefail
+    client() {
+      clickhouse-client --config-file /migrations/client.xml --secure \
+        --host "{{ .Release.Name }}.{{ .Release.Namespace }}.svc.cluster.local" --port 9440 \
+        --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" "$@"
+    }
+    # Wait until the init scripts of a fresh volume have finished.
+    for attempt in $(seq 1 60); do
+      if [[ "$(client --query 'EXISTS TABLE analytics.compatibility_fields' 2>/dev/null)" == 1 ]]; then
+        break
+      fi
+      if [[ $attempt == 60 ]]; then echo "ClickHouse is not ready" >&2; exit 1; fi
+      sleep 5
+    done
+    client --query "CREATE TABLE IF NOT EXISTS analytics.schema_migrations
+      (version String, sha256 FixedString(64), applied_at DateTime64(3, 'UTC') DEFAULT now64(3, 'UTC'))
+      ENGINE = MergeTree ORDER BY version"
+    for file in /migrations/[0-9][0-9][0-9]_*.sql; do
+      version=$(basename "$file" .sql)
+      checksum=$(sha256sum "$file" | cut -c1-64)
+      applied=$(client --param_v="$version" \
+        --query "SELECT sha256 FROM analytics.schema_migrations WHERE version = {v:String} LIMIT 1")
+      if [[ -n "$applied" ]]; then
+        if [[ "$applied" != "$checksum" ]]; then
+          echo "Applied migration $version was changed" >&2
+          exit 1
+        fi
+        continue
+      fi
+      echo "Applying $version"
+      client --multiquery < "$file"
+      client --param_v="$version" --param_s="$checksum" \
+        --query "INSERT INTO analytics.schema_migrations (version, sha256) VALUES ({v:String}, {s:String})"
+    done
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-migrate
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+    checksum/migrations: {{ toJson .Values.migrations | sha256sum | trunc 16 }}
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: migrate
+          image: {{ .Values.image | quote }}
+          command: [/bin/bash, /migrations/migrate.sh]
+          envFrom:
+            - secretRef: {name: {{ .Values.credentialsSecretName }}}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: migrations, mountPath: /migrations, readOnly: true}
+            - {name: ca, mountPath: /etc/clickhouse-ca, readOnly: true}
+      volumes:
+        - name: migrations
+          configMap: {name: {{ .Release.Name }}-migrations}
+        - name: ca
+          configMap: {name: {{ (.Values.migrationJob | default dict).caConfigMapName | default "telemetry-clickhouse-ca" }}}
+{{- end }}

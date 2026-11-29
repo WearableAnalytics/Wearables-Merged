@@ -37,6 +37,7 @@ data:
     <clickhouse>
       <http_port remove="1"/>
       <https_port>8443</https_port>
+      <tcp_port_secure>9440</tcp_port_secure>
       {{- if .Values.backup.enabled }}
       <backups><allowed_path>/var/lib/clickhouse-backups</allowed_path></backups>
       {{- end }}
@@ -64,6 +65,7 @@ spec:
   selector: {app.kubernetes.io/instance: {{ .Release.Name }}}
   ports:
     - {name: https, port: 8443, targetPort: https}
+    - {name: native-tls, port: 9440, targetPort: native-tls}
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -87,6 +89,7 @@ spec:
           image: {{ .Values.image | quote }}
           ports:
             - {name: https, containerPort: 8443}
+            - {name: native-tls, containerPort: 9440}
           envFrom:
             - secretRef: {name: {{ .Values.credentialsSecretName }}}
           env:
