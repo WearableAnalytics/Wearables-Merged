@@ -13,6 +13,14 @@ config:
     version: 4.1.0
     topics:
     - wearables-lp
+    # SCRAM over TLS on the telemetry listener, needed once Kafka authorization
+    # is enabled. passwordSecret holds the KafkaUser password under "password".
+    sasl:
+      enabled: false
+      port: 9095
+      username: telemetry-telegraf
+      passwordSecret: telemetry-telegraf-kafka
+      caConfigMap: telemetry-kafka-ca
   influxProducer:
     name: influxdb      #name of influx (without service or deployment) 
     namespace: influx   #namespace influx is deployed in

@@ -1,3 +1,4 @@
+{{- $sasl := .Values.config.kafkaConsumer.sasl | default dict }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -19,7 +20,13 @@ data:
       omit_hostname = true
 
     [[inputs.kafka_consumer]]
-      brokers = ["{{ .Values.config.kafkaConsumer.name }}-kafka-bootstrap.{{ .Values.config.kafkaConsumer.namespace }}.svc.cluster.local:9092"]
+      brokers = ["{{ .Values.config.kafkaConsumer.name }}-kafka-bootstrap.{{ .Values.config.kafkaConsumer.namespace }}.svc.cluster.local:{{ if $sasl.enabled }}{{ $sasl.port }}{{ else }}9092{{ end }}"]
+      {{- if $sasl.enabled }}
+      sasl_mechanism = "SCRAM-SHA-512"
+      sasl_username = "{{ $sasl.username }}"
+      sasl_password = "${KAFKA_PASSWORD}"
+      tls_ca = "/etc/kafka-ca/ca.crt"
+      {{- end }}
       topics = [{{ range $i, $t := .Values.config.kafkaConsumer.topics }}{{ if $i }}, {{ end }}"{{ $t }}"{{ end }}]
       consumer_group = "metrics"
       max_message_len = 5000000

@@ -1,3 +1,4 @@
+{{- $sasl := .Values.config.kafkaConsumer.sasl | default dict }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -19,10 +20,23 @@ spec:
         - name: {{ .Release.Name }}
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- if $sasl.enabled }}
+          env:
+            - name: KAFKA_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $sasl.passwordSecret }}
+                  key: password
+          {{- end }}
           volumeMounts:
             - name: "{{ .Release.Name }}-config"
               mountPath: /etc/telegraf/telegraf.conf
               subPath: telegraf.conf
+            {{- if $sasl.enabled }}
+            - name: kafka-ca
+              mountPath: /etc/kafka-ca
+              readOnly: true
+            {{- end }}
           ports:
             - containerPort: {{ .Values.port }}
               name: metrics
@@ -31,3 +45,8 @@ spec:
         - name: "{{ .Release.Name }}-config"
           configMap:
             name: "{{ .Release.Name }}-config"
+        {{- if $sasl.enabled }}
+        - name: kafka-ca
+          configMap:
+            name: {{ $sasl.caConfigMap }}
+        {{- end }}

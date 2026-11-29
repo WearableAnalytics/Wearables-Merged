@@ -31,6 +31,13 @@ spec:
               value: "{{ .Values.env.KAFKA_BOOTSTRAP_SERVERS }}"
             - name: KAFKA_TOPIC
               value: "{{ .Values.env.KAFKA_TOPIC }}"
+            {{- with .Values.kafkaSecuritySecret.name }}
+            - name: KAFKA_SECURITY_JSON
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: {{ $.Values.kafkaSecuritySecret.key }}
+            {{- end }}
             - name: PUBLIC_BASE_URL
               value: "{{ .Values.env.PUBLIC_BASE_URL }}"
             - name: CLOUD_CONNECTOR_STORAGE_PATH
@@ -119,6 +126,11 @@ spec:
           volumeMounts:
             - name: data-volume
               mountPath: /data
+            {{- with .Values.kafkaCAConfigMap }}
+            - name: kafka-ca
+              mountPath: /etc/kafka-ca
+              readOnly: true
+            {{- end }}
           livenessProbe:
             httpGet:
               path: "{{ .Values.livenessProbe.path }}"
@@ -139,3 +151,8 @@ spec:
           {{- else }}
           emptyDir: {}
           {{- end }}
+        {{- with .Values.kafkaCAConfigMap }}
+        - name: kafka-ca
+          configMap:
+            name: {{ . }}
+        {{- end }}

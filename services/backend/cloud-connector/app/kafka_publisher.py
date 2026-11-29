@@ -26,6 +26,7 @@ class CloudKafkaPublisher:
         conf = {
             'bootstrap.servers': self._settings.kafka_bootstrap_servers,
             'client.id': self._settings.kafka_client_id,
+            **self._settings.kafka_security(),
         }
 
         retries = max(1, max_retries if max_retries is not None else self._connect_retries)
