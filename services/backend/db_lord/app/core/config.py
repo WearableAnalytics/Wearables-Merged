@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     CLICKHOUSE_URL: str = ""
     CLICKHOUSE_USER: str = ""
     CLICKHOUSE_PASSWORD: str = ""
+    # How long startup waits for ClickHouse to answer before failing.
+    CLICKHOUSE_STARTUP_WAIT_SECONDS: float = 60.0
     TELEMETRY_KAFKA_BROKERS: str = ""
     TELEMETRY_AUTO_REGISTER_CASES: bool = False
     TELEMETRY_KAFKA_SECURITY_JSON: dict[str, str] = Field(default_factory=dict, repr=False)

@@ -65,6 +65,22 @@ async def _probe_influx_http() -> bool:
         return False
 
 
+async def _wait_for_clickhouse(repo: ClickHouseTelemetryRepo, interval_seconds: float = 2.0) -> bool:
+    """Poll until ClickHouse answers or the startup wait expires.
+
+    ClickHouse may still be running its init scripts when db_lord starts.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + settings.CLICKHOUSE_STARTUP_WAIT_SECONDS
+    while True:
+        if await repo.ready():
+            return True
+        if loop.time() + interval_seconds > deadline:
+            return False
+        logger.warning("ClickHouse is not ready yet; retrying in %ss.", interval_seconds)
+        await asyncio.sleep(interval_seconds)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     max_conn_per_pod = settings.WEB_CONCURRENCY * (settings.DB_POOL_SIZE + settings.DB_MAX_OVERFLOW)
@@ -101,7 +117,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
                 )
             )
             repo = ClickHouseTelemetryRepo(client, settings.TELEMETRY_SCOPE_ID, ManualWriter())
-            if not await repo.ready():
+            if not await _wait_for_clickhouse(repo):
                 raise ConnectionError("Failed to query ClickHouse during startup.")
         else:
             influx_client = getattr(app.state, "influx_client", None)

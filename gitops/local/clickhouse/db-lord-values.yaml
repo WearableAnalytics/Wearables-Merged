@@ -16,3 +16,5 @@ migration:
       configMap: {name: telemetry-clickhouse-ca}
   extraVolumeMounts:
     - {name: postgres-ca, mountPath: /etc/clickhouse-ca, readOnly: true}
+env:
+  CLICKHOUSE_STARTUP_WAIT_SECONDS: "60"

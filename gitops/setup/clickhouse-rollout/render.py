@@ -213,6 +213,8 @@ def render_package(config, output):
                 "TELEMETRY_SCOPE_ID": str(scope),
                 "CLICKHOUSE_URL": f"https://{CH}:8443",
                 "CLICKHOUSE_USER": "telemetry_reader",
+                # Below the liveness probe's restart threshold (20 s delay + 3 x 20 s).
+                "CLICKHOUSE_STARTUP_WAIT_SECONDS": "60",
                 "TELEMETRY_KAFKA_BROKERS": broker,
                 "TELEMETRY_AUTO_REGISTER_CASES": "true",
                 "SSL_CERT_FILE": "/etc/clickhouse-ca/ca.crt",
