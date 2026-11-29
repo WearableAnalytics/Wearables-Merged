@@ -506,6 +506,7 @@ services:
         lakectl repo create lakefs://lake-silver s3://lake-silver/ --default-branch main || true
         lakectl branch create lakefs://lake-silver/processed --source lakefs://lake-silver/main || true
         lakectl branch create lakefs://lake-silver/influx-checkpoint-branch --source lakefs://lake-silver/main || true
+        lakectl branch create lakefs://lake-silver/bronze-checkpoint-branch --source lakefs://lake-silver/main || true
         lakectl branch list lakefs://lake-silver
     depends_on:
       - lakefs
@@ -607,6 +608,8 @@ services:
       kafka-init:
         condition: service_completed_successfully
       seaweedfs-init:
+        condition: service_completed_successfully
+      lakefs-init: # the checkpoint lives on lakefs://lake-silver/bronze-checkpoint-branch
         condition: service_completed_successfully
     restart: on-failure
 
