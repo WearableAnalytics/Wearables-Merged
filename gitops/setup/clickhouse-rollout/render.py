@@ -30,7 +30,9 @@ def image_values(reference, pull_policy):
         raise ValueError(
             f"Use a pinned repository:tag image reference, got {reference}"
         )
-    return {"image": {"repository": repo, "tag": tag, pull_policy: "Never"}}
+    # Locally built candidates are loaded onto the nodes; registry images are pulled.
+    policy = "Never" if repo.startswith("wearables-local/") else "IfNotPresent"
+    return {"image": {"repository": repo, "tag": tag, pull_policy: policy}}
 
 
 def ca_mounts(*certificates):
@@ -174,7 +176,7 @@ def render_package(config, output):
             "adapter": {
                 "enabled": True,
                 "image": images["importservice"],
-                "imagePullPolicy": "Never",
+                "imagePullPolicy": image["importservice"]["image"]["pullPolicy"],
                 "postgresCAConfigMapName": POSTGRES_CA,
             },
         },

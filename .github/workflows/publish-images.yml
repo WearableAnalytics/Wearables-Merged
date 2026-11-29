@@ -1,12 +1,6 @@
 name: Publish service images
 
-# Builds db-lord, wearables-bff, extraction-service, importservice, web,
-# wearables-cloud-connector, mapper-validator and grafana-proxy and publishes
-# them to GitHub Container Registry
-# (ghcr.io/wearableanalytics/<image>).
-# - Pull requests and stage/ws2627 pushes: build/scan only; no registry login or publication.
-# - Pushes to main: build and publish, tagged with the commit SHA and `latest`.
-# The images contain no secrets; those are injected by Kubernetes at runtime.
+# Scan changed images. Publish on main or for a versioned image outside a pull request.
 
 on:
   push:
@@ -19,6 +13,7 @@ on:
       - "services/backend/cloud-connector/**"
       - "services/backend/fhir-mapper-validator/**"
       - "services/backend/grafana-proxy/**"
+      - "observability/grafana-clickhouse/**"
       - "services/web/**"
       - "gitops/apps/services/importservice/**"
       - "gitops/apps/services/mapper-validator/**"
@@ -35,6 +30,7 @@ on:
       - "services/backend/cloud-connector/**"
       - "services/backend/fhir-mapper-validator/**"
       - "services/backend/grafana-proxy/**"
+      - "observability/grafana-clickhouse/**"
       - "services/web/**"
       - "gitops/apps/services/importservice/**"
       - "gitops/apps/services/mapper-validator/**"
@@ -125,6 +121,8 @@ jobs:
             context: services/backend/fhir-mapper-validator
           - image: wearables-grafana-proxy
             context: services/backend/grafana-proxy
+          - image: wearables-grafana
+            context: observability/grafana-clickhouse
     steps:
       - uses: actions/checkout@v4
         with:
