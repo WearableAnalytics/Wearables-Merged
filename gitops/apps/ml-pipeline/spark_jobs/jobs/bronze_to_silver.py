@@ -5,7 +5,7 @@ Parses raw line-protocol payloads into structured columns.
 import os
 from pyspark.sql import SparkSession
 from pyspark.sql.functions import (
-    col, regexp_extract, split, struct, to_date,
+    col, regexp_extract, regexp_replace, split, struct, to_date,
 )
 
 # --- Config from environment ---
@@ -58,10 +58,11 @@ bronze_stream = spark.readStream.format("delta").load(BRONZE_PATH)
 
 silver_df = (
     bronze_stream
-    .withColumn("header_part", regexp_extract(col("raw_payload"), r"^([^ ]+) ", 1))
+    .withColumn("header_part", regexp_extract(col("raw_payload"), r"^((?:[^ \\]|\\.)+) ", 1))
     .withColumn("value", regexp_extract(col("raw_payload"), r"value=([\d\.]+)", 1).cast("double"))
     .withColumn("raw_ts", regexp_extract(col("raw_payload"), r" (\d+)$", 1).cast("long"))
-    .withColumn("device_id", regexp_extract(col("header_part"), r"device-id=([^, ]+)", 1))
+    .withColumn("device_id", regexp_replace(regexp_extract(
+        col("header_part"), r"(?:^|,)device-id-reference=Patient/((?:[^,\s\\]|\\.)+)", 1), r"\\(.)", "$1"))
     .withColumn("measurement", split(col("header_part"), ",").getItem(0))
     .withColumn("tags", struct(
         regexp_extract(col("header_part"), r"category=([^, ]+)", 1).alias("category"),
