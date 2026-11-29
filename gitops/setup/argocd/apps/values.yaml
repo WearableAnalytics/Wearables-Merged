@@ -42,6 +42,22 @@ apps:
     path: gitops/apps/platform/kafka
     namespace: kafka
     prune: false
+  # Telemetry store for the ClickHouse cutover. Manual sync until the cutover is
+  # verified (gitops/setup/clickhouse-rollout/README.md). Its Secrets and CA
+  # ConfigMaps must exist before the first sync.
+  - name: clickhouse-telemetry
+    path: gitops/apps/platform/clickhouse-telemetry
+    namespace: clickhouse
+    prune: false
+    automated: false
+    productionOnly: true
+    valueFiles: [values.yaml, values-server.yaml]
+    fileParameters:
+      - {name: landingSql, path: ../../../../deploy/local/clickhouse/init/001_telemetry.sql}
+      - {name: ingestionSql, path: ../../../../deploy/local/clickhouse/migrations/002_kafka.sql}
+      - {name: readersSql, path: ../../../../deploy/local/clickhouse/init/003_readers.sql}
+      - {name: migrations.005_reconcile_identity, path: ../../../../deploy/local/clickhouse/migrations/005_reconcile_identity.sql}
+      - {name: migrations.007_receipt_retention, path: ../../../../deploy/local/clickhouse/migrations/007_receipt_retention.sql}
 
   # Application Services
   - name: db-lord

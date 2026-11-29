@@ -1,0 +1,7 @@
+# Server settings used by the Argo CD application. SQL comes from
+# deploy/local/clickhouse through the application's fileParameters.
+storage:
+  size: 100Gi
+  className: cinder-csi
+# 006_grafana needs the Grafana catalog (grafanaCatalog, scopeId, datasetId);
+# add it with those values when the patient dashboards are enabled.
