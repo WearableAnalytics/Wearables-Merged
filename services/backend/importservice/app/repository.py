@@ -428,7 +428,8 @@ class Repository:
                     retried += changed.rowcount
             return retried
 
-    async def unconfirmed(self):
+    async def unconfirmed(self, limit=16, retry_seconds=10, max_retry_seconds=10):
+        """Claim due records. Older records wait longer before the next check, up to the maximum."""
         async with self.pool.connection() as conn:
             return await (
                 await conn.execute(
@@ -436,18 +437,27 @@ class Repository:
                     "ON o.record_id=r.id AND o.generation=r.generation AND o.stage='projection' "
                     "WHERE r.outcome='normalized' AND r.confirmed_at IS NULL AND o.state='confirmed' "
                     "AND r.next_observation_at<=clock_timestamp() ORDER BY r.next_observation_at "
-                    "FOR UPDATE OF r SKIP LOCKED LIMIT 16) "
-                    "UPDATE ingestion.records r SET next_observation_at=clock_timestamp()+interval '10 seconds' "
-                    "FROM candidates c WHERE r.id=c.id RETURNING r.id,r.generation,r.output_sha256,r.timestamp_ns"
+                    "FOR UPDATE OF r SKIP LOCKED LIMIT %s) "
+                    "UPDATE ingestion.records r SET next_observation_at=clock_timestamp()+make_interval(secs => "
+                    "greatest(%s::float8, least(%s::float8, 0.25*extract(epoch FROM clock_timestamp()-r.updated_at)))) "
+                    "FROM candidates c WHERE r.id=c.id RETURNING r.id,r.generation,r.output_sha256,r.timestamp_ns",
+                    (limit, retry_seconds, max_retry_seconds),
                 )
             ).fetchall()
 
-    async def confirm_storage(self, row):
+    async def confirm_storage_batch(self, rows):
+        """Mark the observed rows as stored in one transaction and return how many changed."""
+        if not rows:
+            return 0
         async with self.pool.connection() as conn, conn.transaction():
             cursor = await conn.execute(
-                "UPDATE ingestion.records SET confirmed_at=clock_timestamp() "
-                "WHERE id=%s AND generation=%s AND output_sha256=%s AND confirmed_at IS NULL",
-                (row["id"], row["generation"], row["output_sha256"]),
+                "WITH observed AS (SELECT * FROM unnest(%s::uuid[], %s::int[], %s::text[]) "
+                "AS t(id, generation, output_sha256)), changed AS ("
+                "UPDATE ingestion.records r SET confirmed_at=clock_timestamp() FROM observed o "
+                "WHERE r.id=o.id AND r.generation=o.generation AND r.output_sha256=o.output_sha256 "
+                "AND r.confirmed_at IS NULL RETURNING r.id, r.generation) "
+                "INSERT INTO ingestion.events (code,record_id,generation) "
+                "SELECT 'storage_observed', id, generation FROM changed",
+                ([r["id"] for r in rows], [r["generation"] for r in rows], [r["output_sha256"] for r in rows]),
             )
-            if cursor.rowcount:
-                await self.event(conn, "storage_observed", record_id=row["id"], generation=row["generation"])
+            return cursor.rowcount

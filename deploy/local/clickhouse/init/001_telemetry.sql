@@ -64,3 +64,29 @@ WHERE receipt_id IS NOT NULL;
 
 CREATE ROLE IF NOT EXISTS telemetry_receipt;
 GRANT SELECT ON analytics.receipt_deliveries TO telemetry_receipt;
+
+-- Fine index granularity reduces rows read for receipt ID lookups.
+CREATE TABLE IF NOT EXISTS analytics.receipt_index
+(
+    receipt_id UUID,
+    output_sha256 FixedString(64),
+    storage_time_ns Int64,
+    delivery_id UUID,
+    source_row UInt32,
+    source_row_count UInt32
+)
+ENGINE = MergeTree
+ORDER BY receipt_id
+SETTINGS index_granularity = 128, fsync_after_insert = 1, fsync_part_directory = 1;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS analytics.receipt_index_feed
+TO analytics.receipt_index AS
+SELECT
+    assumeNotNull(receipt_id) AS receipt_id,
+    assumeNotNull(output_sha256) AS output_sha256,
+    storage_time_ns, delivery_id, source_row, source_row_count
+FROM analytics.telemetry_events
+WHERE receipt_id IS NOT NULL AND output_sha256 IS NOT NULL;
+
+CREATE ROLE IF NOT EXISTS telemetry_receipt;
+GRANT SELECT ON analytics.receipt_index TO telemetry_receipt;

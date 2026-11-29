@@ -32,6 +32,12 @@ class Settings:
     max_inflight: int = field(default_factory=lambda: int(os.getenv("INGEST_MAX_INFLIGHT", "16")))
     delivery_timeout_ms: int = field(default_factory=lambda: int(os.getenv("KAFKA_DELIVERY_TIMEOUT_MS", "10000")))
     lease_seconds: int = 60
+    observation_batch_size: int = field(default_factory=lambda: int(os.getenv("INGEST_OBSERVATION_BATCH", "500")))
+    observation_poll_seconds: float = field(default_factory=lambda: float(os.getenv("INGEST_OBSERVATION_POLL", "1")))
+    observation_retry_seconds: float = field(default_factory=lambda: float(os.getenv("INGEST_OBSERVATION_RETRY", "1")))
+    observation_retry_max_seconds: float = field(
+        default_factory=lambda: float(os.getenv("INGEST_OBSERVATION_RETRY_MAX", "30"))
+    )
     replay_seconds: int = 300
     max_attempts: int = 12
     influxdb_url: str = env("INFLUXDB_URL", "http://localhost:8086")
@@ -78,6 +84,10 @@ class Settings:
             )
         ):
             raise ValueError("ClickHouse receipt URL and credentials are required")
+        if not 1 <= self.observation_batch_size <= 5000 or not 0.1 <= self.observation_poll_seconds <= 60:
+            raise ValueError("Invalid storage observation batch or poll interval")
+        if not 0.5 <= self.observation_retry_seconds <= self.observation_retry_max_seconds <= 3600:
+            raise ValueError("Invalid storage observation retry interval")
         if self.is_reliable_configured:
             if not 1 <= self.max_body_bytes <= 700_000 or not 1 <= self.max_readings <= 10_000:
                 raise ValueError("Invalid ingestion body or reading limit")

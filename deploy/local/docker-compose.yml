@@ -277,7 +277,7 @@ services:
     healthcheck:
       test:
         - CMD-SHELL
-        - 'clickhouse-client --user "$$CLICKHOUSE_USER" --password "$$CLICKHOUSE_PASSWORD" --query "EXISTS TABLE analytics.receipt_deliveries" | grep -qx 1'
+        - 'clickhouse-client --user "$$CLICKHOUSE_USER" --password "$$CLICKHOUSE_PASSWORD" --query "EXISTS TABLE analytics.receipt_index" | grep -qx 1'
       interval: 3s
       timeout: 5s
       retries: 30
