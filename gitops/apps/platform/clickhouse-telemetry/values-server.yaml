@@ -3,5 +3,9 @@
 storage:
   size: 100Gi
   className: cinder-csi
+networkPolicy:
+  enabled: true
+  # Receipt checks, API reads and the patient dashboards.
+  allowedNamespaces: [importservice, db-lord, grafana-telemetry]
 # 006_grafana needs the Grafana catalog (grafanaCatalog, scopeId, datasetId);
 # add it with those values when the patient dashboards are enabled.

@@ -269,3 +269,13 @@ def test_clickhouse_migrations_need_ids_and_ordered_names():
 
 def test_clickhouse_without_migrations_renders_no_job():
     assert not any(d["kind"] == "Job" for d in render_clickhouse())
+
+
+def test_clickhouse_network_policy_admits_only_listed_namespaces_on_tls_ports():
+    assert not any(d["kind"] == "NetworkPolicy" for d in render_clickhouse())
+    server_values = ROOT / "gitops/apps/platform/clickhouse-telemetry/values-server.yaml"
+    policy = resource(render_clickhouse("-f", str(server_values)), "NetworkPolicy")
+    rule = policy["spec"]["ingress"][0]
+    namespaces = {p["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"] for p in rule["from"][1:]}
+    assert namespaces == {"importservice", "db-lord", "grafana-telemetry"}
+    assert {p["port"] for p in rule["ports"]} == {8443, 9440}

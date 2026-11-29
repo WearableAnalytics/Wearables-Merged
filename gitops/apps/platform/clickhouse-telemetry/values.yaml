@@ -38,3 +38,9 @@ grafanaCatalog:
   secretName: ""
   postgresCAConfigMapName: ""
   installerUser: telemetry_admin
+
+# Ingress restriction for the ClickHouse pod. Takes effect only where the
+# cluster's network plugin enforces NetworkPolicy.
+networkPolicy:
+  enabled: false
+  allowedNamespaces: []
