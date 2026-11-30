@@ -191,3 +191,28 @@ async def test_periodic_sync_recovers_server_downtime_gap(tmp_path, monkeypatch)
     assert fetched_ranges[0] == (outage_start, now)
     assert store.get_connection("oura", "patient-oura-1")["last_synced_at"] == now.isoformat()
     get_settings.cache_clear()
+
+
+def test_sync_preferences_persisted_and_returned_with_connections(isolated_app):
+    client, _, _, _ = isolated_app
+    patient_id = "patient-prefs-1"
+    headers = {"Authorization": f"Bearer {_make_jwt(patient_id)}"}
+
+    # First GET /connections returns empty preferences dict
+    r0 = client.get("/connections", headers=headers)
+    assert r0.status_code == 200
+    assert r0.json()["preferences"] == {}
+
+    # Update local_health_sync_enabled -> false (Cloud only)
+    r1 = client.put(
+        "/connections/preferences",
+        headers=headers,
+        json={"local_health_sync_enabled": False},
+    )
+    assert r1.status_code == 200
+    assert r1.json()["preferences"]["local_health_sync_enabled"] is False
+
+    # Subsequent GET /connections returns saved preference
+    r2 = client.get("/connections", headers=headers)
+    assert r2.status_code == 200
+    assert r2.json()["preferences"]["local_health_sync_enabled"] is False

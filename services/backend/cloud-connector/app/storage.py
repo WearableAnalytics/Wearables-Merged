@@ -20,6 +20,7 @@ class ConnectionStore:
         self._pending_states: Dict[str, Dict[str, Any]] = {}
         self._connections: Dict[str, Dict[str, Any]] = {}
         self._sync_windows: Dict[str, Dict[str, Any]] = {}
+        self._patient_preferences: Dict[str, Dict[str, Any]] = {}
         self._load()
 
     def _key(self, provider: str, patient_id: str) -> str:
@@ -35,6 +36,7 @@ class ConnectionStore:
                 self._connections = data.get("connections", {})
                 self._pending_states = data.get("pending_states", {})
                 self._sync_windows = data.get("sync_windows", {})
+                self._patient_preferences = data.get("patient_preferences", {})
             except Exception as e:
                 logger.warning("Could not load connections store from %s: %s", self._storage_path, e)
 
@@ -53,6 +55,7 @@ class ConnectionStore:
                             "connections": self._connections,
                             "pending_states": self._pending_states,
                             "sync_windows": self._sync_windows,
+                            "patient_preferences": self._patient_preferences,
                         },
                         f,
                         indent=2,
@@ -205,6 +208,20 @@ class ConnectionStore:
                 for conn in self._connections.values()
                 if not provider_lower or conn.get("provider") == provider_lower
             ]
+
+    def get_patient_preferences(self, patient_id: str) -> Dict[str, Any]:
+        with self._lock:
+            entry = self._patient_preferences.get(patient_id)
+            return dict(entry) if entry else {}
+
+    def set_local_health_sync_enabled(self, patient_id: str, enabled: bool) -> Dict[str, Any]:
+        with self._lock:
+            entry = dict(self._patient_preferences.get(patient_id, {}))
+            entry["local_health_sync_enabled"] = bool(enabled)
+            entry["updated_at"] = datetime.now(timezone.utc).isoformat()
+            self._patient_preferences[patient_id] = entry
+            self._persist()
+            return dict(entry)
 
     def delete_connection(self, provider: str, patient_id: str) -> Optional[Dict[str, Any]]:
         with self._lock:

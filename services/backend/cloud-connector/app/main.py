@@ -13,6 +13,7 @@ from .models import (
     HistoryBackfillResponse,
     OAuthInitRequest,
     PreAuthConsentRequest,
+    SyncPreferencesRequest,
     SyncRequest,
     SyncResponse,
 )
@@ -544,10 +545,27 @@ async def list_connections(
     store: ConnectionStore = Depends(get_store),
     claims: dict = Depends(verify_case_verification_token),
 ):
-    """Lists linked cloud provider accounts for the authenticated patient only (without exposing tokens)"""
+    """Lists linked cloud provider accounts and sync preferences for the authenticated patient only"""
     patient_id = extract_patient_id(claims)
     return {
         "connections": store.list_connections(provider=provider, patient_id=patient_id),
+        "preferences": store.get_patient_preferences(patient_id),
+    }
+
+
+@app.put("/connections/preferences")
+async def update_sync_preferences(
+    body: SyncPreferencesRequest,
+    store: ConnectionStore = Depends(get_store),
+    claims: dict = Depends(verify_case_verification_token),
+):
+    """Stores user sync mode preference (Health Connect/Apple Health vs. Cloud only)"""
+    patient_id = extract_patient_id(claims)
+    prefs = store.set_local_health_sync_enabled(patient_id, body.local_health_sync_enabled)
+    return {
+        "status": "updated",
+        "patient_id": patient_id,
+        "preferences": prefs,
     }
 
 

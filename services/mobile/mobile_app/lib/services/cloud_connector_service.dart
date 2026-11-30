@@ -480,6 +480,9 @@ class CloudConnectorService {
     );
   }
 
+  /// Last user level local health sync preference returned by GET /cloud/connections
+  bool? lastFetchedLocalHealthSyncEnabled;
+
   /// Queries GET /cloud/connections and returns provider ID
   Future<Map<String, CloudConnectionStatus>> fetchAllConnectionStatuses(
     String deviceId,
@@ -494,6 +497,14 @@ class CloudConnectorService {
     if (decoded is! Map<String, dynamic>) {
       throw const FormatException('Unexpected cloud connections payload');
     }
+    final rawPrefs = decoded['preferences'];
+    if (rawPrefs is Map<String, dynamic> &&
+        rawPrefs['local_health_sync_enabled'] is bool) {
+      lastFetchedLocalHealthSyncEnabled =
+          rawPrefs['local_health_sync_enabled'] as bool;
+    } else {
+      lastFetchedLocalHealthSyncEnabled = null;
+    }
     final list = decoded['connections'];
     final result = <String, CloudConnectionStatus>{};
     if (list is List) {
@@ -505,6 +516,30 @@ class CloudConnectorService {
       }
     }
     return result;
+  }
+
+  /// Syncs the local Health Connect/Apple Health toggle to the server
+  Future<bool?> updateLocalHealthSyncPreference(
+    String deviceId,
+    bool enabled,
+  ) async {
+    final decoded = await _sendJsonRequest(
+      deviceId,
+      method: 'PUT',
+      subPath: '/connections/preferences',
+      body: {'local_health_sync_enabled': enabled},
+      errorMessage: 'Failed to update sync mode preference',
+    );
+    if (decoded is Map<String, dynamic>) {
+      final rawPrefs = decoded['preferences'];
+      if (rawPrefs is Map<String, dynamic> &&
+          rawPrefs['local_health_sync_enabled'] is bool) {
+        lastFetchedLocalHealthSyncEnabled =
+            rawPrefs['local_health_sync_enabled'] as bool;
+        return lastFetchedLocalHealthSyncEnabled;
+      }
+    }
+    return enabled;
   }
 
   /// Queries the server (GET /cloud/connections?provider=...) to verify whether the participant currently has an active cloud connection

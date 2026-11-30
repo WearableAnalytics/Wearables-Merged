@@ -861,10 +861,45 @@ void main() {
       expect(futureProvider.requiresHistoricalPermission, isFalse);
     },
   );
+
+  test(
+    'AppState syncs cloud connections and localHealthSyncEnabled preference across devices',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final fakeCloud = _FakeCloudConnectorService()
+        ..connectedProviders.addAll(['garmin', 'oura'])
+        ..lastFetchedLocalHealthSyncEnabled = false;
+      final state = AppState(cloudService: fakeCloud);
+      await state.linkStudyCode(_studyCodeWithPatient, resetLastSync: true);
+      expect(state.localHealthSyncEnabled, isTrue);
+
+      // Second device refreshing from server
+      await state.refreshCloudStatusesQuietly(force: true);
+      expect(state.isCloudConnected('garmin'), isTrue);
+      expect(state.isCloudConnected('oura'), isTrue);
+      expect(state.localHealthSyncEnabled, isFalse);
+
+      // Toggling back on pushes preference to server
+      await state.setLocalHealthSyncEnabled(true);
+      expect(fakeCloud.preferenceUpdates, [true]);
+      expect(state.localHealthSyncEnabled, isTrue);
+    },
+  );
 }
 
 class _FakeCloudConnectorService extends CloudConnectorService {
   final Set<String> connectedProviders = {};
+  final List<bool> preferenceUpdates = [];
+
+  @override
+  Future<bool?> updateLocalHealthSyncPreference(
+    String deviceId,
+    bool enabled,
+  ) async {
+    preferenceUpdates.add(enabled);
+    lastFetchedLocalHealthSyncEnabled = enabled;
+    return enabled;
+  }
   bool rejectAuth = false;
   int disconnectCalls = 0;
   int fetchAllCalls = 0;
