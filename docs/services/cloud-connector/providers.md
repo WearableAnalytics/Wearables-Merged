@@ -27,3 +27,11 @@ Most provider APIs have rate limits alongside different testing limits and produ
 | [Oura](https://cloud.ouraring.com/v2/docs#section/Getting-Started/Common-Questions) | Oura Ring | 10 Users | Unlimited (Approval) |
 | [Whoop](https://developer.whoop.com/docs/developing/rate-limiting) | Whoop Strap | 10 Users | Tiered up to Unlimited |
 | [Withings](https://developer.withings.com/developer-guide/v3/withings-solutions/withings-api-plans) | Scales, Blood Pressure, Watches | Sandbox Limit *(check Withings console)* | Unlimited (Review) |
+
+## Historical Backfill & Downtime Recovery
+
+Each provider defines its own `max_backfill_days` and day presets (`backfill_day_options`), exposed via `GET /providers` so the mobile app uses automatically:
+
+- **Oura, Google Health, Whoop, Withings:** Chunked REST backfill up to 90 days (pre link history supported), plus periodic background sync from `last_synced_at` to catch up after server downtime
+- **Polar:** Chunked REST backfill up to 28 days (Sleep window, post registration only) plus periodic background sync
+- **Garmin:** Async webhook backfill up to 90 days (requires higher Garmin tier and `HISTORICAL_DATA_EXPORT` consent)
