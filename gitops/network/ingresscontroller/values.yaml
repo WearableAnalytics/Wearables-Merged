@@ -1,7 +1,7 @@
 deployment:
   image: 
     repository: traefik
-    tag: v3.0
+    tag: v3.8
   args:
     - "--providers.kubernetesingress=true"
     - "--providers.kubernetescrd=true"
@@ -39,9 +39,9 @@ service:
     targetPort: 8080
 
   annotations: {}
-  lbNetworkId: ""
-  lbSubnetId: ""
-  workerNodeSubnetId: ""
+  lbNetworkId: "a33fd200-d1c7-4e7a-b496-a0302db68560"
+  lbSubnetId: "bd8ffe1c-2611-48b9-bace-280e64215bb5"
+  workerNodeSubnetId: "f36c7488-2bc4-4171-bc7d-25e0cca40c9e"
   lbIP: ""
 
 clusterIssuer:
