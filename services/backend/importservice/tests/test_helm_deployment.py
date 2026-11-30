@@ -279,3 +279,42 @@ def test_clickhouse_network_policy_admits_only_listed_namespaces_on_tls_ports():
     namespaces = {p["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"] for p in rule["from"][1:]}
     assert namespaces == {"importservice", "db-lord", "grafana-telemetry"}
     assert {p["port"] for p in rule["ports"]} == {8443, 9440}
+
+
+def test_clickhouse_server_values_issue_tls_from_the_internal_ca():
+    server_values = ROOT / "gitops/apps/platform/clickhouse-telemetry/values-server.yaml"
+    documents = render_clickhouse("-f", str(server_values))
+    certificate = resource(documents, "Certificate")
+    assert certificate["spec"]["secretName"] == "clickhouse-telemetry-tls"
+    assert certificate["spec"]["issuerRef"]["name"] == "wearables-internal-ca"
+    assert "review.default.svc.cluster.local" in certificate["spec"]["dnsNames"]
+    volumes = resource(documents, "StatefulSet")["spec"]["template"]["spec"]["volumes"]
+    assert {"name": "kafka-ca", "configMap": {"name": "wearables-internal-ca"}} in volumes
+    assert not any(d["kind"] == "Certificate" for d in render_clickhouse())
+
+
+def test_kafka_telemetry_listener_uses_issued_pkcs8_certificate_and_scram_users():
+    documents = render("platform/kafka", "--namespace", "kafka", image=False)
+    listener = resource(documents, "Kafka")["spec"]["kafka"]["listeners"][-1]
+    assert listener["port"] == 9095
+    assert listener["configuration"]["brokerCertChainAndKey"]["secretName"] == "review-telemetry-tls"
+    certificate = resource(documents, "Certificate", "review-telemetry-tls")
+    assert certificate["spec"]["privateKey"]["encoding"] == "PKCS8"
+    assert "*.review-kafka-brokers.kafka.svc" in certificate["spec"]["dnsNames"]
+    sink = resource(documents, "KafkaUser", "telemetry-sink")["spec"]
+    assert sink["authentication"]["password"]["valueFrom"]["secretKeyRef"]["name"] == "telemetry-sink-password"
+    # ACLs only take effect with cluster authorization, which also restricts existing clients.
+    assert not any("authorization" in d["spec"] for d in documents if d["kind"] == "KafkaUser")
+    restricted = render("platform/kafka", "--set", "kafka.authorization.type=simple", image=False)
+    assert all(d["spec"]["authorization"]["acls"] for d in restricted if d["kind"] == "KafkaUser")
+
+
+def test_local_kafka_values_keep_the_telemetry_listener_off():
+    local = ROOT / "gitops/apps/platform/kafka/values-local.yaml"
+    documents = render("platform/kafka", "-f", str(local), image=False)
+    assert not any(d["kind"] in {"Certificate", "KafkaUser"} for d in documents)
+    assert [entry["name"] for entry in resource(documents, "Kafka")["spec"]["kafka"]["listeners"]] == [
+        "plain",
+        "tls",
+        "bench",
+    ]

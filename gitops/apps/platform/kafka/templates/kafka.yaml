@@ -1,7 +1,11 @@
 {{- $listeners := .Values.kafka.listeners }}
 {{- with .Values.telemetry }}
 {{- if .enabled }}
-{{- $listeners = append $listeners .listener }}
+{{- $listener := deepCopy .listener }}
+{{- if .certificateIssuer }}
+{{- $_ := set $listener "configuration" (dict "brokerCertChainAndKey" (dict "secretName" (printf "%s-telemetry-tls" $.Release.Name) "certificate" "tls.crt" "key" "tls.key")) }}
+{{- end }}
+{{- $listeners = append $listeners $listener }}
 {{- end }}
 {{- end }}
 apiVersion: kafka.strimzi.io/v1

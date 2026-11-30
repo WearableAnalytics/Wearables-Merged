@@ -9,6 +9,8 @@ resources:
   requests: {cpu: 250m, memory: 512Mi}
   limits: {cpu: "2", memory: 2Gi}
 tlsSecretName: clickhouse-telemetry-tls
+# cert-manager ClusterIssuer that issues tlsSecretName. Empty: provide the Secret.
+certificateIssuer: ""
 credentialsSecretName: clickhouse-telemetry-users
 kafkaPasswordSecretName: clickhouse-telemetry-kafka
 kafkaCAConfigMapName: telemetry-kafka-ca

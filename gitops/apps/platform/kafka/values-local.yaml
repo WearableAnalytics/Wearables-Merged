@@ -34,3 +34,6 @@ topics:                # same as Prod, but one replica each
 
 sourceConnector:
   enabled: false       # Prod: true; no Kafka Connect or Mosquitto locally
+
+telemetry:
+  enabled: false       # Prod: true; needs cert-manager, which is not installed locally
