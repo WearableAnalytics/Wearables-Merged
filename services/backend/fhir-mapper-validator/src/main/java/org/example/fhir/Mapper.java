@@ -367,7 +367,7 @@ public class Mapper {
         JsonUtils.setAtTarget(outgoingElementTemplate, field.getTarget(), deepCopyElement(value));
     }
 
-    private static String dlq(String error, String payload) {
+    public static String dlq(String error, String payload) {
         return """
                 {
                     "valid": false,
