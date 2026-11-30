@@ -15,9 +15,10 @@ APPS = ROOT / "gitops/apps"
 SQL = ROOT / "deploy/local/clickhouse"
 CH = "clickhouse-telemetry.clickhouse.svc.cluster.local"
 GRAFANA_NS = "grafana-telemetry"
-# trust-manager ConfigMap (gitops/apps/platform/internal-ca) for ClickHouse and Kafka 9095.
+# trust-manager ConfigMap (gitops/apps/platform/internal-ca) for the certificates
+# of ClickHouse, the Kafka telemetry listener and Postgres.
 INTERNAL_CA = "wearables-internal-ca"
-POSTGRES_CA = "telemetry-postgres-ca"
+POSTGRES_CA = INTERNAL_CA
 
 
 def write_json(path, data):
@@ -115,7 +116,7 @@ def render_package(config, output):
     )
     write_json(
         output / "01-prerequisites/postgres-tls.values.json",
-        {"tls": {"secretName": "prod-postgres-tls"}},
+        {"tls": {"secretName": "prod-postgres-tls", "certificateIssuer": INTERNAL_CA}},
     )
 
     # Argo CD deploys clickhouse-telemetry; this renders its cutover values for review.

@@ -35,5 +35,10 @@ service:
 storage:
   size: 20Gi
   storageClassName: cinder-csi
+# TLS: Secret with tls.crt and tls.key. With certificateIssuer (a cert-manager
+# ClusterIssuer, e.g. wearables-internal-ca) the chart requests that Secret;
+# clients verify it with the wearables-internal-ca ConfigMap. Enabling TLS
+# restarts Postgres.
 tls:
   secretName: ""
+  certificateIssuer: ""

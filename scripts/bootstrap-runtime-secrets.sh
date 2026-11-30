@@ -37,8 +37,6 @@ WHOOP_CLIENT_SECRET="${WHOOP_CLIENT_SECRET:-}"
 WITHINGS_CLIENT_ID="${WITHINGS_CLIENT_ID:-}"
 WITHINGS_CLIENT_SECRET="${WITHINGS_CLIENT_SECRET:-}"
 
-KAFKA_NAMESPACE="${KAFKA_NAMESPACE:-kafka}"
-TELEGRAF_NAMESPACE="${TELEGRAF_NAMESPACE:-telegraf}"
 
 BREVO_API_KEY="${BREVO_API_KEY:-}"
 SHARED_APP_JWT_SECRET="${SHARED_APP_JWT_SECRET:-}"
@@ -80,8 +78,6 @@ Environment variables:
   CLOUD_CONNECTOR_SECRET_NAME         (default: cloud-connector-secrets)
   EXTRACTION_SERVICE_NAMESPACE        (default: extraction-service)
   EXTRACTION_SERVICE_SECRET_NAME      (default: extraction-service-secrets)
-  KAFKA_NAMESPACE                     (default: kafka; Strimzi KafkaUser Secrets)
-  TELEGRAF_NAMESPACE                  (default: telegraf)
 
 Behavior:
   - Ensures namespaces exist.
@@ -104,9 +100,6 @@ Behavior:
     to the BFF (LEGACY_OPERATOR_TOKEN as DATABASE_OPERATOR_TOKEN) and to the
     extraction-service (as DB_LORD_OPERATOR_TOKEN). Existing values are reused
     (db-lord first, then the BFF); missing ones are generated.
-  - When the telemetry-cloud-connector and telemetry-telegraf KafkaUsers exist,
-    applies their SCRAM settings for the cloud-connector and Telegraf (used once
-    their charts enable the SCRAM listener).
 EOF
 }
 
@@ -408,17 +401,3 @@ kubectl -n "${EXTRACTION_SERVICE_NAMESPACE}" annotate secret "${EXTRACTION_SERVI
   helm.sh/resource-policy=keep argocd.argoproj.io/sync-options=Prune=false \
   argocd.argoproj.io/tracking-id- --overwrite >/dev/null
 echo "  - operator tokens in ${DB_LORD_NAMESPACE}/${DB_LORD_SECRET_NAME}, ${BFF_NAMESPACE}/${BFF_SECRET_NAME}, ${EXTRACTION_SERVICE_NAMESPACE}/${EXTRACTION_SERVICE_SECRET_NAME}"
-
-# SCRAM credentials for the existing Kafka clients, once their KafkaUsers exist.
-# Strimzi generates alphanumeric passwords, so they can be placed in JSON as is.
-cc_password="$(read_secret_key "${KAFKA_NAMESPACE}" telemetry-cloud-connector password)"
-if [[ -n "${cc_password}" ]]; then
-  cc_security="$(printf '{"security.protocol":"SASL_SSL","sasl.mechanism":"SCRAM-SHA-512","sasl.username":"telemetry-cloud-connector","sasl.password":"%s","ssl.ca.location":"/etc/kafka-ca/ca.crt"}' "${cc_password}")"
-  upsert_secret_key "${CLOUD_CONNECTOR_NAMESPACE}" cloud-connector-kafka KAFKA_SECURITY_JSON "${cc_security}"
-  echo "  - ${CLOUD_CONNECTOR_NAMESPACE}/cloud-connector-kafka"
-fi
-telegraf_password="$(read_secret_key "${KAFKA_NAMESPACE}" telemetry-telegraf password)"
-if [[ -n "${telegraf_password}" ]]; then
-  upsert_secret_key "${TELEGRAF_NAMESPACE}" telemetry-telegraf-kafka password "${telegraf_password}"
-  echo "  - ${TELEGRAF_NAMESPACE}/telemetry-telegraf-kafka"
-fi

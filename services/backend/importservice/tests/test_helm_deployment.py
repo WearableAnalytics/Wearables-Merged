@@ -318,3 +318,41 @@ def test_local_kafka_values_keep_the_telemetry_listener_off():
         "tls",
         "bench",
     ]
+
+
+def test_cloud_connector_builds_scram_settings_from_a_password_secret():
+    documents = render("services/cloud-connector", "--set", "kafkaScram.username=telemetry-cloud-connector")
+    env = {e["name"]: e for e in container(resource(documents, "Deployment"))["env"]}
+    names = list(env)
+    assert names.index("KAFKA_SCRAM_PASSWORD") < names.index("KAFKA_SECURITY_JSON")
+    assert env["KAFKA_SCRAM_PASSWORD"]["valueFrom"]["secretKeyRef"] == {
+        "name": "cloud-connector-kafka",
+        "key": "KAFKA_PASSWORD",
+    }
+    security = json.loads(env["KAFKA_SECURITY_JSON"]["value"])
+    assert security["sasl.password"] == "$(KAFKA_SCRAM_PASSWORD)"
+    assert security["ssl.ca.location"] == "/etc/kafka-ca/ca.crt"
+    plain = {e["name"] for e in container(resource(render("services/cloud-connector"), "Deployment"))["env"]}
+    assert not plain & {"KAFKA_SCRAM_PASSWORD", "KAFKA_SECURITY_JSON"}
+
+
+def test_kafka_client_users_take_their_passwords_from_sealed_secrets():
+    documents = render("platform/kafka", image=False)
+    for user in ("telemetry-sink", "telemetry-cloud-connector", "telemetry-telegraf"):
+        password = resource(documents, "KafkaUser", user)["spec"]["authentication"]["password"]
+        assert password["valueFrom"]["secretKeyRef"]["name"] == f"{user}-password"
+
+
+def test_postgres_requests_a_certificate_only_with_an_issuer():
+    documents = render(
+        "platform/prod-postgres",
+        "--set",
+        "tls.secretName=prod-postgres-tls",
+        "--set",
+        "tls.certificateIssuer=wearables-internal-ca",
+        image=False,
+    )
+    certificate = resource(documents, "Certificate")
+    assert certificate["spec"]["secretName"] == "prod-postgres-tls"
+    assert "review.default.svc.cluster.local" in certificate["spec"]["dnsNames"]
+    assert not any(d["kind"] == "Certificate" for d in render("platform/prod-postgres", image=False))

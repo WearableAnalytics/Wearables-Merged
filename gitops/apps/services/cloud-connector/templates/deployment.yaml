@@ -31,12 +31,23 @@ spec:
               value: "{{ .Values.env.KAFKA_BOOTSTRAP_SERVERS }}"
             - name: KAFKA_TOPIC
               value: "{{ .Values.env.KAFKA_TOPIC }}"
-            {{- with .Values.kafkaSecuritySecret.name }}
+            {{- with .Values.kafkaScram }}
+            {{- if .username }}
+            - name: KAFKA_SCRAM_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "kafkaScram.passwordSecret.name is required" .passwordSecret.name }}
+                  key: {{ .passwordSecret.key }}
+            - name: KAFKA_SECURITY_JSON
+              value: {{ dict "security.protocol" "SASL_SSL" "sasl.mechanism" "SCRAM-SHA-512" "sasl.username" .username "sasl.password" "$(KAFKA_SCRAM_PASSWORD)" "ssl.ca.location" "/etc/kafka-ca/ca.crt" | toJson | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if and .Values.kafkaSecuritySecret.name (not .Values.kafkaScram.username) }}
             - name: KAFKA_SECURITY_JSON
               valueFrom:
                 secretKeyRef:
-                  name: {{ . }}
-                  key: {{ $.Values.kafkaSecuritySecret.key }}
+                  name: {{ .Values.kafkaSecuritySecret.name }}
+                  key: {{ .Values.kafkaSecuritySecret.key }}
             {{- end }}
             - name: PUBLIC_BASE_URL
               value: "{{ .Values.env.PUBLIC_BASE_URL }}"

@@ -28,7 +28,17 @@ env:
 kafkaSecuritySecret:
   name: ""
   key: KAFKA_SECURITY_JSON
-# ConfigMap with the Kafka cluster CA under ca.crt, mounted at /etc/kafka-ca.
+# SCRAM over TLS without a JSON Secret: the chart builds KAFKA_SECURITY_JSON from
+# the username, the password Secret and the CA at /etc/kafka-ca/ca.crt. Takes
+# precedence over kafkaSecuritySecret. To move to the telemetry listener, also
+# set env.KAFKA_BOOTSTRAP_SERVERS to port 9095 and kafkaCAConfigMap to
+# wearables-internal-ca.
+kafkaScram:
+  username: ""      # telemetry-cloud-connector
+  passwordSecret:
+    name: cloud-connector-kafka
+    key: KAFKA_PASSWORD
+# ConfigMap with the Kafka CA under ca.crt, mounted at /etc/kafka-ca.
 kafkaCAConfigMap: ""
 
 # Secrets for Garmin/Polar/Google Health/Oura/Whoop/Withings OAuth 2.0 and Case JWT verification

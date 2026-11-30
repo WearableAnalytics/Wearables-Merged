@@ -95,10 +95,12 @@ telemetry:
         - resource: {type: group, name: spark-kafka-source-, patternType: prefix}
           operations: [Read]
     - name: telemetry-cloud-connector
+      passwordSecret: telemetry-cloud-connector-password
       acls:
         - resource: {type: topic, name: wearables-raw}
           operations: [Write]
     - name: telemetry-telegraf
+      passwordSecret: telemetry-telegraf-password
       acls:
         - resource: {type: topic, name: wearables-lp}
           operations: [Read]
