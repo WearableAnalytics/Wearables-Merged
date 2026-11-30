@@ -831,6 +831,36 @@ void main() {
       );
     },
   );
+
+  test(
+    'CloudProviderCapabilities parses dynamic max_backfill_days and options for any provider',
+    () {
+      final polar = CloudProviderCapabilities.fromJson({
+        'supports_historical_backfill': true,
+        'backfill_enabled': true,
+        'backfill_mode': 'pull',
+        'max_backfill_days': 30,
+        'backfill_day_options': [7, 30],
+        'pre_auth_history_allowed': false,
+        'requires_historical_permission': false,
+      });
+      expect(polar.supportsHistoricalBackfill, isTrue);
+      expect(polar.backfillEnabled, isTrue);
+      expect(polar.maxBackfillDays, 30);
+      expect(polar.backfillDayOptions, [7, 30]);
+      expect(polar.requiresHistoricalPermission, isFalse);
+
+      // Future provider only max_backfill_days=14 gets automatic presets
+      final futureProvider = CloudProviderCapabilities.fromJson({
+        'supports_historical_backfill': true,
+        'backfill_enabled': true,
+        'max_backfill_days': 14,
+      });
+      expect(futureProvider.maxBackfillDays, 14);
+      expect(futureProvider.backfillDayOptions, [7, 14]);
+      expect(futureProvider.requiresHistoricalPermission, isFalse);
+    },
+  );
 }
 
 class _FakeCloudConnectorService extends CloudConnectorService {
@@ -844,6 +874,7 @@ class _FakeCloudConnectorService extends CloudConnectorService {
     supportsHistoricalBackfill: true,
     backfillEnabled: false,
     preAuthHistoryAllowed: false,
+    requiresHistoricalPermission: true,
   );
   int preAuthCalls = 0;
   int backfillCalls = 0;

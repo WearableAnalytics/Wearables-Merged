@@ -322,8 +322,11 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
       return;
     }
     final allowPreAuthSupported = state.isCloudPreAuthAllowed(provider.id);
+    final requiresHistoricalPerm =
+        state.cloudRequiresHistoricalPermission(provider.id);
     final hasHistoricalPerm = state.cloudHasHistoricalPermission(provider.id);
-    var selectedDays = 30;
+    final dayOptions = state.cloudBackfillDayOptions(provider.id);
+    var selectedDays = dayOptions.contains(30) ? 30 : dayOptions.last;
     var allowPreAuth = state.cloudAllowPreAuthHistory(provider.id);
 
     final confirmed = await showDialog<bool>(
@@ -342,7 +345,7 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
               Wrap(
                 spacing: 8,
                 children: [
-                  for (final days in const [7, 30, 90])
+                  for (final days in dayOptions)
                     ChoiceChip(
                       label: Text('$days days'),
                       selected: selectedDays == days,
@@ -363,7 +366,7 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
                   onChanged: (v) => setDialogState(() => allowPreAuth = v),
                 ),
               ],
-              if (!hasHistoricalPerm) ...[
+              if (requiresHistoricalPerm && !hasHistoricalPerm) ...[
                 const SizedBox(height: 12),
                 const Text(
                   'Note: Your connection does not currently list HISTORICAL_DATA_EXPORT permission. Re linking with historical export consent may be required.',

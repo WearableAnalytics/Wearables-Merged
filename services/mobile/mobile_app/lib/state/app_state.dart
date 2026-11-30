@@ -94,10 +94,19 @@ class AppState extends ChangeNotifier {
       isCloudBackfillEnabled(provider) &&
       (cloudCapabilitiesFor(provider).preAuthHistoryAllowed ||
           AppConfig.enableCloudPreAuthHistory);
+  int cloudMaxBackfillDays(String provider) =>
+      cloudCapabilitiesFor(provider).maxBackfillDays;
+  List<int> cloudBackfillDayOptions(String provider) =>
+      cloudCapabilitiesFor(provider).backfillDayOptions;
+  bool cloudRequiresHistoricalPermission(String provider) =>
+      cloudCapabilitiesFor(provider).requiresHistoricalPermission;
   bool cloudAllowPreAuthHistory(String provider) =>
       cloudConnections[provider.toLowerCase()]?.allowPreAuthHistory ?? false;
-  bool cloudHasHistoricalPermission(String provider) =>
-      cloudConnections[provider.toLowerCase()]?.hasHistoricalPermission ?? false;
+  bool cloudHasHistoricalPermission(String provider) {
+    if (!cloudRequiresHistoricalPermission(provider)) return true;
+    return cloudConnections[provider.toLowerCase()]?.hasHistoricalPermission ??
+        false;
+  }
   Duration cloudHistoryCooldownRemaining(String provider) {
     final last = _lastHistorySyncAt[provider.toLowerCase()];
     if (last == null) return Duration.zero;

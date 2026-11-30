@@ -54,7 +54,7 @@ class CloudProvider {
   static const fitbit = CloudProvider(
     id: 'fitbit',
     name: 'Google Health',
-    displayName: 'Google Health (Fitbit & Pixel Watch)',
+    displayName: 'Google Health (Fitbit, Pixel Watch & Connect Health)',
     description: 'Cloud sync for Fitbit, Pixel Watch and Health Connect.',
     icon: Symbols.watch_button_sharp,
     enabled: true,
@@ -134,19 +134,56 @@ class CloudProviderCapabilities {
     this.supportsHistoricalBackfill = false,
     this.backfillEnabled = false,
     this.preAuthHistoryAllowed = false,
+    this.maxBackfillDays = 90,
+    this.backfillDayOptions = const [7, 30, 90],
+    this.requiresHistoricalPermission = false,
+    this.backfillMode = 'pull',
   });
 
+  static List<int> defaultDayOptionsFor(int maxDays) {
+    final capped = maxDays < 1 ? 1 : maxDays;
+    final presets = <int>[7, 30, 90].where((d) => d <= capped).toList();
+    if (presets.isEmpty || (capped < 90 && !presets.contains(capped))) {
+      presets.add(capped);
+      presets.sort();
+    }
+    return presets;
+  }
+
   factory CloudProviderCapabilities.fromJson(Map<String, dynamic> json) {
+    final rawMax = json['max_backfill_days'];
+    final maxDays = rawMax is num && rawMax.toInt() > 0 ? rawMax.toInt() : 90;
+    final rawOptions = json['backfill_day_options'];
+    final parsedOptions = rawOptions is List
+        ? rawOptions
+            .whereType<num>()
+            .map((n) => n.toInt())
+            .where((d) => d > 0 && d <= maxDays)
+            .toSet()
+            .toList()
+        : <int>[];
+    parsedOptions.sort();
     return CloudProviderCapabilities(
       supportsHistoricalBackfill: json['supports_historical_backfill'] == true,
       backfillEnabled: json['backfill_enabled'] == true,
       preAuthHistoryAllowed: json['pre_auth_history_allowed'] == true,
+      maxBackfillDays: maxDays,
+      backfillDayOptions: parsedOptions.isNotEmpty
+          ? parsedOptions
+          : defaultDayOptionsFor(maxDays),
+      requiresHistoricalPermission:
+          json['requires_historical_permission'] == true,
+      backfillMode: (json['backfill_mode'] as String?) ?? 'pull',
     );
   }
 
   final bool supportsHistoricalBackfill;
   final bool backfillEnabled;
   final bool preAuthHistoryAllowed;
+  final int maxBackfillDays;
+  final List<int> backfillDayOptions;
+  final bool requiresHistoricalPermission;
+  final String backfillMode;
 }
 
 class HistoricalBackfillResult {
