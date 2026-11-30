@@ -139,6 +139,10 @@ public class Main {
 
     private static void runStreamsInstance(Topology topology) throws InterruptedException {
         KafkaStreams streamsApp = new KafkaStreams(topology, KafkaConfig.getKafkaStreamsConfig());
+        CountDownLatch failed = new CountDownLatch(1);
+        streamsApp.setStateListener((newState, oldState) -> {
+            if (newState == KafkaStreams.State.ERROR) failed.countDown();
+        });
         streamsApp.start();
         log.info("Kafka Streams application '{}' started. Topology description:\n{}", Environment.APP_ID, topology.describe());
 
@@ -147,7 +151,10 @@ public class Main {
             streamsApp.close();
             log.info("Kafka Streams application '{}' closed.", Environment.APP_ID);
         }));
-        new CountDownLatch(1).await();
+        failed.await();
+        // An ERROR client never recovers; exit so the container is restarted.
+        log.error("Kafka Streams application '{}' entered ERROR state, exiting", Environment.APP_ID);
+        System.exit(1);
     }
 
     private static String parallelKey(String value) {
