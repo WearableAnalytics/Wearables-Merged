@@ -20,7 +20,7 @@ config:
       port: 9095
       username: telemetry-telegraf
       passwordSecret: telemetry-telegraf-kafka
-      caConfigMap: telemetry-kafka-ca
+      caConfigMap: wearables-internal-ca
   influxProducer:
     name: influxdb      #name of influx (without service or deployment) 
     namespace: influx   #namespace influx is deployed in

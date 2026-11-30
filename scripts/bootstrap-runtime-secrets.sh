@@ -37,12 +37,7 @@ WHOOP_CLIENT_SECRET="${WHOOP_CLIENT_SECRET:-}"
 WITHINGS_CLIENT_ID="${WITHINGS_CLIENT_ID:-}"
 WITHINGS_CLIENT_SECRET="${WITHINGS_CLIENT_SECRET:-}"
 
-CLICKHOUSE_NAMESPACE="${CLICKHOUSE_NAMESPACE:-clickhouse}"
-CLICKHOUSE_RELEASE="${CLICKHOUSE_RELEASE:-clickhouse-telemetry}"
-CLICKHOUSE_CA_DIR="${CLICKHOUSE_CA_DIR:-${REPO_ROOT}/secrets/clickhouse}"
-CLICKHOUSE_CA_NAMESPACES="${CLICKHOUSE_CA_NAMESPACES:-${CLICKHOUSE_NAMESPACE} ${IMPORTSERVICE_NAMESPACE} ${DB_LORD_NAMESPACE} grafana-telemetry}"
 KAFKA_NAMESPACE="${KAFKA_NAMESPACE:-kafka}"
-KAFKA_CLUSTER_NAME="${KAFKA_CLUSTER_NAME:-kafka}"
 TELEGRAF_NAMESPACE="${TELEGRAF_NAMESPACE:-telegraf}"
 
 BREVO_API_KEY="${BREVO_API_KEY:-}"
@@ -85,11 +80,7 @@ Environment variables:
   CLOUD_CONNECTOR_SECRET_NAME         (default: cloud-connector-secrets)
   EXTRACTION_SERVICE_NAMESPACE        (default: extraction-service)
   EXTRACTION_SERVICE_SECRET_NAME      (default: extraction-service-secrets)
-  CLICKHOUSE_NAMESPACE                (default: clickhouse)
-  CLICKHOUSE_RELEASE                  (default: clickhouse-telemetry)
-  CLICKHOUSE_CA_DIR                   (default: ./secrets/clickhouse; private CA for the ClickHouse certificate)
-  CLICKHOUSE_CA_NAMESPACES            (namespaces that get the telemetry-clickhouse-ca ConfigMap)
-  KAFKA_NAMESPACE, KAFKA_CLUSTER_NAME (default: kafka, kafka; Strimzi cluster for the Kafka CA and users)
+  KAFKA_NAMESPACE                     (default: kafka; Strimzi KafkaUser Secrets)
   TELEGRAF_NAMESPACE                  (default: telegraf)
 
 Behavior:
@@ -113,14 +104,9 @@ Behavior:
     to the BFF (LEGACY_OPERATOR_TOKEN as DATABASE_OPERATOR_TOKEN) and to the
     extraction-service (as DB_LORD_OPERATOR_TOKEN). Existing values are reused
     (db-lord first, then the BFF); missing ones are generated.
-  - Applies the ClickHouse prerequisites: generated admin, reader and receipt
-    passwords (existing values are never changed, since ClickHouse keeps the
-    first ones), a server certificate from a private CA in CLICKHOUSE_CA_DIR,
-    the CA ConfigMaps, the Kafka CA and the telemetry-sink Kafka password from
-    Strimzi, and the receipt and reader passwords for importservice and db-lord.
   - When the telemetry-cloud-connector and telemetry-telegraf KafkaUsers exist,
-    applies their SCRAM settings and the Kafka CA for the cloud-connector and
-    Telegraf (used once their charts enable the SCRAM listener).
+    applies their SCRAM settings for the cloud-connector and Telegraf (used once
+    their charts enable the SCRAM listener).
 EOF
 }
 
@@ -423,83 +409,16 @@ kubectl -n "${EXTRACTION_SERVICE_NAMESPACE}" annotate secret "${EXTRACTION_SERVI
   argocd.argoproj.io/tracking-id- --overwrite >/dev/null
 echo "  - operator tokens in ${DB_LORD_NAMESPACE}/${DB_LORD_SECRET_NAME}, ${BFF_NAMESPACE}/${BFF_SECRET_NAME}, ${EXTRACTION_SERVICE_NAMESPACE}/${EXTRACTION_SERVICE_SECRET_NAME}"
 
-# ClickHouse telemetry prerequisites
-ch_secret="${CLICKHOUSE_RELEASE}-users"
-ch_admin="$(read_secret_key "${CLICKHOUSE_NAMESPACE}" "${ch_secret}" CLICKHOUSE_PASSWORD)"
-ch_reader="$(read_secret_key "${CLICKHOUSE_NAMESPACE}" "${ch_secret}" TELEMETRY_READER_PASSWORD)"
-ch_receipt="$(read_secret_key "${CLICKHOUSE_NAMESPACE}" "${ch_secret}" TELEMETRY_RECEIPT_PASSWORD)"
-upsert_secret_key "${CLICKHOUSE_NAMESPACE}" "${ch_secret}" CLICKHOUSE_USER telemetry_admin
-upsert_secret_key "${CLICKHOUSE_NAMESPACE}" "${ch_secret}" CLICKHOUSE_PASSWORD "${ch_admin:-$(openssl rand -hex 32)}"
-upsert_secret_key "${CLICKHOUSE_NAMESPACE}" "${ch_secret}" TELEMETRY_READER_PASSWORD "${ch_reader:-$(openssl rand -hex 32)}"
-upsert_secret_key "${CLICKHOUSE_NAMESPACE}" "${ch_secret}" TELEMETRY_RECEIPT_PASSWORD "${ch_receipt:-$(openssl rand -hex 32)}"
-ch_reader="$(read_secret_key "${CLICKHOUSE_NAMESPACE}" "${ch_secret}" TELEMETRY_READER_PASSWORD)"
-ch_receipt="$(read_secret_key "${CLICKHOUSE_NAMESPACE}" "${ch_secret}" TELEMETRY_RECEIPT_PASSWORD)"
-upsert_secret_key "${IMPORTSERVICE_NAMESPACE}" importservice-telemetry CLICKHOUSE_RECEIPT_PASSWORD "${ch_receipt}"
-upsert_secret_key "${DB_LORD_NAMESPACE}" db-lord-telemetry CLICKHOUSE_PASSWORD "${ch_reader}"
-for entry in "${CLICKHOUSE_NAMESPACE}|${ch_secret}" "${IMPORTSERVICE_NAMESPACE}|importservice-telemetry" \
-  "${DB_LORD_NAMESPACE}|db-lord-telemetry"; do
-  IFS='|' read -r ns secret_name <<< "${entry}"
-  kubectl -n "${ns}" annotate secret "${secret_name}" \
-    helm.sh/resource-policy=keep argocd.argoproj.io/sync-options=Prune=false --overwrite >/dev/null
-done
-echo "  - ${CLICKHOUSE_NAMESPACE}/${ch_secret}, ${IMPORTSERVICE_NAMESPACE}/importservice-telemetry, ${DB_LORD_NAMESPACE}/db-lord-telemetry (ClickHouse passwords)"
-
-# Server certificate for the in-cluster name, from a private CA kept outside the cluster.
-ch_tls_secret="${CLICKHOUSE_RELEASE}-tls"
-mkdir -p "${CLICKHOUSE_CA_DIR}"
-chmod 700 "${CLICKHOUSE_CA_DIR}"
-if [[ ! -f "${CLICKHOUSE_CA_DIR}/ca.key" ]]; then
-  echo "Generating ClickHouse CA in ${CLICKHOUSE_CA_DIR}." >&2
-  (umask 077 && openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj "/CN=wearables-telemetry-ca" \
-    -keyout "${CLICKHOUSE_CA_DIR}/ca.key" -out "${CLICKHOUSE_CA_DIR}/ca.crt" 2>/dev/null)
-fi
-if ! kubectl -n "${CLICKHOUSE_NAMESPACE}" get secret "${ch_tls_secret}" >/dev/null 2>&1; then
-  ch_host="${CLICKHOUSE_RELEASE}.${CLICKHOUSE_NAMESPACE}.svc.cluster.local"
-  ch_tmp="$(mktemp -d)"
-  (umask 077
-    openssl req -newkey rsa:3072 -nodes -subj "/CN=${ch_host}" \
-      -keyout "${ch_tmp}/tls.key" -out "${ch_tmp}/tls.csr" 2>/dev/null
-    printf 'subjectAltName=DNS:%s,DNS:%s\nextendedKeyUsage=serverAuth\n' "${ch_host}" "${CLICKHOUSE_RELEASE}" > "${ch_tmp}/ext"
-    openssl x509 -req -in "${ch_tmp}/tls.csr" -CA "${CLICKHOUSE_CA_DIR}/ca.crt" -CAkey "${CLICKHOUSE_CA_DIR}/ca.key" \
-      -CAcreateserial -CAserial "${ch_tmp}/ca.srl" -days 825 -extfile "${ch_tmp}/ext" -out "${ch_tmp}/tls.crt" 2>/dev/null)
-  kubectl -n "${CLICKHOUSE_NAMESPACE}" create secret tls "${ch_tls_secret}" \
-    --cert="${ch_tmp}/tls.crt" --key="${ch_tmp}/tls.key" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-  rm -rf "${ch_tmp}"
-  echo "  - ${CLICKHOUSE_NAMESPACE}/${ch_tls_secret} (certificate for ${ch_host}, valid 825 days)"
-fi
-for ns in ${CLICKHOUSE_CA_NAMESPACES}; do
-  ensure_namespace "${ns}"
-  kubectl -n "${ns}" create configmap telemetry-clickhouse-ca --from-file=ca.crt="${CLICKHOUSE_CA_DIR}/ca.crt" \
-    --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-done
-echo "  - telemetry-clickhouse-ca ConfigMap in: ${CLICKHOUSE_CA_NAMESPACES}"
-
-# Kafka CA and the sink's SCRAM password, both created by Strimzi.
-kafka_ca="$(read_secret_key "${KAFKA_NAMESPACE}" "${KAFKA_CLUSTER_NAME}-cluster-ca-cert" 'ca\.crt')"
-sink_password="$(read_secret_key "${KAFKA_NAMESPACE}" telemetry-sink password)"
-if [[ -n "${kafka_ca}" && -n "${sink_password}" ]]; then
-  kubectl -n "${CLICKHOUSE_NAMESPACE}" create configmap telemetry-kafka-ca --from-literal=ca.crt="${kafka_ca}" \
-    --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-  upsert_secret_key "${CLICKHOUSE_NAMESPACE}" "${CLICKHOUSE_RELEASE}-kafka" password "${sink_password}"
-  echo "  - ${CLICKHOUSE_NAMESPACE}/telemetry-kafka-ca, ${CLICKHOUSE_NAMESPACE}/${CLICKHOUSE_RELEASE}-kafka (from Strimzi)"
-else
-  echo "  - skipped Kafka CA and sink password: apply the telemetry KafkaUsers first, then run again"
-fi
-
 # SCRAM credentials for the existing Kafka clients, once their KafkaUsers exist.
 # Strimzi generates alphanumeric passwords, so they can be placed in JSON as is.
 cc_password="$(read_secret_key "${KAFKA_NAMESPACE}" telemetry-cloud-connector password)"
-if [[ -n "${kafka_ca}" && -n "${cc_password}" ]]; then
+if [[ -n "${cc_password}" ]]; then
   cc_security="$(printf '{"security.protocol":"SASL_SSL","sasl.mechanism":"SCRAM-SHA-512","sasl.username":"telemetry-cloud-connector","sasl.password":"%s","ssl.ca.location":"/etc/kafka-ca/ca.crt"}' "${cc_password}")"
   upsert_secret_key "${CLOUD_CONNECTOR_NAMESPACE}" cloud-connector-kafka KAFKA_SECURITY_JSON "${cc_security}"
-  kubectl -n "${CLOUD_CONNECTOR_NAMESPACE}" create configmap telemetry-kafka-ca --from-literal=ca.crt="${kafka_ca}" \
-    --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-  echo "  - ${CLOUD_CONNECTOR_NAMESPACE}/cloud-connector-kafka, ${CLOUD_CONNECTOR_NAMESPACE}/telemetry-kafka-ca"
+  echo "  - ${CLOUD_CONNECTOR_NAMESPACE}/cloud-connector-kafka"
 fi
 telegraf_password="$(read_secret_key "${KAFKA_NAMESPACE}" telemetry-telegraf password)"
-if [[ -n "${kafka_ca}" && -n "${telegraf_password}" ]]; then
+if [[ -n "${telegraf_password}" ]]; then
   upsert_secret_key "${TELEGRAF_NAMESPACE}" telemetry-telegraf-kafka password "${telegraf_password}"
-  kubectl -n "${TELEGRAF_NAMESPACE}" create configmap telemetry-kafka-ca --from-literal=ca.crt="${kafka_ca}" \
-    --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-  echo "  - ${TELEGRAF_NAMESPACE}/telemetry-telegraf-kafka, ${TELEGRAF_NAMESPACE}/telemetry-kafka-ca"
+  echo "  - ${TELEGRAF_NAMESPACE}/telemetry-telegraf-kafka"
 fi

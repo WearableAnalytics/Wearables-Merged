@@ -3,6 +3,14 @@
 storage:
   size: 100Gi
   className: cinder-csi
+backup:
+  enabled: true
+# TLS from the internal CA (platform/internal-ca); trust-manager provides its
+# certificate as the wearables-internal-ca ConfigMap in every namespace.
+certificateIssuer: wearables-internal-ca
+kafkaCAConfigMapName: wearables-internal-ca
+migrationJob:
+  caConfigMapName: wearables-internal-ca
 networkPolicy:
   enabled: true
   # Receipt checks, API reads and the patient dashboards.

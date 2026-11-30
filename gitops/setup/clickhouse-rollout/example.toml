@@ -5,10 +5,11 @@ scope = "10000000-0000-4000-8000-000000000001"
 dataset = "10000000-0000-4000-8000-000000000002"
 prediction_influx_url = "http://influxdb-service.influx.svc.cluster.local:8086"
 
+# Pinned tags published by .github/workflows/publish-images.yml.
 [images]
-importservice = "wearables-local/importservice:server-candidate"
-db-lord = "wearables-local/db-lord:server-candidate"
-mapper-validator = "wearables-local/mapper-validator:server-candidate"
-extraction-service = "wearables-local/extraction-service:server-candidate"
-grafana-proxy = "wearables-local/grafana-proxy:server-candidate"
-grafana = "wearables-local/grafana:server-candidate"
+importservice = "ghcr.io/wearableanalytics/wearables-importservice:X.Y.Z"
+db-lord = "ghcr.io/wearableanalytics/wearables-db-lord:X.Y.Z"
+mapper-validator = "ghcr.io/wearableanalytics/wearables-mapper-validator:X.Y.Z"
+extraction-service = "ghcr.io/wearableanalytics/wearables-extraction-service:X.Y.Z"
+grafana-proxy = "ghcr.io/wearableanalytics/wearables-grafana-proxy:X.Y.Z"
+grafana = "ghcr.io/wearableanalytics/wearables-grafana:X.Y.Z"

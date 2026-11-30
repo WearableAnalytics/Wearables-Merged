@@ -38,18 +38,24 @@ apps:
     path: gitops/apps/monitoring/influxdb
     namespace: influx
     prune: false
+  # Private CA for in-cluster TLS and its trust bundle. Requires cert-manager.
+  - name: internal-ca
+    path: gitops/apps/platform/internal-ca
+    namespace: cert-manager
+    prune: false
+    productionOnly: true
+    syncOptions:
+      - SkipDryRunOnMissingResource=true
   - name: kafka
     path: gitops/apps/platform/kafka
     namespace: kafka
     prune: false
-  # Telemetry store for the ClickHouse cutover. Manual sync until the cutover is
-  # verified (gitops/setup/clickhouse-rollout/README.md). Its Secrets and CA
-  # ConfigMaps must exist before the first sync.
+  # Telemetry store. Services keep using InfluxDB until their values switch
+  # TELEMETRY_STORAGE_BACKEND (gitops/setup/clickhouse-rollout/README.md).
   - name: clickhouse-telemetry
     path: gitops/apps/platform/clickhouse-telemetry
     namespace: clickhouse
     prune: false
-    automated: false
     productionOnly: true
     valueFiles: [values.yaml, values-server.yaml]
     fileParameters:

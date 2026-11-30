@@ -15,8 +15,8 @@ APPS = ROOT / "gitops/apps"
 SQL = ROOT / "deploy/local/clickhouse"
 CH = "clickhouse-telemetry.clickhouse.svc.cluster.local"
 GRAFANA_NS = "grafana-telemetry"
-KAFKA_CA = "telemetry-kafka-ca"
-CLICKHOUSE_CA = "telemetry-clickhouse-ca"
+# trust-manager ConfigMap (gitops/apps/platform/internal-ca) for ClickHouse and Kafka 9095.
+INTERNAL_CA = "wearables-internal-ca"
 POSTGRES_CA = "telemetry-postgres-ca"
 
 
@@ -36,18 +36,20 @@ def image_values(reference, pull_policy):
 
 
 def ca_mounts(*certificates):
+    """Mount (volume name, ConfigMap, path) entries."""
     return {
         "extraVolumes": [
-            {"name": name, "configMap": {"name": name}} for name, _ in certificates
+            {"name": name, "configMap": {"name": config_map}}
+            for name, config_map, _ in certificates
         ],
         "extraVolumeMounts": [
             {"name": name, "mountPath": path, "readOnly": True}
-            for name, path in certificates
+            for name, _, path in certificates
         ],
     }
 
 
-def render(output, directory, release, chart, namespace, values):
+def render(output, directory, release, chart, namespace, values, extra_values=()):
     folder = output / directory
     folder.mkdir(exist_ok=True)
     values_file = folder / f"{release}.values.json"
@@ -61,6 +63,7 @@ def render(output, directory, release, chart, namespace, values):
                 str(APPS / chart),
                 "--namespace",
                 namespace,
+                *(argument for path in extra_values for argument in ("--values", str(path))),
                 "--values",
                 str(values_file),
             ],
@@ -102,27 +105,7 @@ def render_package(config, output):
         "grafana": image_values(images["grafana"], "imagePullPolicy"),
     }
     output.mkdir(parents=True, exist_ok=False)
-    contexts = {
-        "importservice": "services/backend/importservice",
-        "db-lord": "services/backend/db_lord",
-        "mapper-validator": "services/backend/fhir-mapper-validator",
-        "extraction-service": "services/backend/extraction-service",
-        "grafana-proxy": "services/backend/grafana-proxy",
-        "grafana": "observability/grafana-clickhouse",
-    }
-    (output / "images.tsv").write_text(
-        "".join(f"{images[name]}\t{context}\n" for name, context in contexts.items())
-    )
-    render(
-        output,
-        "01-prerequisites",
-        "kafka",
-        "platform/kafka",
-        "kafka",
-        {
-            "telemetry": {"enabled": True, "listener": {"port": port}},
-        },
-    )
+    (output / "01-prerequisites").mkdir()
     # This overlay requires review of the cluster-wide ACLs for existing clients.
     write_json(
         output / "01-prerequisites/kafka-acls.values.json",
@@ -134,13 +117,10 @@ def render_package(config, output):
         output / "01-prerequisites/postgres-tls.values.json",
         {"tls": {"secretName": "prod-postgres-tls"}},
     )
-    (output / "01-prerequisites/kafka-users.yaml").write_text(
-        (ROOT / "gitops/local/clickhouse/kafka-users.yaml").read_text()
-    )
 
+    # Argo CD deploys clickhouse-telemetry; this renders its cutover values for review.
     clickhouse = {
         "storage": {"className": config["storage_class"]},
-        "backup": {"enabled": True},
         "kafkaBroker": broker,
         "landingSql": (SQL / "init/001_telemetry.sql").read_text(),
         "ingestionSql": (SQL / "migrations/002_kafka.sql").read_text(),
@@ -159,14 +139,6 @@ def render_package(config, output):
     }
     render(
         output,
-        "01-prerequisites",
-        "clickhouse-telemetry",
-        "platform/clickhouse-telemetry",
-        "clickhouse",
-        clickhouse,
-    )
-    render(
-        output,
         "02-cutover",
         "clickhouse-telemetry",
         "platform/clickhouse-telemetry",
@@ -180,11 +152,12 @@ def render_package(config, output):
                 "postgresCAConfigMapName": POSTGRES_CA,
             },
         },
+        [APPS / "platform/clickhouse-telemetry/values-server.yaml"],
     )
 
-    ch_ca = (CLICKHOUSE_CA, "/etc/clickhouse-ca")
-    kafka_ca = (KAFKA_CA, "/etc/kafka-ca")
-    pg_ca = (POSTGRES_CA, "/etc/postgres-ca")
+    ch_ca = ("telemetry-clickhouse-ca", INTERNAL_CA, "/etc/clickhouse-ca")
+    kafka_ca = ("telemetry-kafka-ca", INTERNAL_CA, "/etc/kafka-ca")
+    pg_ca = ("telemetry-postgres-ca", POSTGRES_CA, "/etc/postgres-ca")
     render(
         output,
         "02-cutover",
