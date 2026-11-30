@@ -46,6 +46,24 @@ class Settings:
     outbox_max_backoff: float = field(
         default_factory=lambda: max(1.0, float(os.getenv("CLOUD_CONNECTOR_OUTBOX_MAX_BACKOFF", "30.0")))
     )
+    periodic_sync_enabled: bool = field(
+        default_factory=lambda: _env_bool("CLOUD_CONNECTOR_PERIODIC_SYNC_ENABLED", True)
+    )
+    periodic_sync_interval_seconds: float = field(
+        default_factory=lambda: max(
+            30.0, float(os.getenv("CLOUD_CONNECTOR_PERIODIC_SYNC_INTERVAL_SECONDS", "900"))
+        )
+    )
+    periodic_sync_startup_delay_seconds: float = field(
+        default_factory=lambda: max(
+            0.0, float(os.getenv("CLOUD_CONNECTOR_PERIODIC_SYNC_STARTUP_DELAY_SECONDS", "15"))
+        )
+    )
+    periodic_sync_overlap_minutes: int = field(
+        default_factory=lambda: max(
+            0, int(os.getenv("CLOUD_CONNECTOR_PERIODIC_SYNC_OVERLAP_MINUTES", "15"))
+        )
+    )
 
     # Central public base URL for all OAuth callbacks
     public_base_url: str = field(

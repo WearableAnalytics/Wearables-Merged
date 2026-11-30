@@ -131,6 +131,7 @@ class ConnectionStore:
                 "permissions": permissions if permissions is not None else existing.get("permissions", []),
                 "allow_pre_auth_history": resolved_pre_auth,
                 "linked_at": existing.get("linked_at", now.isoformat()),
+                "last_synced_at": existing.get("last_synced_at", existing.get("linked_at", now.isoformat())),
                 "updated_at": now.isoformat(),
             }
             self._connections[key] = record
@@ -181,6 +182,29 @@ class ConnectionStore:
             conn["updated_at"] = datetime.now(timezone.utc).isoformat()
             self._persist()
             return conn
+
+    def update_last_synced_at(
+        self, provider: str, patient_id: str, synced_at: datetime
+    ) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            conn = self._connections.get(self._key(provider, patient_id))
+            if not conn:
+                return None
+            conn["last_synced_at"] = synced_at.isoformat()
+            conn["updated_at"] = datetime.now(timezone.utc).isoformat()
+            self._persist()
+            return conn
+
+    def iter_connections_with_tokens(
+        self, provider: Optional[str] = None
+    ) -> List[Dict[str, Any]]:
+        provider_lower = provider.lower() if provider else None
+        with self._lock:
+            return [
+                dict(conn)
+                for conn in self._connections.values()
+                if not provider_lower or conn.get("provider") == provider_lower
+            ]
 
     def delete_connection(self, provider: str, patient_id: str) -> Optional[Dict[str, Any]]:
         with self._lock:

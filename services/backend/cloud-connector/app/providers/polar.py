@@ -28,6 +28,9 @@ class PolarProvider(BaseCloudProvider):
     Supports Polar OAuth 2.0 user authorization, mandatory AccessLink user registration (POST /v3/users), webhook ping processing and telemetry sync (sleep, continuous HR, exercises)
     """
 
+    max_backfill_days: int = 28
+    pre_auth_history_supported: bool = False
+
     @property
     def provider_name(self) -> str:
         return "polar"
