@@ -36,6 +36,9 @@ class PolarProvider(BaseCloudProvider):
     Supports Polar OAuth 2.0 user authorization, mandatory AccessLink user registration (POST /v3/users), webhook ping processing and telemetry sync (sleep, continuous HR, exercises)
     """
 
+    max_backfill_days: int = 28
+    pre_auth_history_supported: bool = False
+
     @property
     def provider_name(self) -> str:
         return "polar"
@@ -157,8 +160,12 @@ class PolarProvider(BaseCloudProvider):
         last = (end - timedelta(microseconds=1)).astimezone(zone).date()
         async with httpx.AsyncClient(timeout=15) as client:
             token = credentials["token"]
-            while day <= last:
-                for event in DAILY_EVENTS:
+            # Sleep and recovery filed the following morning can contain timestamps
+            # inside this window. The timestamp filter below keeps only eligible rows.
+            last_report = min(last + timedelta(days=1), datetime.now(zone).date())
+            while day <= last_report:
+                events = DAILY_EVENTS if day <= last else ("SLEEP", "NIGHTLY_RECHARGE")
+                for event in events:
                     partial = await self._day_bundle(client, token, event, day)
                     for key, rows in partial.items():
                         bundle[key].extend(rows)

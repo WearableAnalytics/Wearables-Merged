@@ -6,7 +6,7 @@ Link the Wearables app to the participant’s study. In **Account → Data sourc
 | --- | --- | --- |
 | Automatic Bluetooth sync | Scan, choose **Auto sync** on the band, select the metrics and approve the study destination once. | Up to 17 selected measurements from band history, including pulse, temperature, activity, training and sleep. The band retains readings between connections. See the coverage table below for timing. |
 | Manual live Bluetooth capture | Expand **Manual live recording**, choose one sensor (heart rate, skin temperature or pulse interval), tap **Start live recording** when sharing is enabled, or scan and tap the band name. Record with the app open, then review and share or discard. | A short session collects ten readings of one metric. A longer session allows up to 300. Heart rate uses the Bluetooth Heart Rate Service. The other two use Polar Measurement Data, subject to the device's advertised capabilities. The phone shows a receipt and checks storage. Unsent readings live only on the recording screen. |
-| Polar Flow | Sync the band with Polar Flow and authorize the account. Open **Import a day from Polar Flow** for a manual day import. | Available AccessLink readings. Automatic cloud notifications require a configured public webhook. |
+| Polar Flow | Sync the band with Polar Flow and authorize the account. Under **Account → Active cloud connections**, open **Send historical data** for Polar Flow. Pick a range or **Choose a specific day**. | Available AccessLink readings. Automatic cloud notifications require a configured public webhook. |
 | Phone health store | In Polar Flow, enable Apple Health or Health Connect. Allow the categories wanted in both apps and use the existing Wearables health-store sync. | The intersection of what Flow exports and what the existing platform importer supports. Flow exports workout HR through both bridges. Avoid overlapping recording paths when comparing counts. |
 
 ## Set up a new Polar 360 in Wearables
@@ -98,7 +98,7 @@ Local verification covered 72 Flutter tests, 24 Java mapper tests, two dashboard
 
 ### Sharing indicators on the phone
 
-**Linked to your study** confirms enrollment on Home. **Bluetooth devices** opens the same device list as **Account → Data sources → Bluetooth**. The Bluetooth list and the Polar Flow account page both read the participant’s current selection from the connector. When offline it offers a refresh and keeps switching unavailable. A linked Flow account offers day imports. Direct Bluetooth opens the band setup and shows the last successful read, the current measurement consent and any pause. Apple Health and Health Connect keep their own sharing setting.
+**Linked to your study** confirms enrollment on Home. **Bluetooth devices** opens the same device list as **Account → Data sources → Bluetooth**. The Bluetooth list and the Polar Flow account page both read the participant’s current selection from the connector. When offline it offers a refresh and keeps switching unavailable. The linked Flow account uses the shared cloud history dialog for range and calendar-day imports. Direct Bluetooth opens the band setup and shows the last successful read, the current measurement consent and any pause. Apple Health and Health Connect keep their own sharing setting.
 
 **Manual live recording** selects one stream per recording. **Auto sync** has a separate multi-select review for band-history metrics. **Upload history** shows local receipts and can refresh their processing status. Previously confirmed counts remain available offline.
 
@@ -111,3 +111,10 @@ The mobile suite passed 81 tests, the connector passed 41, the importer passed 8
 ### Account navigation update
 
 The Data sources section groups direct band pairing under Bluetooth and account linking under the existing cloud providers. Opening either entry checks the current selection without enabling sharing. If the other method is already active, Wearables provides a link to manage it. Regression tests exercise both routes, cancelling and confirming a disconnect, and an offline status check.
+
+
+### Shared cloud history verification, 2026-11-30
+
+Build 19 uses the Account history controls shared by the cloud providers. Polar offers 7 or 28 days and a calendar-day picker. The backend checks the current Flow link before accepting a batch. The Bluetooth entry, its consent and its pairing flow are independent of cloud history.
+
+The connected regression test used a synthetic Flow account with the real mapper, Kafka, Telegraf and InfluxDB. It checked all 18 fixture observations using the dashboard’s stored-readings query and repeated the request to verify replay behavior. A separate authorized local import from an actual Flow account returned eight readings. The dashboard query returned all eight under the same case and Flow source. The mobile suite passed 86 tests, and the connector suite passed 58 with the connected test stack enabled. The Android arm64 APK built and the signed iOS build was installed on a physical iPhone. Signed notification handling has local test coverage. Live delivery from Polar over public HTTPS and a physical Android test remain open.

@@ -32,3 +32,20 @@ def test_kafka_confirmation_requires_delivery_callback():
     assert not publisher.publish_payload({"participantId": "fixture"})
     publisher.producer.report = ""
     assert publisher.publish_payload({"participantId": "fixture"})
+
+
+def test_batch_only_discards_a_contiguous_acknowledged_prefix():
+    class Producer:
+        def produce(self, *, key, on_delivery, **kwargs):
+            on_delivery("broker error" if key == b"two" else None, None)
+
+        def poll(self, timeout):
+            pass
+
+        def flush(self, timeout):
+            return 0
+
+    publisher = CloudKafkaPublisher()
+    publisher.producer = Producer()
+    batch = [{"participantId": key} for key in ("one", "two", "three")]
+    assert publisher.publish_batch(batch) == 1

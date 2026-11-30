@@ -28,6 +28,16 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.auth.secretName }}
                   key: POSTGRES_PASSWORD
+            {{- /* Read by the init script. optional: the secret may not have the key
+            (then the user is skipped), and Postgres must start anyway. */}}
+            {{- range .Values.databases }}
+            - name: {{ required "databases[].passwordKey is required" .passwordKey }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.auth.secretName }}
+                  key: {{ .passwordKey }}
+                  optional: true
+            {{- end }}
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata
           volumeMounts:

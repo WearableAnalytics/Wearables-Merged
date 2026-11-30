@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../app_config.dart';
 import '../services/cloud_connector_service.dart';
 import '../services/health_sync_service.dart';
 import '../services/notification_service.dart';
@@ -28,18 +29,27 @@ class AppState extends ChangeNotifier {
     HealthSyncService? syncService,
     CloudConnectorService? cloudService,
     Future<bool> Function(Uri)? urlLauncher,
+    DateTime Function()? clock,
+    bool? enableHistoryModeOverride,
   }) : _syncService = syncService ?? HealthSyncService(),
        _cloudService = cloudService ?? CloudConnectorService(),
        _urlLauncher =
            urlLauncher ??
-           ((uri) => launchUrl(uri, mode: LaunchMode.inAppBrowserView)) {
+           ((uri) => launchUrl(uri, mode: LaunchMode.inAppBrowserView)),
+       _clock = clock ?? DateTime.now,
+       _enableHistoryModeOverride = enableHistoryModeOverride {
     SyncActivityNotifier.isSyncing.addListener(_onSyncActivity);
     SyncActivityNotifier.progress.addListener(notifyListeners);
   }
 
+  static const Duration historySyncCooldown = Duration(seconds: 10);
+
   final HealthSyncService _syncService;
   final CloudConnectorService _cloudService;
   final Future<bool> Function(Uri) _urlLauncher;
+  final DateTime Function() _clock;
+  final bool? _enableHistoryModeOverride;
+  final Map<String, DateTime> _lastHistorySyncAt = {};
 
   bool loaded = false;
   String deviceId = '';
@@ -51,6 +61,7 @@ class AppState extends ChangeNotifier {
 
   /// Map of provider ID (lowercase, e.g. 'garmin') -> connection status
   final Map<String, CloudConnectionStatus> cloudConnections = {};
+  final Map<String, CloudProviderCapabilities> cloudCapabilities = {};
   final Set<String> _busyProviders = {};
 
   /// Emits when OAuth deep link (wearables://oauth-callback) returns for verifying
@@ -68,6 +79,44 @@ class AppState extends ChangeNotifier {
       cloudConnections[provider.toLowerCase()]?.providerUserId;
   DateTime? cloudLinkedAt(String provider) =>
       cloudConnections[provider.toLowerCase()]?.linkedAt;
+  CloudProviderCapabilities cloudCapabilitiesFor(String provider) =>
+      cloudCapabilities[provider.toLowerCase()] ??
+      const CloudProviderCapabilities();
+  bool get _manualHistoryMode =>
+      _enableHistoryModeOverride ?? AppConfig.enableCloudHistoryMode;
+  bool isCloudHistorySupported(String provider) =>
+      cloudCapabilitiesFor(provider).supportsHistoricalBackfill ||
+      CloudProvider.find(provider).supportsHistoricalBackfill;
+  bool isCloudBackfillEnabled(String provider) =>
+      cloudCapabilitiesFor(provider).backfillEnabled ||
+      (_manualHistoryMode && isCloudHistorySupported(provider));
+  bool isCloudPreAuthAllowed(String provider) =>
+      isCloudBackfillEnabled(provider) &&
+      (cloudCapabilitiesFor(provider).preAuthHistoryAllowed ||
+          AppConfig.enableCloudPreAuthHistory);
+  int cloudMaxBackfillDays(String provider) =>
+      cloudCapabilitiesFor(provider).maxBackfillDays;
+  List<int> cloudBackfillDayOptions(String provider) =>
+      cloudCapabilitiesFor(provider).backfillDayOptions;
+  bool cloudRequiresHistoricalPermission(String provider) =>
+      cloudCapabilitiesFor(provider).requiresHistoricalPermission;
+  bool cloudAllowPreAuthHistory(String provider) =>
+      cloudConnections[provider.toLowerCase()]?.allowPreAuthHistory ?? false;
+  bool cloudHasHistoricalPermission(String provider) {
+    if (!cloudRequiresHistoricalPermission(provider)) return true;
+    return cloudConnections[provider.toLowerCase()]?.hasHistoricalPermission ??
+        false;
+  }
+  Duration cloudHistoryCooldownRemaining(String provider) {
+    final last = _lastHistorySyncAt[provider.toLowerCase()];
+    if (last == null) return Duration.zero;
+    final elapsed = _clock().difference(last);
+    if (elapsed >= historySyncCooldown) return Duration.zero;
+    return historySyncCooldown - elapsed;
+  }
+
+  bool isCloudHistoryOnCooldown(String provider) =>
+      cloudHistoryCooldownRemaining(provider) > Duration.zero;
 
   /// True when at least one Cloud connection is active
   bool get hasAnyCloudConnection =>
@@ -94,6 +143,29 @@ class AppState extends ChangeNotifier {
       }
     }
     return null;
+  }
+
+  /// Comma-separated list of all connected cloud provider names
+  String get cloudNamesList =>
+      connectedCloudProviders.map((p) => p.name).join(', ');
+
+  /// Concise summary of connected cloud providers (e.g. "Garmin", "Garmin & Oura", "3 Cloud providers")
+  String get cloudSummaryLabel {
+    final connected = connectedCloudProviders;
+    if (connected.isEmpty) return 'Cloud';
+    if (connected.length == 1) return connected.first.name;
+    if (connected.length == 2) {
+      return '${connected[0].name} & ${connected[1].name}';
+    }
+    return '${connected.length} Cloud providers';
+  }
+
+  /// Label for tiles
+  String get cloudTileLabel {
+    final connected = connectedCloudProviders;
+    if (connected.isEmpty) return 'Cloud';
+    if (connected.length == 1) return '${connected.first.name} Cloud';
+    return cloudSummaryLabel;
   }
 
   /// True when Cloud is active and local phone upload is turned off
@@ -136,6 +208,7 @@ class AppState extends ChangeNotifier {
       for (final provider in CloudProvider.knownProviders) {
         final connected = await StorageService.isCloudConnected(provider.id);
         if (connected) {
+          final existing = cloudConnections[provider.id];
           final userId = await StorageService.getCloudUserId(provider.id);
           final linkedAt = await StorageService.getCloudLinkedAt(provider.id);
           cloudConnections[provider.id] = CloudConnectionStatus(
@@ -144,6 +217,8 @@ class AppState extends ChangeNotifier {
             patientId: currentPatientId,
             providerUserId: userId,
             linkedAt: linkedAt,
+            permissions: existing?.permissions ?? const [],
+            allowPreAuthHistory: existing?.allowPreAuthHistory ?? false,
           );
         } else {
           cloudConnections[provider.id] = CloudConnectionStatus(
@@ -201,11 +276,16 @@ class AppState extends ChangeNotifier {
   }
 
   /// Builds the OAuth 2.0 PKCE login URL for any cloud provider
-  Uri cloudOAuthLoginUri(String provider, {String? returnUrl = 'wearables://oauth-callback'}) =>
+  Uri cloudOAuthLoginUri(
+    String provider, {
+    String? returnUrl = 'wearables://oauth-callback',
+    bool allowPreAuth = false,
+  }) =>
       _cloudService.buildOAuthLoginUri(
         deviceId,
         provider: provider,
         returnUrl: returnUrl,
+        allowPreAuth: allowPreAuth,
       );
 
   Future<void> _handleCloudAuthError(CloudConnectorException e) async {
@@ -233,15 +313,34 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  Future<void> _refreshCapabilitiesQuietly() async {
+    try {
+      final caps = await _cloudService.fetchProviderCapabilities(deviceId);
+      cloudCapabilities
+        ..clear()
+        ..addAll(caps);
+    } catch (_) {}
+  }
+
+  /// Refreshes backend provider capabilities (e.g. whether Garmin backfill is active)
+  Future<void> refreshCloudCapabilities() async {
+    await _refreshCapabilitiesQuietly();
+    notifyListeners();
+  }
+
   /// Opens the cloud provider's OAuth 2.0 PKCE login page in the browser
   /// Initiates the OAuth session via an authenticated POST with the case JWT
-  Future<bool> startCloudConnect(String provider) async {
+  Future<bool> startCloudConnect(
+    String provider, {
+    bool allowPreAuth = false,
+  }) async {
     if (!isLinked || isCodeUnusable) return false;
     try {
       final uri = await _cloudService.initiateOAuthLogin(
         deviceId,
         provider: provider,
         returnUrl: 'wearables://oauth-callback',
+        allowPreAuth: allowPreAuth,
       );
       return await _urlLauncher(uri);
     } on CloudConnectorException catch (e) {
@@ -255,26 +354,13 @@ class AppState extends ChangeNotifier {
   Future<PolarSource> polarSource({String method = 'GET', String? releaseId}) =>
       _cloudService.polarSource(deviceId, method: method, releaseId: releaseId);
 
-  Future<int> importPolarDay(DateTime day) async {
-    if (!isCloudConnected('polar') || isCodeUnusable || isCloudBusy('polar')) {
-      throw StateError('A linked Polar account is required');
-    }
-    _busyProviders.add('polar');
-    notifyListeners();
-    try {
-      return await _cloudService.importPolarDay(deviceId, day);
-    } finally {
-      _busyProviders.remove('polar');
-      notifyListeners();
-    }
-  }
-
   /// Queries the Cloud Connector server for a specific provider
   Future<CloudConnectionStatus> refreshCloudStatus(String provider) async {
     final key = provider.toLowerCase();
     _busyProviders.add(key);
     notifyListeners();
     try {
+      await _refreshCapabilitiesQuietly();
       final status = await _cloudService.fetchConnectionStatus(
         deviceId,
         provider: provider,
@@ -300,48 +386,153 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// Reconciles active cloud providers with the server & updates local storage.
-  /// Returns the list of providers that are active on the server.
-  Future<List<CloudProvider>> restoreCloudConnections() async {
-    if (!isLinked || isCodeUnusable) return const [];
-    final restored = <CloudProvider>[];
+  Future<List<CloudProvider>> _reconcileAllConnections() async {
+    await _refreshCapabilitiesQuietly();
+    final activeMap = await _cloudService.fetchAllConnectionStatuses(deviceId);
+    final activeProviders = <CloudProvider>[];
+    final currentPatientId = _cloudService.patientIdFor(deviceId);
     var changed = false;
+
     for (final provider in CloudProvider.activeProviders) {
-      try {
-        final wasConnected = isCloudConnected(provider.id);
-        final status = await _cloudService.fetchConnectionStatus(
-          deviceId,
-          provider: provider.id,
-        );
-        cloudConnections[provider.id] = status;
+      final wasConnected = isCloudConnected(provider.id);
+      final serverStatus = activeMap[provider.id];
+      if (serverStatus != null && serverStatus.connected) {
+        cloudConnections[provider.id] = serverStatus;
         await StorageService.setCloudConnection(
           provider: provider.id,
-          connected: status.connected,
-          providerUserId: status.providerUserId,
-          linkedAt: status.linkedAt,
+          connected: true,
+          providerUserId: serverStatus.providerUserId,
+          linkedAt: serverStatus.linkedAt,
         );
-        if (wasConnected != status.connected) {
+        if (!wasConnected) changed = true;
+        activeProviders.add(provider);
+      } else {
+        cloudConnections[provider.id] = CloudConnectionStatus(
+          connected: false,
+          provider: provider.id,
+          patientId: currentPatientId,
+        );
+        if (wasConnected) {
+          await StorageService.setCloudConnection(
+            provider: provider.id,
+            connected: false,
+          );
           changed = true;
         }
-        if (status.connected) {
-          restored.add(provider);
-        }
-      } on CloudConnectorException catch (e) {
-        if (e.isAuthError) {
-          await _handleCloudAuthError(e);
-          return const [];
-        }
-      } catch (_) {}
+      }
     }
+
     if (!localHealthSyncEnabled && !hasAnyCloudConnection) {
       await StorageService.setLocalHealthSyncEnabled(true);
       localHealthSyncEnabled = true;
       changed = true;
     }
-    if (changed || restored.isNotEmpty) {
+    if (changed || activeProviders.isNotEmpty || cloudCapabilities.isNotEmpty) {
       notifyListeners();
     }
-    return restored;
+    return activeProviders;
+  }
+
+  /// Refreshes all cloud provider connections in one server request
+  Future<List<CloudProvider>> refreshAllCloudStatuses() async {
+    if (!isLinked || isCodeUnusable) return const [];
+    final keys = CloudProvider.activeProviders.map((p) => p.id).toList();
+    _busyProviders.addAll(keys);
+    notifyListeners();
+    try {
+      return await _reconcileAllConnections();
+    } on CloudConnectorException catch (e) {
+      await _handleCloudAuthError(e);
+      rethrow;
+    } finally {
+      _busyProviders.removeAll(keys);
+      notifyListeners();
+    }
+  }
+
+  /// Reconciles active cloud providers with the server in a single request & updates local storage
+  /// Returns the list of providers that are active on the server
+  Future<List<CloudProvider>> restoreCloudConnections() async {
+    if (!isLinked || isCodeUnusable) return const [];
+    try {
+      return await _reconcileAllConnections();
+    } on CloudConnectorException catch (e) {
+      if (e.isAuthError) {
+        await _handleCloudAuthError(e);
+      }
+      return const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Updates pre-auth historical backfill preference on the server
+  Future<bool> setCloudPreAuthHistory(String provider, bool allow) async {
+    final key = provider.toLowerCase();
+    _busyProviders.add(key);
+    notifyListeners();
+    try {
+      final saved = await _cloudService.setPreAuthHistory(
+        deviceId,
+        provider: provider,
+        allowPreAuth: allow,
+      );
+      final current = cloudConnections[key];
+      if (current != null) {
+        cloudConnections[key] = CloudConnectionStatus(
+          connected: current.connected,
+          provider: current.provider,
+          patientId: current.patientId,
+          providerUserId: current.providerUserId,
+          linkedAt: current.linkedAt,
+          permissions: current.permissions,
+          allowPreAuthHistory: saved,
+        );
+      }
+      return saved;
+    } on CloudConnectorException catch (e) {
+      await _handleCloudAuthError(e);
+      rethrow;
+    } finally {
+      _busyProviders.remove(key);
+      notifyListeners();
+    }
+  }
+
+  /// Triggers asynchronous historical backfill on server for provider.
+  Future<HistoricalBackfillResult> triggerCloudHistorySync(
+    String provider, {
+    int days = 30,
+    DateTime? polarDate,
+    bool allowPreAuth = false,
+  }) async {
+    final key = provider.toLowerCase();
+    final remaining = cloudHistoryCooldownRemaining(key);
+    if (remaining > Duration.zero) {
+      final secs = (remaining.inMilliseconds / 1000).ceil();
+      throw CloudConnectorException(
+        'Please wait ${secs}s before requesting historical $provider data again.',
+      );
+    }
+    _busyProviders.add(key);
+    notifyListeners();
+    try {
+      final result = await _cloudService.triggerHistoricalBackfill(
+        deviceId,
+        provider: provider,
+        days: days,
+        polarDate: polarDate,
+        allowPreAuth: allowPreAuth,
+      );
+      _lastHistorySyncAt[key] = _clock();
+      return result;
+    } on CloudConnectorException catch (e) {
+      await _handleCloudAuthError(e);
+      rethrow;
+    } finally {
+      _busyProviders.remove(key);
+      notifyListeners();
+    }
   }
 
   /// Communicates with the Cloud Connector server (DELETE /cloud/connections/{provider}/{patientId}) to deregister the provider on the server and clear local state.
@@ -427,11 +618,7 @@ class AppState extends ChangeNotifier {
     if (!localHealthSyncEnabled) {
       if (hasAnyCloudConnection) {
         try {
-          for (final entry in cloudConnections.entries) {
-            if (entry.value.connected) {
-              await refreshCloudStatus(entry.key);
-            }
-          }
+          await refreshAllCloudStatuses();
         } catch (_) {}
       }
       return null;

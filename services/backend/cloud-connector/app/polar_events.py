@@ -53,7 +53,7 @@ def accept_notification(raw, headers, data, store):
     return {"status": "received"}
 
 
-def publish_readings(payload, publisher):
+def polar_batches(payload):
     """Bound Kafka messages even when a day contains high-frequency HR samples."""
     document = payload.model_dump(mode="json")
     categories = document["measurements"]
@@ -61,9 +61,11 @@ def publish_readings(payload, publisher):
         for offset in range(0, len(rows), 250):
             batch = {name: [] for name in categories}
             batch[category] = rows[offset : offset + 250]
-            if not publisher.publish_payload({**document, "measurements": batch}):
-                return False
-    return True
+            yield {**document, "measurements": batch}
+
+
+def publish_readings(payload, publisher):
+    return all(publisher.publish_payload(batch) for batch in polar_batches(payload))
 
 
 async def deliver_next(store, provider, publisher):

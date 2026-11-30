@@ -7,7 +7,7 @@ Registered in `services/backend/cloud-connector/app/providers/__init__.py`.
 | Provider Key | Ecosystem | Auth Flow | Sync & Webhooks |
 |---|---|---|---|
 | `garmin` | [Garmin Connect](https://developer.garmin.com/gc-developer-program/overview/) | OAuth 2.0 PKCE | PUSH webhooks (primary) + REST backfill or `mock_data` (HR, HRV, sleep, SpO2, stress, ECG, activities) |
-| `polar` | [Polar AccessLink v3](https://www.polar.com/accesslink-api/#polar-accesslink-api) | OAuth 2.0 + user registration | Signed notifications and selected-day import for heart rate, sleep, activity, workouts and nightly recovery |
+| `polar` | [Polar AccessLink v3](https://www.polar.com/accesslink-api/#polar-accesslink-api) | OAuth 2.0 + user registration | Signed notifications and shared history imports for heart rate, sleep, activity, workouts and nightly recovery |
 | `google_health` | [Google Health](https://developers.google.com/health) (Fitbit, Pixel Watch & Health Connect) | OAuth 2.0 PKCE | REST sync (sleep stages, 24/7 & resting HR, activities, SpO2, respiration; Pub/Sub pings currently logged only) |
 | `oura` | [Oura Ring Cloud v2](https://cloud.ouraring.com/v2/docs/) | OAuth 2.0 PKCE | REST sync (sleep stages, readiness, resting HR, HRV, continuous HR, workouts, SpO2; webhooks currently logged only) |
 | `whoop` | [WHOOP v2](https://developer.whoop.com/api) | OAuth 2.0 PKCE | REST sync (recovery, HRV, skin temp, sleep stages, workouts, cycles) + v2 webhook parsing |
@@ -39,8 +39,8 @@ Most provider APIs have rate limits alongside different testing limits and produ
    ```
 
 4. Supply that file's value as `POLAR_WEBHOOK_SECRET` and restart the connector. Keep the key separate from the OAuth client secret. During registration the endpoint accepts Polar's initial PING. Data notifications require a signature over the original request bytes.
-5. In Wearables, link the study QR code, then open **Account → Data sources → Connect cloud provider → Connect Polar Flow → Sign in to Polar Flow**. After consent, open **Active cloud connections → Polar Flow → Import a day from Polar Flow** to import available history. This also works independently of webhook setup. A previously linked account with a missing or incorrect Polar ID should be disconnected and linked again.
-6. Sync the participant's band to Flow. Verify the selected day under **Case → General data → Stored readings**, with the case, source and time window selected. A successful mobile import reports records published to Kafka. Verify storage separately in the dashboard.
+5. In Wearables, link the study QR code, then open **Account → Data sources → Connect cloud provider → Connect Polar Flow → Sign in to Polar Flow**. After consent, open **Active cloud connections → Send historical data** under Polar Flow. Select 7 days, 28 days or **Choose a specific day**. The connector uses the linked band time zone for the selected date and limits the range to the active link. This also works independently of webhook setup. A previously linked account with a missing or incorrect Polar ID should be disconnected and linked again.
+6. Sync the participant's band to Flow. Verify the selected day under **Case → General data → Stored readings**, with the case, source and time window selected. The app reports the number of readings accepted for processing. The connector can retain batches in its outbox while Kafka is unavailable. Verify storage separately in the dashboard.
 
 ### Coverage
 
@@ -64,4 +64,12 @@ The connected regression test uses synthetic Polar API responses and real Kafka,
 
 ### Local verification on 29 November 2026
 
-The local integration test submitted the same synthetic Flow day twice. All 18 expected observations appeared through the case dashboard's stored-readings query with their dates and case identity. The connector tests also exercised a signed event, a restart with pending work, a failed publication followed by a retry, and disconnect during a provider outage. The Flutter tests and the unsigned iOS release build passed. Real Flow authorization and webhook delivery from Polar still require the project's AccessLink client and a participant who has synced a band.
+The local integration test submitted the same synthetic Flow day twice. All 18 expected observations appeared through the case dashboard's stored-readings query with their dates and case identity. The connector tests also exercised a signed event, a restart with pending work, a failed publication followed by a retry, and disconnect during a provider outage. The Flutter tests and the unsigned iOS release build passed. A subsequent local test on 30 November verified real Flow authorization and imported an actual Flow day through the shared history endpoint. The case dashboard query returned all eight readings. Delivery from Polar to a public HTTPS webhook remains to be tested.
+
+## Historical Backfill & Downtime Recovery
+
+Each provider defines its own `max_backfill_days` and day presets (`backfill_day_options`), exposed via `GET /providers` so the mobile app uses automatically:
+
+- **Oura, Google Health, Whoop, Withings:** Chunked REST backfill up to 90 days (pre link history supported), plus periodic background sync from `last_synced_at` to catch up after server downtime
+- **Polar:** Chunked REST backfill up to 28 days (Sleep window, post registration only) plus periodic background sync
+- **Garmin:** Async webhook backfill up to 90 days (requires higher Garmin tier and `HISTORICAL_DATA_EXPORT` consent)

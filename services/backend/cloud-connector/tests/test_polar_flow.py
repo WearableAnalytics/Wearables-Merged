@@ -11,7 +11,7 @@ import subprocess
 import time
 from pathlib import Path
 from uuid import uuid4
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 from app import main
 from app.config import get_settings
 from app.kafka_publisher import get_publisher
+from app.outbox import OutboxQueue, get_outbox
 from app.polar_events import deliver_next
 from app.providers.polar import PolarProvider
 from app.security import verify_case_verification_token
@@ -33,7 +34,7 @@ class TestPublisher:
         self.payloads = []
         self.available = True
 
-    def publish_payload(self, payload):
+    def publish_payload(self, payload, flush_timeout=5.0):
         if self.available:
             self.payloads.append(payload)
         return self.available
@@ -49,6 +50,7 @@ def setup(monkeypatch, tmp_path):
     main.app.dependency_overrides.update(
         {
             get_store: lambda: store,
+            get_outbox: lambda: OutboxQueue(str(tmp_path / "outbox")),
             get_publisher: lambda: publisher,
             verify_case_verification_token: lambda: {"patientId": "case-a"},
         }
@@ -295,16 +297,53 @@ def test_import_selected_day_and_metrics(setup, monkeypatch, flow_day):
     assert client.post("/sync/polar", json={"polar_date": day, "patient_id": "case-a"}).status_code == 503
 
 
+def test_polar_calendar_day_uses_shared_history_and_rejects_changed_link(setup, monkeypatch):
+    client, store, publisher = setup
+    day = datetime.now(timezone.utc).date() - timedelta(days=2)
+    conn = store.save_connection("polar", "case-a", "482", "opaque", device_timezone="Europe/Berlin")
+    conn["linked_at"] = f"{day - timedelta(days=1)}T00:00:00+00:00"
+    body = {"patient_id": "case-a", "polar_date": str(day), "days": 1}
+    def readings(req):
+        if "/continuous-heart-rate/" in req.url.path:
+            return httpx.Response(200, json={"date": str(day), "heart_rate_samples": [{"sample_time": "06:30:00", "heart_rate": 55}]})
+        return httpx.Response(404)
+    handler = readings
+    mock_polar(monkeypatch, lambda req: handler(req))
+    watermark = conn["last_synced_at"]
+    caps = client.get("/providers").json()["capabilities"]["polar"]
+    assert caps["backfill_day_options"] == [7, 28] and not caps["pre_auth_history_allowed"]
+    response = client.post("/sync/polar/history", json=body)
+    assert response.status_code == 200 and response.json()["records_accepted"] == 1
+    assert publisher.payloads[0]["participantId"] == "case-a"
+    assert publisher.payloads[0]["sourcePlatform"] == "polar-flow"
+    assert store.get_connection("polar", "case-a")["last_synced_at"] == watermark
+    # The second request uses an adjacent window so it goes through the provider again.
+    called = False
+    def paused(req):
+        nonlocal called
+        if not called:
+            store.pause_polar_link("case-a")
+            called = True
+        return readings(req)
+    handler = paused
+    previous_count = len(publisher.payloads)
+    response = client.post("/sync/polar/history", json={"patient_id": "case-a", "days": 7})
+    assert response.status_code == 409
+    assert len(publisher.payloads) == previous_count
+
+
 @pytest.mark.skipif(
     os.getenv("POLAR_TEST_STACK") != "1", reason="Requires isolated Kafka, Telegraf and InfluxDB"
 )
-def test_cloud_day_through_mapper_and_influx(setup, monkeypatch, flow_day, tmp_path):
+@pytest.mark.parametrize("shared_history", [False, True], ids=["day-api", "shared-history"])
+def test_cloud_day_through_mapper_and_influx(setup, monkeypatch, flow_day, tmp_path, shared_history):
     from app.kafka_publisher import CloudKafkaPublisher
 
     client, store, _ = setup
     patient = "polar-fixture-" + uuid4().hex
     main.app.dependency_overrides[verify_case_verification_token] = lambda: {"patientId": patient}
-    store.save_connection("polar", patient, "482", "fixture")
+    conn = store.save_connection("polar", patient, "482", "fixture")
+    conn["linked_at"] = "2026-11-24T00:00:00+00:00"
     monkeypatch.setenv("KAFKA_BOOTSTRAP_SERVERS", "127.0.0.1:59092")
     get_settings.cache_clear()
     publisher = CloudKafkaPublisher()
@@ -326,13 +365,26 @@ def test_cloud_day_through_mapper_and_influx(setup, monkeypatch, flow_day, tmp_p
             ["java", "-Xmx1024m", "-jar", str(jar)], cwd=mapper, env=env, stdout=log, stderr=subprocess.STDOUT
         )
         try:
-            mock_polar(
-                monkeypatch,
-                lambda req: httpx.Response(200, json=responses[req.url.path.removeprefix("/v3/")]),
-            )
-            for _ in range(2):
-                result = client.post("/sync/polar", json={"polar_date": day, "patient_id": patient})
-                assert result.status_code == 200 and result.json()["published_to_kafka"]
+            def reply(req):
+                path = req.url.path.removeprefix("/v3/")
+                if path.endswith("skintemperature") and req.url.params.get("from") != day:
+                    return httpx.Response(204)
+                if path not in responses:
+                    return httpx.Response(404)
+                return httpx.Response(200, json=responses[path])
+            mock_polar(monkeypatch, reply)
+            for attempt in range(2):
+                if shared_history:
+                    result = client.post("/sync/polar/history", json={
+                        "patient_id": patient, "start_time": "2026-11-26T00:00:00Z", "end_time": "2026-11-28T00:00:00Z",
+                    })
+                    assert result.status_code == 200
+                    assert result.json()["status"] == ("synced" if attempt == 0 else "skipped")
+                    if attempt == 0:
+                        assert result.json()["records_accepted"] == 18
+                else:
+                    result = client.post("/sync/polar", json={"polar_date": day, "patient_id": patient})
+                    assert result.status_code == 200 and result.json()["published_to_kafka"]
             query = (
                 'from(bucket:"ingestion_test") |> range(start:2026-11-26T00:00:00Z,stop:2026-11-28T00:00:00Z)'
                 + f' |> filter(fn:(r) => r["device-id"] == "{patient}" and r._field == "value")'

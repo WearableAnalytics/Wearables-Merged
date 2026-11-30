@@ -197,24 +197,6 @@ class _PolarSourcePageState extends State<PolarSourcePage>
     });
   }
 
-  Future<void> importDay() async {
-    final today = DateTime.now();
-    final day = await showDatePicker(
-      context: context,
-      initialDate: today,
-      firstDate: DateTime(2017),
-      lastDate: today,
-      helpText: 'Import a day from Polar Flow',
-    );
-    if (!mounted || day == null) return;
-    await perform(() async {
-      final count = await widget.state.importPolarDay(day);
-      return count == 0
-          ? 'No readings available for this day.'
-          : '$count readings sent for processing.';
-    });
-  }
-
   Future<void> connectBand() async {
     PolarSource? selected;
     await perform(() async {
@@ -336,12 +318,6 @@ class _PolarSourcePageState extends State<PolarSourcePage>
               }, style: Theme.of(context).textTheme.titleMedium),
               if (current.mode == PolarMode.bluetooth)
                 PolarDeviceEntry(token: widget.token, selectionId: current.id!),
-              if (current.mode == PolarMode.flow)
-                ListTile(
-                  leading: const Icon(Icons.calendar_today),
-                  title: const Text('Import a day from Polar Flow'),
-                  onTap: importDay,
-                ),
               if (current.mode == PolarMode.pending)
                 const Text('Finish sign-in in the browser, then return here.'),
               OutlinedButton(

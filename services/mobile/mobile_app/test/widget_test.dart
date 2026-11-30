@@ -66,6 +66,11 @@ class _PolarFixture extends CloudConnectorService {
   PolarSource selection = (mode: PolarMode.none, id: null);
   bool offline = false;
   @override
+  Future<Map<String, CloudProviderCapabilities>> fetchProviderCapabilities(String token) async => {
+    'polar': const CloudProviderCapabilities(supportsHistoricalBackfill: true,
+        backfillEnabled: true, maxBackfillDays: 28, backfillDayOptions: [7, 28]),
+  };
+  @override
   Future<PolarSource> polarSource(String token, {String method = 'GET', String? releaseId}) async {
     if (offline) throw const CloudConnectorException('offline');
     if (method == 'PUT') selection = (mode: PolarMode.bluetooth, id: 'fixture-selection');
@@ -263,12 +268,24 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(active);
     await tester.pumpAndSettle();
+    final history = find.text('Send historical data');
+    await tester.ensureVisible(history);
+    await tester.pumpAndSettle();
+    await tester.tap(history);
+    await tester.pumpAndSettle();
+    expect(find.text('Send historical Polar data'), findsOneWidget);
+    expect(find.text('7 days'), findsOneWidget);
+    expect(find.text('28 days'), findsOneWidget);
+    expect(find.text('Choose a specific day'), findsOneWidget);
+    expect(find.text('Include pre-link history'), findsNothing);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
     final flow = find.text('Polar Flow');
     await tester.ensureVisible(flow);
     await tester.pumpAndSettle();
     await tester.tap(flow);
     await tester.pumpAndSettle();
-    expect(find.text('Import a day from Polar Flow'), findsOneWidget);
+    expect(find.text('Selected source · Polar Flow'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
     final bluetooth = find.text('Bluetooth');
