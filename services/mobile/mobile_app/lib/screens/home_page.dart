@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../app_config.dart';
-import 'devices_page.dart';
+import '../widgets/polar_device_entry.dart';
 import 'upload_history_page.dart';
 import '../storage_service.dart';
 import '../services/health_sync_service.dart';
@@ -19,8 +19,7 @@ import '../widgets/sync_mode_dialog.dart';
 /// First tab: welcome flow until a study code is linked, then the
 /// connection status with a manual "share now" action.
 class HomePage extends StatelessWidget {
-  const HomePage({super.key, required this.state, required this.openDevices});
-  final VoidCallback openDevices;
+  const HomePage({super.key, required this.state});
 
   final AppState state;
 
@@ -35,7 +34,7 @@ class HomePage extends StatelessWidget {
               return const Center(child: CircularProgressIndicator());
             }
             return state.isLinked
-                ? _ConnectedView(state: state, openDevices: openDevices)
+                ? _ConnectedView(state: state)
                 : _WelcomeView(state: state);
           },
         ),
@@ -182,8 +181,7 @@ class _Steps extends StatelessWidget {
 }
 
 class _ConnectedView extends StatelessWidget {
-  const _ConnectedView({required this.state, required this.openDevices});
-  final VoidCallback openDevices;
+  const _ConnectedView({required this.state});
 
   final AppState state;
 
@@ -322,7 +320,7 @@ class _ConnectedView extends StatelessWidget {
                     if (!expired && !rejected)
                       PolarDeviceEntry(
                         key: ValueKey(state.deviceId),
-                        openDevices: openDevices,
+                        compact: true,
                         token: state.deviceId,
                       ),
                     if (!state.codeRejected)

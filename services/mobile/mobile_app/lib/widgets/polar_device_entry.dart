@@ -1,44 +1,10 @@
 import 'package:flutter/material.dart';
 import '../services/polar_band_sync.dart';
-import 'polar_recording_page.dart';
-
-class DevicesPage extends StatelessWidget {
-  const DevicesPage({
-    super.key,
-    required this.token,
-    required this.available,
-    required this.openAccount,
-  });
-  final String token;
-  final bool available;
-  final VoidCallback openAccount;
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Devices')),
-    body: ListView(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      children: [
-        if (available)
-          PolarDeviceEntry(key: ValueKey(token), token: token)
-        else
-          const ListTile(
-            title: Text('A valid study link is required to manage wearables.'),
-          ),
-        ListTile(
-          leading: const Icon(Icons.cloud_outlined),
-          title: const Text('Phone and cloud sources'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: openAccount,
-        ),
-      ],
-    ),
-  );
-}
+import '../screens/polar_recording_page.dart';
 
 class PolarDeviceEntry extends StatefulWidget {
-  const PolarDeviceEntry({super.key, required this.token, this.openDevices});
-  final VoidCallback? openDevices;
+  const PolarDeviceEntry({super.key, required this.token, this.compact = false});
+  final bool compact;
   final String token;
 
   @override
@@ -83,12 +49,12 @@ class _PolarDeviceEntryState extends State<PolarDeviceEntry> {
     builder: (context, snapshot) {
       final state = snapshot.data;
       if (state == null && !snapshot.hasError) return const SizedBox.shrink();
-      if (widget.openDevices != null && (state == null || !state.configured)) {
+      if (widget.compact && (state == null || !state.configured)) {
         return OutlinedButton.icon(
-          onPressed: widget.openDevices,
+          onPressed: open,
           icon: const Icon(Icons.watch_outlined),
           label: Text(
-            snapshot.hasError ? 'Manage devices' : 'Connect wearable',
+            snapshot.hasError ? 'Manage Polar 360' : 'Connect Polar 360',
           ),
         );
       }

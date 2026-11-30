@@ -188,24 +188,30 @@ void main() {
     expect(find.textContaining('Auto-sync off · Last successful sync'), findsOneWidget);
   });
 
-  testWidgets('first connection starts in Devices and returns to the device list', (tester) async {
+  testWidgets('Home and Account data sources open the same Polar Bluetooth setup', (tester) async {
     final previous = SharedPreferencesAsyncPlatform.instance;
     SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
     addTearDown(() => SharedPreferencesAsyncPlatform.instance = previous);
     const freshStudy = 'eyJhbGciOiJIUzI1NiJ9.eyJjYXNlSWQiOiJuZXcifQ.c2lnbmF0dXJlLXNhbXBsZQ';
     final state = await tester.runAsync(() => _state({'device_id': freshStudy}));
     await _pump(tester, state!);
-    await tester.tap(find.text('Connect wearable'));
-    await tester.pumpAndSettle();
-    expect(find.text('Set up via Bluetooth'), findsOneWidget);
-    await tester.tap(find.text('Polar 360'));
+    expect(find.byType(NavigationDestination), findsNWidgets(3));
+    await tester.tap(find.text('Connect Polar 360'));
     await tester.pumpAndSettle();
     expect(find.text('Scan for Polar'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Phone and cloud sources'));
+    await tester.tap(find.text('Account'));
     await tester.pumpAndSettle();
-    expect(find.text('More settings'), findsOneWidget);
+    final band = find.text('Polar 360');
+    await tester.ensureVisible(band);
+    expect(find.text('Set up via Bluetooth'), findsOneWidget);
+    await tester.tap(band);
+    await tester.pumpAndSettle();
+    expect(find.text('Scan for Polar'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Set up via Bluetooth'), findsOneWidget);
   });
 
   testWidgets('open history follows new local receipts and keeps checked progress on replay', (tester) async {
