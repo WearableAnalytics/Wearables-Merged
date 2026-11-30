@@ -295,15 +295,18 @@ def render_package(config, output):
         },
     )
 
-    migrations = output / "sql"
-    migrations.mkdir()
-    for name in (
-        "001_identity.sql",
-        "002_dashboard_grants.sql",
-        "003_grafana_access.sql",
-    ):
-        (migrations / name).write_text((SQL / "postgres" / name).read_text())
-    (migrations / "004_scope.sql").write_text(f"""BEGIN;
+    # Tables, views and functions come from the db_lord Alembic migrations.
+    (output / "scope.sql").write_text(f"""BEGIN;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'telemetry_grafana_catalog') THEN
+        CREATE ROLE telemetry_grafana_catalog NOLOGIN;
+    END IF;
+END
+$$;
+GRANT USAGE ON SCHEMA telemetry TO telemetry_grafana_catalog;
+GRANT SELECT ON telemetry.grafana_staff, telemetry.grafana_patients, telemetry.grafana_grants
+TO telemetry_grafana_catalog;
 INSERT INTO telemetry.scope (id, code) VALUES ('{scope}', 'wearables') ON CONFLICT DO NOTHING;
 INSERT INTO telemetry.dataset (scope_id, id, code)
 VALUES ('{scope}', '{dataset}', 'wearables') ON CONFLICT DO NOTHING;
