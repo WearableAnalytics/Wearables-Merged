@@ -163,7 +163,7 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
 
   Future<void> _connectCloud(CloudProvider provider) async {
     if (provider.id == 'polar' && state.isLinked && !state.isCodeUnusable) {
-      await PolarSourceLink.open(context, state);
+      await PolarSourcePage.open(context, state, PolarConnectionMethod.flow);
       return;
     }
     if (!state.isLinked) {
@@ -308,10 +308,6 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
   }
 
   Future<void> _confirmDisconnectCloud(CloudProvider provider) async {
-    if (provider.id == 'polar' && state.isLinked && !state.isCodeUnusable) {
-      await PolarSourceLink.open(context, state);
-      return;
-    }
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -677,10 +673,10 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
                 return Card(
                   child: Column(
                     children: [
-                  if (state.isLinked && !state.isCodeUnusable) ...[
-                    PolarSourceLink(state: state),
-                    const Divider(indent: 20, endIndent: 20),
-                  ],
+                      if (state.isLinked && !state.isCodeUnusable) ...[
+                        BluetoothSourceLink(state: state),
+                        const Divider(indent: 20, endIndent: 20),
+                      ],
                       SwitchListTile(
                         secondary: const Icon(Symbols.favorite_sharp),
                         title: Text(AppConfig.healthStore),
@@ -937,13 +933,23 @@ class _CloudProviderTile extends StatelessWidget {
       );
     }
 
+    if (provider.id == 'polar') {
+      return ListTile(
+        leading: Icon(provider.icon, color: AppColors.success),
+        title: Text(provider.displayName),
+        subtitle: const Text('Manage account and imports'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: busy ? null : onConnect,
+      );
+    }
+
     return ListTile(
       leading: Icon(
         provider.icon ?? Symbols.watch_sharp,
         color: AppColors.success,
       ),
       title: Text(provider.displayName),
-      subtitle: Text(provider.id == 'polar' ? 'Polar Flow account linked' : 'Direct cloud sync active'),
+      subtitle: const Text('Direct cloud sync active'),
       trailing: busy
           ? const SizedBox(
               width: 20,

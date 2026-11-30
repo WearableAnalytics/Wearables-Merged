@@ -318,7 +318,7 @@ class _ConnectedView extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (!expired && !rejected)
-                      PolarSourceLink(state: state, compact: true),
+                      BluetoothSourceLink(state: state, compact: true),
                     if (!state.codeRejected)
                       TextButton.icon(
                         icon: const Icon(Icons.receipt_long_outlined),

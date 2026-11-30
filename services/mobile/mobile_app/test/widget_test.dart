@@ -152,7 +152,7 @@ void main() {
     await _pump(tester, state!);
     expect(find.text('Health Connect sharing'), findsOneWidget);
     expect(find.text('Paused'), findsOneWidget);
-    await tester.tap(find.text('Polar data source'));
+    await tester.tap(find.text('Bluetooth devices'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Auto-sync enabled'), findsOneWidget);
     Future<Map> changeMetrics(Set<PolarMetric> selected) async {
@@ -203,58 +203,87 @@ void main() {
     expect(find.textContaining('Auto-sync off · Last successful sync'), findsOneWidget);
   });
 
-  testWidgets('Home and Account share one Polar source selector and require a disconnect before switching', (tester) async {
+  testWidgets('Bluetooth lists Polar 360, and Flow stays under cloud providers', (tester) async {
     final previous = SharedPreferencesAsyncPlatform.instance;
     SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
     addTearDown(() => SharedPreferencesAsyncPlatform.instance = previous);
     const freshStudy = 'eyJhbGciOiJIUzI1NiJ9.eyJjYXNlSWQiOiJuZXcifQ.c2lnbmF0dXJlLXNhbXBsZQ';
-    final state = await tester.runAsync(() => _state({'device_id': freshStudy}, cloud: _PolarFixture()));
+    final cloud = _PolarFixture();
+    final state = await tester.runAsync(() => _state({'device_id': freshStudy}, cloud: cloud));
     await _pump(tester, state!);
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+    Future<void> back() async {
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+
     expect(find.byType(NavigationDestination), findsNWidgets(3));
-    await tester.tap(find.text('Polar data source'));
-    await tester.pumpAndSettle();
-    expect(find.text('Connect Polar Flow'), findsOneWidget);
-    await tester.tap(find.text('Use direct Bluetooth'));
-    await tester.pumpAndSettle();
-    expect(find.text('Set up via Bluetooth'), findsOneWidget);
-    expect(find.text('Connect Polar Flow'), findsNothing);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Account'));
-    await tester.pumpAndSettle();
-    final entry = find.text('Direct Bluetooth or Polar Flow');
-    await tester.ensureVisible(entry);
-    await tester.tap(entry);
-    await tester.pumpAndSettle();
-    expect(find.text('Selected source · Direct Bluetooth'), findsOneWidget);
-    await tester.tap(find.text('Disconnect source'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Keep current source'));
-    await tester.pumpAndSettle();
-    expect(find.text('Use direct Bluetooth'), findsNothing);
-    await tester.tap(find.text('Disconnect source'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Disconnect'));
-    await tester.pumpAndSettle();
-    expect(find.text('Connect Polar Flow'), findsOneWidget);
+    await tap(find.text('Account'));
+    expect(find.text('Polar 360'), findsNothing);
+    await tap(find.text('Bluetooth'));
+    expect(find.text('Polar 360'), findsOneWidget);
+    expect(find.text('Sign in to Polar Flow'), findsNothing);
+    expect(cloud.selection.mode, PolarMode.none);
+    await tap(find.text('Polar 360'));
+    expect(find.text('Scan for Polar'), findsOneWidget);
+    expect(cloud.selection.mode, PolarMode.bluetooth);
+    await back();
+    await back();
+
+    await tap(find.byKey(const Key('cloud_providers_dropdown')));
+    await tap(find.text('Connect Polar Flow'));
+    expect(find.text('Sign in to Polar Flow'), findsNothing);
+    expect(find.text('Manage Bluetooth connection'), findsOneWidget);
+    await tap(find.text('Manage Bluetooth connection'));
+    await tap(find.text('Disconnect source'));
+    await tap(find.text('Keep current source'));
+    expect(cloud.selection.mode, PolarMode.bluetooth);
+    await tap(find.text('Disconnect source'));
+    await tap(find.text('Disconnect'));
+    await back();
+    expect(find.text('Sign in to Polar Flow'), findsOneWidget);
+    expect(find.text('Polar 360'), findsNothing);
   });
 
-  testWidgets('linked Flow hides band setup and an offline refresh cannot unlock Bluetooth', (tester) async {
+  testWidgets('active Flow opens from cloud connections and blocks Bluetooth setup even after an offline refresh', (tester) async {
     final cloud = _PolarFixture()..selection = (mode: PolarMode.flow, id: null);
     final state = await tester.runAsync(() => _state({
       'device_id': _studyCode, 'polar_cloud_connected': true,
     }, cloud: cloud));
     await _pump(tester, state!);
-    await tester.tap(find.text('Polar data source'));
+    await tester.tap(find.text('Account'));
     await tester.pumpAndSettle();
-    expect(find.text('Selected source · Polar Flow'), findsOneWidget);
+    final active = find.text('Active cloud connections (1)');
+    await tester.ensureVisible(active);
+    await tester.pumpAndSettle();
+    await tester.tap(active);
+    await tester.pumpAndSettle();
+    final flow = find.text('Polar Flow');
+    await tester.ensureVisible(flow);
+    await tester.pumpAndSettle();
+    await tester.tap(flow);
+    await tester.pumpAndSettle();
     expect(find.text('Import a day from Polar Flow'), findsOneWidget);
-    expect(find.text('Use direct Bluetooth'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    final bluetooth = find.text('Bluetooth');
+    await tester.ensureVisible(bluetooth);
+    await tester.pumpAndSettle();
+    await tester.tap(bluetooth);
+    await tester.pumpAndSettle();
+    expect(find.text('Manage Polar Flow'), findsOneWidget);
+    expect(find.text('Import a day from Polar Flow'), findsNothing);
+    expect(find.text('Scan for Polar'), findsNothing);
     cloud.offline = true;
     await tester.tap(find.byTooltip('Refresh source'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Could not check your Polar source'), findsOneWidget);
-    expect(find.text('Use direct Bluetooth'), findsNothing);
+    expect(find.text('Polar 360'), findsNothing);
   });
 
   testWidgets('open history follows new local receipts and keeps checked progress on replay', (tester) async {

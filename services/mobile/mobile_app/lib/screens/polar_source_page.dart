@@ -5,43 +5,64 @@ import '../services/cloud_connector_service.dart';
 import '../services/polar_band_sync.dart';
 import '../state/app_state.dart';
 import '../widgets/polar_device_entry.dart';
+import 'polar_recording_page.dart';
 
-class PolarSourceLink extends StatelessWidget {
-  const PolarSourceLink({super.key, required this.state, this.compact = false});
+enum PolarConnectionMethod { bluetooth, flow }
+
+class BluetoothSourceLink extends StatelessWidget {
+  const BluetoothSourceLink({
+    super.key,
+    required this.state,
+    this.compact = false,
+  });
 
   final AppState state;
   final bool compact;
 
-  static Future<void> open(BuildContext context, AppState state) =>
-      Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (_) => PolarSourcePage(state: state, token: state.deviceId),
-        ),
-      );
-
   @override
   Widget build(BuildContext context) {
+    void open() =>
+        PolarSourcePage.open(context, state, PolarConnectionMethod.bluetooth);
     if (compact) {
       return OutlinedButton.icon(
-        onPressed: () => open(context, state),
-        icon: const Icon(Icons.watch_outlined),
-        label: const Text('Polar data source'),
+        onPressed: open,
+        icon: const Icon(Icons.bluetooth),
+        label: const Text('Bluetooth devices'),
       );
     }
     return ListTile(
-      leading: const Icon(Icons.watch_outlined),
-      title: const Text('Polar'),
-      subtitle: const Text('Direct Bluetooth or Polar Flow'),
+      leading: const Icon(Icons.bluetooth),
+      title: const Text('Bluetooth'),
       trailing: const Icon(Icons.chevron_right),
-      onTap: () => open(context, state),
+      onTap: open,
     );
   }
 }
 
 class PolarSourcePage extends StatefulWidget {
-  const PolarSourcePage({super.key, required this.state, required this.token});
+  const PolarSourcePage({
+    super.key,
+    required this.state,
+    required this.token,
+    required this.method,
+  });
   final AppState state;
   final String token;
+  final PolarConnectionMethod method;
+
+  static Future<void> open(
+    BuildContext context,
+    AppState state,
+    PolarConnectionMethod method,
+  ) {
+    final token = state.deviceId;
+    return Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) =>
+            PolarSourcePage(state: state, token: token, method: method),
+      ),
+    );
+  }
 
   @override
   State<PolarSourcePage> createState() => _PolarSourcePageState();
@@ -194,12 +215,40 @@ class _PolarSourcePageState extends State<PolarSourcePage>
     });
   }
 
+  Future<void> connectBand() async {
+    PolarSource? selected;
+    await perform(() async {
+      selected = await widget.state.polarSource(method: 'PUT');
+      return null;
+    });
+    final id = selected?.id;
+    if (!mounted ||
+        !sameCase ||
+        id == null ||
+        source?.mode != PolarMode.bluetooth ||
+        source?.id != id) {
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) =>
+            PolarRecordingPage(token: widget.token, selectionId: id),
+      ),
+    );
+    if (mounted) await refresh();
+  }
+
   @override
   Widget build(BuildContext context) {
     final current = source;
+    final bluetooth = widget.method == PolarConnectionMethod.bluetooth;
+    final otherMethodActive =
+        current != null &&
+        current.mode != PolarMode.none &&
+        (current.mode == PolarMode.bluetooth) != bluetooth;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Polar data source'),
+        title: Text(bluetooth ? 'Bluetooth' : 'Polar Flow'),
         actions: [
           IconButton(
             onPressed: busy ? null : refresh,
@@ -218,32 +267,65 @@ class _PolarSourcePageState extends State<PolarSourcePage>
               child: Text(message!),
             ),
           if (!busy && current != null) ...[
-            if (current.mode == PolarMode.none) ...[
-              const Text(
-                'Choose how to share Polar readings with this study. You can switch later.',
-              ),
+            if (otherMethodActive) ...[
               ListTile(
-                leading: const Icon(Icons.bluetooth),
-                title: const Text('Use direct Bluetooth'),
-                subtitle: const Text(
-                  'Pair the band with Wearables. You choose which measurements to share.',
+                leading: Icon(
+                  bluetooth ? Icons.watch_outlined : Icons.cloud_outlined,
                 ),
-                onTap: () => perform(() async {
-                  await widget.state.polarSource(method: 'PUT');
-                  return null;
+                title: Text(bluetooth ? 'Polar 360' : 'Polar Flow'),
+                subtitle: Text(switch (current.mode) {
+                  PolarMode.pending =>
+                    'Finish or cancel your Polar Flow sign-in before pairing here.',
+                  PolarMode.disconnecting =>
+                    'Finish disconnecting Polar Flow before pairing here.',
+                  PolarMode.flow =>
+                    'Disconnect Polar Flow before pairing this band with Wearables.',
+                  _ =>
+                    'Disconnect direct Bluetooth before linking your Polar account.',
                 }),
               ),
-              ListTile(
-                leading: const Icon(Icons.cloud_outlined),
-                title: const Text('Connect Polar Flow'),
-                subtitle: const Text(
-                  'Use readings synced to your Polar account.',
+              TextButton(
+                onPressed: () async {
+                  await PolarSourcePage.open(
+                    context,
+                    widget.state,
+                    bluetooth
+                        ? PolarConnectionMethod.flow
+                        : PolarConnectionMethod.bluetooth,
+                  );
+                  if (mounted) await refresh();
+                },
+                child: Text(
+                  bluetooth
+                      ? 'Manage Polar Flow'
+                      : 'Manage Bluetooth connection',
                 ),
-                onTap: () => perform(() async {
-                  final opened = await widget.state.startCloudConnect('polar');
-                  return opened ? null : 'Could not open Polar sign-in.';
-                }),
               ),
+            ] else if (current.mode == PolarMode.none) ...[
+              if (bluetooth)
+                ListTile(
+                  leading: const Icon(Icons.watch_outlined),
+                  title: const Text('Polar 360'),
+                  subtitle: const Text(
+                    'Connect via Bluetooth to set up the band and choose measurements.',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: connectBand,
+                )
+              else
+                ListTile(
+                  leading: const Icon(Icons.cloud_outlined),
+                  title: const Text('Sign in to Polar Flow'),
+                  subtitle: const Text(
+                    'Share readings synced to your Polar account.',
+                  ),
+                  onTap: () => perform(() async {
+                    final opened = await widget.state.startCloudConnect(
+                      'polar',
+                    );
+                    return opened ? null : 'Could not open Polar sign-in.';
+                  }),
+                ),
             ] else ...[
               Text(switch (current.mode) {
                 PolarMode.bluetooth => 'Selected source · Direct Bluetooth',

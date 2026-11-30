@@ -39,7 +39,7 @@ Most provider APIs have rate limits alongside different testing limits and produ
    ```
 
 4. Supply that file's value as `POLAR_WEBHOOK_SECRET` and restart the connector. Keep the key separate from the OAuth client secret. During registration the endpoint accepts Polar's initial PING. Data notifications require a signature over the original request bytes.
-5. In Wearables, link the study QR code, then open **Study → Data sources → Connect Polar Cloud**. After consent, select **Import a day from Polar Flow** under active cloud connections to import available history. This also works independently of webhook setup. A previously linked account with a missing or incorrect Polar ID should be disconnected and linked again.
+5. In Wearables, link the study QR code, then open **Account → Data sources → Connect cloud provider → Connect Polar Flow → Sign in to Polar Flow**. After consent, open **Active cloud connections → Polar Flow → Import a day from Polar Flow** to import available history. This also works independently of webhook setup. A previously linked account with a missing or incorrect Polar ID should be disconnected and linked again.
 6. Sync the participant's band to Flow. Verify the selected day under **Case → General data → Stored readings**, with the case, source and time window selected. A successful mobile import reports records published to Kafka. Verify storage separately in the dashboard.
 
 ### Coverage
