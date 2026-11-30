@@ -143,6 +143,10 @@ class CloudConnectionStatus {
   final List<String> permissions;
 }
 
+enum PolarMode { none, bluetooth, pending, flow, disconnecting }
+
+typedef PolarSource = ({PolarMode mode, String? id});
+
 class CloudConnectorException implements Exception {
   const CloudConnectorException(this.message, {this.statusCode});
 
@@ -269,6 +273,44 @@ class CloudConnectorService {
       );
     } finally {
       client.close(force: true);
+    }
+  }
+
+  Future<PolarSource> polarSource(String token, {String method = 'GET', String? releaseId}) async {
+    final base = baseUriFor(token);
+    final uri = base.replace(
+      path: '${base.path.replaceFirst(RegExp(r'/$'), '')}/polar/source',
+      queryParameters: releaseId == null ? null : {'selection_id': releaseId},
+    );
+    final client = _clientFactory()..connectionTimeout = timeout;
+    try {
+      final request = await client.openUrl(method, uri).timeout(timeout);
+      request.followRedirects = false;
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      final response = await request.close().timeout(timeout);
+      final body = await response.transform(utf8.decoder).join().timeout(timeout);
+      if (response.statusCode != 200) {
+        throw CloudConnectorException(
+          response.statusCode == 409 ? 'The Polar source changed. Refresh before switching.' : 'Could not verify the Polar source.',
+          statusCode: response.statusCode,
+        );
+      }
+      final data = jsonDecode(body) as Map<String, dynamic>;
+      final mode = PolarMode.values.byName(data['mode'] as String);
+      final id = data['id'] as String?;
+      if ((mode == PolarMode.bluetooth || mode == PolarMode.pending) && (id == null || id.isEmpty)) {
+        throw const FormatException('Missing Polar selection ID');
+      }
+      return (mode: mode, id: id);
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<void> requirePolarBluetooth(String token, String selectionId) async {
+    final current = await polarSource(token);
+    if (current.mode != PolarMode.bluetooth || current.id != selectionId) {
+      throw const CloudConnectorException('Direct Bluetooth is no longer selected.', statusCode: 409);
     }
   }
 

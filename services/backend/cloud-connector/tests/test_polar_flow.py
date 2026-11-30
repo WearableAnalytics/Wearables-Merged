@@ -88,6 +88,42 @@ def sign_event(client, data, *, valid=True):
     )
 
 
+def test_source_switch_blocks_other_path_and_stale_requests(setup, tmp_path):
+    client, store, _ = setup
+    route = "/polar/source"
+    selected = client.put(route).json()
+    assert selected["mode"] == "bluetooth"
+    assert client.put(route).json() == selected
+    assert client.post("/auth/polar/login").status_code == 409
+    restored = ConnectionStore(str(tmp_path / "links.json"))
+    assert restored.polar_source("case-a") == selected
+    assert restored.polar_source("case-b") == {"mode": "none"}
+    assert client.delete(route, params={"selection_id": selected["id"]}).json() == {"mode": "none"}
+    state = start(client)
+    pending = client.get(route).json()
+    assert pending["mode"] == "pending"
+    assert client.put(route).status_code == 409
+    assert client.delete(route, params={"selection_id": pending["id"]}).status_code == 200
+    renewed = client.put(route).json()
+    assert renewed["id"] != selected["id"]
+    assert client.delete(route, params={"selection_id": selected["id"]}).status_code == 409
+    assert callback(client, state).status_code == 409
+    assert client.get(route).json() == renewed
+
+
+def test_cannot_switch_while_callback_registers_with_polar(setup):
+    client, store, _ = setup
+    start(client)
+    selection_id = client.get("/polar/source").json()["id"]
+    store.begin_polar_exchange("case-a", selection_id)
+    try:
+        assert client.delete("/polar/source", params={"selection_id": selection_id}).status_code == 409
+        assert client.put("/polar/source").status_code == 409
+        assert client.post("/auth/polar/login").status_code == 409
+    finally:
+        store.end_polar_exchange("case-a")
+
+
 @pytest.mark.asyncio
 async def test_link_event_restart_delivery_and_disconnect(setup, monkeypatch, tmp_path):
     client, store, publisher = setup
@@ -115,6 +151,8 @@ async def test_link_event_restart_delivery_and_disconnect(setup, monkeypatch, tm
     mock_polar(monkeypatch, polar)
     state = start(client)
     assert callback(client, state).json()["provider_user_id"] == "482"
+    assert client.get("/polar/source").json() == {"mode": "flow"}
+    assert client.put("/polar/source").status_code == 409
     assert callback(client, state).status_code == 400
     data = {
         "event": "CONTINUOUS_HEART_RATE",
@@ -142,6 +180,7 @@ async def test_link_event_restart_delivery_and_disconnect(setup, monkeypatch, tm
     assert sign_event(client, data).status_code == 200
     assert not await deliver_next(restored, PolarProvider(), publisher)
     assert client.delete("/connections/polar/case-a").status_code == 200
+    assert client.get("/polar/source").json() == {"mode": "none"}
     assert sign_event(client, data).status_code == 200
     assert not await deliver_next(restored, PolarProvider(), publisher)
 
@@ -344,6 +383,8 @@ def test_polar_upstream_disconnect_failure_stops_local_import(setup, monkeypatch
     store.save_connection("polar", "case-a", "482", "fixture")
     mock_polar(monkeypatch, lambda req: httpx.Response(503))
     assert client.delete("/connections/polar/case-a").status_code == 502
+    assert client.get("/polar/source").json() == {"mode": "disconnecting"}
+    assert client.put("/polar/source").status_code == 409
     event = {
         "event": "EXERCISE",
         "entity_id": "fixture",

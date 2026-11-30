@@ -8,7 +8,7 @@ import '../services/notification_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatting.dart';
-import '../widgets/polar_device_entry.dart';
+import 'polar_source_page.dart';
 import '../widgets/study_code_entry.dart';
 import '../widgets/study_info_link.dart';
 import '../widgets/sync_mode_dialog.dart';
@@ -162,6 +162,10 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
   }
 
   Future<void> _connectCloud(CloudProvider provider) async {
+    if (provider.id == 'polar' && state.isLinked && !state.isCodeUnusable) {
+      await PolarSourceLink.open(context, state);
+      return;
+    }
     if (!state.isLinked) {
       _toast('Please link your personal QR code first.');
       return;
@@ -304,6 +308,10 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
   }
 
   Future<void> _confirmDisconnectCloud(CloudProvider provider) async {
+    if (provider.id == 'polar' && state.isLinked && !state.isCodeUnusable) {
+      await PolarSourceLink.open(context, state);
+      return;
+    }
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -422,24 +430,6 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
         successToast:
             'Remaining cloud connections removed from this device only.',
       );
-    }
-  }
-
-  Future<void> _importPolarDay() async {
-    final today = DateTime.now();
-    final day = await showDatePicker(
-      context: context,
-      initialDate: today,
-      firstDate: DateTime(2017),
-      lastDate: today,
-      helpText: 'Import available Polar Flow readings for a day',
-    );
-    if (day == null || !mounted) return;
-    try {
-      final count = await state.importPolarDay(day);
-      if (mounted) _toast(count == 0 ? 'No Polar readings available for this day.' : '$count Polar readings sent for processing.');
-    } catch (error) {
-      if (mounted) _toast('Could not import Polar readings: $error');
     }
   }
 
@@ -688,10 +678,7 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
                   child: Column(
                     children: [
                   if (state.isLinked && !state.isCodeUnusable) ...[
-                    PolarDeviceEntry(
-                      key: ValueKey(state.deviceId),
-                      token: state.deviceId,
-                    ),
+                    PolarSourceLink(state: state),
                     const Divider(indent: 20, endIndent: 20),
                   ],
                       SwitchListTile(
@@ -747,12 +734,6 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
                                   onConnect: () => _connectCloud(provider),
                                   onDisconnect: () =>
                                       _confirmDisconnectCloud(provider),
-                                ),
-                              if (activeCloud.any((p) => p.id == 'polar'))
-                                ListTile(
-                                  leading: const Icon(Icons.calendar_today),
-                                  title: const Text('Import a day from Polar Flow'),
-                                  onTap: state.isCloudBusy('polar') ? null : _importPolarDay,
                                 ),
                               if (activeCloud.length > 1) ...[
                                 const Divider(indent: 20, endIndent: 20),

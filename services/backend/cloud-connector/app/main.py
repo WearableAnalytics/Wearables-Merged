@@ -7,7 +7,7 @@ import secrets
 from datetime import datetime, timezone
 from typing import Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from fastapi import Request, Body, FastAPI, HTTPException, Depends, Query
+from fastapi import Request, Response, Body, FastAPI, HTTPException, Depends, Query
 from fastapi.responses import RedirectResponse, HTMLResponse
 
 from .polar_events import accept_notification, publish_readings, run_polar_worker
@@ -123,15 +123,18 @@ def _create_oauth_session(
     except NotImplementedError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-    store.save_pending_state(
-        state=state,
-        provider=provider_name,
-        patient_id=patient_id,
-        code_verifier=code_verifier,
-        redirect_uri=effective_redirect,
-        return_url=return_url,
-        device_timezone=device_timezone,
-    )
+    try:
+        store.save_pending_state(
+            state=state,
+            provider=provider_name,
+            patient_id=patient_id,
+            code_verifier=code_verifier,
+            redirect_uri=effective_redirect,
+            return_url=return_url,
+            device_timezone=device_timezone,
+        )
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
     return {
         "provider": provider_name,
@@ -251,47 +254,57 @@ async def _handle_oauth_callback(
     redirect_uri = pending.get("redirect_uri")
     return_url = pending.get("return_url")
 
-    try:
-        provider = get_provider(provider_name)
-        token_data = await provider.exchange_code_for_token(
-            code=code,
-            code_verifier=code_verifier,
-            redirect_uri=redirect_uri,
-        )
-    except Exception as e:
-        logger.error("OAuth token exchange failed for %s: %s", provider_name, e, exc_info=True)
-        raise HTTPException(status_code=502, detail=f"OAuth token exchange failed: {e}")
-
-    access_token = token_data.get("access_token", "")
-    refresh_token = token_data.get("refresh_token")
-    expires_in = token_data.get("expires_in")
-    refresh_expires_in = token_data.get("refresh_token_expires_in")
-    scope = token_data.get("scope", "")
-
     if provider_name == "polar":
-        provider_user_id = str(token_data["x_user_id"])
-        permissions = ["accesslink.read_all"]
-    else:
-        user_info = await provider.fetch_user_info(access_token)
-        provider_user_id = user_info.get("provider_user_id") or token_data.get("userId") or patient_id
-        permissions = user_info.get("permissions", [])
-
+        try:
+            store.begin_polar_exchange(patient_id, pending.get("source_selection"))
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
     try:
-        conn = store.save_connection(
-            provider=provider_name,
-            patient_id=patient_id,
-            provider_user_id=provider_user_id,
-            device_timezone=pending.get("device_timezone"),
-            access_token=access_token,
-            refresh_token=refresh_token,
-            expires_in=expires_in,
-            refresh_token_expires_in=refresh_expires_in,
-            scope=scope,
-            permissions=permissions,
-        )
+        try:
+            provider = get_provider(provider_name)
+            token_data = await provider.exchange_code_for_token(
+                code=code,
+                code_verifier=code_verifier,
+                redirect_uri=redirect_uri,
+            )
+        except Exception as e:
+            logger.error("OAuth token exchange failed for %s: %s", provider_name, e, exc_info=True)
+            raise HTTPException(status_code=502, detail=f"OAuth token exchange failed: {e}")
 
-    except ValueError as exc:
-        raise HTTPException(409, "Disconnect the existing Polar account link before changing accounts or cases") from exc
+        access_token = token_data.get("access_token", "")
+        refresh_token = token_data.get("refresh_token")
+        expires_in = token_data.get("expires_in")
+        refresh_expires_in = token_data.get("refresh_token_expires_in")
+        scope = token_data.get("scope", "")
+
+        if provider_name == "polar":
+            provider_user_id = str(token_data["x_user_id"])
+            permissions = ["accesslink.read_all"]
+        else:
+            user_info = await provider.fetch_user_info(access_token)
+            provider_user_id = user_info.get("provider_user_id") or token_data.get("userId") or patient_id
+            permissions = user_info.get("permissions", [])
+
+        try:
+            conn = store.save_connection(
+                provider=provider_name,
+                patient_id=patient_id,
+                provider_user_id=provider_user_id,
+                device_timezone=pending.get("device_timezone"),
+                oauth_selection=pending.get("source_selection"),
+                access_token=access_token,
+                refresh_token=refresh_token,
+                expires_in=expires_in,
+                refresh_token_expires_in=refresh_expires_in,
+                scope=scope,
+                permissions=permissions,
+            )
+
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+    finally:
+        if provider_name == "polar":
+            store.end_polar_exchange(patient_id)
 
     logger.info(
         "Linked patient_id='%s' to %s userId='%s' (permissions=%s)",
@@ -347,6 +360,26 @@ async def oauth_callback_provider(
         provider_override=provider_name,
         response_format=format,
     )
+
+
+@app.get("/polar/source")
+@app.put("/polar/source")
+@app.delete("/polar/source")
+async def polar_source(request: Request, response: Response, selection_id: Optional[str] = Query(None),
+                       store: ConnectionStore = Depends(get_store),
+                       claims: dict = Depends(verify_case_verification_token)):
+    patient_id = extract_patient_id(claims)
+    response.headers["Cache-Control"] = "no-store"
+    if request.method == "GET":
+        return store.polar_source(patient_id)
+    if request.method == "DELETE" and not selection_id:
+        raise HTTPException(422, "The current selection ID is required")
+    try:
+        return store.change_polar_bluetooth(
+            patient_id, release_id=selection_id if request.method == "DELETE" else None,
+        )
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @app.get("/connections")

@@ -3,8 +3,8 @@ import '../services/polar_band_sync.dart';
 import '../screens/polar_recording_page.dart';
 
 class PolarDeviceEntry extends StatefulWidget {
-  const PolarDeviceEntry({super.key, required this.token, this.compact = false});
-  final bool compact;
+  const PolarDeviceEntry({super.key, required this.token, required this.selectionId});
+  final String selectionId;
   final String token;
 
   @override
@@ -13,7 +13,7 @@ class PolarDeviceEntry extends StatefulWidget {
 
 class _PolarDeviceEntryState extends State<PolarDeviceEntry> {
   late Future<PolarSharingState> sharing = PolarBandSync.sharingState(
-    widget.token,
+    widget.token, selectionId: widget.selectionId,
   );
 
   @override
@@ -24,7 +24,7 @@ class _PolarDeviceEntryState extends State<PolarDeviceEntry> {
 
   void reload() {
     setState(() {
-      sharing = PolarBandSync.sharingState(widget.token);
+      sharing = PolarBandSync.sharingState(widget.token, selectionId: widget.selectionId);
     });
   }
 
@@ -37,7 +37,7 @@ class _PolarDeviceEntryState extends State<PolarDeviceEntry> {
   Future<void> open() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) => PolarRecordingPage(token: widget.token),
+        builder: (_) => PolarRecordingPage(token: widget.token, selectionId: widget.selectionId),
       ),
     );
     if (mounted) reload();
@@ -49,15 +49,6 @@ class _PolarDeviceEntryState extends State<PolarDeviceEntry> {
     builder: (context, snapshot) {
       final state = snapshot.data;
       if (state == null && !snapshot.hasError) return const SizedBox.shrink();
-      if (widget.compact && (state == null || !state.configured)) {
-        return OutlinedButton.icon(
-          onPressed: open,
-          icon: const Icon(Icons.watch_outlined),
-          label: Text(
-            snapshot.hasError ? 'Manage Polar 360' : 'Connect Polar 360',
-          ),
-        );
-      }
       String status;
       if (snapshot.hasError) {
         status = 'Sharing status unavailable';

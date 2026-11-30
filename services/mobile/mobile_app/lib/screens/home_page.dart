@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../app_config.dart';
-import '../widgets/polar_device_entry.dart';
+import 'polar_source_page.dart';
 import 'upload_history_page.dart';
 import '../storage_service.dart';
 import '../services/health_sync_service.dart';
@@ -318,11 +318,7 @@ class _ConnectedView extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (!expired && !rejected)
-                      PolarDeviceEntry(
-                        key: ValueKey(state.deviceId),
-                        compact: true,
-                        token: state.deviceId,
-                      ),
+                      PolarSourceLink(state: state, compact: true),
                     if (!state.codeRejected)
                       TextButton.icon(
                         icon: const Icon(Icons.receipt_long_outlined),

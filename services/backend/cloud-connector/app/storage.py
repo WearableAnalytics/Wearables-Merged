@@ -4,6 +4,7 @@ import time
 import logging
 import os
 import threading
+import secrets
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -21,6 +22,8 @@ class ConnectionStore:
         self._lock = threading.RLock()
         self._pending_states: Dict[str, Dict[str, Any]] = {}
         self._connections: Dict[str, Dict[str, Any]] = {}
+        self._polar_exchanges = set()
+        self._polar_selections = {}
         self._load()
 
     def _key(self, provider: str, patient_id: str) -> str:
@@ -33,6 +36,7 @@ class ConnectionStore:
             try:
                 with open(self._storage_path, "r", encoding="utf-8") as f:
                     data = json.load(f)
+                self._polar_selections = data.get("polar_selections", {})
                 self._connections = data.get("connections", {})
                 self._pending_states = data.get("pending_states", {})
             except (OSError, ValueError) as exc:
@@ -46,13 +50,62 @@ class ConnectionStore:
             os.makedirs(parent, exist_ok=True)
             with tempfile.NamedTemporaryFile(mode="w", dir=parent, delete=False) as f:
                 try:
-                    json.dump({"connections": self._connections, "pending_states": self._pending_states}, f)
+                    json.dump({"connections": self._connections, "pending_states": self._pending_states, "polar_selections": self._polar_selections}, f)
                     f.flush()
                     os.fsync(f.fileno())
                     os.replace(f.name, self._storage_path)
                 finally:
                     if os.path.exists(f.name):
                         os.unlink(f.name)
+
+    def polar_source(self, patient_id):
+        with self._lock:
+            link = self.get_connection("polar", patient_id)
+            if link:
+                return {"mode": "disconnecting" if link.get("disconnecting") else "flow"}
+            selection = self._polar_selections.get(patient_id, {})
+            if selection.get("mode") == "pending" and selection["until"] <= time.time():
+                return {"mode": "none"}
+            return {k: selection[k] for k in ("mode", "id")} if selection else {"mode": "none"}
+
+    def begin_polar_exchange(self, patient_id, selection_id):
+        with self._lock:
+            selection = self._polar_selections.get(patient_id, {})
+            if (not selection_id or selection.get("id") != selection_id
+                    or selection.get("until", 0) <= time.time() or patient_id in self._polar_exchanges):
+                raise ValueError("Polar sign-in is no longer current. Start again in Wearables.")
+            self._polar_exchanges.add(patient_id)
+
+    def end_polar_exchange(self, patient_id):
+        with self._lock:
+            self._polar_exchanges.discard(patient_id)
+
+    def change_polar_bluetooth(self, patient_id, *, release_id=None):
+        with self._lock:
+            if patient_id in self._polar_exchanges:
+                raise ValueError("Polar sign-in is finishing. Refresh in a moment.")
+            current = self.polar_source(patient_id)
+            if release_id is None:
+                if current["mode"] == "bluetooth":
+                    return current
+                if current["mode"] != "none":
+                    raise ValueError("Disconnect Polar Flow or cancel its sign-in first.")
+                selection = {"mode": "bluetooth", "id": secrets.token_hex(16)}
+            else:
+                if current.get("id") != release_id:
+                    raise ValueError("The Polar source changed. Refresh and try again.")
+                selection = None
+            previous = self._polar_selections.pop(patient_id, None)
+            if selection:
+                self._polar_selections[patient_id] = selection
+            try:
+                self._persist()
+            except OSError:
+                self._polar_selections.pop(patient_id, None)
+                if previous:
+                    self._polar_selections[patient_id] = previous
+                raise
+            return self.polar_source(patient_id)
 
     def save_pending_state(
         self,
@@ -65,7 +118,22 @@ class ConnectionStore:
         device_timezone: Optional[str] = None,
     ) -> None:
         with self._lock:
+            selection_id = None
+            previous = self._polar_selections.get(patient_id)
+            if provider.lower() == "polar":
+                if patient_id in self._polar_exchanges:
+                    raise ValueError("Polar sign-in is finishing. Refresh in a moment.")
+                active = self.get_connection("polar", patient_id)
+                if active and (str(active["provider_user_id"]).isdecimal() or active.get("disconnecting")):
+                    raise ValueError("Polar Flow is already linked. Disconnect it before linking again.")
+                if self.polar_source(patient_id)["mode"] == "bluetooth":
+                    raise ValueError("Disconnect direct Bluetooth before connecting Polar Flow.")
+                selection_id = secrets.token_hex(16)
+                self._polar_selections[patient_id] = {
+                    "mode": "pending", "id": selection_id, "until": time.time() + 600,
+                }
             self._pending_states[state] = {
+                "source_selection": selection_id,
                 "provider": provider.lower(),
                 "patient_id": patient_id,
                 "code_verifier": code_verifier,
@@ -74,7 +142,15 @@ class ConnectionStore:
                 "device_timezone": device_timezone,
                 "created_at": datetime.now(timezone.utc).isoformat(),
             }
-            self._persist()
+            try:
+                self._persist()
+            except OSError:
+                self._pending_states.pop(state, None)
+                if provider.lower() == "polar":
+                    self._polar_selections.pop(patient_id, None)
+                    if previous:
+                        self._polar_selections[patient_id] = previous
+                raise
 
     def pop_pending_state(self, state: str) -> Optional[Dict[str, Any]]:
         with self._lock:
@@ -95,6 +171,7 @@ class ConnectionStore:
         scope: Optional[str] = None,
         permissions: Optional[List[str]] = None,
         device_timezone: Optional[str] = None,
+        oauth_selection: Optional[str] = None,
     ) -> Dict[str, Any]:
         now = datetime.now(timezone.utc)
         now_ts = int(now.timestamp())
@@ -107,6 +184,13 @@ class ConnectionStore:
         with self._lock:
             key = self._key(provider, patient_id)
             if provider.lower() == "polar":
+                selection = self._polar_selections.get(patient_id, {})
+                if selection.get("mode") == "bluetooth":
+                    raise ValueError("Direct Bluetooth is selected")
+                if oauth_selection is not None and (
+                    selection.get("id") != oauth_selection or patient_id not in self._polar_exchanges
+                ):
+                    raise ValueError("The Polar sign-in is no longer current")
                 owner = self.get_connection_by_provider_user_id("polar", provider_user_id)
                 if owner and (owner["patient_id"] != patient_id or owner.get("disconnecting")):
                     raise ValueError("Polar account already linked")
@@ -133,10 +217,14 @@ class ConnectionStore:
                     record["linked_at"] = now.isoformat()
                 else:
                     record["events"] = existing.get("events", {})
+            if oauth_selection is not None:
+                self._polar_selections.pop(patient_id, None)
             self._connections[key] = record
             try:
                 self._persist()
             except OSError:
+                if oauth_selection is not None:
+                    self._polar_selections[patient_id] = selection
                 if existing:
                     self._connections[key] = existing
                 else:
@@ -222,9 +310,14 @@ class ConnectionStore:
 
     def delete_connection(self, provider: str, patient_id: str) -> Optional[Dict[str, Any]]:
         with self._lock:
-            removed = self._connections.pop(self._key(provider, patient_id), None)
+            key = self._key(provider, patient_id)
+            removed = self._connections.pop(key, None)
             if removed is not None:
-                self._persist()
+                try:
+                    self._persist()
+                except OSError:
+                    self._connections[key] = removed
+                    raise
             return removed
 
     def delete_connection_by_provider_user_id(

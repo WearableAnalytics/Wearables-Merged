@@ -227,7 +227,7 @@ class AppState extends ChangeNotifier {
       provider: provider,
       patientId: _cloudService.patientIdFor(deviceId),
     );
-    if (!localHealthSyncEnabled && !hasAnyCloudConnection) {
+    if (key != 'polar' && !localHealthSyncEnabled && !hasAnyCloudConnection) {
       await StorageService.setLocalHealthSyncEnabled(true);
       localHealthSyncEnabled = true;
     }
@@ -251,6 +251,9 @@ class AppState extends ChangeNotifier {
       rethrow;
     }
   }
+
+  Future<PolarSource> polarSource({String method = 'GET', String? releaseId}) =>
+      _cloudService.polarSource(deviceId, method: method, releaseId: releaseId);
 
   Future<int> importPolarDay(DateTime day) async {
     if (!isCloudConnected('polar') || isCodeUnusable || isCloudBusy('polar')) {
@@ -283,7 +286,7 @@ class AppState extends ChangeNotifier {
         providerUserId: status.providerUserId,
         linkedAt: status.linkedAt,
       );
-      if (!status.connected && !localHealthSyncEnabled && !hasAnyCloudConnection) {
+      if (key != 'polar' && !status.connected && !localHealthSyncEnabled && !hasAnyCloudConnection) {
         await StorageService.setLocalHealthSyncEnabled(true);
         localHealthSyncEnabled = true;
       }

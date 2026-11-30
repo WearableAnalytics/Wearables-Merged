@@ -1,17 +1,17 @@
 # Polar 360 study demo
 
-The participant links the Wearables app to a local test case on an iPhone or Android phone. **Account → Data sources → Polar 360** offers automatic band sync, a manual live capture, and an optional Flow import.
+The participant links the Wearables app to a local test case on an iPhone or Android phone. **Account → Data sources → Polar** offers one active Polar acquisition method per participant. Home opens the same selector. Choose **Use direct Bluetooth** to set up the band in Wearables, or **Connect Polar Flow** to authorize the account that receives the band’s data.
 
 | Path | What the participant does | What the study receives |
 | --- | --- | --- |
 | Automatic Bluetooth sync | Scan, choose **Auto sync** on the band, select the metrics and approve the study destination once. | Up to 17 selected measurements from band history, including pulse, temperature, activity, training and sleep. The band retains readings between connections. See the coverage table below for timing. |
 | Manual live Bluetooth capture | Expand **Manual live recording**, choose one sensor (heart rate, skin temperature or pulse interval), tap **Start live recording** when sharing is enabled, or scan and tap the band name. Record with the app open, then review and share or discard. | A short session collects ten readings of one metric. A longer session allows up to 300. Heart rate uses the Bluetooth Heart Rate Service. The other two use Polar Measurement Data, subject to the device's advertised capabilities. The phone shows a receipt and checks storage. Unsent readings live only on the recording screen. |
-| Polar Flow / AccessLink v4 | Sync the device in Polar Flow. Choose **Import a day from Polar Flow**, the recording date, time zone and categories. Authorize in Polar’s browser page, return to Wearables, preview counts and tap Share. | Supported observations from that Flow account for the selected day, including device identifiers where Polar supplies them. Cloud timing depends on the last device-to-Flow sync. |
+| Polar Flow | Sync the band with Polar Flow and authorize the account. Open **Import a day from Polar Flow** for a manual day import. | Available AccessLink readings. Automatic cloud notifications require a configured public webhook. |
 | Phone health store | In Polar Flow, enable Apple Health or Health Connect. Allow the categories wanted in both apps and use the existing Wearables health-store sync. | The intersection of what Flow exports and what the existing platform importer supports. Flow exports workout HR through both bridges. Avoid overlapping recording paths when comparing counts. |
 
 ## Set up a new Polar 360 in Wearables
 
-1. Link Wearables to the intended study. Plug the new band into a powered charger, keep it near the phone, then open **Account → Data sources → Polar 360 → Scan for Polar**.
+1. Link Wearables to the intended study. Plug the new band into a powered charger, keep it near the phone, then open **Account → Data sources → Polar → Use direct Bluetooth → Polar 360 → Scan for Polar**.
 2. Choose **Auto sync** to set up the band and then review sharing, or **Set up band** for device setup alone. Accept the phone's Bluetooth pairing prompt. An already configured band keeps its settings.
 3. Enter the physical settings Polar uses for activity and sleep. Review the selected band and tap **Save settings to this band**. Wearables sets local and UTC time and writes the Polar user identifier and physical profile. It verifies both files over Bluetooth. The profile is held in memory on the phone while setting up and stays on the band; Wearables does not send it to the study. No Polar account or AccessLink client is used.
 4. Automatic study uploads need a separate grant for the selected metrics and destination. A reset or changed band setup requires a new grant. Old app versions' grants also require one-time confirmation on upgrade.
@@ -24,42 +24,24 @@ On the tested firmware, a factory-state user file contained a modification times
 
 Rotating red LEDs while off the charger can indicate discovery or a clock that needs synchronizing after a restart. They do not confirm a factory reset. If the band was reset, check for its previous entry in the phone’s Bluetooth settings. Remove that entry if present, then initiate pairing in Wearables. See [Polar’s LED guide](https://support.polar.com/e_manuals/polar-360/polar-360-flow-user-manual-english/leds.htm) and [reset instructions](https://support.polar.com/e_manuals/polar-360/polar-360-flow-user-manual-english/reset.htm).
 
-## AccessLink categories
+## Switching sources and local setup
 
-| Selection | Measurements in this implementation |
-| --- | --- |
-| Continuous pulse | Heart rate |
-| Activity | Step counts and metabolic-equivalent samples over Polar’s intervals |
-| Training | Elapsed time, total distance and workout energy |
-| Sleep | Awake, light (N1/N2), deep (N3), REM, Polar overall sleep score |
-| Recovery | Breathing-rate samples and nightly mean RMSSD. The RMSSD summary uses the result creation time. Polar does not identify a measuring device on this response. |
-| Temperature | Skin temperature in °C |
-| Pulse intervals | Optical PPI and its error estimate in ms for samples reporting skin contact and no movement |
-| Skin contact | Contact state changes, encoded as 1 or 0 |
+Disconnect the selected source before choosing the other. Disconnecting Flow calls the server and deregisters the study link. An unsuccessful disconnect keeps Bluetooth unavailable. An unfinished browser sign-in can be cancelled; its callback then cannot activate Flow. A confirmed Bluetooth selection and the separate on-device measurement consent are both required for automatic band reads. On upgrade an existing Flow link stays selected. A previous Bluetooth grant requires fresh consent. Switching keeps accepted readings and receipts.
 
-Device firmware, Flow configuration, API entitlement and having recorded a qualifying session affect availability. A day without sleep or training data may yield empty categories. Raw accelerometer/optical waveforms, ECG, GPS routes, and backfilling every Polar metric are outside this implementation. BLE and Flow records have different identities. Replaying an individual source reading is supported; matching the same physiological event across sources is separate work.
+The connector stores the selection alongside the participant’s cloud connection in its existing persistent single-process store. The authenticated endpoint uses GET /polar/source to return the selected mode, PUT to select Bluetooth, and DELETE with the current selection ID to release Bluetooth or cancel a pending login. Returning to Bluetooth issues a new ID. The importer checks this ID for both live and historical Bluetooth uploads before accepting them. An upload already admitted can finish. An unavailable source service leaves the upload unconfirmed and retryable. The choice applies to the participant’s direct Polar routes. Phone health-store imports have separate consent and can include overlapping third-party readings.
 
-## Local setup
-
-1. Follow the [local Compose setup](../deploy/local/README.md) to start the Wearables local ingestion stack with the branch’s mapper configuration. Use a local test enrollment token. On a physical phone, use a reachable HTTPS gateway with a trusted certificate. Point the enrollment at the local importer and connector (e.g. paths `/import/ingest` and `/cloud`). The app displays the destination host before sharing. Verify it before sending real data.
-2. For Bluetooth only, no Polar cloud credentials are needed. For the optional cloud history import, register an AccessLink client with an exact callback URL that the phone browser can reach, e.g. `https://<your-demo-host>/cloud/polar/callback`. Configure a single local cloud-connector process with the existing study JWT settings and the following environment variables. With local Compose, supply the three Polar client settings through the local environment and recreate the cloud-connector service. Compose supplies the internal importer URL and disables connector access logs. Keep secrets outside the repository.
-   - `POLAR_CLIENT_ID` and `POLAR_CLIENT_SECRET` from the registered Polar client
-   - `POLAR_REDIRECT_URI` matching the registered callback
-   - `POLAR_INGEST_URL` pointing from the connector to the local importer’s `/ingest`
-3. In `services/mobile/mobile_app`, use Flutter 3.47.9, run `flutter pub get`, then `flutter run -d <device>` to start the normal application. For iOS, sign with an authorized development team. When the QR has no endpoint override, also pass `--dart-define=INGEST_URL=https://<your-demo-host>/import/ingest` and `--dart-define=CLOUD_CONNECTOR_URL=https://<your-demo-host>/cloud` using the actual demo host. Check the destination shown on the device before sharing.
-4. For a live demonstration, record pulse first. Show the phone receipt, then check storage status and the linked participant’s heart-rate chart. For direct sleep and recovery data, enable those categories before overnight wear and let Wearables sync the band. For the separate cloud demo, sync to Flow and preview the recording day in its original timezone.
-5. Each history session expires after 15 minutes. End Session releases it immediately. The connector discards the Polar access token after preview and never persists the refresh token. Preview counts are grouped by metric. Sharing uses the current study bearer token and verifies every importer receipt against byte hash and reading count. A retry during the session resumes at the first unconfirmed batch. An expired session requires fresh authorization. For a Helm-based installation, enable `polar.enabled`, set `polar.redirectUri` and `polar.ingestUrl`, and provide both client credentials in `polar.secretName`. Use a single process for the interactive import; multi-replica durable OAuth sessions and background cloud synchronization need a separate design. Disable access logging of callback query strings at the demo gateway and connector (uvicorn `--no-access-log`).
+For local testing, use the [Compose setup](../deploy/local/README.md), a local study token and a trusted HTTPS gateway reachable from the phone for both the importer and the cloud connector. The connector is required for Bluetooth selection even without Polar cloud credentials. For Flow credentials, callback and optional public webhook, see the [connector setup](services/cloud-connector/configuration.md).
 
 ## Physical demonstration
 
-1. Link the app to a synthetic study case. Open **Account → Data sources → Polar 360 → Manual live recording**, choose a metric, then use **Start live recording** or scan and tap the band name. Verify that readings arrive. Skin temperature uses °C. A pulse interval is the time between two detected pulse beats, in milliseconds.
+1. Link the app to a synthetic study case. Open **Account → Data sources → Polar → Use direct Bluetooth → Polar 360 → Manual live recording**, choose a metric, then use **Start live recording** or scan and tap the band name. Verify that readings arrive. Skin temperature uses °C. A pulse interval is the time between two detected pulse beats, in milliseconds.
 2. Review the captured values and destination. Tap **Share** once, record the receipt ID, then use **Check storage status** until the confirmed count equals the number of readings. If acceptance is temporarily unavailable, leave this screen open to retry the same recording.
 3. In the dashboard, open the same participant and recording time. Check that the points fall in the recording window and compare the values and units with the reviewed capture. Record the platform, model, firmware and counts for the demo report.
-4. For history, sync to Flow first. Select a date with known data and start with one category (e.g. sleep after an overnight recording). Compare the preview and stored values with Flow. Additional categories with no observations for that day can validly return zero.
+4. For history, sync to Flow first. Import a date with known data and compare stored values with Flow. Additional categories with no observations for that day can validly return zero.
 
 ## Verification
 
-Run `flutter test` in the mobile app, `pytest -q` in the cloud connector, `mvn test` in the mapper and `python3 scripts/sync-measurement-mapping.py --check` at the repository root. The connector tests simulate Polar, check all eight category shapes, case isolation, one-use OAuth state, review before upload and idempotent resubmission. Hardware sign-off requires a physical BLE connection, the actual Polar consent flow, and checking real stored results against the source values on both platforms.
+Run `flutter test` in the mobile app, `pytest -q` in the cloud connector, `mvn test` in the mapper and `python3 scripts/sync-measurement-mapping.py --check` at the repository root. Connector tests cover link recovery, source switching, callback handling and event delivery. Hardware sign-off requires a physical BLE connection, the actual Polar consent flow, and checking real stored results against the source values on both platforms.
 
 ### Local verification record, 2026-11-21
 
@@ -68,7 +50,7 @@ Run `flutter test` in the mobile app, `pytest -q` in the cloud connector, `mvn t
 - Three connected tests ran against isolated PostgreSQL, Kafka, the Java FHIR mapper, Telegraf and InfluxDB. Synthetic Bluetooth input for each phone platform and a synthetic Flow day containing all 17 measurement types reached storage. Replaying the same upload reused its receipt.
 - The iOS debug build compiled for a device without code signing. The Android arm64 debug APK also built with Flutter 3.47.9. Pairing, physiological values, Polar authorization with a registered client and a real Android phone remain hardware/demo checks.
 
-Polar publishes the device services in the [360 manual](https://support.polar.com/e_manuals/polar-360/polar-360-user-manual-english/manual.pdf) and the cloud schemas and scopes in the [AccessLink v4 reference](https://www.polar.com/polar-api-v4/).
+Polar publishes the device services in the [360 manual](https://support.polar.com/e_manuals/polar-360/polar-360-user-manual-english/manual.pdf) and the cloud schemas in the [AccessLink documentation](https://www.polar.com/accesslink-api/).
 
 ### Physical iPhone check, 2026-11-22
 
@@ -86,7 +68,7 @@ The initial band setup used Polar Flow. The subsequent Bluetooth measurements re
 
 ### Automatic daily use
 
-The participant opens **Account → Data sources → Polar 360 → Scan for Polar → Auto sync**, reviews the band, destination and categories, then enables sharing. **Turn off** stops future uploads. A changed study credential requires fresh opt-in. Users can revisit accepted batches under **Upload history** and refresh the storage status. Polar Flow, AccessLink and the phone health store are independent sources; the direct sync uses only Bluetooth and the enrolled HTTPS endpoint.
+The participant opens **Account → Data sources → Polar → Use direct Bluetooth → Polar 360 → Scan for Polar → Auto sync**, reviews the band, destination and categories, then enables sharing. **Turn off** stops future uploads. A changed study credential requires fresh opt-in. Users can revisit accepted batches under **Upload history** and refresh the storage status. Direct sync uses Bluetooth and the study endpoints. Flow is a separate selectable route.
 
 The band records at its own cadence. Wearables reads the 360's stored automatic samples and daily skin-temperature files over read-only Polar file transfer on app launch/resume, every five minutes while the app is active, and when the OS schedules the existing background fetch. The OS controls background opportunities. An unreachable phone or backend delays uploads until a later connection. Force-quitting the app can require reopening it. Catch-up is limited by what the device retains. Sharing never erases data from the band. Configure the band clock to match the phone at enrollment; after a time-zone change the app requests a new opt-in to avoid reinterpreting wall-clock timestamps.
 
@@ -98,7 +80,7 @@ The Flutter suite passed 56 tests, and the Android arm64 debug APK built from th
 
 ### Polar 360 automatic measurement coverage and case demo (2026-11-22)
 
-An enrolled participant can set up a Polar 360 in Wearables over Bluetooth. An existing participant can open **Account → Data sources → Polar 360 → Manage measurements** to change the selection. Removing a category excludes it from subsequent automatic syncs. Re-enabling it sets a fresh start time. Each newly enabled category starts at its own consent time. An older grant keeps its original categories and checkpoints. Uploads go to the enrolled study endpoint.
+An enrolled participant can set up a Polar 360 in Wearables over Bluetooth. An existing participant can open **Account → Data sources → Polar → Use direct Bluetooth → Polar 360 → Manage measurements** to change the selection. Removing a category excludes it from subsequent automatic syncs. Re-enabling it sets a fresh start time. Each newly enabled category starts at its own consent time. An older grant keeps its original categories and checkpoints. Uploads go to the enrolled study endpoint.
 
 | Band history | Measurements read automatically | When to expect them |
 | --- | --- | --- |
@@ -116,13 +98,12 @@ Local verification covered 72 Flutter tests, 24 Java mapper tests, two dashboard
 
 ### Sharing indicators on the phone
 
-**Linked to your study** on Home confirms enrollment. **Apple Health sharing** (or **Health Connect sharing**) reports the phone health-store setting. Home and **Account → Data sources → Polar 360** read the same current-study grant and sync result when consent changes, sync finishes or the app returns to the foreground. Both indicate a pause if the destination or band setup changes or the stored result indicates a pause. The grant can remain enabled between Bluetooth connections. **Upload history** reports delivery independently.
+**Linked to your study** confirms enrollment on Home. **Polar data source** opens the same selector as **Account → Data sources → Polar**. It reads the participant’s source from the connector. When offline it offers a refresh and keeps switching unavailable. A linked Flow account offers day imports. Direct Bluetooth opens the band setup and shows the last successful read, the current measurement consent and any pause. Apple Health and Health Connect keep their own sharing setting.
 
-**Manual live recording** selects one live stream per recording. **Auto sync** opens a separate multi-select review for the available band-history metrics. The Flutter regression test checks the combination of paused phone sharing and enabled Polar sync, revoking the Polar grant and returning Home, and expanding the three live recording options.
+**Manual live recording** selects one stream per recording. **Auto sync** has a separate multi-select review for band-history metrics. **Upload history** shows local receipts and can refresh their processing status. Previously confirmed counts remain available offline.
 
+The source-selection regression tests cover both entry points, switching and cancellation, failed disconnection, late OAuth callbacks, restored selections, old Bluetooth grants and importer admission.
 
-While **Upload history** is open, a new local receipt updates the list. The page checks one pending receipt on opening or resuming and rotates through pending receipts every 15 seconds in the foreground. The refresh button checks a specific upload immediately. Backend checks require the current valid enrollment. Checked storage progress remains available offline and survives a replay of the same acceptance.
+### Local source-selection verification, 2026-11-30
 
-Before the first setup, **Connect Polar 360** on Home opens the same Bluetooth setup as the entry under **Account → Data sources**. After setup, the compact **Polar 360** row opens the band directly. Home and Account show the last successful automatic band read when one has been recorded. **Upload history** shows which batches the backend accepted and confirmed in storage. **Manual live recording** remains available alongside automatic sharing.
-
-Flutter navigation tests exercise both the Home shortcut and the Account entry through to the Polar scanning screen and back. The Flutter tests also cover an existing grant, pause and disable states, reopening measurement selection, consent times when a category is re-enabled, and the last successful sync display.
+The mobile suite passed 81 tests, the connector passed 41, the importer passed 80 with an isolated PostgreSQL database, and the mapper passed 24. In a separate test with the built connector and importer images, a synthetic Bluetooth reading received HTTP 202 and a durable receipt. After releasing Bluetooth, the old selection received HTTP 409. Starting Flow sign-in blocked Bluetooth, and the original receipt remained readable. Existing Flow account recognition was checked read-only on the local demo stack. The source-switch test used synthetic data; it did not alter the participant’s live Flow link.

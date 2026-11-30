@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../storage_service.dart';
 import 'health_sync_service.dart';
+import 'cloud_connector_service.dart';
 import 'health_upload.dart';
 import 'polar_band_samples.dart';
 import 'polar_files.dart';
@@ -217,6 +218,7 @@ class PolarBandSync {
     String device,
     Set<PolarMetric> metrics,
     String setupIdentity,
+    String selectionId,
   ) async {
     if (metrics.isEmpty || !await StorageService.currentStudyMatches(token)) {
       throw StateError('A valid study and metrics are required');
@@ -225,6 +227,7 @@ class PolarBandSync {
     if (destination.scheme != 'https') {
       throw StateError('Automatic sharing requires HTTPS');
     }
+    await CloudConnectorService().requirePolarBluetooth(token, selectionId);
     final zone = (await FlutterTimezone.getLocalTimezone()).identifier;
     final cfg = jsonEncode({
       'zone': zone,
@@ -232,6 +235,7 @@ class PolarBandSync {
       'id': newUploadKey(),
       'device': device,
       'setupIdentity': setupIdentity,
+      'selectionId': selectionId,
       'metrics': metrics.map((m) => m.name).toList(),
       'since': DateTime.now().toUtc().toIso8601String(),
       'endpoint': destination.toString(),
@@ -278,8 +282,11 @@ class PolarBandSync {
     _timer = null;
   }
 
-  static Future<PolarSharingState> sharingState(String token) async {
-    final saved = await grant(token);
+  static Future<PolarSharingState> sharingState(String token, {String? selectionId}) async {
+    var saved = await grant(token);
+    if (saved != null && selectionId != null && jsonDecode(saved)['selectionId'] != selectionId) {
+      saved = null;
+    }
     final cfg = saved == null ? null : jsonDecode(saved) as Map;
     final storedSetup = await _prefs.getString(
       StorageService.polarBandSetupKey,
@@ -405,6 +412,9 @@ class PolarBandSync {
         !await StorageService.currentStudyMatches(token)) {
       return;
     }
+    final selectionId = cfg['selectionId'];
+    // Consent from older clients predates source selection and needs renewal.
+    if (selectionId is! String) return;
     final endpoint = HealthSyncService().endpointFor(token);
     if (endpoint.scheme != 'https' || cfg['endpoint'] != endpoint.toString()) {
       return;
@@ -436,6 +446,7 @@ class PolarBandSync {
       endpoint: endpoint,
       allowLegacy200: false,
       beforeSend: authorized,
+      polarSelection: selectionId,
     );
     var connectionAttempted = false;
     var stage = 'Connecting to the band';
@@ -537,6 +548,8 @@ class PolarBandSync {
         await _recordStatus(id, _zonePause, paused: true);
         return;
       }
+      await CloudConnectorService().requirePolarBluetooth(token, selectionId);
+      await authorized();
       connectionAttempted = true;
       await files.open();
       final expected = cfg['setupIdentity'];
@@ -680,6 +693,8 @@ class PolarBandSync {
         'This device does not expose Polar band history.',
         paused: true,
       );
+    } on CloudConnectorException catch (error) {
+      await _recordStatus(id, error.message, paused: true);
     } on UploadHttpException catch (error) {
       final delay = error.retryAfter;
       if (delay != null) {

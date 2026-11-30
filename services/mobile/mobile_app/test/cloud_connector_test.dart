@@ -153,6 +153,20 @@ void main() {
       expect(await service.importPolarDay(_studyCodeWithPatient, DateTime(2026, 11, 27)), 10);
     });
 
+    test('source checks require the current Bluetooth selection for this study', () async {
+      var mode = 'bluetooth';
+      subscription = server.listen((request) async {
+        expect(request.uri.path, '/cloud/polar/source');
+        expect(request.headers.value(HttpHeaders.authorizationHeader), 'Bearer $_studyCodeWithPatient');
+        request.response.write(jsonEncode({'mode': mode, if (mode == 'bluetooth') 'id': 'current'}));
+        await request.response.close();
+      });
+      await service.requirePolarBluetooth(_studyCodeWithPatient, 'current');
+      await expectLater(service.requirePolarBluetooth(_studyCodeWithPatient, 'old'), throwsA(isA<CloudConnectorException>()));
+      mode = 'flow';
+      await expectLater(service.requirePolarBluetooth(_studyCodeWithPatient, 'current'), throwsA(isA<CloudConnectorException>()));
+    });
+
     test('initiates OAuth login via authenticated POST and rejects 401', () async {
       subscription = server.listen((request) async {
         if (request.method == 'POST' &&

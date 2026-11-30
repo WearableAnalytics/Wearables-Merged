@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+import 'package:charite_wearables/services/cloud_connector_service.dart';
 import 'package:charite_wearables/storage_service.dart';
 import 'package:charite_wearables/services/polar_band_sync.dart';
 import 'package:charite_wearables/services/polar_recording.dart';
@@ -61,9 +62,21 @@ Future<void> _loadFonts() async {
   }
 }
 
-Future<AppState> _state(Map<String, Object> prefs) async {
+class _PolarFixture extends CloudConnectorService {
+  PolarSource selection = (mode: PolarMode.none, id: null);
+  bool offline = false;
+  @override
+  Future<PolarSource> polarSource(String token, {String method = 'GET', String? releaseId}) async {
+    if (offline) throw const CloudConnectorException('offline');
+    if (method == 'PUT') selection = (mode: PolarMode.bluetooth, id: 'fixture-selection');
+    if (method == 'DELETE' && releaseId == selection.id) selection = (mode: PolarMode.none, id: null);
+    return selection;
+  }
+}
+
+Future<AppState> _state(Map<String, Object> prefs, {CloudConnectorService? cloud}) async {
   SharedPreferences.setMockInitialValues(prefs);
-  final state = AppState();
+  final state = AppState(cloudService: cloud);
   await state.load();
   return state;
 }
@@ -131,15 +144,17 @@ void main() {
     addTearDown(() => SharedPreferencesAsyncPlatform.instance = previous);
     final state = await tester.runAsync(() => _state({
       'device_id': _studyCode, 'local_health_sync_enabled': false,
-    }));
+    }, cloud: _PolarFixture()..selection = (mode: PolarMode.bluetooth, id: 'fixture-selection')));
     await SharedPreferencesAsync().setString(StorageService.polarBandConsentKey, jsonEncode({
       'owner': sha256.convert(utf8.encode(_studyCode)).toString(),
-      'id': 'test-grant', 'device': 'test-device', 'endpoint': HealthSyncService().endpointFor(_studyCode).toString(), 'metrics': ['heartRate'],
+      'id': 'test-grant', 'selectionId': 'fixture-selection', 'device': 'test-device', 'endpoint': HealthSyncService().endpointFor(_studyCode).toString(), 'metrics': ['heartRate'],
     }));
     await _pump(tester, state!);
-    expect(find.textContaining('Auto-sync enabled'), findsOneWidget);
     expect(find.text('Health Connect sharing'), findsOneWidget);
     expect(find.text('Paused'), findsOneWidget);
+    await tester.tap(find.text('Polar data source'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Auto-sync enabled'), findsOneWidget);
     Future<Map> changeMetrics(Set<PolarMetric> selected) async {
       final current = (await PolarBandSync.grant(_studyCode))!;
       await PolarBandSync.setMetrics(_studyCode, current, selected);
@@ -188,30 +203,58 @@ void main() {
     expect(find.textContaining('Auto-sync off · Last successful sync'), findsOneWidget);
   });
 
-  testWidgets('Home and Account data sources open the same Polar Bluetooth setup', (tester) async {
+  testWidgets('Home and Account share one Polar source selector and require a disconnect before switching', (tester) async {
     final previous = SharedPreferencesAsyncPlatform.instance;
     SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
     addTearDown(() => SharedPreferencesAsyncPlatform.instance = previous);
     const freshStudy = 'eyJhbGciOiJIUzI1NiJ9.eyJjYXNlSWQiOiJuZXcifQ.c2lnbmF0dXJlLXNhbXBsZQ';
-    final state = await tester.runAsync(() => _state({'device_id': freshStudy}));
+    final state = await tester.runAsync(() => _state({'device_id': freshStudy}, cloud: _PolarFixture()));
     await _pump(tester, state!);
     expect(find.byType(NavigationDestination), findsNWidgets(3));
-    await tester.tap(find.text('Connect Polar 360'));
+    await tester.tap(find.text('Polar data source'));
     await tester.pumpAndSettle();
-    expect(find.text('Scan for Polar'), findsOneWidget);
+    expect(find.text('Connect Polar Flow'), findsOneWidget);
+    await tester.tap(find.text('Use direct Bluetooth'));
+    await tester.pumpAndSettle();
+    expect(find.text('Set up via Bluetooth'), findsOneWidget);
+    expect(find.text('Connect Polar Flow'), findsNothing);
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tester.tap(find.text('Account'));
     await tester.pumpAndSettle();
-    final band = find.text('Polar 360');
-    await tester.ensureVisible(band);
-    expect(find.text('Set up via Bluetooth'), findsOneWidget);
-    await tester.tap(band);
+    final entry = find.text('Direct Bluetooth or Polar Flow');
+    await tester.ensureVisible(entry);
+    await tester.tap(entry);
     await tester.pumpAndSettle();
-    expect(find.text('Scan for Polar'), findsOneWidget);
-    await tester.pageBack();
+    expect(find.text('Selected source · Direct Bluetooth'), findsOneWidget);
+    await tester.tap(find.text('Disconnect source'));
     await tester.pumpAndSettle();
-    expect(find.text('Set up via Bluetooth'), findsOneWidget);
+    await tester.tap(find.text('Keep current source'));
+    await tester.pumpAndSettle();
+    expect(find.text('Use direct Bluetooth'), findsNothing);
+    await tester.tap(find.text('Disconnect source'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Disconnect'));
+    await tester.pumpAndSettle();
+    expect(find.text('Connect Polar Flow'), findsOneWidget);
+  });
+
+  testWidgets('linked Flow hides band setup and an offline refresh cannot unlock Bluetooth', (tester) async {
+    final cloud = _PolarFixture()..selection = (mode: PolarMode.flow, id: null);
+    final state = await tester.runAsync(() => _state({
+      'device_id': _studyCode, 'polar_cloud_connected': true,
+    }, cloud: cloud));
+    await _pump(tester, state!);
+    await tester.tap(find.text('Polar data source'));
+    await tester.pumpAndSettle();
+    expect(find.text('Selected source · Polar Flow'), findsOneWidget);
+    expect(find.text('Import a day from Polar Flow'), findsOneWidget);
+    expect(find.text('Use direct Bluetooth'), findsNothing);
+    cloud.offline = true;
+    await tester.tap(find.byTooltip('Refresh source'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Could not check your Polar source'), findsOneWidget);
+    expect(find.text('Use direct Bluetooth'), findsNothing);
   });
 
   testWidgets('open history follows new local receipts and keeps checked progress on replay', (tester) async {

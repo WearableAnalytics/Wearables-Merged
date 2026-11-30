@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:universal_ble/universal_ble.dart';
 
-import '../app_config.dart';
+import '../services/cloud_connector_service.dart';
 import 'polar_setup_page.dart';
 import '../services/polar_files.dart';
 import '../services/polar_setup.dart';
@@ -17,8 +17,10 @@ import '../services/polar_band_sync.dart';
 import '../storage_service.dart';
 
 class PolarRecordingPage extends StatefulWidget {
-  const PolarRecordingPage({super.key, required this.token});
+  const PolarRecordingPage({super.key, required this.token, required this.selectionId});
   final String token;
+  final String selectionId;
+
   @override
   State<PolarRecordingPage> createState() => _PolarRecordingPageState();
 }
@@ -44,7 +46,7 @@ class _PolarRecordingPageState extends State<PolarRecordingPage>
   Future<void> loadSharing() async {
     final generation = ++_readGeneration;
     try {
-      final current = await PolarBandSync.sharingState(widget.token);
+      final current = await PolarBandSync.sharingState(widget.token, selectionId: widget.selectionId);
       if (!mounted || generation != _readGeneration) return;
       setState(() {
         bandGrant = current.grant;
@@ -70,6 +72,7 @@ class _PolarRecordingPageState extends State<PolarRecordingPage>
     Future<T> connected<T>(Future<T> Function() task) =>
         PolarBandSync.duringSetup(() async {
           try {
+            await verifySource();
             await files.open(setupSession: true);
             return await task();
           } finally {
@@ -213,6 +216,7 @@ class _PolarRecordingPageState extends State<PolarRecordingPage>
         device.deviceId,
         selected,
         identity,
+        widget.selectionId,
       );
       await loadSharing();
     } catch (_) {
@@ -338,6 +342,7 @@ class _PolarRecordingPageState extends State<PolarRecordingPage>
 
     final listener = UniversalBle.scanStream.listen(found);
     try {
+      await verifySource();
       await UniversalBle.requestPermissions();
       if (done.isCompleted) return;
       final radio = await UniversalBle.getBluetoothAvailabilityState();
@@ -428,6 +433,7 @@ class _PolarRecordingPageState extends State<PolarRecordingPage>
     }
 
     try {
+      await verifySource();
       await UniversalBle.connect(
         device.deviceId,
         timeout: const Duration(seconds: 12),
@@ -537,6 +543,13 @@ class _PolarRecordingPageState extends State<PolarRecordingPage>
       ? value.toStringAsFixed(2)
       : value.toString();
 
+  Future<void> verifySource() async {
+    await CloudConnectorService().requirePolarBluetooth(widget.token, widget.selectionId);
+    if (!await StorageService.currentStudyMatches(widget.token)) {
+      throw StateError('Study link changed. Reopen the Polar data source.');
+    }
+  }
+
   Future<void> share() async {
     final batch = upload!;
     final token = widget.token;
@@ -552,6 +565,8 @@ class _PolarRecordingPageState extends State<PolarRecordingPage>
         client: client,
         endpoint: endpointResolver.endpointFor(token),
         allowLegacy200: false,
+        beforeSend: verifySource,
+        polarSelection: widget.selectionId,
       );
       final receipt = await sender.send(batch, token);
       await StorageService.saveUploadReceipt(token, {
@@ -566,6 +581,8 @@ class _PolarRecordingPageState extends State<PolarRecordingPage>
       showMessage(
         'Study server accepted ${receipt.readingCount} readings. Receipt ${receipt.acceptanceId}',
       );
+    } on CloudConnectorException catch (error) {
+      showMessage(error.message);
     } catch (_) {
       showMessage(
         'Acceptance could not be verified. Retry with the same recording.',
