@@ -8,6 +8,7 @@ import '../services/notification_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatting.dart';
+import '../widgets/polar_device_entry.dart';
 import '../widgets/study_code_entry.dart';
 import '../widgets/study_info_link.dart';
 import '../widgets/sync_mode_dialog.dart';
@@ -686,6 +687,13 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
                 return Card(
                   child: Column(
                     children: [
+                  if (state.isLinked && !state.isCodeUnusable) ...[
+                    PolarDeviceEntry(
+                      key: ValueKey(state.deviceId),
+                      token: state.deviceId,
+                    ),
+                    const Divider(indent: 20, endIndent: 20),
+                  ],
                       SwitchListTile(
                         secondary: const Icon(Symbols.favorite_sharp),
                         title: Text(AppConfig.healthStore),
@@ -932,7 +940,7 @@ class _CloudProviderTile extends StatelessWidget {
       return ListTile(
         leading: Icon(provider.icon ?? Symbols.watch_sharp),
         title: Text(
-          provider.name.endsWith('Health') || provider.name.endsWith('Cloud')
+          provider.id == 'polar' ? 'Connect Polar Flow' : provider.name.endsWith('Health') || provider.name.endsWith('Cloud')
               ? 'Connect ${provider.name}'
               : 'Connect ${provider.name} Cloud',
         ),

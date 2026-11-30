@@ -360,6 +360,16 @@ measurement:
         - fieldName: valueUnit
           valueType: string
           map:
+            - key: polar-skin-contact
+              value: "1"
+            - key: polar-ppi-error-estimate
+              value: "ms"
+            - key: polar-nightly-mean-rmssd
+              value: "ms"
+            - key: pulse-to-pulse-interval
+              value: "ms"
+            - key: skin-temperature
+              value: "Cel"
             - key: polar-sleep-score
               value: "1"
             - key: polar-workout-mean-hr
@@ -400,6 +410,16 @@ measurement:
         - fieldName: codeCodingCodeZero
           valueType: string
           map:
+            - key: polar-skin-contact
+              value: "polar-skin-contact"
+            - key: polar-ppi-error-estimate
+              value: "polar-ppi-error-estimate"
+            - key: polar-nightly-mean-rmssd
+              value: "polar-nightly-mean-rmssd"
+            - key: pulse-to-pulse-interval
+              value: "pulse-to-pulse-interval"
+            - key: skin-temperature
+              value: "skin-temperature"
             - key: polar-sleep-score
               value: polar-sleep-score
             - key: polar-workout-mean-hr
@@ -427,6 +447,16 @@ measurement:
         - fieldName: codeCodingSystemZero
           valueType: string
           map:
+            - key: polar-skin-contact
+              value: "https://wearableanalytics.github.io/fhir/CodeSystem/measurement"
+            - key: polar-ppi-error-estimate
+              value: "https://wearableanalytics.github.io/fhir/CodeSystem/measurement"
+            - key: polar-nightly-mean-rmssd
+              value: "https://wearableanalytics.github.io/fhir/CodeSystem/measurement"
+            - key: pulse-to-pulse-interval
+              value: "https://wearableanalytics.github.io/fhir/CodeSystem/measurement"
+            - key: skin-temperature
+              value: "https://wearableanalytics.github.io/fhir/CodeSystem/measurement"
             - key: polar-sleep-score
               value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
             - key: polar-workout-mean-hr
@@ -454,6 +484,16 @@ measurement:
         - fieldName: codeCodingDisplayZero
           valueType: string
           map:
+            - key: polar-skin-contact
+              value: "Polar skin contact detected"
+            - key: polar-ppi-error-estimate
+              value: "Polar PPI error estimate"
+            - key: polar-nightly-mean-rmssd
+              value: "Polar nightly mean RMSSD"
+            - key: pulse-to-pulse-interval
+              value: "Optical pulse-to-pulse interval"
+            - key: skin-temperature
+              value: "Skin temperature"
             - key: polar-sleep-score
               value: Polar sleep score
             - key: polar-workout-mean-hr
@@ -481,6 +521,16 @@ measurement:
         - fieldName: codeCodingCodeOne
           valueType: string
           map:
+            - key: polar-skin-contact
+              value: "polar-skin-contact"
+            - key: polar-ppi-error-estimate
+              value: "polar-ppi-error-estimate"
+            - key: polar-nightly-mean-rmssd
+              value: "polar-nightly-mean-rmssd"
+            - key: pulse-to-pulse-interval
+              value: "pulse-to-pulse-interval"
+            - key: skin-temperature
+              value: "skin-temperature"
             - key: polar-sleep-score
               value: polar-sleep-score
             - key: polar-workout-mean-hr
@@ -508,6 +558,16 @@ measurement:
         - fieldName: codeCodingSystemOne
           valueType: string
           map:
+            - key: polar-skin-contact
+              value: "https://wearableanalytics.github.io/fhir/CodeSystem/measurement"
+            - key: polar-ppi-error-estimate
+              value: "https://wearableanalytics.github.io/fhir/CodeSystem/measurement"
+            - key: polar-nightly-mean-rmssd
+              value: "https://wearableanalytics.github.io/fhir/CodeSystem/measurement"
+            - key: pulse-to-pulse-interval
+              value: "https://wearableanalytics.github.io/fhir/CodeSystem/measurement"
+            - key: skin-temperature
+              value: "https://wearableanalytics.github.io/fhir/CodeSystem/measurement"
             - key: polar-sleep-score
               value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
             - key: polar-workout-mean-hr
@@ -531,6 +591,16 @@ measurement:
         - fieldName: codeCodingDisplayOne
           valueType: string
           map:
+            - key: polar-skin-contact
+              value: "Polar skin contact detected"
+            - key: polar-ppi-error-estimate
+              value: "Polar PPI error estimate"
+            - key: polar-nightly-mean-rmssd
+              value: "Polar nightly mean RMSSD"
+            - key: pulse-to-pulse-interval
+              value: "Optical pulse-to-pulse interval"
+            - key: skin-temperature
+              value: "Skin temperature"
             - key: polar-sleep-score
               value: Polar sleep score
             - key: polar-workout-mean-hr
@@ -918,6 +988,8 @@ measurement:
         - fieldName: codeCodingCodeZero
           valueType: string
           map:
+            - key: polar-activity-met
+              value: "polar-activity-met"
             - key: distance-delta
               value: distance-delta
             - key: polar-workout-energy
@@ -937,6 +1009,8 @@ measurement:
         - fieldName: codeCodingSystemZero
           valueType: string
           map:
+            - key: polar-activity-met
+              value: "https://wearableanalytics.github.io/fhir/CodeSystem/measurement"
             - key: distance-delta
               value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
             - key: polar-workout-energy
@@ -956,6 +1030,8 @@ measurement:
         - fieldName: codeCodingDisplayZero
           valueType: string
           map:
+            - key: polar-activity-met
+              value: "Polar activity metabolic equivalent"
             - key: distance-delta
               value: Distance covered
             - key: polar-workout-energy
@@ -975,6 +1051,8 @@ measurement:
         - fieldName: codeCodingCodeOne
           valueType: string
           map:
+            - key: polar-activity-met
+              value: "polar-activity-met"
             - key: distance-delta
               value: distance-delta
             - key: polar-workout-energy
@@ -994,6 +1072,8 @@ measurement:
         - fieldName: codeCodingSystemOne
           valueType: string
           map:
+            - key: polar-activity-met
+              value: "https://wearableanalytics.github.io/fhir/CodeSystem/measurement"
             - key: distance-delta
               value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
             - key: polar-workout-energy
@@ -1011,6 +1091,8 @@ measurement:
         - fieldName: codeCodingDisplayOne
           valueType: string
           map:
+            - key: polar-activity-met
+              value: "Polar activity metabolic equivalent"
             - key: distance-delta
               value: Distance covered
             - key: polar-workout-energy
@@ -1028,6 +1110,8 @@ measurement:
         - fieldName: valueUnit
           valueType: string
           map:
+            - key: polar-activity-met
+              value: "1"
             - key: distance-delta
               value: m
             - key: polar-workout-energy
