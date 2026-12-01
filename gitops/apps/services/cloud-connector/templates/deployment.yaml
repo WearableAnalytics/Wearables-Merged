@@ -31,24 +31,6 @@ spec:
               value: "{{ .Values.env.KAFKA_BOOTSTRAP_SERVERS }}"
             - name: KAFKA_TOPIC
               value: "{{ .Values.env.KAFKA_TOPIC }}"
-            {{- with .Values.kafkaScram }}
-            {{- if .username }}
-            - name: KAFKA_SCRAM_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ required "kafkaScram.passwordSecret.name is required" .passwordSecret.name }}
-                  key: {{ .passwordSecret.key }}
-            - name: KAFKA_SECURITY_JSON
-              value: {{ dict "security.protocol" "SASL_SSL" "sasl.mechanism" "SCRAM-SHA-512" "sasl.username" .username "sasl.password" "$(KAFKA_SCRAM_PASSWORD)" "ssl.ca.location" "/etc/kafka-ca/ca.crt" | toJson | quote }}
-            {{- end }}
-            {{- end }}
-            {{- if and .Values.kafkaSecuritySecret.name (not .Values.kafkaScram.username) }}
-            - name: KAFKA_SECURITY_JSON
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.kafkaSecuritySecret.name }}
-                  key: {{ .Values.kafkaSecuritySecret.key }}
-            {{- end }}
             - name: PUBLIC_BASE_URL
               value: "{{ .Values.env.PUBLIC_BASE_URL }}"
             - name: CLOUD_CONNECTOR_STORAGE_PATH
@@ -137,11 +119,6 @@ spec:
           volumeMounts:
             - name: data-volume
               mountPath: /data
-            {{- with .Values.kafkaCAConfigMap }}
-            - name: kafka-ca
-              mountPath: /etc/kafka-ca
-              readOnly: true
-            {{- end }}
           livenessProbe:
             httpGet:
               path: "{{ .Values.livenessProbe.path }}"
@@ -162,8 +139,3 @@ spec:
           {{- else }}
           emptyDir: {}
           {{- end }}
-        {{- with .Values.kafkaCAConfigMap }}
-        - name: kafka-ca
-          configMap:
-            name: {{ . }}
-        {{- end }}

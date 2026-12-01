@@ -518,31 +518,39 @@ def test_local_kafka_values_keep_the_telemetry_listener_off():
     ]
 
 
-def test_cloud_connector_builds_scram_settings_from_a_password_secret():
-    documents = render("services/cloud-connector", "--set", "kafkaScram.username=telemetry-cloud-connector")
-    env = {e["name"]: e for e in container(resource(documents, "Deployment"))["env"]}
-    names = list(env)
-    assert names.index("KAFKA_SCRAM_PASSWORD") < names.index("KAFKA_SECURITY_JSON")
-    assert env["KAFKA_SCRAM_PASSWORD"]["valueFrom"]["secretKeyRef"] == {
-        "name": "cloud-connector-kafka",
-        "key": "KAFKA_PASSWORD",
-    }
-    security = json.loads(env["KAFKA_SECURITY_JSON"]["value"])
-    assert security["sasl.password"] == "$(KAFKA_SCRAM_PASSWORD)"
-    assert security["ssl.ca.location"] == "/etc/kafka-ca/ca.crt"
-    plain = {e["name"] for e in container(resource(render("services/cloud-connector"), "Deployment"))["env"]}
-    assert not plain & {"KAFKA_SCRAM_PASSWORD", "KAFKA_SECURITY_JSON"}
-
-
-def test_kafka_client_users_take_their_passwords_from_sealed_secrets():
+def test_kafka_has_only_the_telemetry_users_with_sealed_passwords_and_no_authorization():
     documents = render("platform/kafka", image=False)
-    sealed = ("sink", "cloud-connector", "telegraf", "adapter", "importer")
-    for user in (f"telemetry-{name}" for name in sealed):
-        password = resource(documents, "KafkaUser", user)["spec"]["authentication"]["password"]
-        assert password["valueFrom"]["secretKeyRef"]["name"] == f"{user}-password"
-    # The mapper's Secret also holds its client settings (kafkaSecuritySecret).
-    mapper = resource(documents, "KafkaUser", "telemetry-mapper")["spec"]["authentication"]["password"]
-    assert mapper["valueFrom"]["secretKeyRef"] == {"name": "telemetry-mapper-kafka", "key": "password"}
+    users = {d["metadata"]["name"]: d for d in documents if d["kind"] == "KafkaUser"}
+    assert set(users) == {"telemetry-sink", "telemetry-adapter"}
+    for name, user in users.items():
+        password = user["spec"]["authentication"]["password"]
+        assert password["valueFrom"]["secretKeyRef"]["name"] == f"{name}-password"
+    assert "authorization" not in resource(documents, "Kafka")["spec"]["kafka"]
+
+
+def test_minikube_rehearsal_renders_telemetry_resources_from_the_kafka_chart():
+    local = ROOT / "gitops/apps/platform/kafka/values-local.yaml"
+    rehearsal = ROOT / "gitops/local/clickhouse/kafka-values.yaml"
+    documents = render("platform/kafka", "-f", str(local), "-f", str(rehearsal), image=False)
+    assert resource(documents, "Kafka")["spec"]["kafka"]["listeners"] == [
+        {
+            "name": "telemetry",
+            "port": 9095,
+            "type": "internal",
+            "tls": True,
+            "authentication": {"type": "scram-sha-512"},
+        },
+    ]
+    assert not any(d["kind"] == "Certificate" for d in documents)
+    for name in ("telemetry-sink", "telemetry-adapter"):
+        user = resource(documents, "KafkaUser", name)["spec"]
+        secret_name = user["authentication"]["password"]["valueFrom"]["secretKeyRef"]["name"]
+        secret = yaml.safe_load((ROOT / f"gitops/secrets/local/kafka/{secret_name}.yaml").read_text())
+        assert secret["metadata"] == {"name": f"{name}-password", "namespace": "kafka"}
+        assert "authorization" not in user
+    for name, partitions in (("wearables-telemetry-v1", 9), ("wearables-telemetry-rejected-v1", 3)):
+        topic = resource(documents, "KafkaTopic", name)["spec"]
+        assert (topic["partitions"], topic["replicas"]) == (partitions, 1)
 
 
 def test_postgres_requests_a_certificate_only_with_an_issuer():

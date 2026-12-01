@@ -4,20 +4,12 @@ image:
   pullPolicy: Never
 ingress:
   enabled: false
-kafkaSecuritySecret:
-  name: telemetry-importer-kafka
 telemetryBackend: clickhouse
 clickhouse:
   receiptUrl: https://clickhouse-telemetry.telemetry-local.svc.cluster.local:8443
   caConfigMap: telemetry-clickhouse-ca
 env:
-  KAFKA_BOOTSTRAP_SERVERS: kafka-kafka-bootstrap.kafka.svc.cluster.local:9095
   UVICORN_WORKERS: "1"
-extraVolumes:
-  - name: kafka-ca
-    configMap: {name: telemetry-kafka-ca}
-extraVolumeMounts:
-  - {name: kafka-ca, mountPath: /etc/kafka-ca, readOnly: true}
 migration:
   extraVolumes:
     - name: postgres-ca

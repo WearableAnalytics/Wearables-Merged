@@ -1,19 +1,6 @@
-import json
 import os
 from functools import lru_cache
 from dataclasses import dataclass, field
-
-
-KAFKA_SECURITY_KEYS = {
-    "security.protocol",
-    "ssl.ca.location",
-    "ssl.certificate.location",
-    "ssl.key.location",
-    "ssl.key.password",
-    "sasl.mechanism",
-    "sasl.username",
-    "sasl.password",
-}
 
 
 def _env_bool(name: str, default: bool = False) -> bool:
@@ -33,8 +20,6 @@ class Settings:
     kafka_client_id: str = field(
         default_factory=lambda: os.getenv("KAFKA_CLIENT_ID", "wearables-cloud-connector")
     )
-    # librdkafka TLS/SASL settings as JSON, e.g. for the SCRAM listener.
-    kafka_security_json: str = field(default_factory=lambda: os.getenv("KAFKA_SECURITY_JSON", "{}"))
     kafka_connect_retries: int = field(
         default_factory=lambda: int(os.getenv("KAFKA_CONNECT_RETRIES", "5"))
     )
@@ -61,12 +46,6 @@ class Settings:
     outbox_max_backoff: float = field(
         default_factory=lambda: max(1.0, float(os.getenv("CLOUD_CONNECTOR_OUTBOX_MAX_BACKOFF", "30.0")))
     )
-
-    def kafka_security(self) -> dict:
-        settings = json.loads(self.kafka_security_json)
-        if not isinstance(settings, dict) or set(settings) - KAFKA_SECURITY_KEYS:
-            raise ValueError("KAFKA_SECURITY_JSON contains unsupported settings")
-        return settings
 
     # Central public base URL for all OAuth callbacks
     public_base_url: str = field(

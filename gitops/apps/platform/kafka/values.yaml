@@ -61,50 +61,6 @@ telemetry:
           operations: [Write]
         - resource: {type: topic, name: wearables-telemetry-rejected-v1}
           operations: [Write]
-    - name: telemetry-importer
-      passwordSecret: telemetry-importer-password
-      acls:
-        - resource: {type: topic, name: wearables-raw}
-          operations: [Write]
-        - resource: {type: topic, name: wearables-lp}
-          operations: [Write]
-        - resource: {type: topic, name: wearables-ingestion-results}
-          operations: [Read]
-        - resource: {type: group, name: reliable-ingestion-results-v1}
-          operations: [Read]
-    - name: telemetry-mapper
-      passwordSecret: telemetry-mapper-kafka
-      acls:
-        - resource: {type: topic, name: wearables-raw}
-          operations: [Read]
-        - resource: {type: group, name: mapper-validator}
-          operations: [Read]
-        - resource: {type: topic, name: mapper-validator-, patternType: prefix}
-          operations: [Read, Write, Create, Delete, DescribeConfigs]
-        - resource: {type: topic, name: wearables-ingestion-results}
-          operations: [Write]
-        - resource: {type: topic, name: wearables-lp}
-          operations: [Write]
-        - resource: {type: topic, name: dlq}
-          operations: [Write]
-    - name: telemetry-spark
-      acls:
-        - resource: {type: topic, name: wearables-lp}
-          operations: [Read]
-        - resource: {type: group, name: spark-kafka-source-, patternType: prefix}
-          operations: [Read]
-    - name: telemetry-cloud-connector
-      passwordSecret: telemetry-cloud-connector-password
-      acls:
-        - resource: {type: topic, name: wearables-raw}
-          operations: [Write]
-    - name: telemetry-telegraf
-      passwordSecret: telemetry-telegraf-password
-      acls:
-        - resource: {type: topic, name: wearables-lp}
-          operations: [Read]
-        - resource: {type: group, name: metrics}
-          operations: [Read]
 
 kafkaNodePools:
   replicas: 3

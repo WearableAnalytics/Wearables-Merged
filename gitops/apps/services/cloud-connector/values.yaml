@@ -21,26 +21,6 @@ env:
   CLOUD_CONNECTOR_STORAGE_PATH: "/data/connections.json"
   JWT_ISSUER: "wearables-bff"
 
-# Optional librdkafka TLS/SASL settings (JSON) for the SCRAM listener, e.g.
-# {"security.protocol": "SASL_SSL", "sasl.mechanism": "SCRAM-SHA-512",
-#  "sasl.username": "telemetry-cloud-connector", "sasl.password": "...",
-#  "ssl.ca.location": "/etc/kafka-ca/ca.crt"}
-kafkaSecuritySecret:
-  name: ""
-  key: KAFKA_SECURITY_JSON
-# SCRAM over TLS without a JSON Secret: the chart builds KAFKA_SECURITY_JSON from
-# the username, the password Secret and the CA at /etc/kafka-ca/ca.crt. Takes
-# precedence over kafkaSecuritySecret. To move to the telemetry listener, also
-# set env.KAFKA_BOOTSTRAP_SERVERS to port 9095 and kafkaCAConfigMap to
-# wearables-internal-ca.
-kafkaScram:
-  username: ""      # telemetry-cloud-connector
-  passwordSecret:
-    name: cloud-connector-kafka
-    key: KAFKA_PASSWORD
-# ConfigMap with the Kafka CA under ca.crt, mounted at /etc/kafka-ca.
-kafkaCAConfigMap: ""
-
 # Secrets for Garmin/Polar/Google Health/Oura/Whoop/Withings OAuth 2.0 and Case JWT verification
 secrets:
   secretName: cloud-connector-secrets

@@ -2,12 +2,3 @@ image:
   repository: wearables-local/mapper-validator
   tag: clickhouse-test
   imagePullPolicy: Never
-envs:
-  brokerEnv: kafka-kafka-bootstrap.kafka.svc.cluster.local:9095
-kafkaSecuritySecret:
-  name: telemetry-mapper-kafka
-extraVolumes:
-  - name: kafka-ca
-    configMap: {name: telemetry-kafka-ca}
-extraVolumeMounts:
-  - {name: kafka-ca, mountPath: /etc/kafka-ca, readOnly: true}
