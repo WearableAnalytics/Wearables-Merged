@@ -241,6 +241,51 @@ GRAFANA_CATALOG = (
 )
 
 
+def render_clickhouse_with_migrations(tmp_path, files, *arguments, success=True):
+    chart = tmp_path / "clickhouse-telemetry"
+    shutil.copytree(ROOT / "gitops/apps/platform/clickhouse-telemetry", chart)
+    for name, sql in files.items():
+        (chart / "sql/migrations" / name).write_text(sql)
+    command = [HELM, "template", "review", str(chart), *arguments]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    if not success:
+        assert result.returncode != 0
+        return result.stderr
+    assert result.returncode == 0, result.stderr
+    return [document for document in yaml.safe_load_all(result.stdout) if document]
+
+
+def test_clickhouse_migrations_run_before_setup_with_ids_substituted(tmp_path):
+    files = {"001_example.sql": "SELECT '__SCOPE_UUID__', '__DATASET_UUID__';\n"}
+    documents = render_clickhouse_with_migrations(tmp_path, files, "--set", "scopeId=s1,datasetId=d1")
+    job = resource(documents, "Job", "review-migrate")
+    setup = resource(documents, "Job", "review-setup")
+    hooks = job["metadata"]["annotations"]
+    assert hooks["helm.sh/hook"] == setup["metadata"]["annotations"]["helm.sh/hook"]
+    assert int(hooks["helm.sh/hook-weight"]) < int(setup["metadata"]["annotations"].get("helm.sh/hook-weight", 0))
+    data = resource(documents, "ConfigMap", "review-migrations")["data"]
+    assert data["001_example.sql"] == "SELECT 's1', 'd1';\n"
+    script = data["migrate.sh"]
+    assert "Applied migration $version was changed" in script
+    assert "EXISTS TABLE analytics.compatibility_points" in script
+
+
+def test_clickhouse_migrations_need_ids_and_ordered_names(tmp_path):
+    needs_ids = render_clickhouse_with_migrations(
+        tmp_path / "a", {"001_x.sql": "SELECT '__SCOPE_UUID__'"}, success=False
+    )
+    assert "set scopeId for migration 001_x" in needs_ids
+    bad_name = render_clickhouse_with_migrations(tmp_path / "b", {"later.sql": "SELECT 1"}, success=False)
+    assert 'invalid migration name "later"' in bad_name
+
+
+def test_clickhouse_migration_job_renders_without_migration_files():
+    documents = render_clickhouse()
+    data = resource(documents, "ConfigMap", "review-migrations")["data"]
+    assert not [name for name in data if name.endswith(".sql")]
+    assert resource(documents, "Job", "review-migrate")
+
+
 def test_clickhouse_compose_and_helm_share_the_initial_schema():
     compose = ROOT / "deploy/local/docker-compose.yml"
     volumes = yaml.safe_load(compose.read_text())["services"]["clickhouse"]["volumes"]
@@ -259,7 +304,7 @@ def test_clickhouse_grafana_setup_runs_after_install_and_upgrade_with_ids_substi
         "--set",
         GRAFANA_CATALOG,
     )
-    job = resource(documents, "Job")
+    job = resource(documents, "Job", "review-setup")
     assert job["metadata"]["annotations"]["helm.sh/hook"] == "post-install,post-upgrade"
     data = resource(documents, "ConfigMap", "review-setup")["data"]
     assert "__SCOPE_UUID__" not in data["grafana.sql"]
@@ -280,7 +325,7 @@ def test_clickhouse_sets_up_only_telemetry_logins_without_the_grafana_catalog():
     documents = render_clickhouse()
     data = resource(documents, "ConfigMap", "review-setup")["data"]
     assert set(data) == {"users.sql", "client.xml"}
-    assert "/setup/grafana.sql" not in container(resource(documents, "Job"))["args"][0]
+    assert "/setup/grafana.sql" not in container(resource(documents, "Job", "review-setup"))["args"][0]
 
 
 def test_clickhouse_grafana_setup_reads_the_catalog_and_login_credentials():
@@ -290,7 +335,7 @@ def test_clickhouse_grafana_setup_reads_the_catalog_and_login_credentials():
         "--set",
         "scopeId=10000000-0000-4000-8000-000000000001,datasetId=10000000-0000-4000-8000-000000000002",
     )
-    job = resource(documents, "Job")
+    job = resource(documents, "Job", "review-setup")
     assert {
         "name": "TELEMETRY_GRAFANA_PASSWORD",
         "valueFrom": {"secretKeyRef": {"name": "clickhouse-grafana-catalog", "key": "grafana-password"}},
@@ -346,7 +391,7 @@ def test_clickhouse_setup_keeps_login_passwords_equal_to_the_secret():
     sql = resource(documents, "ConfigMap", "review-setup")["data"]["users.sql"]
     assert "ALTER USER telemetry_reader IDENTIFIED WITH sha256_password BY {reader:String}" in sql
     assert "ALTER USER telemetry_verifier IDENTIFIED WITH sha256_password BY {receipt:String}" in sql
-    job = resource(documents, "Job")
+    job = resource(documents, "Job", "review-setup")
     assert container(job)["envFrom"] == [{"secretRef": {"name": "clickhouse-telemetry-users"}}]
 
 
