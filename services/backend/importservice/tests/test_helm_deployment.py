@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 import yaml
@@ -295,6 +296,35 @@ def test_clickhouse_compose_and_helm_share_the_initial_schema():
     documents = render_clickhouse("--set", "kafkaBroker=kafka:9092")
     data = resource(documents, "ConfigMap", "review-sql")["data"]
     assert {name: sql.strip() for name, sql in data.items() if name.endswith(".sql")} == expected
+
+
+CLICKHOUSE_CONFIG = {
+    "logs.xml": "/etc/clickhouse-server/config.d/logs.xml",
+    "kafka-inserts.xml": "/etc/clickhouse-server/users.d/kafka-inserts.xml",
+}
+
+
+def test_clickhouse_compose_and_helm_share_the_server_config():
+    chart = ROOT / "gitops/apps/platform/clickhouse-telemetry/config"
+    documents = render_clickhouse("--set", "kafkaBroker=kafka:9092")
+    data = resource(documents, "ConfigMap", "review-sql")["data"]
+    mounts = {m["mountPath"]: m.get("subPath") for m in container(resource(documents, "StatefulSet"))["volumeMounts"]}
+    compose = ROOT / "deploy/local/docker-compose.yml"
+    volumes = yaml.safe_load(compose.read_text())["services"]["clickhouse"]["volumes"]
+    for name, target in CLICKHOUSE_CONFIG.items():
+        assert data[name].strip() == (chart / name).read_text().strip()
+        assert mounts[target] == name
+        assert f"../../gitops/apps/platform/clickhouse-telemetry/config/{name}:{target}:ro" in volumes
+
+
+def test_clickhouse_system_logs_expire_and_long_backfills_do_not_block_kafka():
+    config = ElementTree.parse(ROOT / "gitops/apps/platform/clickhouse-telemetry/config/logs.xml").getroot()
+    assert config.findtext("logger/level") == "information"
+    logs = [element for element in config if element.tag.endswith("_log")]
+    assert {"query_log", "trace_log", "text_log", "metric_log", "part_log"} <= {e.tag for e in logs}
+    assert all(e.findtext("ttl") == "event_date + INTERVAL 30 DAY DELETE" for e in logs)
+    profile = ElementTree.parse(ROOT / "gitops/apps/platform/clickhouse-telemetry/config/kafka-inserts.xml").getroot()
+    assert profile.findtext("profiles/default/throw_on_max_partitions_per_insert_block") == "0"
 
 
 def test_clickhouse_grafana_setup_runs_after_install_and_upgrade_with_ids_substituted():

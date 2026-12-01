@@ -35,6 +35,10 @@ data:
       </named_collections>
     </clickhouse>
   {{- end }}
+  logs.xml: |
+    {{- .Files.Get "config/logs.xml" | nindent 4 }}
+  kafka-inserts.xml: |
+    {{- .Files.Get "config/kafka-inserts.xml" | nindent 4 }}
   transport.xml: |
     <clickhouse>
       <http_port remove="1"/>
@@ -130,6 +134,8 @@ spec:
             {{- end }}
             - {name: sql, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
             - {name: sql, mountPath: /etc/clickhouse-server/config.d/transport.xml, subPath: transport.xml, readOnly: true}
+            - {name: sql, mountPath: /etc/clickhouse-server/config.d/logs.xml, subPath: logs.xml, readOnly: true}
+            - {name: sql, mountPath: /etc/clickhouse-server/users.d/kafka-inserts.xml, subPath: kafka-inserts.xml, readOnly: true}
             - {name: tls, mountPath: /etc/clickhouse-server/tls, readOnly: true}
             {{- if $grafanaCatalog.secretName }}
             - {name: sql, mountPath: /etc/clickhouse-server/config.d/grafana-catalog.xml, subPath: grafana-catalog.xml, readOnly: true}
