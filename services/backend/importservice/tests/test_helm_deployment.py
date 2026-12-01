@@ -566,6 +566,16 @@ def test_minikube_rehearsal_uses_chart_provisioning_for_both_databases():
     assert "@postgres.telemetry-local.svc.cluster.local/dblord?sslmode=verify-full" in env["TELEMETRY_CATALOG_DSN"]
 
 
+@pytest.mark.parametrize("backend", ["influxdb", "clickhouse"])
+@pytest.mark.parametrize("service", ["db-lord", "importservice"])
+def test_minikube_rehearsal_readers_mount_postgres_ca_for_both_backends(service, backend):
+    values = ROOT / f"gitops/local/clickhouse/{service}-values.yaml"
+    documents = render(f"services/{service}", "-f", str(values), "--set", f"telemetryBackend={backend}", image=False)
+    mount = {"name": "postgres-ca", "mountPath": "/etc/postgres-ca", "readOnly": True}
+    assert mount in container(resource(documents, "Deployment"))["volumeMounts"]
+    assert mount in container(resource(documents, "Job"))["volumeMounts"]
+
+
 def test_postgres_requests_a_certificate_only_with_an_issuer():
     documents = render(
         "platform/prod-postgres",
