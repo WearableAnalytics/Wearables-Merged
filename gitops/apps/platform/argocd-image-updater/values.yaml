@@ -25,3 +25,5 @@ images:
     image: ghcr.io/wearableanalytics/wearables-mapper-validator
   - application: grafana-proxy
     image: ghcr.io/wearableanalytics/wearables-grafana-proxy
+  - application: grafana-telemetry
+    image: ghcr.io/wearableanalytics/wearables-grafana

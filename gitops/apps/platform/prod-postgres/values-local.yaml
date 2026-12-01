@@ -16,3 +16,7 @@ resources:
 storage:
   size: 2Gi                    # Prod: 20Gi
   storageClassName: standard   # Prod: cinder-csi
+
+# ClickHouse telemetry is production-only, so its logins are not provisioned here.
+telemetryProvisioning:
+  enabled: false

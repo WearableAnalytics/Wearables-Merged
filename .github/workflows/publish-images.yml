@@ -21,7 +21,9 @@ on:
       - "gitops/apps/monitoring/grafana-proxy/**"
       - "gitops/apps/platform/kafka/**"
       - "gitops/apps/platform/clickhouse-telemetry/**"
-      - "deploy/local/clickhouse/**"
+      - "gitops/apps/platform/prod-postgres/**"
+      - "gitops/apps/services/db-lord/**"
+      - "gitops/apps/monitoring/grafana/**"
       - ".github/workflows/publish-images.yml"
   pull_request:
     paths:
@@ -40,7 +42,9 @@ on:
       - "gitops/apps/monitoring/grafana-proxy/**"
       - "gitops/apps/platform/kafka/**"
       - "gitops/apps/platform/clickhouse-telemetry/**"
-      - "deploy/local/clickhouse/**"
+      - "gitops/apps/platform/prod-postgres/**"
+      - "gitops/apps/services/db-lord/**"
+      - "gitops/apps/monitoring/grafana/**"
       - ".github/workflows/publish-images.yml"
   workflow_dispatch:
 

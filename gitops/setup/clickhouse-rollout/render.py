@@ -4,10 +4,8 @@ import argparse
 import json
 import re
 import subprocess
-import sys
 import tomllib
 from pathlib import Path
-from urllib.parse import urlsplit
 from uuid import UUID
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -74,8 +72,9 @@ def render(output, directory, release, chart, namespace, values, extra_values=()
 
 
 def render_package(config, output):
-    scope = UUID(config["scope"])
-    dataset = UUID(config["dataset"])
+    # The catalog UUIDs are set in git (clickhouse-telemetry values-server.yaml).
+    server_values = (APPS / "platform/clickhouse-telemetry/values-server.yaml").read_text()
+    scope = UUID(re.search(r"^scopeId: (\S+)$", server_values, re.MULTILINE).group(1))
     broker = config["kafka_bootstrap"]
     host = config["public_host"]
     if not re.fullmatch(r"[a-zA-Z0-9.-]+:[0-9]+", broker):
@@ -87,15 +86,18 @@ def render_package(config, output):
         )
     if not re.fullmatch(r"[a-zA-Z0-9.-]+", host):
         raise ValueError("public_host must be a hostname")
-    prediction = urlsplit(config["prediction_influx_url"])
-    if (
-        prediction.scheme not in {"http", "https"}
-        or not prediction.hostname
-        or prediction.username is not None
-    ):
-        raise ValueError(
-            "prediction_influx_url must be an HTTP endpoint without embedded credentials"
-        )
+    journal_database = config["journal_database"]
+    if not re.fullmatch(r"[a-z_][a-z0-9_]*", journal_database):
+        raise ValueError("journal_database must be a PostgreSQL database name")
+    # Recorded at the cutover boundary (deploy/local/clickhouse/CUTOVER.md).
+    cutover = config["cutover"]
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", cutover["adapter_group"]):
+        raise ValueError("cutover.adapter_group must be a Kafka group name")
+    if not cutover["source_generation"].strip():
+        raise ValueError("cutover.source_generation must not be empty")
+    offsets = {str(int(p)): int(o) for p, o in cutover["start_offsets"].items()}
+    if not offsets or min(offsets.values()) < 0:
+        raise ValueError("cutover.start_offsets needs a non-negative offset per partition")
     images = config["images"]
     image = {
         "importservice": image_values(images["importservice"], "pullPolicy"),
@@ -103,7 +105,6 @@ def render_package(config, output):
         "mapper-validator": image_values(images["mapper-validator"], "imagePullPolicy"),
         "extraction-service": image_values(images["extraction-service"], "pullPolicy"),
         "grafana-proxy": image_values(images["grafana-proxy"], "pullPolicy"),
-        "grafana": image_values(images["grafana"], "imagePullPolicy"),
     }
     output.mkdir(parents=True, exist_ok=False)
     (output / "01-prerequisites").mkdir()
@@ -126,17 +127,12 @@ def render_package(config, output):
         "landingSql": (SQL / "init/001_telemetry.sql").read_text(),
         "ingestionSql": (SQL / "migrations/002_kafka.sql").read_text(),
         "readersSql": (SQL / "init/003_readers.sql").read_text(),
-        "scopeId": str(scope),
-        "datasetId": str(dataset),
         "migrations": {
             path.stem: path.read_text()
             for path in sorted((SQL / "migrations").glob("[0-9][0-9][0-9]_*.sql"))
             if path.stem != "002_kafka"
         },
-        "grafanaCatalog": {
-            "secretName": "clickhouse-grafana-catalog",
-            "postgresCAConfigMapName": POSTGRES_CA,
-        },
+        "grafanaCatalog": {"secretName": "clickhouse-grafana-catalog"},
     }
     render(
         output,
@@ -151,6 +147,10 @@ def render_package(config, output):
                 "image": images["importservice"],
                 "imagePullPolicy": image["importservice"]["image"]["pullPolicy"],
                 "postgresCAConfigMapName": POSTGRES_CA,
+                "journal": {"database": journal_database},
+                "group": cutover["adapter_group"],
+                "sourceGeneration": cutover["source_generation"],
+                "startOffsets": json.dumps(offsets, separators=(",", ":")),
             },
         },
         [APPS / "platform/clickhouse-telemetry/values-server.yaml"],
@@ -228,33 +228,6 @@ def render_package(config, output):
     render(
         output,
         "02-cutover",
-        "grafana",
-        "monitoring/grafana",
-        GRAFANA_NS,
-        {
-            **image["grafana"],
-            "ingress": {"enabled": False, "host": host},
-            "server": {"subPath": "/proxy"},
-            "persistence": {"storageClassName": config["storage_class"]},
-            "extraDashboardsConfigMap": "telemetry-patient-dashboards",
-            "telemetryDatasource": {
-                "enabled": True,
-                "host": CH,
-                "jwtPublicKeyConfigMap": "grafana-staff-jwt",
-            },
-            "influxDatasource": {
-                "enabled": True,
-                "name": "influxdb-ml",
-                "uid": "bfe6rwjx4ikg0a",
-                "url": config["prediction_influx_url"],
-                "bucket": config.get("prediction_influx_bucket", "ml_predictions"),
-                "secretName": "grafana-prediction-influx",
-            },
-        },
-    )
-    render(
-        output,
-        "02-cutover",
         "grafana-proxy",
         "monitoring/grafana-proxy",
         "monitoring",
@@ -265,66 +238,6 @@ def render_package(config, output):
                 "baseUrl": f"http://grafana.{GRAFANA_NS}.svc.cluster.local:3000",
                 "pathPrefix": "/proxy",
                 "dashboardDatasource": "wearables-telemetry",
-            },
-        },
-    )
-
-    # Tables, views and functions come from the db_lord Alembic migrations.
-    (output / "scope.sql").write_text(f"""BEGIN;
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'telemetry_grafana_catalog') THEN
-        CREATE ROLE telemetry_grafana_catalog NOLOGIN;
-    END IF;
-END
-$$;
-GRANT USAGE ON SCHEMA telemetry TO telemetry_grafana_catalog;
-GRANT SELECT ON telemetry.grafana_staff, telemetry.grafana_patients, telemetry.grafana_grants
-TO telemetry_grafana_catalog;
-INSERT INTO telemetry.scope (id, code) VALUES ('{scope}', 'wearables') ON CONFLICT DO NOTHING;
-INSERT INTO telemetry.dataset (scope_id, id, code)
-VALUES ('{scope}', '{dataset}', 'wearables') ON CONFLICT DO NOTHING;
-INSERT INTO telemetry.bucket_alias (scope_id, dataset_id, alias)
-VALUES ('{scope}', '{dataset}', 'measurements') ON CONFLICT DO NOTHING;
-INSERT INTO telemetry.grafana_access_policy (scope_id, mode)
-VALUES ('{scope}', 'approved_staff') ON CONFLICT DO NOTHING;
-DO $$
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM telemetry.bucket_alias
-        WHERE scope_id = '{scope}' AND alias = 'measurements' AND dataset_id = '{dataset}'
-    ) THEN
-        RAISE EXCEPTION 'The measurements alias belongs to a different dataset';
-    END IF;
-END
-$$;
-COMMIT;
-""")
-    dashboards = output / "dashboards"
-    subprocess.run(
-        [
-            sys.executable,
-            str(ROOT / "observability/grafana-clickhouse/build_dashboards.py"),
-            str(dashboards),
-        ],
-        check=True,
-    )
-    prediction_dashboard = ROOT / "observability/dashboards/ml-dash-2026-04-11.json"
-    (dashboards / prediction_dashboard.name).write_text(
-        prediction_dashboard.read_text()
-    )
-    write_json(
-        output / "02-cutover/telemetry-patient-dashboards.json",
-        {
-            "apiVersion": "v1",
-            "kind": "ConfigMap",
-            "metadata": {
-                "name": "telemetry-patient-dashboards",
-                "namespace": GRAFANA_NS,
-            },
-            "data": {
-                path.name: path.read_text()
-                for path in sorted(dashboards.glob("*.json"))
             },
         },
     )

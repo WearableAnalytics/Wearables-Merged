@@ -32,14 +32,37 @@ adapter:
   enabled: false
   image: ""
   imagePullPolicy: IfNotPresent
+  # Without credentialsSecretName, all settings come from this Secret.
   configSecretName: telemetry-adapter
+  # Secret with KAFKA_PASSWORD (KafkaUser kafkaUser), CATALOG_PASSWORD and
+  # JOURNAL_PASSWORD (prod-postgres telemetryProvisioning logins). When set,
+  # the chart builds the settings from it and the values below.
+  credentialsSecretName: ""
+  kafkaUser: telemetry-adapter
+  postgresHost: ""             # host[:port]
+  catalog: {database: "", user: telemetry_catalog}
+  journal: {database: "", user: telemetry_journal}
+  bucketAlias: measurements
+  # Set at the cutover boundary (deploy/local/clickhouse/CUTOVER.md).
+  group: ""
+  sourceGeneration: ""
+  startOffsets: ""             # JSON: partition -> offset of the source topic
   replicas: 1
   postgresCAConfigMapName: ""
 
+# PostgreSQL catalog of the patient dashboards (analytics.grafana_*). Empty
+# secretName: off. The Secret holds postgres-password (PostgreSQL login
+# postgresUser) and grafana-password (ClickHouse login telemetry_grafana).
+# The listed migrations are applied only when it is on.
 grafanaCatalog:
   secretName: ""
   postgresCAConfigMapName: ""
+  postgresHost: ""
+  postgresPort: 5432
+  database: ""
+  postgresUser: telemetry_grafana_pg
   installerUser: telemetry_admin
+  migrations: [006_grafana]
 
 # Ingress restriction for the ClickHouse pod. Takes effect only where the
 # cluster's network plugin enforces NetworkPolicy.

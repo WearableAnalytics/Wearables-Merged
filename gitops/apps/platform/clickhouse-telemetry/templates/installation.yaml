@@ -32,6 +32,20 @@ data:
         </{{ $grafanaInstaller }}>
       </users>
     </clickhouse>
+  # PostgreSQL connection of analytics.grafana_* (006_grafana); the password
+  # comes from the Secret through the environment.
+  grafana-catalog.xml: |
+    <clickhouse>
+      <named_collections>
+        <grafana_catalog>
+          <host overridable="false">{{ required "configure grafanaCatalog.postgresHost" $grafanaCatalog.postgresHost | html }}</host>
+          <port overridable="false">{{ $grafanaCatalog.postgresPort | default 5432 | int }}</port>
+          <database overridable="false">{{ required "configure grafanaCatalog.database" $grafanaCatalog.database | html }}</database>
+          <user overridable="false">{{ $grafanaCatalog.postgresUser | default "telemetry_grafana_pg" | html }}</user>
+          <password overridable="false" from_env="GRAFANA_CATALOG_PG_PASSWORD"/>
+        </grafana_catalog>
+      </named_collections>
+    </clickhouse>
   {{- end }}
   transport.xml: |
     <clickhouse>
@@ -99,6 +113,9 @@ spec:
             - {name: PGSSLROOTCERT, value: /etc/grafana-pg-ca/ca.crt}
             - {name: PGSSLCERT, value: /etc/grafana-pg-ca/client.crt}
             - {name: PGSSLKEY, value: /etc/grafana-pg-ca/client.key}
+            - name: GRAFANA_CATALOG_PG_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: {{ $grafanaCatalog.secretName }}, key: postgres-password}
             {{- end }}
             - name: TELEMETRY_KAFKA_PASSWORD
               valueFrom:
@@ -127,7 +144,7 @@ spec:
             - {name: sql, mountPath: /etc/clickhouse-server/config.d/transport.xml, subPath: transport.xml, readOnly: true}
             - {name: tls, mountPath: /etc/clickhouse-server/tls, readOnly: true}
             {{- if $grafanaCatalog.secretName }}
-            - {name: grafana-catalog, mountPath: /etc/clickhouse-server/config.d/grafana-catalog.xml, subPath: catalog.xml, readOnly: true}
+            - {name: sql, mountPath: /etc/clickhouse-server/config.d/grafana-catalog.xml, subPath: grafana-catalog.xml, readOnly: true}
             - {name: sql, mountPath: /etc/clickhouse-server/users.d/grafana-catalog.xml, subPath: grafana-user.xml, readOnly: true}
             - {name: grafana-pg-ca, mountPath: /etc/grafana-pg-ca, readOnly: true}
             {{- end }}
@@ -145,8 +162,6 @@ spec:
         - name: tls
           secret: {secretName: {{ .Values.tlsSecretName }}, defaultMode: 0440}
         {{- if $grafanaCatalog.secretName }}
-        - name: grafana-catalog
-          secret: {secretName: {{ $grafanaCatalog.secretName }}, defaultMode: 0440}
         - name: grafana-pg-ca
           configMap:
             name: {{ required "configure grafanaCatalog.postgresCAConfigMapName" $grafanaCatalog.postgresCAConfigMapName }}
@@ -206,8 +221,32 @@ spec:
           image: {{ required "adapter.image is required when enabling the adapter" .Values.adapter.image | quote }}
           imagePullPolicy: {{ .Values.adapter.imagePullPolicy | default "IfNotPresent" }}
           command: [python, -m, app.telemetry_adapter]
+          {{- with .Values.adapter.credentialsSecretName }}
+          {{- $a := $.Values.adapter }}
+          {{- $ssl := "" }}
+          {{- if $a.postgresCAConfigMapName }}{{ $ssl = "?sslmode=verify-full&sslrootcert=/etc/clickhouse-ca/ca.crt" }}{{ end }}
+          env:
+            {{- range (list "KAFKA_PASSWORD" "CATALOG_PASSWORD" "JOURNAL_PASSWORD") }}
+            - name: ADAPTER_{{ . }}
+              valueFrom:
+                secretKeyRef: {name: {{ $.Values.adapter.credentialsSecretName }}, key: {{ . }}}
+            {{- end }}
+            - {name: KAFKA_BOOTSTRAP_SERVERS, value: {{ $broker | quote }}}
+            - name: KAFKA_SECURITY_JSON
+              value: {{ dict "security.protocol" "SASL_SSL" "sasl.mechanism" "SCRAM-SHA-512" "sasl.username" ($a.kafkaUser | default "telemetry-adapter") "sasl.password" "$(ADAPTER_KAFKA_PASSWORD)" "ssl.ca.location" "/etc/kafka-ca/ca.crt" | toJson | quote }}
+            - {name: TELEMETRY_SCOPE_ID, value: {{ required "set scopeId for the adapter" $.Values.scopeId | quote }}}
+            - {name: TELEMETRY_BUCKET_ALIAS, value: {{ $a.bucketAlias | default "measurements" | quote }}}
+            - {name: TELEMETRY_ADAPTER_GROUP, value: {{ required "set adapter.group" $a.group | quote }}}
+            - {name: TELEMETRY_SOURCE_GENERATION, value: {{ required "set adapter.sourceGeneration" $a.sourceGeneration | quote }}}
+            - {name: TELEMETRY_START_OFFSETS, value: {{ required "set adapter.startOffsets" $a.startOffsets | quote }}}
+            - name: TELEMETRY_CATALOG_DSN
+              value: {{ printf "postgresql://%s:$(ADAPTER_CATALOG_PASSWORD)@%s/%s%s" ($a.catalog.user | default "telemetry_catalog") (required "set adapter.postgresHost" $a.postgresHost) (required "set adapter.catalog.database" $a.catalog.database) $ssl | quote }}
+            - name: TELEMETRY_JOURNAL_DSN
+              value: {{ printf "postgresql://%s:$(ADAPTER_JOURNAL_PASSWORD)@%s/%s%s" ($a.journal.user | default "telemetry_journal") $a.postgresHost (required "set adapter.journal.database" $a.journal.database) $ssl | quote }}
+          {{- else }}
           envFrom:
             - secretRef: {name: {{ .Values.adapter.configSecretName }}}
+          {{- end }}
           resources:
             requests: {cpu: 50m, memory: 96Mi}
             limits: {cpu: "1", memory: 256Mi}

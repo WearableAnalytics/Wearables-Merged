@@ -51,6 +51,7 @@ telemetry:
         - resource: {type: group, name: clickhouse-telemetry-v1}
           operations: [Read]
     - name: telemetry-adapter
+      passwordSecret: telemetry-adapter-password
       acls:
         - resource: {type: topic, name: wearables-lp}
           operations: [Read]
@@ -61,10 +62,12 @@ telemetry:
         - resource: {type: topic, name: wearables-telemetry-rejected-v1}
           operations: [Write]
     - name: telemetry-reader
+      passwordSecret: telemetry-reader-password
       acls:
         - resource: {type: topic, name: wearables-telemetry-v1}
           operations: [Write]
     - name: telemetry-importer
+      passwordSecret: telemetry-importer-password
       acls:
         - resource: {type: topic, name: wearables-raw}
           operations: [Write]
@@ -75,6 +78,7 @@ telemetry:
         - resource: {type: group, name: reliable-ingestion-results-v1}
           operations: [Read]
     - name: telemetry-mapper
+      passwordSecret: telemetry-mapper-kafka
       acls:
         - resource: {type: topic, name: wearables-raw}
           operations: [Read]

@@ -1,5 +1,5 @@
 {{- range .Values.apps }}
-{{- if or $.Values.production (not .productionOnly) }}
+{{- if and (ne .enabled false) (or $.Values.production (not .productionOnly)) }}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application

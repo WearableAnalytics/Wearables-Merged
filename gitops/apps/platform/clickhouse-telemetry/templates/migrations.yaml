@@ -1,4 +1,13 @@
-{{- if .Values.migrations }}
+{{- $grafanaCatalog := .Values.grafanaCatalog | default dict }}
+{{- /* Migrations that read the Grafana catalog run only once it is configured. */}}
+{{- $migrations := dict }}
+{{- range $name, $sql := .Values.migrations }}
+{{- if or $grafanaCatalog.secretName (not (has $name ($grafanaCatalog.migrations | default list))) }}
+{{- $_ := set $migrations $name $sql }}
+{{- end }}
+{{- end }}
+{{- $grafanaUser := and $grafanaCatalog.secretName (hasKey $migrations "006_grafana") }}
+{{- if $migrations }}
 {{- $scope := .Values.scopeId | default "__SCOPE_UUID__" }}
 {{- $dataset := .Values.datasetId | default "__DATASET_UUID__" }}
 apiVersion: v1
@@ -6,7 +15,7 @@ kind: ConfigMap
 metadata:
   name: {{ .Release.Name }}-migrations
 data:
-  {{- range $name, $sql := .Values.migrations }}
+  {{- range $name, $sql := $migrations }}
   {{- if not (regexMatch "^[0-9]{3}_[a-z0-9_]+$" $name) }}{{ fail (printf "invalid migration name %q" $name) }}{{ end }}
   {{- $text := $sql | replace "__SCOPE_UUID__" $scope | replace "__DATASET_UUID__" $dataset }}
   {{- if contains "__SCOPE_UUID__" $text }}{{ fail (printf "set scopeId for migration %s" $name) }}{{ end }}
@@ -62,6 +71,18 @@ data:
       client --param_v="$version" --param_s="$checksum" \
         --query "INSERT INTO analytics.schema_migrations (version, sha256) VALUES ({v:String}, {s:String})"
     done
+    # The init script sets these passwords on the first start only; this keeps
+    # them equal to the Secret after a change.
+    client --param_reader="$TELEMETRY_READER_PASSWORD" --param_receipt="$TELEMETRY_RECEIPT_PASSWORD" --multiquery --query "
+      ALTER USER IF EXISTS telemetry_reader IDENTIFIED WITH sha256_password BY {reader:String};
+      ALTER USER IF EXISTS telemetry_verifier IDENTIFIED WITH sha256_password BY {receipt:String}"
+    {{- if $grafanaUser }}
+    # Login of the patient-dashboard datasource; the password follows the Secret.
+    client --param_p="$TELEMETRY_GRAFANA_PASSWORD" --multiquery --query "
+      CREATE USER IF NOT EXISTS telemetry_grafana IDENTIFIED WITH sha256_password BY {p:String};
+      ALTER USER telemetry_grafana IDENTIFIED WITH sha256_password BY {p:String};
+      GRANT telemetry_grafana_read TO telemetry_grafana"
+    {{- end }}
 ---
 apiVersion: batch/v1
 kind: Job
@@ -70,7 +91,7 @@ metadata:
   annotations:
     helm.sh/hook: post-install,post-upgrade
     helm.sh/hook-delete-policy: before-hook-creation
-    checksum/migrations: {{ toJson .Values.migrations | sha256sum | trunc 16 }}
+    checksum/migrations: {{ toJson $migrations | sha256sum | trunc 16 }}
 spec:
   backoffLimit: 2
   template:
@@ -87,6 +108,12 @@ spec:
           command: [/bin/bash, /migrations/migrate.sh]
           envFrom:
             - secretRef: {name: {{ .Values.credentialsSecretName }}}
+          {{- if $grafanaUser }}
+          env:
+            - name: TELEMETRY_GRAFANA_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: {{ $grafanaCatalog.secretName }}, key: grafana-password}
+          {{- end }}
           resources:
             requests: {cpu: 50m, memory: 128Mi}
             limits: {cpu: "1", memory: 512Mi}

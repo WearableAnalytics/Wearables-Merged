@@ -243,12 +243,20 @@ def render_clickhouse(*arguments, success=True):
     return render("platform/clickhouse-telemetry", "--set-file", files, *arguments, image=False, success=success)
 
 
+GRAFANA_CATALOG = (
+    "grafanaCatalog.secretName=clickhouse-grafana-catalog,grafanaCatalog.postgresCAConfigMapName=ca,"
+    "grafanaCatalog.postgresHost=pg.example.svc,grafanaCatalog.database=catalog"
+)
+
+
 def test_clickhouse_migrations_run_after_install_and_upgrade_with_ids_substituted():
     documents = render_clickhouse(
         "--set-file",
         f"migrations.006_grafana={CLICKHOUSE_SQL}/migrations/006_grafana.sql",
         "--set",
         "scopeId=10000000-0000-4000-8000-000000000001,datasetId=10000000-0000-4000-8000-000000000002",
+        "--set",
+        GRAFANA_CATALOG,
     )
     job = resource(documents, "Job")
     assert job["metadata"]["annotations"]["helm.sh/hook"] == "post-install,post-upgrade"
@@ -261,7 +269,11 @@ def test_clickhouse_migrations_run_after_install_and_upgrade_with_ids_substitute
 
 def test_clickhouse_migrations_need_ids_and_ordered_names():
     error = render_clickhouse(
-        "--set-file", f"migrations.006_grafana={CLICKHOUSE_SQL}/migrations/006_grafana.sql", success=False
+        "--set-file",
+        f"migrations.006_grafana={CLICKHOUSE_SQL}/migrations/006_grafana.sql",
+        "--set",
+        GRAFANA_CATALOG,
+        success=False,
     )
     assert "set scopeId" in error
     assert "invalid migration name" in render_clickhouse("--set", "migrations.later=SELECT 1", success=False)
@@ -269,6 +281,143 @@ def test_clickhouse_migrations_need_ids_and_ordered_names():
 
 def test_clickhouse_without_migrations_renders_no_job():
     assert not any(d["kind"] == "Job" for d in render_clickhouse())
+
+
+def test_clickhouse_grafana_migration_and_login_wait_for_the_catalog():
+    grafana = ("--set-file", f"migrations.006_grafana={CLICKHOUSE_SQL}/migrations/006_grafana.sql")
+    assert not any(d["kind"] == "Job" for d in render_clickhouse(*grafana))
+    documents = render_clickhouse(
+        *grafana,
+        "--set",
+        GRAFANA_CATALOG,
+        "--set",
+        "scopeId=10000000-0000-4000-8000-000000000001,datasetId=10000000-0000-4000-8000-000000000002",
+    )
+    job = resource(documents, "Job")
+    assert {
+        "name": "TELEMETRY_GRAFANA_PASSWORD",
+        "valueFrom": {"secretKeyRef": {"name": "clickhouse-grafana-catalog", "key": "grafana-password"}},
+    } in container(job)["env"]
+    assert (
+        "GRANT telemetry_grafana_read TO telemetry_grafana"
+        in resource(documents, "ConfigMap", "review-migrations")["data"]["migrate.sh"]
+    )
+    catalog = resource(documents, "ConfigMap", "review-sql")["data"]["grafana-catalog.xml"]
+    assert '<host overridable="false">pg.example.svc</host>' in catalog
+    assert 'from_env="GRAFANA_CATALOG_PG_PASSWORD"' in catalog
+    clickhouse = container(resource(documents, "StatefulSet"))
+    assert {
+        "name": "GRAFANA_CATALOG_PG_PASSWORD",
+        "valueFrom": {"secretKeyRef": {"name": "clickhouse-grafana-catalog", "key": "postgres-password"}},
+    } in clickhouse["env"]
+    volumes = resource(documents, "StatefulSet")["spec"]["template"]["spec"]["volumes"]
+    assert not any(v.get("secret", {}).get("secretName") == "clickhouse-grafana-catalog" for v in volumes)
+
+
+def test_postgres_telemetry_provisioning_finds_databases_unless_set():
+    chart = "platform/prod-postgres"
+    local = ROOT / "gitops/apps/platform/prod-postgres/values-local.yaml"
+    assert not any(d["kind"] == "Job" for d in render(chart, "-f", str(local), image=False))
+    documents = render(chart, image=False)
+    job = resource(documents, "Job")
+    assert job["metadata"]["annotations"]["helm.sh/hook"] == "post-install,post-upgrade"
+    env = {e["name"]: e.get("valueFrom", {}).get("secretKeyRef") for e in container(job)["env"]}
+    assert env["PGPASSWORD"] == {"name": "prod-postgres-secret", "key": "POSTGRES_PASSWORD"}
+    for key in ("CATALOG_PASSWORD", "JOURNAL_PASSWORD", "GRAFANA_CATALOG_PASSWORD"):
+        assert env[key] == {"name": "telemetry-postgres-logins", "key": key}
+    data = resource(documents, "ConfigMap", "review-telemetry-provisioning")["data"]
+    assert "\\getenv catalog_password CATALOG_PASSWORD" in data["roles.sql"]
+    assert 'catalog=$(find_database "" ' in data["provision.sh"]
+    named = render(chart, "--set", "telemetryProvisioning.journalDatabase=ingestion", image=False)
+    script = resource(named, "ConfigMap", "review-telemetry-provisioning")["data"]["provision.sh"]
+    assert 'journal=$(find_database "ingestion" ' in script
+    assert "invalid database name" in render(
+        chart, "--set", "telemetryProvisioning.catalogDatabase=bad-name", image=False, success=False
+    )
+
+
+def test_postgres_and_clickhouse_server_values_share_the_catalog_ids():
+    postgres = yaml.safe_load((ROOT / "gitops/apps/platform/prod-postgres/values.yaml").read_text())
+    clickhouse = yaml.safe_load((ROOT / "gitops/apps/platform/clickhouse-telemetry/values-server.yaml").read_text())
+    provisioning = postgres["telemetryProvisioning"]
+    assert (provisioning["scopeId"], provisioning["datasetId"]) == (clickhouse["scopeId"], clickhouse["datasetId"])
+    assert clickhouse["grafanaCatalog"]["database"] == clickhouse["adapter"]["catalog"]["database"]
+
+
+def test_clickhouse_migration_job_keeps_login_passwords_equal_to_the_secret():
+    script = resource(render_clickhouse("--set", "migrations.005_x=SELECT 1"), "ConfigMap", "review-migrations")[
+        "data"
+    ]["migrate.sh"]
+    assert "ALTER USER IF EXISTS telemetry_reader IDENTIFIED WITH sha256_password BY {reader:String}" in script
+    assert "ALTER USER IF EXISTS telemetry_verifier IDENTIFIED WITH sha256_password BY {receipt:String}" in script
+
+
+def test_clickhouse_adapter_builds_settings_from_values_and_credentials():
+    server_values = ROOT / "gitops/apps/platform/clickhouse-telemetry/values-server.yaml"
+    enable = "adapter.enabled=true,adapter.image=adapter:1"
+    error = render_clickhouse("-f", str(server_values), "--set", enable, success=False)
+    assert "set adapter.journal.database" in error or "set adapter.group" in error
+    cutover = enable + ",adapter.journal.database=ingestion,adapter.group=g1,adapter.sourceGeneration=s1"
+    documents = render_clickhouse(
+        "-f", str(server_values), "--set", cutover, "--set-json", 'adapter.startOffsets="{\\"0\\":5}"'
+    )
+    adapter = container(resource(documents, "Deployment"))
+    assert "envFrom" not in adapter
+    env = {e["name"]: e for e in adapter["env"]}
+    for key in ("KAFKA_PASSWORD", "CATALOG_PASSWORD", "JOURNAL_PASSWORD"):
+        assert env[f"ADAPTER_{key}"]["valueFrom"]["secretKeyRef"] == {
+            "name": "telemetry-adapter-credentials",
+            "key": key,
+        }
+    names = list(env)
+    assert names.index("ADAPTER_CATALOG_PASSWORD") < names.index("TELEMETRY_CATALOG_DSN")
+    security = json.loads(env["KAFKA_SECURITY_JSON"]["value"])
+    assert security["sasl.username"] == "telemetry-adapter"
+    assert security["sasl.password"] == "$(ADAPTER_KAFKA_PASSWORD)"
+    assert env["TELEMETRY_JOURNAL_DSN"]["value"] == (
+        "postgresql://telemetry_journal:$(ADAPTER_JOURNAL_PASSWORD)@prod-postgres.prod-postgres.svc.cluster.local"
+        "/ingestion?sslmode=verify-full&sslrootcert=/etc/clickhouse-ca/ca.crt"
+    )
+    assert env["TELEMETRY_START_OFFSETS"]["value"] == '{"0":5}'
+    assert env["TELEMETRY_SCOPE_ID"]["value"] == yaml.safe_load(server_values.read_text())["scopeId"]
+    legacy = render_clickhouse("--set", enable)
+    assert container(resource(legacy, "Deployment"))["envFrom"] == [{"secretRef": {"name": "telemetry-adapter"}}]
+
+
+def test_patient_dashboard_grafana_reads_ca_key_and_dashboards_from_git():
+    values = ROOT / "gitops/apps/monitoring/grafana/values-telemetry.yaml"
+    documents = render(
+        "monitoring/grafana", "-f", str(values), "--set", "telemetryDatasource.jwtPublicKey=PEM", image=False
+    )
+    assert not any(d["kind"] in {"IngressRoute", "Certificate"} for d in documents)
+    dashboards = resource(documents, "ConfigMap", "telemetry-patient-dashboards")["data"]
+    assert set(dashboards) == {"standard-dash-2026-04-11.json", "6mgt-dash-2026-04-11.json", "ml-dash-2026-04-11.json"}
+    assert resource(documents, "ConfigMap", "grafana-staff-jwt")["data"]["key.pem"].strip() == "PEM"
+    env = {e["name"]: e.get("valueFrom") for e in container(resource(documents, "Deployment"))["env"]}
+    assert env["GRAFANA_CLICKHOUSE_CA"] == {"configMapKeyRef": {"name": "wearables-internal-ca", "key": "ca.crt"}}
+    assert env["GRAFANA_INFLUX_TOKEN"]["secretKeyRef"]["name"] == "grafana-prediction-influx"
+
+
+def test_patient_dashboards_in_the_grafana_chart_match_the_generator(tmp_path):
+    subprocess.run(
+        ["python3", ROOT / "observability/grafana-clickhouse/build_dashboards.py", tmp_path],
+        check=True,
+    )
+    predictions = ROOT / "observability/dashboards/ml-dash-2026-04-11.json"
+    (tmp_path / predictions.name).write_bytes(predictions.read_bytes())
+    chart = ROOT / "gitops/apps/monitoring/grafana/telemetry-dashboards"
+    expected = {path.name: path.read_bytes() for path in tmp_path.glob("*.json")}
+    assert {path.name: path.read_bytes() for path in chart.glob("*.json")} == expected, (
+        "Regenerate with build_dashboards.py into the chart's telemetry-dashboards/ and copy ml-dash there"
+    )
+
+
+def test_patient_dashboard_grafana_application_is_switched_off():
+    command = [HELM, "template", "apps", str(ROOT / "gitops/setup/argocd/apps")]
+    result = subprocess.run(command, capture_output=True, text=True, check=True)
+    names = [d["metadata"]["name"] for d in yaml.safe_load_all(result.stdout) if d]
+    assert "grafana-proxy" in names
+    assert "grafana-telemetry" not in names
 
 
 def test_clickhouse_network_policy_admits_only_listed_namespaces_on_tls_ports():
@@ -338,9 +487,13 @@ def test_cloud_connector_builds_scram_settings_from_a_password_secret():
 
 def test_kafka_client_users_take_their_passwords_from_sealed_secrets():
     documents = render("platform/kafka", image=False)
-    for user in ("telemetry-sink", "telemetry-cloud-connector", "telemetry-telegraf"):
+    sealed = ("sink", "cloud-connector", "telegraf", "adapter", "reader", "importer")
+    for user in (f"telemetry-{name}" for name in sealed):
         password = resource(documents, "KafkaUser", user)["spec"]["authentication"]["password"]
         assert password["valueFrom"]["secretKeyRef"]["name"] == f"{user}-password"
+    # The mapper's Secret also holds its client settings (kafkaSecuritySecret).
+    mapper = resource(documents, "KafkaUser", "telemetry-mapper")["spec"]["authentication"]["password"]
+    assert mapper["valueFrom"]["secretKeyRef"] == {"name": "telemetry-mapper-kafka", "key": "password"}
 
 
 def test_postgres_requests_a_certificate_only_with_an_issuer():

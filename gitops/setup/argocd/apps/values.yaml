@@ -9,6 +9,7 @@ valueFiles:
 deleteResources: false
 
 # Apps with productionOnly: true are only rendered when this is true.
+# Apps with enabled: false are not rendered.
 production: true
 
 apps:
@@ -63,6 +64,8 @@ apps:
       - {name: ingestionSql, path: ../../../../deploy/local/clickhouse/migrations/002_kafka.sql}
       - {name: readersSql, path: ../../../../deploy/local/clickhouse/init/003_readers.sql}
       - {name: migrations.005_reconcile_identity, path: ../../../../deploy/local/clickhouse/migrations/005_reconcile_identity.sql}
+      # Applied only with grafanaCatalog.secretName (values-server.yaml).
+      - {name: migrations.006_grafana, path: ../../../../deploy/local/clickhouse/migrations/006_grafana.sql}
       - {name: migrations.007_receipt_retention, path: ../../../../deploy/local/clickhouse/migrations/007_receipt_retention.sql}
 
   # Application Services
@@ -96,3 +99,14 @@ apps:
   - name: grafana-proxy
     path: gitops/apps/monitoring/grafana-proxy
     namespace: monitoring
+  # Patient dashboards on ClickHouse, embedded through grafana-proxy. Enable
+  # after setting telemetryDatasource.jwtPublicKey in values-telemetry.yaml and
+  # sealing grafana-telemetry/grafana-prediction-influx
+  # (gitops/setup/clickhouse-rollout/README.md).
+  - name: grafana-telemetry
+    path: gitops/apps/monitoring/grafana
+    namespace: grafana-telemetry
+    releaseName: grafana
+    productionOnly: true
+    enabled: false
+    valueFiles: [values.yaml, values-telemetry.yaml]

@@ -17,6 +17,9 @@ spec:
         app: {{ .Release.Name }}
       annotations:
         checksum/provisioning: {{ include (print $.Template.BasePath "/provisioning.yaml") . | sha256sum }}
+        {{- with include (print $.Template.BasePath "/telemetry.yaml") . | trim }}
+        checksum/telemetry: {{ . | sha256sum }}
+        {{- end }}
     spec:
       securityContext:
         fsGroup: 472
@@ -48,8 +51,8 @@ spec:
                   key: password
             - name: GRAFANA_CLICKHOUSE_CA
               valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.telemetryDatasource.secretName }}
+                configMapKeyRef:
+                  name: {{ required "configure telemetryDatasource.caConfigMap" .Values.telemetryDatasource.caConfigMap }}
                   key: ca.crt
             {{- end }}
             # - name: GF_SECURITY_COOKIE_SAMESITE
