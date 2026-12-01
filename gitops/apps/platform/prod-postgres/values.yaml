@@ -43,14 +43,10 @@ tls:
   secretName: prod-postgres-tls
   certificateIssuer: wearables-internal-ca
 
-# ClickHouse telemetry: a post-sync Job (templates/telemetry-provisioning.yaml)
-# creates the adapter's catalog and journal logins and the Grafana catalog
-# login, grants them access and inserts the catalog rows for scopeId/datasetId.
-# It waits for the db-lord and importservice migrations and finds their
-# databases; set catalogDatabase to skip the search. secretName
-# holds CATALOG_PASSWORD and GRAFANA_CATALOG_PASSWORD
-# (gitops/secrets/prod/prod-postgres). scopeId and datasetId must match the
-# clickhouse-telemetry values.
+# Post-sync Job for the telemetry logins and catalog rows
+# (gitops/setup/clickhouse-rollout/README.md). secretName holds CATALOG_PASSWORD
+# and GRAFANA_CATALOG_PASSWORD. catalogDatabase skips the search for db-lord's
+# database. scopeId and datasetId must match the clickhouse-telemetry values.
 telemetryProvisioning:
   enabled: true
   secretName: telemetry-postgres-logins

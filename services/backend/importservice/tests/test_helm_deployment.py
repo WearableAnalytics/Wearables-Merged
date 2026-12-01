@@ -526,16 +526,13 @@ def test_minikube_rehearsal_renders_telemetry_resources_from_the_kafka_chart():
     local = ROOT / "gitops/apps/platform/kafka/values-local.yaml"
     rehearsal = ROOT / "gitops/local/clickhouse/kafka-values.yaml"
     documents = render("platform/kafka", "-f", str(local), "-f", str(rehearsal), image=False)
-    assert resource(documents, "Kafka")["spec"]["kafka"]["listeners"] == [
-        {
-            "name": "telemetry",
-            "port": 9095,
-            "type": "internal",
-            "tls": True,
-            "authentication": {"type": "scram-sha-512"},
-        },
-    ]
-    assert not any(d["kind"] == "Certificate" for d in documents)
+    plain, telemetry = resource(documents, "Kafka")["spec"]["kafka"]["listeners"]
+    assert (plain["port"], plain["tls"]) == (9092, False)
+    assert (telemetry["port"], telemetry["tls"]) == (9095, True)
+    assert telemetry["authentication"] == {"type": "scram-sha-512"}
+    certificate = resource(documents, "Certificate", "review-telemetry-tls")["spec"]
+    assert certificate["issuerRef"]["name"] == "wearables-internal-ca"
+    assert telemetry["configuration"]["brokerCertChainAndKey"]["secretName"] == certificate["secretName"]
     for name in ("telemetry-sink", "telemetry-adapter"):
         user = resource(documents, "KafkaUser", name)["spec"]
         secret_name = user["authentication"]["password"]["valueFrom"]["secretKeyRef"]["name"]
@@ -545,6 +542,28 @@ def test_minikube_rehearsal_renders_telemetry_resources_from_the_kafka_chart():
     for name, partitions in (("wearables-telemetry-v1", 9), ("wearables-telemetry-rejected-v1", 3)):
         topic = resource(documents, "KafkaTopic", name)["spec"]
         assert (topic["partitions"], topic["replicas"]) == (partitions, 1)
+
+
+def test_minikube_rehearsal_uses_chart_provisioning_for_both_databases():
+    local = ROOT / "gitops/local/clickhouse"
+    namespace = ("--namespace", "telemetry-local")
+    postgres = render("platform/prod-postgres", *namespace, "-f", str(local / "postgres-values.yaml"), image=False)
+    server = ROOT / "gitops/apps/platform/clickhouse-telemetry/values-server.yaml"
+    clickhouse = render_clickhouse(*namespace, "-f", str(server), "-f", str(local / "clickhouse-values.yaml"))
+    assert resource(postgres, "Certificate")["spec"]["issuerRef"]["name"] == "wearables-internal-ca"
+    assert resource(clickhouse, "Certificate")["spec"]["issuerRef"]["name"] == "wearables-internal-ca"
+    provisioning = resource(postgres, "ConfigMap", "review-telemetry-provisioning")["data"]
+    assert 'catalog=$(find_database "dblord"' in provisioning["provision.sh"]
+    setup = resource(clickhouse, "ConfigMap", "review-setup")["data"]
+    assert "grafana.sql" in setup
+    sql = resource(clickhouse, "ConfigMap", "review-sql")["data"]
+    assert "postgres.telemetry-local.svc.cluster.local" in sql["grafana-catalog.xml"]
+    assert "kafka-kafka-bootstrap.kafka.svc.cluster.local:9095" in sql["002_kafka.sql"]
+    adapter = container(resource(clickhouse, "Deployment"))
+    assert adapter["image"] == "wearables-local/importservice:clickhouse-test"
+    assert adapter["imagePullPolicy"] == "Never"
+    env = {variable["name"]: variable.get("value", "") for variable in adapter["env"]}
+    assert "@postgres.telemetry-local.svc.cluster.local/dblord?sslmode=verify-full" in env["TELEMETRY_CATALOG_DSN"]
 
 
 def test_postgres_requests_a_certificate_only_with_an_issuer():

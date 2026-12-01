@@ -43,7 +43,7 @@ data:
         --host "{{ .Release.Name }}.{{ .Release.Namespace }}.svc.cluster.local" --port 9440 \
         --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" "$@"
     }
-    # Wait until the init scripts of a fresh volume have finished.
+    # Wait for analytics.deduplicated_points, created by the last init script.
     for attempt in $(seq 1 60); do
       if [[ "$(client --query 'EXISTS TABLE analytics.deduplicated_points' 2>/dev/null)" == 1 ]]; then
         break

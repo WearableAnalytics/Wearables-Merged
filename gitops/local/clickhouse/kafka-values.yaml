@@ -1,9 +1,9 @@
 kafka:
-  listeners: []
+  listeners:
+    - {name: plain, port: 9092, type: internal, tls: false}
 
 telemetry:
   enabled: true
-  certificateIssuer: ""
   topics:
     - {name: wearables-telemetry-v1, partitions: 9, replicas: 1, retentionMs: 604800000, segmentBytes: 10485760}
     - {name: wearables-telemetry-rejected-v1, partitions: 3, replicas: 1, retentionMs: 604800000, segmentBytes: 10485760}

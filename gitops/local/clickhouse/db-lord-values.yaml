@@ -1,3 +1,6 @@
+telemetryBackend: clickhouse
+clickhouse:
+  url: https://clickhouse-telemetry.telemetry-local.svc.cluster.local:8443
 image:
   repository: wearables-local/db-lord
   tag: clickhouse-test
@@ -5,7 +8,7 @@ image:
 migration:
   extraVolumes:
     - name: postgres-ca
-      configMap: {name: telemetry-clickhouse-ca}
+      configMap: {name: wearables-internal-ca}
   extraVolumeMounts:
     - {name: postgres-ca, mountPath: /etc/clickhouse-ca, readOnly: true}
 env:

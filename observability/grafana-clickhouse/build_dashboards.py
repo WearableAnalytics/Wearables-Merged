@@ -14,7 +14,7 @@ AGGREGATE = re.compile(r'^SELECT (mean|sum|last)\("value"\)(?: / (60|1000))? FRO
 CONSTANT = re.compile(r'^SELECT "value" \*0\+([1-4]) +AS "([^"]+)" FROM ')
 
 
-# A parameterized view: the patient selects the subject, so reads use the primary key.
+# A parameterized view: the patient filter uses the primary key.
 TABLE = "analytics.grafana_telemetry(patient = ${deviceId:sqlstring})"
 TIME = (
     "storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) "

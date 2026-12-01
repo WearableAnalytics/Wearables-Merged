@@ -7,12 +7,12 @@ ingress:
 telemetryBackend: clickhouse
 clickhouse:
   receiptUrl: https://clickhouse-telemetry.telemetry-local.svc.cluster.local:8443
-  caConfigMap: telemetry-clickhouse-ca
+  caConfigMap: wearables-internal-ca
 env:
   UVICORN_WORKERS: "1"
 migration:
   extraVolumes:
     - name: postgres-ca
-      configMap: {name: telemetry-clickhouse-ca}
+      configMap: {name: wearables-internal-ca}
   extraVolumeMounts:
     - {name: postgres-ca, mountPath: /etc/clickhouse-ca, readOnly: true}
