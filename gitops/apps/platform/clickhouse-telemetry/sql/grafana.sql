@@ -51,3 +51,7 @@ CREATE SETTINGS PROFILE IF NOT EXISTS telemetry_grafana_readonly
 SETTINGS readonly = 1 CONST, allow_get_client_http_header = 1 CONST,
     max_execution_time = 10 CHANGEABLE_IN_READONLY, use_query_cache = 0 CONST
 TO telemetry_grafana_read;
+
+CREATE USER IF NOT EXISTS telemetry_grafana IDENTIFIED WITH sha256_password BY {grafana:String};
+ALTER USER telemetry_grafana IDENTIFIED WITH sha256_password BY {grafana:String};
+GRANT telemetry_grafana_read TO telemetry_grafana;

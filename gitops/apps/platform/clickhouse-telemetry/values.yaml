@@ -16,18 +16,9 @@ kafkaPasswordSecretName: clickhouse-telemetry-kafka
 kafkaCAConfigMapName: telemetry-kafka-ca
 kafkaBroker: kafka-kafka-bootstrap.kafka.svc.cluster.local:9095
 kafkaUser: telemetry-sink
-landingSql: ""
-ingestionSql: ""
-readersSql: ""
-keeperConfigMap: ""
-# SQL applied once each, in key order, by a post-install and post-upgrade Job.
-# Keys are file names without ".sql". __SCOPE_UUID__ and __DATASET_UUID__ are
-# replaced with scopeId and datasetId.
-migrations: {}
 scopeId: ""
 datasetId: ""
-migrationJob:
-  caConfigMapName: telemetry-clickhouse-ca
+setupCAConfigMapName: telemetry-clickhouse-ca
 adapter:
   enabled: false
   image: ""
@@ -53,7 +44,6 @@ adapter:
 # PostgreSQL catalog of the patient dashboards (analytics.grafana_*). Empty
 # secretName: off. The Secret holds postgres-password (PostgreSQL login
 # postgresUser) and grafana-password (ClickHouse login telemetry_grafana).
-# The listed migrations are applied only when it is on.
 grafanaCatalog:
   secretName: ""
   postgresCAConfigMapName: ""
@@ -62,7 +52,6 @@ grafanaCatalog:
   database: ""
   postgresUser: telemetry_grafana_pg
   installerUser: telemetry_admin
-  migrations: [006_grafana]
 
 # Ingress restriction for the ClickHouse pod. Takes effect only where the
 # cluster's network plugin enforces NetworkPolicy.

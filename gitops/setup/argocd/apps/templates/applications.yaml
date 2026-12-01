@@ -24,12 +24,6 @@ spec:
         {{- range (.valueFiles | default $.Values.valueFiles) }}
         - {{ . }}
         {{- end }}
-      {{- /* Files read into Helm values, like helm --set-file. Paths are relative to the
-      application path and must stay inside the repository. */}}
-      {{- with .fileParameters }}
-      fileParameters:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
   destination:
     server: https://kubernetes.default.svc
     namespace: {{ .namespace }}

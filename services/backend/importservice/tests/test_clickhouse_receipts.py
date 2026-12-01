@@ -17,7 +17,7 @@ import pytest
 
 from app.worker import Worker
 
-SQL = Path(__file__).parents[4] / "deploy/local/clickhouse"
+SQL = Path(__file__).parents[4] / "gitops/apps/platform/clickhouse-telemetry/sql/init"
 URL = os.getenv("INGEST_TEST_CLICKHOUSE_URL")
 AUTH = (os.getenv("INGEST_TEST_CLICKHOUSE_USER", ""), os.getenv("INGEST_TEST_CLICKHOUSE_PASSWORD", ""))
 pytestmark = pytest.mark.skipif(not URL, reason="Set INGEST_TEST_CLICKHOUSE_URL to an isolated ClickHouse server")
@@ -54,7 +54,7 @@ def land(receipt, index, delivery=None, source_row=0, source_row_count=1, hash_=
 @pytest.fixture(scope="module", autouse=True)
 def analytics():
     run("DROP DATABASE IF EXISTS analytics SYNC")
-    script("init/001_telemetry.sql")
+    script("001_telemetry.sql")
 
 
 @pytest.fixture(scope="module")

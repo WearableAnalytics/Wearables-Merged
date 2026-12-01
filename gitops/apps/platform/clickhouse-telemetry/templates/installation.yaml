@@ -7,22 +7,10 @@ kind: ConfigMap
 metadata:
   name: {{ .Release.Name }}-sql
 data:
-  001-landing.sql: |
-    {{- required "provide 001_telemetry.sql with --set-file landingSql" .Values.landingSql | nindent 4 }}
-  002-ingestion.sql: |
-    {{- required "provide 002_kafka.sql with --set-file ingestionSql" .Values.ingestionSql | replace "kafka:9092" $broker | nindent 4 }}
-  003-readers.sql: |
-    {{- required "provide 003_readers.sql with --set-file readersSql" .Values.readersSql | nindent 4 }}
-  004-users.sh: |
-    #!/bin/bash
-    set -e
-    clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --multiquery \
-      --param_reader="$TELEMETRY_READER_PASSWORD" --param_receipt="$TELEMETRY_RECEIPT_PASSWORD" <<'SQL'
-    CREATE USER IF NOT EXISTS telemetry_reader IDENTIFIED WITH sha256_password BY {reader:String};
-    GRANT telemetry_db_lord TO telemetry_reader;
-    CREATE USER IF NOT EXISTS telemetry_verifier IDENTIFIED WITH sha256_password BY {receipt:String};
-    GRANT telemetry_receipt TO telemetry_verifier;
-    SQL
+  {{- range $path, $_ := .Files.Glob "sql/init/*.sql" }}
+  {{ base $path }}: |
+    {{- $.Files.Get $path | replace "'kafka:9092'" (printf "'%s'" $broker) | nindent 4 }}
+  {{- end }}
   {{- if $grafanaCatalog.secretName }}
   grafana-user.xml: |
     <clickhouse>
@@ -32,7 +20,7 @@ data:
         </{{ $grafanaInstaller }}>
       </users>
     </clickhouse>
-  # PostgreSQL connection of analytics.grafana_* (006_grafana); the password
+  # PostgreSQL connection of analytics.grafana_*; the password
   # comes from the Secret through the environment.
   grafana-catalog.xml: |
     <clickhouse>
@@ -149,9 +137,6 @@ spec:
             - {name: grafana-pg-ca, mountPath: /etc/grafana-pg-ca, readOnly: true}
             {{- end }}
             - {name: kafka-ca, mountPath: /etc/kafka-ca, readOnly: true}
-            {{- with .Values.keeperConfigMap }}
-            - {name: keeper, mountPath: /etc/clickhouse-server/config.d/keeper.xml, subPath: keeper.xml, readOnly: true}
-            {{- end }}
       volumes:
         {{- if .Values.backup.enabled }}
         - name: backup
@@ -168,10 +153,6 @@ spec:
         {{- end }}
         - name: kafka-ca
           configMap: {name: {{ .Values.kafkaCAConfigMapName }}}
-        {{- with .Values.keeperConfigMap }}
-        - name: keeper
-          configMap: {name: {{ . }}}
-        {{- end }}
   volumeClaimTemplates:
     - metadata: {name: data}
       spec:

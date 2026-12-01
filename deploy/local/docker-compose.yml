@@ -272,8 +272,7 @@ services:
       - "127.0.0.1:8123:8123"
     volumes:
       - clickhouse_data:/var/lib/clickhouse
-      - ./clickhouse/init:/docker-entrypoint-initdb.d:ro
-      - ./clickhouse/migrations:/opt/telemetry-migrations:ro
+      - ../../gitops/apps/platform/clickhouse-telemetry/sql/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test:
         - CMD-SHELL

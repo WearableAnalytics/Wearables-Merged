@@ -1,5 +1,4 @@
-# Server settings used by the Argo CD application. SQL comes from
-# deploy/local/clickhouse through the application's fileParameters.
+# Server settings used by the Argo CD application.
 storage:
   size: 100Gi
   className: cinder-csi
@@ -9,8 +8,7 @@ backup:
 # certificate as the wearables-internal-ca ConfigMap in every namespace.
 certificateIssuer: wearables-internal-ca
 kafkaCAConfigMapName: wearables-internal-ca
-migrationJob:
-  caConfigMapName: wearables-internal-ca
+setupCAConfigMapName: wearables-internal-ca
 networkPolicy:
   enabled: true
   # Receipt checks, API reads and the patient dashboards.
@@ -19,7 +17,7 @@ networkPolicy:
 scopeId: 8bec8899-facd-4a87-9f6e-35475f566afe
 datasetId: 5960fb02-7170-42b0-bebe-e70813fbc2c4
 # Patient dashboards: setting secretName enables the catalog connection,
-# 006_grafana and the telemetry_grafana login. Needs Postgres TLS
+# dashboard views and the telemetry_grafana login. Needs Postgres TLS
 # (prod-postgres tls.*) and the prod-postgres telemetryProvisioning Job.
 grafanaCatalog:
   secretName: ""                   # clickhouse-grafana-catalog

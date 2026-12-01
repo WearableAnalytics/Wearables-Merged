@@ -10,7 +10,6 @@ from uuid import UUID
 
 ROOT = Path(__file__).resolve().parents[3]
 APPS = ROOT / "gitops/apps"
-SQL = ROOT / "deploy/local/clickhouse"
 CH = "clickhouse-telemetry.clickhouse.svc.cluster.local"
 GRAFANA_NS = "grafana-telemetry"
 # trust-manager ConfigMap (gitops/apps/platform/internal-ca) for the certificates
@@ -124,14 +123,6 @@ def render_package(config, output):
     clickhouse = {
         "storage": {"className": config["storage_class"]},
         "kafkaBroker": broker,
-        "landingSql": (SQL / "init/001_telemetry.sql").read_text(),
-        "ingestionSql": (SQL / "migrations/002_kafka.sql").read_text(),
-        "readersSql": (SQL / "init/003_readers.sql").read_text(),
-        "migrations": {
-            path.stem: path.read_text()
-            for path in sorted((SQL / "migrations").glob("[0-9][0-9][0-9]_*.sql"))
-            if path.stem != "002_kafka"
-        },
         "grafanaCatalog": {"secretName": "clickhouse-grafana-catalog"},
     }
     render(

@@ -80,9 +80,3 @@ AS SELECT
 FROM analytics.telemetry_kafka
 WHERE _error = '' AND schema_version = 1 AND source_row < source_row_count
     AND delivery_id != toUUID('00000000-0000-0000-0000-000000000000');
-
-CREATE OR REPLACE VIEW analytics.telemetry_deliveries AS
-SELECT *, event_at
-FROM analytics.telemetry_events
-ORDER BY typed_partition, typed_offset
-LIMIT 1 BY scope_id, dataset_id, delivery_id;

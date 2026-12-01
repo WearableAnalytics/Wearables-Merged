@@ -231,16 +231,8 @@ def test_grafana_proxy_wires_current_authority_over_explicit_private_http():
     assert config["ALLOW_PRIVATE_AUTHORITY_HTTP"] == "true"
 
 
-CLICKHOUSE_SQL = ROOT / "deploy/local/clickhouse"
-
-
 def render_clickhouse(*arguments, success=True):
-    files = (
-        f"landingSql={CLICKHOUSE_SQL}/init/001_telemetry.sql,"
-        f"ingestionSql={CLICKHOUSE_SQL}/migrations/002_kafka.sql,"
-        f"readersSql={CLICKHOUSE_SQL}/init/003_readers.sql"
-    )
-    return render("platform/clickhouse-telemetry", "--set-file", files, *arguments, image=False, success=success)
+    return render("platform/clickhouse-telemetry", *arguments, image=False, success=success)
 
 
 GRAFANA_CATALOG = (
@@ -249,10 +241,19 @@ GRAFANA_CATALOG = (
 )
 
 
-def test_clickhouse_migrations_run_after_install_and_upgrade_with_ids_substituted():
+def test_clickhouse_compose_and_helm_share_the_initial_schema():
+    compose = ROOT / "deploy/local/docker-compose.yml"
+    volumes = yaml.safe_load(compose.read_text())["services"]["clickhouse"]["volumes"]
+    source = next(volume.split(":")[0] for volume in volumes if ":/docker-entrypoint-initdb.d:" in volume)
+    expected = {path.name: path.read_text().strip() for path in (compose.parent / source).glob("*.sql")}
+    assert set(expected) == {"001_telemetry.sql", "002_kafka.sql", "003_readers.sql"}
+    documents = render_clickhouse("--set", "kafkaBroker=kafka:9092")
+    data = resource(documents, "ConfigMap", "review-sql")["data"]
+    assert {name: sql.strip() for name, sql in data.items() if name.endswith(".sql")} == expected
+
+
+def test_clickhouse_grafana_setup_runs_after_install_and_upgrade_with_ids_substituted():
     documents = render_clickhouse(
-        "--set-file",
-        f"migrations.006_grafana={CLICKHOUSE_SQL}/migrations/006_grafana.sql",
         "--set",
         "scopeId=10000000-0000-4000-8000-000000000001,datasetId=10000000-0000-4000-8000-000000000002",
         "--set",
@@ -260,34 +261,30 @@ def test_clickhouse_migrations_run_after_install_and_upgrade_with_ids_substitute
     )
     job = resource(documents, "Job")
     assert job["metadata"]["annotations"]["helm.sh/hook"] == "post-install,post-upgrade"
-    data = resource(documents, "ConfigMap", "review-migrations")["data"]
-    assert "__SCOPE_UUID__" not in data["006_grafana.sql"]
-    assert "10000000-0000-4000-8000-000000000002" in data["006_grafana.sql"]
+    data = resource(documents, "ConfigMap", "review-setup")["data"]
+    assert "__SCOPE_UUID__" not in data["grafana.sql"]
+    assert "10000000-0000-4000-8000-000000000002" in data["grafana.sql"]
+    assert "--queries-file /setup/users.sql /setup/grafana.sql" in container(job)["args"][0]
     assert "verificationMode>strict" in data["client.xml"]
     assert not job["spec"]["template"]["spec"]["automountServiceAccountToken"]
 
 
-def test_clickhouse_migrations_need_ids_and_ordered_names():
-    error = render_clickhouse(
-        "--set-file",
-        f"migrations.006_grafana={CLICKHOUSE_SQL}/migrations/006_grafana.sql",
-        "--set",
-        GRAFANA_CATALOG,
-        success=False,
+def test_clickhouse_grafana_setup_requires_ids():
+    assert "set scopeId for Grafana" in render_clickhouse("--set", GRAFANA_CATALOG, success=False)
+    assert "set datasetId for Grafana" in render_clickhouse(
+        "--set", GRAFANA_CATALOG + ",scopeId=10000000-0000-4000-8000-000000000001", success=False
     )
-    assert "set scopeId" in error
-    assert "invalid migration name" in render_clickhouse("--set", "migrations.later=SELECT 1", success=False)
 
 
-def test_clickhouse_without_migrations_renders_no_job():
-    assert not any(d["kind"] == "Job" for d in render_clickhouse())
+def test_clickhouse_sets_up_only_telemetry_logins_without_the_grafana_catalog():
+    documents = render_clickhouse()
+    data = resource(documents, "ConfigMap", "review-setup")["data"]
+    assert set(data) == {"users.sql", "client.xml"}
+    assert "/setup/grafana.sql" not in container(resource(documents, "Job"))["args"][0]
 
 
-def test_clickhouse_grafana_migration_and_login_wait_for_the_catalog():
-    grafana = ("--set-file", f"migrations.006_grafana={CLICKHOUSE_SQL}/migrations/006_grafana.sql")
-    assert not any(d["kind"] == "Job" for d in render_clickhouse(*grafana))
+def test_clickhouse_grafana_setup_reads_the_catalog_and_login_credentials():
     documents = render_clickhouse(
-        *grafana,
         "--set",
         GRAFANA_CATALOG,
         "--set",
@@ -300,7 +297,7 @@ def test_clickhouse_grafana_migration_and_login_wait_for_the_catalog():
     } in container(job)["env"]
     assert (
         "GRANT telemetry_grafana_read TO telemetry_grafana"
-        in resource(documents, "ConfigMap", "review-migrations")["data"]["migrate.sh"]
+        in resource(documents, "ConfigMap", "review-setup")["data"]["grafana.sql"]
     )
     catalog = resource(documents, "ConfigMap", "review-sql")["data"]["grafana-catalog.xml"]
     assert '<host overridable="false">pg.example.svc</host>' in catalog
@@ -344,12 +341,13 @@ def test_postgres_and_clickhouse_server_values_share_the_catalog_ids():
     assert clickhouse["grafanaCatalog"]["database"] == clickhouse["adapter"]["catalog"]["database"]
 
 
-def test_clickhouse_migration_job_keeps_login_passwords_equal_to_the_secret():
-    script = resource(render_clickhouse("--set", "migrations.005_x=SELECT 1"), "ConfigMap", "review-migrations")[
-        "data"
-    ]["migrate.sh"]
-    assert "ALTER USER IF EXISTS telemetry_reader IDENTIFIED WITH sha256_password BY {reader:String}" in script
-    assert "ALTER USER IF EXISTS telemetry_verifier IDENTIFIED WITH sha256_password BY {receipt:String}" in script
+def test_clickhouse_setup_keeps_login_passwords_equal_to_the_secret():
+    documents = render_clickhouse()
+    sql = resource(documents, "ConfigMap", "review-setup")["data"]["users.sql"]
+    assert "ALTER USER telemetry_reader IDENTIFIED WITH sha256_password BY {reader:String}" in sql
+    assert "ALTER USER telemetry_verifier IDENTIFIED WITH sha256_password BY {receipt:String}" in sql
+    job = resource(documents, "Job")
+    assert container(job)["envFrom"] == [{"secretRef": {"name": "clickhouse-telemetry-users"}}]
 
 
 def test_clickhouse_adapter_builds_settings_from_values_and_credentials():
@@ -439,6 +437,8 @@ def test_clickhouse_server_values_issue_tls_from_the_internal_ca():
     assert "review.default.svc.cluster.local" in certificate["spec"]["dnsNames"]
     volumes = resource(documents, "StatefulSet")["spec"]["template"]["spec"]["volumes"]
     assert {"name": "kafka-ca", "configMap": {"name": "wearables-internal-ca"}} in volumes
+    sql = resource(documents, "ConfigMap", "review-sql")["data"]["002_kafka.sql"]
+    assert "kafka_broker_list = 'kafka-kafka-bootstrap.kafka.svc.cluster.local:9095'" in sql
     assert not any(d["kind"] == "Certificate" for d in render_clickhouse())
 
 

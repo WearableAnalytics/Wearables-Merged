@@ -59,14 +59,6 @@ apps:
     prune: false
     productionOnly: true
     valueFiles: [values.yaml, values-server.yaml]
-    fileParameters:
-      - {name: landingSql, path: ../../../../deploy/local/clickhouse/init/001_telemetry.sql}
-      - {name: ingestionSql, path: ../../../../deploy/local/clickhouse/migrations/002_kafka.sql}
-      - {name: readersSql, path: ../../../../deploy/local/clickhouse/init/003_readers.sql}
-      - {name: migrations.005_reconcile_identity, path: ../../../../deploy/local/clickhouse/migrations/005_reconcile_identity.sql}
-      # Applied only with grafanaCatalog.secretName (values-server.yaml).
-      - {name: migrations.006_grafana, path: ../../../../deploy/local/clickhouse/migrations/006_grafana.sql}
-      - {name: migrations.007_receipt_retention, path: ../../../../deploy/local/clickhouse/migrations/007_receipt_retention.sql}
 
   # Application Services
   - name: db-lord
