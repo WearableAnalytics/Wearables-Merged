@@ -302,7 +302,8 @@ class Repository:
         async with self.pool.connection() as conn, conn.transaction():
             row = await (
                 await conn.execute(
-                    "SELECT r.*,u.raw_sha256 FROM ingestion.records r JOIN ingestion.uploads u ON u.id=r.first_upload_id "
+                    "SELECT r.*,u.raw_sha256,u.participant_id FROM ingestion.records r "
+                    "JOIN ingestion.uploads u ON u.id=r.first_upload_id "
                     "WHERE r.id=%s FOR UPDATE OF r",
                     (result["recordId"],),
                 )

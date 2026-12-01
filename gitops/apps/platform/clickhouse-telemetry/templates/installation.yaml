@@ -121,7 +121,7 @@ spec:
                 - -ec
                 - |
                   clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" \
-                    --query 'EXISTS TABLE analytics.compatibility_points' | grep -qx 1
+                    --query 'EXISTS TABLE analytics.deduplicated_points' | grep -qx 1
             periodSeconds: 5
           volumeMounts:
             - {name: data, mountPath: /var/lib/clickhouse}
@@ -202,15 +202,14 @@ spec:
           image: "{{ .Values.adapter.image.repository }}:{{ required "set adapter.image.tag" .Values.adapter.image.tag }}"
           imagePullPolicy: {{ .Values.adapter.imagePullPolicy | default "IfNotPresent" }}
           command: [python, -m, app.telemetry_adapter]
-          {{- with .Values.adapter.credentialsSecretName }}
-          {{- $a := $.Values.adapter }}
+          {{- $a := .Values.adapter }}
           {{- $ssl := "" }}
           {{- if $a.postgresCAConfigMapName }}{{ $ssl = "?sslmode=verify-full&sslrootcert=/etc/clickhouse-ca/ca.crt" }}{{ end }}
           env:
-            {{- range (list "KAFKA_PASSWORD" "CATALOG_PASSWORD" "JOURNAL_PASSWORD") }}
+            {{- range (list "KAFKA_PASSWORD" "CATALOG_PASSWORD") }}
             - name: ADAPTER_{{ . }}
               valueFrom:
-                secretKeyRef: {name: {{ $.Values.adapter.credentialsSecretName }}, key: {{ . }}}
+                secretKeyRef: {name: {{ required "set adapter.credentialsSecretName" $a.credentialsSecretName }}, key: {{ . }}}
             {{- end }}
             - {name: KAFKA_BOOTSTRAP_SERVERS, value: {{ $broker | quote }}}
             - name: KAFKA_SECURITY_JSON
@@ -219,15 +218,8 @@ spec:
             - {name: TELEMETRY_BUCKET_ALIAS, value: {{ $a.bucketAlias | default "measurements" | quote }}}
             - {name: TELEMETRY_ADAPTER_GROUP, value: {{ required "set adapter.group" $a.group | quote }}}
             - {name: TELEMETRY_SOURCE_GENERATION, value: {{ required "set adapter.sourceGeneration" $a.sourceGeneration | quote }}}
-            - {name: TELEMETRY_START_OFFSETS, value: {{ $a.startOffsets | default "" | quote }}}
             - name: TELEMETRY_CATALOG_DSN
               value: {{ printf "postgresql://%s:$(ADAPTER_CATALOG_PASSWORD)@%s/%s%s" ($a.catalog.user | default "telemetry_catalog") (required "set adapter.postgresHost" $a.postgresHost) (required "set adapter.catalog.database" $a.catalog.database) $ssl | quote }}
-            - name: TELEMETRY_JOURNAL_DSN
-              value: {{ printf "postgresql://%s:$(ADAPTER_JOURNAL_PASSWORD)@%s/%s%s" ($a.journal.user | default "telemetry_journal") $a.postgresHost (required "set adapter.journal.database" $a.journal.database) $ssl | quote }}
-          {{- else }}
-          envFrom:
-            - secretRef: {name: {{ .Values.adapter.configSecretName }}}
-          {{- end }}
           resources:
             requests: {cpu: 50m, memory: 96Mi}
             limits: {cpu: "1", memory: 256Mi}

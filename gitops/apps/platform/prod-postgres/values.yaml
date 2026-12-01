@@ -47,15 +47,14 @@ tls:
 # creates the adapter's catalog and journal logins and the Grafana catalog
 # login, grants them access and inserts the catalog rows for scopeId/datasetId.
 # It waits for the db-lord and importservice migrations and finds their
-# databases; set catalogDatabase/journalDatabase to skip the search. secretName
-# holds CATALOG_PASSWORD, JOURNAL_PASSWORD and GRAFANA_CATALOG_PASSWORD
+# databases; set catalogDatabase to skip the search. secretName
+# holds CATALOG_PASSWORD and GRAFANA_CATALOG_PASSWORD
 # (gitops/secrets/prod/prod-postgres). scopeId and datasetId must match the
 # clickhouse-telemetry values.
 telemetryProvisioning:
   enabled: true
   secretName: telemetry-postgres-logins
   catalogDatabase: ""
-  journalDatabase: ""
   scopeId: 8bec8899-facd-4a87-9f6e-35475f566afe
   datasetId: 5960fb02-7170-42b0-bebe-e70813fbc2c4
   waitSeconds: 1800

@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from confluent_kafka import TopicPartition
@@ -35,21 +36,11 @@ def partitions(*numbers):
     return [TopicPartition(SOURCE, number) for number in numbers]
 
 
-def test_a_new_group_without_offsets_starts_at_the_end_and_commits_it():
+def test_a_new_group_starts_at_the_end_and_commits_it():
     consumer = FakeConsumer(committed={1: 7})
-    assign_offsets(consumer, partitions(0, 1), {})
+    assign_offsets(consumer, partitions(0, 1))
     assert consumer.assigned == {0: 50, 1: 7}
     assert consumer.commits == [{(SOURCE, 0): 50}]
-
-
-def test_explicit_offsets_still_apply_and_are_checked():
-    consumer = FakeConsumer()
-    assign_offsets(consumer, partitions(0), {0: 3})
-    assert consumer.assigned == {0: 3} and consumer.commits == []
-    with pytest.raises(ValueError, match="Missing cutover offset"):
-        assign_offsets(FakeConsumer(), partitions(0, 1), {0: 3})
-    with pytest.raises(ValueError, match="outside source retention"):
-        assign_offsets(FakeConsumer(watermarks=(10, 50)), partitions(0), {0: 3})
 
 
 class Message:
@@ -67,6 +58,31 @@ class Message:
 
     def offset(self):
         return self._offset
+
+
+def test_phone_and_cloud_points_get_the_same_canonical_patient_without_a_journal():
+    patient, receipt = uuid4(), uuid4()
+    catalog = SimpleNamespace(scope_id=uuid4(), dataset=uuid4())
+    raw = f"heart-rate,device-id-reference=Patient/{patient} value=70"
+    proof = f'ingestion_record_id="{receipt}",ingestion_output_sha256="{"a" * 64}"'
+
+    def translate(offset, line, key):
+        msg = Message(0, offset)
+        msg.value = lambda: f"{line} 1735689600000000000".encode()
+        msg.key = lambda: str(key).encode()
+        [(_, event)] = telemetry_adapter.translate(msg, catalog, "generation")
+        return event
+
+    phone = translate(1, f"{raw},{proof}", receipt)
+    replay = translate(2, f"{raw},{proof}", receipt)
+    cloud = translate(3, raw, patient)
+    assert phone["patient_id"] == cloud["patient_id"] == str(patient)
+    assert phone["tags"]["device-id"] == cloud["tags"]["device-id"] == str(patient)
+    assert phone["delivery_id"] == replay["delivery_id"]
+    assert phone["receipt_id"] == str(receipt) and cloud["receipt_id"] is None
+
+    with pytest.raises(ValueError, match="patient tags"):
+        translate(4, f"heart-rate,device-id-reference=Patient/{patient},device-id={uuid4()} value=70", patient)
 
 
 def test_a_batch_publishes_once_per_topic_and_commits_the_next_offsets(monkeypatch):

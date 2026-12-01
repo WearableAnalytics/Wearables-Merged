@@ -6,16 +6,12 @@ CREATE TABLE IF NOT EXISTS analytics.telemetry_kafka
     point_id UUID,
     scope_id UUID,
     dataset_id UUID,
-    subject_key UUID,
-    case_key Nullable(UUID),
+    patient_id UUID,
     event_time_ns Int64,
     storage_time_ns Int64,
     interval_start_ns Nullable(Int64),
     interval_end_ns Nullable(Int64),
-    source_offset_minutes Nullable(Int16),
-    source_timezone Nullable(String),
     time_precision LowCardinality(String),
-    identity_quality LowCardinality(String),
     measurement LowCardinality(String),
     tags Map(String, String),
     integer_fields Map(String, Int64),
@@ -30,9 +26,9 @@ CREATE TABLE IF NOT EXISTS analytics.telemetry_kafka
     mapping_version Nullable(String),
     receipt_id Nullable(UUID),
     output_sha256 Nullable(FixedString(64)),
-    source_generation Nullable(String),
-    source_partition Nullable(UInt32),
-    source_offset Nullable(UInt64),
+    source_generation String,
+    source_partition UInt32,
+    source_offset UInt64,
     source_row UInt32,
     source_row_count UInt32
 )
@@ -69,6 +65,7 @@ AS SELECT
     if(_error != '', 'invalid JSON or column type', 'unsupported event schema or missing event data') AS reason
 FROM analytics.telemetry_kafka
 WHERE _error != '' OR schema_version != 1 OR source_row >= source_row_count
+    OR patient_id = toUUID('00000000-0000-0000-0000-000000000000')
     OR delivery_id = toUUID('00000000-0000-0000-0000-000000000000')
     OR NOT (output_sha256 IS NULL OR match(output_sha256, '^[0-9a-f]{64}$'));
 
@@ -81,5 +78,6 @@ AS SELECT
 FROM analytics.telemetry_kafka AS k
 -- Qualified, because the REPLACE above shadows the hex column.
 WHERE _error = '' AND k.schema_version = 1 AND k.source_row < k.source_row_count
+    AND k.patient_id != toUUID('00000000-0000-0000-0000-000000000000')
     AND k.delivery_id != toUUID('00000000-0000-0000-0000-000000000000')
     AND (k.output_sha256 IS NULL OR match(k.output_sha256, '^[0-9a-f]{64}$'));

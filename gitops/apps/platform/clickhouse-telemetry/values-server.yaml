@@ -34,4 +34,3 @@ adapter:
   postgresHost: prod-postgres.prod-postgres.svc.cluster.local
   postgresCAConfigMapName: wearables-internal-ca
   catalog: {database: dblord}      # as logged by the prod-postgres provisioning Job
-  journal: {database: wearables_ingestion}

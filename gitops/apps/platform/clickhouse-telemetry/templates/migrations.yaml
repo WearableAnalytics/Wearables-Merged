@@ -45,7 +45,7 @@ data:
     }
     # Wait until the init scripts of a fresh volume have finished.
     for attempt in $(seq 1 60); do
-      if [[ "$(client --query 'EXISTS TABLE analytics.compatibility_points' 2>/dev/null)" == 1 ]]; then
+      if [[ "$(client --query 'EXISTS TABLE analytics.deduplicated_points' 2>/dev/null)" == 1 ]]; then
         break
       fi
       if [[ $attempt == 60 ]]; then echo "ClickHouse is not ready" >&2; exit 1; fi

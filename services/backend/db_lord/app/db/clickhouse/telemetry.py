@@ -22,8 +22,6 @@ from app.telemetry.types import MeasurementSchema, RawTelemetryItem, StructuredT
 
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 WRITES_REJECTED = "telemetry writes go through importservice"
-# Patient tags whose values analytics.telemetry_selector_subjects maps to subjects.
-SELECTOR_TAGS = frozenset({"device-id", "device-id-reference", "patient-id", "patient_id"})
 # storage_time_ns floored to microseconds, the precision of the returned timestamps.
 MICROSECOND = "intDiv(storage_time_ns, 1000) - (storage_time_ns % 1000 < 0)"
 # Streams read one time chunk per query, starting small for windows near the end.
@@ -48,7 +46,7 @@ class ClickHouseTelemetryRepo:
 
     async def ready(self) -> bool:
         try:
-            async with aclosing(self.query("SELECT point_id FROM analytics.compatibility_points LIMIT 0")) as rows:
+            async with aclosing(self.query("SELECT point_id FROM analytics.deduplicated_points LIMIT 0")) as rows:
                 return await anext(rows, None) is None
         except ApiException:
             return False
@@ -80,7 +78,7 @@ class ClickHouseTelemetryRepo:
     async def select(self, projection, bucket, where=(), suffix="", outer_order="", dataset=None, **params):
         conditions = ["scope_id = {scope:UUID}", "dataset_id = {dataset:UUID}", *where]
         where_sql = " AND ".join(conditions)
-        sql = f"SELECT {projection} FROM analytics.compatibility_points WHERE {where_sql} {suffix}"
+        sql = f"SELECT {projection} FROM analytics.deduplicated_points WHERE {where_sql} {suffix}"
         if outer_order:
             sql = f"SELECT * FROM ({sql}) ORDER BY {outer_order}"
         async with aclosing(
@@ -115,14 +113,18 @@ class ClickHouseTelemetryRepo:
                 f"mapContains(point_tags, {{{name}:String}}) "
                 f"AND has(JSONExtract({{{allowed}:String}}, 'Array(String)'), point_tags[{{{name}:String}}])"
             )
-            if key in SELECTOR_TAGS:
-                # Narrows the read to the subjects stored under these tag values, so the
-                # primary key applies; the tag condition above stays exact.
+            if key in {"device-id", "device-id-reference"}:
+                patients = []
+                for value in values:
+                    selector = value.removeprefix("Patient/") if key == "device-id-reference" else value
+                    try:
+                        patients.append(str(UUID(selector)))
+                    except ValueError:
+                        continue
                 conditions.append(
-                    "subject_key IN (SELECT subject_key FROM analytics.telemetry_selector_subjects "
-                    f"WHERE scope_id = {{scope:UUID}} AND dataset_id = {{dataset:UUID}} AND tag = {{{name}:String}} "
-                    f"AND has(JSONExtract({{{allowed}:String}}, 'Array(String)'), selector))"
+                    f"patient_id IN (SELECT arrayJoin(JSONExtract({{patients_{index}:String}}, 'Array(UUID)')))"
                 )
+                params[f"patients_{index}"] = json.dumps(patients)
             params[name], params[allowed] = key, json.dumps(values)
         return conditions, params
 

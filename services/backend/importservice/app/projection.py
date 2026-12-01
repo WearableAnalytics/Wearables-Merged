@@ -42,6 +42,11 @@ def prepare_projection(line, row, mapper_version):
     tags = split_escaped(head, ",")
     if any(tag.startswith("ingestion-") for tag in tags[1:]) or "ingestion_" in fields:
         raise ValueError("Reserved lineage field")
+    patient = row["participant_id"]
+    for key, expected in (("device-id-reference", f"Patient/{patient}"), ("device-id", patient)):
+        selectors = [tag for tag in tags[1:] if tag.startswith(key + "=")]
+        if (key == "device-id-reference" or selectors) and selectors != [f"{key}={expected}"]:
+            raise ValueError("Mapper patient tags do not match the accepted upload")
     tags.append("ingestion-source=" + row["source_key"])
     # Sort tags because order does not change an InfluxDB series identity.
     prefix = tags[0] + "," + ",".join(sorted(tags[1:]))

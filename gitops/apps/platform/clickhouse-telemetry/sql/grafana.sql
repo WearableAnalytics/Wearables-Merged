@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS analytics.grafana_staff (user_id UUID)
 ENGINE = PostgreSQL(grafana_catalog, schema = 'telemetry', table = 'grafana_staff');
 
 CREATE TABLE IF NOT EXISTS analytics.grafana_patients
-(scope_id UUID, subject_key UUID, patient_id UUID, access_mode String)
+(scope_id UUID, subject_key Nullable(UUID), patient_id UUID, access_mode String)
 ENGINE = PostgreSQL(grafana_catalog, schema = 'telemetry', table = 'grafana_patients');
 
 CREATE TABLE IF NOT EXISTS analytics.grafana_grants
@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS analytics.grafana_grants
 ENGINE = PostgreSQL(grafana_catalog, schema = 'telemetry', table = 'grafana_grants');
 
 -- Parameterized by the dashboard's patient: analytics.grafana_telemetry(patient = '<uuid>').
--- The patient becomes a subject_key set and storage_time_ns stays a plain column, so
+-- The patient and storage_time_ns stay primary key filters, so
 -- panel filters use the primary key of analytics.telemetry_points. One row per point;
 -- only the value and the workout table's fields are exposed.
 CREATE OR REPLACE VIEW analytics.grafana_telemetry
@@ -36,13 +36,13 @@ SELECT
     toFloat64OrNull(p.fields['duration']) AS duration,
     toFloat64OrNull(p.fields['distance']) AS distance,
     toFloat64OrNull(p.fields['calories']) AS calories
-FROM analytics.compatibility_points AS p
+FROM analytics.deduplicated_points AS p
 WHERE
     p.scope_id = toUUID('__SCOPE_UUID__')
     AND p.dataset_id = toUUID('__DATASET_UUID__')
     AND viewer IN (SELECT user_id FROM analytics.grafana_staff WHERE user_id = viewer)
-    AND p.subject_key IN (
-        SELECT subject_key FROM analytics.grafana_patients
+    AND p.patient_id IN (
+        SELECT patient_id FROM analytics.grafana_patients
         WHERE scope_id = toUUID('__SCOPE_UUID__') AND patient_id = toUUIDOrNull({patient:String})
             AND (access_mode = 'approved_staff' OR subject_key IN (
                 SELECT subject_key FROM analytics.grafana_grants

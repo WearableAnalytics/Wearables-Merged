@@ -18,6 +18,7 @@ from sqlalchemy import text
 
 YEARS = {"start": "2025-01-01T00:00:00Z", "end": "2026-01-01T00:00:00Z"}
 MEASUREMENT = "fixture's measurement"
+LANDED_NS = 1738368000000000000
 KINDS = {
     bool: "boolean_fields",
     int: "integer_fields",
@@ -39,31 +40,31 @@ def event(params, point_id, device, at, fields, offset):
         "point_id": str(point_id),
         "scope_id": str(params["scope"]),
         "dataset_id": str(params["dataset"]),
-        "subject_key": str(params["subject"]),
-        "case_key": str(params["pseudocase"]),
+        "patient_id": str(params["patient"]),
         "event_time_ns": storage_ns,
         "storage_time_ns": storage_ns,
         "time_precision": "us",
-        "identity_quality": "resolved",
         "measurement": MEASUREMENT,
         "tags": {"device-id": device},
+        "source_generation": "fixture",
+        "source_partition": 0,
+        "source_offset": offset,
         "source_row": 0,
         "source_row_count": 1,
         "typed_partition": 0,
         "typed_offset": offset,
+        "landed_at": "2025-02-01 00:00:00",
     }
 
 
 async def main():
     scope = settings.TELEMETRY_SCOPE_ID
-    dataset, patient, case, subject, pseudocase = [uuid4() for _ in range(5)]
+    dataset, patient, case = [uuid4() for _ in range(3)]
     params = {
         "scope": scope,
         "dataset": dataset,
         "patient": patient,
         "case": case,
-        "subject": subject,
-        "pseudocase": pseudocase,
         "code": str(scope),
     }
     async with AsyncSessionLocal.begin() as session:
@@ -73,13 +74,11 @@ async def main():
             "INSERT INTO telemetry.scope VALUES (:scope, :code)",
             "INSERT INTO telemetry.dataset VALUES (:scope, :dataset, 'reader_fixture')",
             "INSERT INTO telemetry.bucket_alias VALUES (:scope, 'measurements', :dataset)",
-            "INSERT INTO telemetry.subject VALUES (:scope, :subject, :patient)",
-            "INSERT INTO telemetry.case_identity VALUES (:scope, :pseudocase, :subject, :case, :patient)",
         ):
             await session.execute(text(sql), params)
 
     first_point, second_point, early_point = uuid4(), uuid4(), uuid4()
-    device = "synthetic device's ID"
+    device = str(patient)
     fields = {"signed": 9223372036854775807, "count": 1, "active": False, "text": "x,y"}
     replayed = event(
         params, first_point, device, "2025-01-02T03:04:05.123456Z", fields, 1
@@ -152,12 +151,13 @@ async def main():
         )
         second = reply.json()
         assert not second["has_more"] and second["items"][0]["fields"] == {
-            "count": 4
+            "count": 4,
+            "t_ingested": LANDED_NS,
         }, second
         full = next(
             item for item in first["items"] if item["tags"]["device-id"] == device
         )
-        assert full["fields"] == {**fields, "count": 2}, full
+        assert full["fields"] == {**fields, "count": 2, "t_ingested": LANDED_NS}, full
 
         raw = await client.get(
             "/telemetry/raw",
@@ -177,10 +177,16 @@ async def main():
         assert ready.status_code == 200, ready.text
         assert await repo.list_measurements() == [MEASUREMENT]
         schema = await repo.describe_measurement(MEASUREMENT)
-        assert schema.field_keys == {"count", "text", "active", "signed"}, schema
+        assert schema.field_keys == {
+            "count",
+            "text",
+            "active",
+            "signed",
+            "t_ingested",
+        }, schema
         assert await repo.get_measurement_tag_values(MEASUREMENT, "device-id") == [
-            "second fixture",
             device,
+            "second fixture",
         ]
 
 

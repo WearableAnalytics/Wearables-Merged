@@ -21,7 +21,7 @@ SQL = Path(__file__).parents[4] / "gitops/apps/platform/clickhouse-telemetry/sql
 URL = os.getenv("INGEST_TEST_CLICKHOUSE_URL")
 AUTH = (os.getenv("INGEST_TEST_CLICKHOUSE_USER", ""), os.getenv("INGEST_TEST_CLICKHOUSE_PASSWORD", ""))
 pytestmark = pytest.mark.skipif(not URL, reason="Set INGEST_TEST_CLICKHOUSE_URL to an isolated ClickHouse server")
-SCOPE, DATASET, SUBJECT = uuid4(), uuid4(), uuid4()
+SCOPE, DATASET, PATIENT = uuid4(), uuid4(), uuid4()
 
 
 def run(query, **params):
@@ -43,10 +43,10 @@ def sha(index):
 def land(receipt, index, delivery=None, source_row=0, source_row_count=1, hash_=None, ts=None):
     run(
         "INSERT INTO analytics.telemetry_events (schema_version, delivery_id, observation_id, point_id, scope_id, "
-        "dataset_id, subject_key, event_time_ns, storage_time_ns, time_precision, identity_quality, measurement, "
+        "dataset_id, patient_id, event_time_ns, storage_time_ns, time_precision, measurement, "
         "receipt_id, output_sha256, source_row, source_row_count, typed_partition, typed_offset) VALUES "
-        f"(1, '{delivery or uuid4()}', '{uuid4()}', '{uuid4()}', '{SCOPE}', '{DATASET}', '{SUBJECT}', "
-        f"{ts or 1000 + index}, {ts or 1000 + index}, 'ns', 'resolved', 'heart-rate', '{receipt}', "
+        f"(1, '{delivery or uuid4()}', '{uuid4()}', '{uuid4()}', '{SCOPE}', '{DATASET}', '{PATIENT}', "
+        f"{ts or 1000 + index}, {ts or 1000 + index}, 'ns', 'heart-rate', '{receipt}', "
         f"unhex('{hash_ or sha(index)}'), {source_row}, {source_row_count}, 0, {index})"
     )
 
@@ -126,10 +126,10 @@ async def test_matching_copy_does_not_hide_conflicting_receipt_metadata(worker, 
 async def test_a_large_batch_is_a_single_bounded_read(worker):
     run(
         "INSERT INTO analytics.telemetry_events (schema_version, delivery_id, observation_id, point_id, scope_id, "
-        "dataset_id, subject_key, event_time_ns, storage_time_ns, time_precision, identity_quality, measurement, "
+        "dataset_id, patient_id, event_time_ns, storage_time_ns, time_precision, measurement, "
         "receipt_id, output_sha256, source_row, source_row_count, typed_partition, typed_offset) "
-        f"SELECT 1, generateUUIDv4(), generateUUIDv4(), generateUUIDv4(), '{SCOPE}', '{DATASET}', '{SUBJECT}', "
-        "number, number, 'ns', 'resolved', 'heart-rate', toUUID(concat('00000000-0000-0000-0000-', lpad(hex(number + 5000000), 12, '0'))), "
+        f"SELECT 1, generateUUIDv4(), generateUUIDv4(), generateUUIDv4(), '{SCOPE}', '{DATASET}', '{PATIENT}', "
+        "number, number, 'ns', 'heart-rate', toUUID(concat('00000000-0000-0000-0000-', lpad(hex(number + 5000000), 12, '0'))), "
         "SHA256(toString(number)), 0, 1, 0, number FROM numbers(200000)"
     )
     rows = [

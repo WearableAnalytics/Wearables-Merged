@@ -10,7 +10,6 @@ from uuid import UUID, uuid5
 from .projection import split_escaped
 
 NAMESPACE = UUID("576cc95f-960f-4fb2-afda-1f585eb999a5")
-UNRESOLVED = UUID(int=0)
 MIN_TIME_NS = -2208988800000000000  # DateTime64 starts in 1900.
 MAX_TIME_NS = 2**63 - 1
 INTEGER = re.compile(r"[+-]?\d+[iu]")
@@ -126,8 +125,14 @@ def stable_id(*values):
     return str(uuid5(NAMESPACE, json.dumps(values, sort_keys=True, separators=(",", ":"))))
 
 
-def make_event(point, *, scope, dataset, identity, coordinate, row, row_count, kafka_key):
-    subject, case = identity or (UNRESOLVED, None)
+def make_event(point, *, scope, dataset, coordinate, row, row_count, kafka_key):
+    reference = point.tags.get("device-id-reference", "")
+    try:
+        patient = UUID(reference.removeprefix("Patient/"))
+    except ValueError:
+        raise ValueError("missing or invalid patient reference") from None
+    if not patient.int or reference != f"Patient/{patient}" or point.tags.get("device-id") != str(patient):
+        raise ValueError("invalid or conflicting patient tags")
     typed_fields = {
         name: {}
         for name in (
@@ -168,14 +173,12 @@ def make_event(point, *, scope, dataset, identity, coordinate, row, row_count, k
         "point_id": point_id,
         "scope_id": str(scope),
         "dataset_id": str(dataset),
-        "subject_key": str(subject),
-        "case_key": str(case) if case else None,
+        "patient_id": str(patient),
         "event_time_ns": interval_end if complete_interval else point.timestamp_ns,
         "storage_time_ns": point.timestamp_ns,
         "interval_start_ns": interval_start if complete_interval else None,
         "interval_end_ns": interval_end if complete_interval else None,
         "time_precision": "ns",
-        "identity_quality": "resolved" if identity else "unresolved",
         "measurement": point.measurement,
         "tags": point.tags,
         **typed_fields,

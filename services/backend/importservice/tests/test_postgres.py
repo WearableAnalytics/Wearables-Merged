@@ -20,7 +20,13 @@ async def accept(repo, batch, claims, key=None):
 
 async def result_for(repo, record_id, line=None, error=None):
     async with repo.pool.connection() as conn:
-        row = await (await conn.execute("SELECT * FROM ingestion.records WHERE id=%s", (record_id,))).fetchone()
+        row = await (
+            await conn.execute(
+                "SELECT r.*,u.participant_id FROM ingestion.records r "
+                "JOIN ingestion.uploads u ON u.id=r.first_upload_id WHERE r.id=%s",
+                (record_id,),
+            )
+        ).fetchone()
     body = {
         "recordId": str(record_id),
         "generation": row["generation"],
@@ -32,7 +38,9 @@ async def result_for(repo, record_id, line=None, error=None):
         body["errorCode"] = error
     else:
         body["lineProtocol"] = (
-            line or "heart-rate,device-id-reference=Patient/test value=72.12345678901234 1793355300000000000"
+            line
+            or f"heart-rate,device-id-reference=Patient/{row['participant_id']} "
+            "value=72.12345678901234 1793355300000000000"
         )
     return body
 
@@ -217,6 +225,19 @@ async def test_conflicting_processor_version_is_visible_without_overwriting_a_re
         assert row["mapper_version"] == "a" * 64
 
 
+async def test_normalized_projection_requires_the_accepted_patient(repository, batch, claims):
+    upload_id, _ = await accept(repository, batch, claims)
+    job = await repository.claim()
+    result = await result_for(
+        repository,
+        job["record_id"],
+        line=f"heart-rate,device-id-reference=Patient/{uuid4()} value=72 1793355300000000000",
+    )
+    await repository.apply_result(result)
+    assert (await repository.receipt(upload_id, claims))["rejectedCount"] == 1
+    assert await repository.claim() is None
+
+
 async def test_missing_old_points_do_not_starve_new_storage_observations(repository, batch, claims):
     point = batch["measurements"]["instantaneous"][0]
     batch["measurements"]["instantaneous"] = [{**point, "sourceRecordId": f"reading-{i}"} for i in range(17)]
@@ -224,7 +245,11 @@ async def test_missing_old_points_do_not_starve_new_storage_observations(reposit
     jobs = [await repository.claim() for _ in range(17)]
     for index, job in enumerate(jobs):
         await repository.apply_result(
-            await result_for(repository, job["record_id"], line=f"heart-rate value=72 {1793355300000000000 + index}")
+            await result_for(
+                repository,
+                job["record_id"],
+                line=f"heart-rate,device-id-reference=Patient/{claims['patientId']} value=72 {1793355300000000000 + index}",
+            )
         )
     for _ in range(17):
         await repository.finish(await repository.claim(), (0, 42))
@@ -241,7 +266,11 @@ async def _normalized_records(repository, batch, claims, count):
     jobs = [await repository.claim() for _ in range(count)]
     for index, job in enumerate(jobs):
         await repository.apply_result(
-            await result_for(repository, job["record_id"], line=f"heart-rate value=72 {1793355300000000000 + index}")
+            await result_for(
+                repository,
+                job["record_id"],
+                line=f"heart-rate,device-id-reference=Patient/{claims['patientId']} value=72 {1793355300000000000 + index}",
+            )
         )
     for _ in range(count):
         await repository.finish(await repository.claim(), (0, 42))

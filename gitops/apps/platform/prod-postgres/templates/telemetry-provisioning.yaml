@@ -1,8 +1,7 @@
 {{- /*
 Logins, grants and catalog rows for the ClickHouse telemetry adapter and the
-patient dashboards. db_lord's Alembic and importservice's migrations create the
-tables, views and functions; this Job finds the databases that hold them
-(unless set), waits for them, then applies the per-environment parts.
+patient dashboards. This Job waits for db_lord's Alembic views, then
+provisions the environment's logins and catalog rows.
 Every statement is safe to repeat; passwords are reset to the Secret's values
 on each run.
 */}}
@@ -14,10 +13,7 @@ on each run.
 {{- if not (regexMatch "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" .) }}{{ fail (printf "invalid UUID %q" .) }}{{ end }}
 {{- end }}
 {{- $catalogDb := $p.catalogDatabase | default "" }}
-{{- $journalDb := $p.journalDatabase | default "" }}
-{{- range (list $catalogDb $journalDb) }}
-{{- if and . (not (regexMatch "^[a-z_][a-z0-9_]*$" .)) }}{{ fail (printf "invalid database name %q" .) }}{{ end }}
-{{- end }}
+{{- if and $catalogDb (not (regexMatch "^[a-z_][a-z0-9_]*$" $catalogDb)) }}{{ fail (printf "invalid database name %q" $catalogDb) }}{{ end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -29,22 +25,19 @@ metadata:
 data:
   roles.sql: |
     \getenv catalog_password CATALOG_PASSWORD
-    \getenv journal_password JOURNAL_PASSWORD
     \getenv grafana_password GRAFANA_CATALOG_PASSWORD
     SELECT format('CREATE ROLE %I LOGIN', name)
-    FROM unnest(ARRAY['telemetry_catalog', 'telemetry_journal', 'telemetry_grafana_pg']) AS name
+    FROM unnest(ARRAY['telemetry_catalog', 'telemetry_grafana_pg']) AS name
     WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = name)\gexec
     SELECT 'CREATE ROLE telemetry_grafana_catalog NOLOGIN'
     WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'telemetry_grafana_catalog')\gexec
     ALTER ROLE telemetry_catalog PASSWORD :'catalog_password';
-    ALTER ROLE telemetry_journal PASSWORD :'journal_password';
     ALTER ROLE telemetry_grafana_pg PASSWORD :'grafana_password';
     GRANT telemetry_grafana_catalog TO telemetry_grafana_pg;
   catalog.sql: |
     BEGIN;
     GRANT USAGE ON SCHEMA telemetry TO telemetry_catalog, telemetry_grafana_catalog;
-    GRANT SELECT ON telemetry.bucket_alias, telemetry.identity_alias TO telemetry_catalog;
-    GRANT EXECUTE ON FUNCTION telemetry.register_case_identity(uuid, uuid, uuid) TO telemetry_catalog;
+    GRANT SELECT ON telemetry.bucket_alias TO telemetry_catalog;
     GRANT SELECT ON telemetry.grafana_staff, telemetry.grafana_patients, telemetry.grafana_grants
     TO telemetry_grafana_catalog;
     INSERT INTO telemetry.scope (id, code) VALUES ('{{ $scope }}', 'wearables') ON CONFLICT DO NOTHING;
@@ -65,16 +58,13 @@ data:
     END
     $$;
     COMMIT;
-  journal.sql: |
-    GRANT USAGE ON SCHEMA ingestion TO telemetry_journal;
-    GRANT EXECUTE ON FUNCTION ingestion.receipt_identity(uuid, text, bigint) TO telemetry_journal;
   provision.sh: |
     #!/bin/sh
     set -eu
     psql() { command psql -X -v ON_ERROR_STOP=1 "$@"; }
     deadline=$(( $(date +%s) + {{ int ($p.waitSeconds | default 1800) }} ))
     # Waits until a query returns "t": the objects come from other applications'
-    # migrations (db-lord, importservice), which sync independently.
+    # db-lord migrations, which sync independently.
     wait_for() {
       until [ "$(psql -d "$1" -Atc "$2" 2>/dev/null)" = t ]; do
         if [ "$(date +%s)" -ge "$deadline" ]; then
@@ -103,13 +93,9 @@ data:
     wait_for postgres "SELECT true"
     psql -d postgres -f /provisioning/roles.sql
     catalog=$(find_database "{{ $catalogDb }}" "SELECT to_regclass('telemetry.grafana_grants') IS NOT NULL
-      AND to_regclass('telemetry.grafana_access_policy') IS NOT NULL
-      AND to_regprocedure('telemetry.register_case_identity(uuid, uuid, uuid)') IS NOT NULL")
+      AND to_regclass('telemetry.grafana_access_policy') IS NOT NULL")
     echo "Catalog database: $catalog"
     psql -d "$catalog" -f /provisioning/catalog.sql
-    journal=$(find_database "{{ $journalDb }}" "SELECT to_regprocedure('ingestion.receipt_identity(uuid, text, bigint)') IS NOT NULL")
-    echo "Journal database: $journal"
-    psql -d "$journal" -f /provisioning/journal.sql
     echo "Telemetry logins and catalog provisioned"
 ---
 apiVersion: batch/v1
@@ -145,7 +131,7 @@ spec:
             - name: PGPASSWORD
               valueFrom:
                 secretKeyRef: {name: {{ .Values.auth.secretName }}, key: POSTGRES_PASSWORD}
-            {{- range (list "CATALOG_PASSWORD" "JOURNAL_PASSWORD" "GRAFANA_CATALOG_PASSWORD") }}
+            {{- range (list "CATALOG_PASSWORD" "GRAFANA_CATALOG_PASSWORD") }}
             - name: {{ . }}
               valueFrom:
                 secretKeyRef: {name: {{ required "set telemetryProvisioning.secretName" $p.secretName }}, key: {{ . }}}

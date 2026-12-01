@@ -89,33 +89,39 @@ async def test_writes_are_rejected(repo_for):
         await repo.write_batch([])
 
 
-async def test_device_id_filter_narrows_by_subject_and_keeps_the_tag_condition(repo_for):
+async def test_device_id_filter_narrows_by_patient_and_keeps_the_tag_condition(repo_for):
     server = FakeClickHouse([point(END - timedelta(hours=1), {"value": 60})])
     repo = repo_for(server)
-    result = await repo.read_raw_window("heart-rate", END - timedelta(days=30), END, {"device-id": ["patient-1"]})
+    result = await repo.read_raw_window("heart-rate", END - timedelta(days=30), END, {"device-id": [str(SCOPE)]})
     assert [item["value"] for item in result.items] == [60]
     sql, params = server.point_queries()[0]
-    assert "FROM analytics.compatibility_points" in sql
-    assert "subject_key IN (SELECT subject_key FROM analytics.telemetry_selector_subjects" in sql
+    assert "FROM analytics.deduplicated_points" in sql
+    assert "patient_id IN (SELECT arrayJoin" in sql
     assert "point_tags[{tag_0:String}]" in sql
     assert params["param_scope"] == str(SCOPE) and params["param_dataset"] == str(DATASET)
     assert params["param_measurement"] == "heart-rate"
-    assert json.loads(params["param_values_0"]) == ["patient-1"]
+    assert json.loads(params["param_values_0"]) == [str(SCOPE)]
+    assert json.loads(params["param_patients_0"]) == [str(SCOPE)]
 
 
-@pytest.mark.parametrize("tag", ["device-id-reference", "patient-id", "patient_id"])
-async def test_every_patient_tag_narrows_by_subject(repo_for, tag):
+async def test_patient_reference_keeps_exact_tags_and_filters_invalid_uuids(repo_for):
     server = FakeClickHouse()
-    await repo_for(server).read_window(None, END - timedelta(days=1), END, {tag: ["patient-1"]})
+    values = [f"Patient/{SCOPE}", "Patient/invalid"]
+    await repo_for(server).read_window(None, END - timedelta(days=1), END, {"device-id-reference": values})
     sql, params = server.point_queries()[0]
-    assert "AND tag = {tag_0:String}" in sql and params["param_tag_0"] == tag
+    assert "patient_id IN (SELECT arrayJoin" in sql
+    assert params["param_tag_0"] == "device-id-reference"
+    assert json.loads(params["param_values_0"]) == values
+    assert json.loads(params["param_patients_0"]) == [str(SCOPE)]
 
 
-async def test_other_tags_do_not_use_the_selector_table(repo_for):
+@pytest.mark.parametrize("tag", ["patient-id", "patient_id", "source-key"])
+async def test_other_tags_keep_the_exact_tag_condition(repo_for, tag):
     server = FakeClickHouse()
-    repo = repo_for(server)
-    await repo.read_window("heart-rate", END - timedelta(days=1), END, {"source-key": ["watch"]})
-    assert "telemetry_selector_subjects" not in server.point_queries()[0][0]
+    await repo_for(server).read_window("heart-rate", END - timedelta(days=1), END, {tag: ["value"]})
+    sql, params = server.point_queries()[0]
+    assert "patient_id IN" not in sql
+    assert "point_tags[{tag_0:String}]" in sql and params["param_tag_0"] == tag
 
 
 async def test_window_reads_the_newest_day_first_with_ties(repo_for):
