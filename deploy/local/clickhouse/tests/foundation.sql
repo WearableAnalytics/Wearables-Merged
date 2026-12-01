@@ -16,7 +16,7 @@ SELECT
     1735689600000000001, 1735689600000000001, 'ns', 'resolved',
     'synthetic', map('signed', toInt64('-9223372036854775808')),
     map('unsigned', toUInt64('18446744073709551615')), map('false', false), map('empty', ''),
-    toUUID('10000000-0000-0000-0000-000000000002'), repeat('a', 64), 0, 1, 0, 2 - number
+    toUUID('10000000-0000-0000-0000-000000000002'), unhex(repeat('a', 64)), 0, 1, 0, 2 - number
 FROM numbers(2);
 
 SELECT throwIf(count() != 1, 'Replay must produce one delivery')

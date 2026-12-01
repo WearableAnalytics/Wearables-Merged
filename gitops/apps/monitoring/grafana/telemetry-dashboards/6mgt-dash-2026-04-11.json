@@ -103,7 +103,7 @@
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT max(event_time) AS time, concat('steps', ' (', source_key, ')') AS series, sum(toFloat64OrNull(value_json)) AS value\nFROM analytics.grafana_telemetry\nWHERE patient_id = toUUIDOrNull(${deviceId:sqlstring}) AND event_time >= now() - INTERVAL 1 DAY AND event_time < now() AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('steps')\n    AND field_name = 'value' AND isFinite(toFloat64OrNull(value_json))\nGROUP BY source_key\nORDER BY time, series"
+          "rawSql": "SELECT max(event_time) AS time, concat('steps', ' (', source_key, ')') AS series, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano(now64() - INTERVAL 1 DAY) AND storage_time_ns < toUnixTimestamp64Nano(now64()) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('steps')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, series"
         }
       ],
       "title": "Steps Walked",
@@ -171,7 +171,7 @@
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT max(event_time) AS time, concat('steps', ' (', source_key, ')') AS series, sum(toFloat64OrNull(value_json)) AS value\nFROM analytics.grafana_telemetry\nWHERE patient_id = toUUIDOrNull(${deviceId:sqlstring}) AND event_time >= now() - INTERVAL 1 DAY AND event_time < now() AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('steps')\n    AND field_name = 'value' AND isFinite(toFloat64OrNull(value_json))\nGROUP BY source_key\nORDER BY time, series"
+          "rawSql": "SELECT max(event_time) AS time, concat('steps', ' (', source_key, ')') AS series, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano(now64() - INTERVAL 1 DAY) AND storage_time_ns < toUnixTimestamp64Nano(now64()) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('steps')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, series"
         }
       ],
       "title": "Distance Walking",
@@ -289,7 +289,7 @@
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, concat('Heart Rate', ' (', source_key, ')') AS series, avg(toFloat64OrNull(value_json)) AS value\nFROM analytics.grafana_telemetry\nWHERE patient_id = toUUIDOrNull(${deviceId:sqlstring}) AND event_time >= $__fromTime_ms AND event_time < $__toTime_ms AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('heart-rate')\n    AND field_name = 'value' AND isFinite(toFloat64OrNull(value_json))\nGROUP BY source_key, time\nORDER BY time, series"
+          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, concat('Heart Rate', ' (', source_key, ')') AS series, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('heart-rate')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, series"
         }
       ],
       "title": "Heart Rate",
@@ -420,7 +420,7 @@
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, concat('Heart Rate', ' (', source_key, ')') AS series, avg(toFloat64OrNull(value_json)) AS value\nFROM analytics.grafana_telemetry\nWHERE patient_id = toUUIDOrNull(${deviceId:sqlstring}) AND event_time >= $__fromTime_ms AND event_time < $__toTime_ms AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('heart-rate')\n    AND field_name = 'value' AND isFinite(toFloat64OrNull(value_json))\nGROUP BY source_key, time\nORDER BY time, series"
+          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, concat('Heart Rate', ' (', source_key, ')') AS series, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('heart-rate')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, series"
         }
       ],
       "title": "Heart Rate",
@@ -519,7 +519,7 @@
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, concat('HRV', ' (', source_key, ')') AS series, avg(toFloat64OrNull(value_json)) AS value\nFROM analytics.grafana_telemetry\nWHERE patient_id = toUUIDOrNull(${deviceId:sqlstring}) AND event_time >= $__fromTime_ms AND event_time < $__toTime_ms AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('heart-rate-variability')\n    AND field_name = 'value' AND isFinite(toFloat64OrNull(value_json))\nGROUP BY source_key, time\nORDER BY time, series"
+          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, concat('HRV', ' (', source_key, ')') AS series, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('heart-rate-variability')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, series"
         }
       ],
       "title": "Heart Rate Variability",
@@ -598,7 +598,7 @@
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT max(event_time) AS time, concat('resting-heart-rate', ' (', source_key, ')') AS series, argMax(toFloat64OrNull(value_json), tuple(event_time, point_id)) AS value\nFROM analytics.grafana_telemetry\nWHERE patient_id = toUUIDOrNull(${deviceId:sqlstring}) AND event_time >= $__fromTime_ms AND event_time < $__toTime_ms AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('resting-heart-rate')\n    AND field_name = 'value' AND isFinite(toFloat64OrNull(value_json))\nGROUP BY source_key\nORDER BY time, series"
+          "rawSql": "SELECT max(event_time) AS time, concat('resting-heart-rate', ' (', source_key, ')') AS series, argMax(value_number, tuple(event_time, point_id)) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('resting-heart-rate')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, series"
         }
       ],
       "title": "Resting Heart Rate",
@@ -677,7 +677,7 @@
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT max(event_time) AS time, concat('heart-rate', ' (', source_key, ')') AS series, argMax(toFloat64OrNull(value_json), tuple(event_time, point_id)) AS value\nFROM analytics.grafana_telemetry\nWHERE patient_id = toUUIDOrNull(${deviceId:sqlstring}) AND event_time >= $__fromTime_ms AND event_time < $__toTime_ms AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('heart-rate')\n    AND field_name = 'value' AND isFinite(toFloat64OrNull(value_json))\nGROUP BY source_key\nORDER BY time, series"
+          "rawSql": "SELECT max(event_time) AS time, concat('heart-rate', ' (', source_key, ')') AS series, argMax(value_number, tuple(event_time, point_id)) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('heart-rate')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, series"
         }
       ],
       "title": "Current Heart Rate",
@@ -779,7 +779,7 @@
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, concat('SpO2', ' (', source_key, ')') AS series, avg(toFloat64OrNull(value_json)) AS value\nFROM analytics.grafana_telemetry\nWHERE patient_id = toUUIDOrNull(${deviceId:sqlstring}) AND event_time >= $__fromTime_ms AND event_time < $__toTime_ms AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('blood-oxygen')\n    AND field_name = 'value' AND isFinite(toFloat64OrNull(value_json))\nGROUP BY source_key, time\nORDER BY time, series"
+          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, concat('SpO2', ' (', source_key, ')') AS series, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('blood-oxygen')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, series"
         }
       ],
       "title": "Blood Oxygen Saturation",
@@ -879,7 +879,7 @@
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, concat('Respiratory Rate', ' (', source_key, ')') AS series, avg(toFloat64OrNull(value_json)) AS value\nFROM analytics.grafana_telemetry\nWHERE patient_id = toUUIDOrNull(${deviceId:sqlstring}) AND event_time >= $__fromTime_ms AND event_time < $__toTime_ms AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('respiratory-rate')\n    AND field_name = 'value' AND isFinite(toFloat64OrNull(value_json))\nGROUP BY source_key, time\nORDER BY time, series"
+          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, concat('Respiratory Rate', ' (', source_key, ')') AS series, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('respiratory-rate')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, series"
         }
       ],
       "title": "Respiratory Rate",
@@ -978,7 +978,7 @@
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, concat('Walking Heart Rate', ' (', source_key, ')') AS series, avg(toFloat64OrNull(value_json)) AS value\nFROM analytics.grafana_telemetry\nWHERE patient_id = toUUIDOrNull(${deviceId:sqlstring}) AND event_time >= $__fromTime_ms AND event_time < $__toTime_ms AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('walking-heart-rate')\n    AND field_name = 'value' AND isFinite(toFloat64OrNull(value_json))\nGROUP BY source_key, time\nORDER BY time, series"
+          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, concat('Walking Heart Rate', ' (', source_key, ')') AS series, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('walking-heart-rate')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, series"
         }
       ],
       "title": "Walking Heart Rate Average",
@@ -1100,7 +1100,7 @@
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT time, series, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, concat('Daily Steps', ' (', source_key, ')') AS series, sum(toFloat64OrNull(value_json)) AS value\nFROM analytics.grafana_telemetry\nWHERE patient_id = toUUIDOrNull(${deviceId:sqlstring}) AND event_time >= $__fromTime_ms AND event_time < $__toTime_ms AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('steps')\n    AND field_name = 'value' AND isFinite(toFloat64OrNull(value_json))\nGROUP BY source_key, time\nORDER BY series, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, series"
+          "rawSql": "SELECT time, series, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, concat('Daily Steps', ' (', source_key, ')') AS series, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('steps')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, series"
         }
       ],
       "title": "Daily Steps",
@@ -1176,7 +1176,7 @@
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT max(event_time) AS time, concat('steps', ' (', source_key, ')') AS series, sum(toFloat64OrNull(value_json)) AS value\nFROM analytics.grafana_telemetry\nWHERE patient_id = toUUIDOrNull(${deviceId:sqlstring}) AND event_time >= now() - INTERVAL 1 DAY AND event_time < now() AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('steps')\n    AND field_name = 'value' AND isFinite(toFloat64OrNull(value_json))\nGROUP BY source_key\nORDER BY time, series"
+          "rawSql": "SELECT max(event_time) AS time, concat('steps', ' (', source_key, ')') AS series, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano(now64() - INTERVAL 1 DAY) AND storage_time_ns < toUnixTimestamp64Nano(now64()) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('steps')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, series"
         }
       ],
       "title": "Time period steps",
@@ -1251,7 +1251,7 @@
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT max(event_time) AS time, concat('flights-climbed', ' (', source_key, ')') AS series, sum(toFloat64OrNull(value_json)) AS value\nFROM analytics.grafana_telemetry\nWHERE patient_id = toUUIDOrNull(${deviceId:sqlstring}) AND event_time >= now() - INTERVAL 1 DAY AND event_time < now() AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('flights-climbed')\n    AND field_name = 'value' AND isFinite(toFloat64OrNull(value_json))\nGROUP BY source_key\nORDER BY time, series"
+          "rawSql": "SELECT max(event_time) AS time, concat('flights-climbed', ' (', source_key, ')') AS series, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano(now64() - INTERVAL 1 DAY) AND storage_time_ns < toUnixTimestamp64Nano(now64()) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('flights-climbed')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, series"
         }
       ],
       "title": "Flights Climbed Today",
@@ -1350,7 +1350,7 @@
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT time, series, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, concat('Walking/Running', ' (', source_key, ')') AS series, sum(toFloat64OrNull(value_json)) / 1000 AS value\nFROM analytics.grafana_telemetry\nWHERE patient_id = toUUIDOrNull(${deviceId:sqlstring}) AND event_time >= $__fromTime_ms AND event_time < $__toTime_ms AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('distance-walking-running')\n    AND field_name = 'value' AND isFinite(toFloat64OrNull(value_json))\nGROUP BY source_key, time\nORDER BY series, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, series"
+          "rawSql": "SELECT time, series, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, concat('Walking/Running', ' (', source_key, ')') AS series, sum(value_number) / 1000 AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('distance-walking-running')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, series"
         },
         {
           "datasource": {
@@ -1361,7 +1361,7 @@
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT time, series, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, concat('Cycling', ' (', source_key, ')') AS series, sum(toFloat64OrNull(value_json)) / 1000 AS value\nFROM analytics.grafana_telemetry\nWHERE patient_id = toUUIDOrNull(${deviceId:sqlstring}) AND event_time >= $__fromTime_ms AND event_time < $__toTime_ms AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('distance-cycling')\n    AND field_name = 'value' AND isFinite(toFloat64OrNull(value_json))\nGROUP BY source_key, time\nORDER BY series, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, series"
+          "rawSql": "SELECT time, series, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, concat('Cycling', ' (', source_key, ')') AS series, sum(value_number) / 1000 AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('distance-cycling')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, series"
         }
       ],
       "title": "Distance by Activity Type (Daily)",
@@ -1461,7 +1461,7 @@
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT time, series, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, concat('Exercise Time', ' (', source_key, ')') AS series, sum(toFloat64OrNull(value_json)) / 60 AS value\nFROM analytics.grafana_telemetry\nWHERE patient_id = toUUIDOrNull(${deviceId:sqlstring}) AND event_time >= $__fromTime_ms AND event_time < $__toTime_ms AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('exercise-time')\n    AND field_name = 'value' AND isFinite(toFloat64OrNull(value_json))\nGROUP BY source_key, time\nORDER BY series, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, series"
+          "rawSql": "SELECT time, series, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, concat('Exercise Time', ' (', source_key, ')') AS series, sum(value_number) / 60 AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('exercise-time')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, series"
         }
       ],
       "title": "Daily Exercise Time",
@@ -1605,7 +1605,7 @@
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT time, series, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, concat('Basal Energy', ' (', source_key, ')') AS series, sum(toFloat64OrNull(value_json)) AS value\nFROM analytics.grafana_telemetry\nWHERE patient_id = toUUIDOrNull(${deviceId:sqlstring}) AND event_time >= $__fromTime_ms AND event_time < $__toTime_ms AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('basal-energy-burned')\n    AND field_name = 'value' AND isFinite(toFloat64OrNull(value_json))\nGROUP BY source_key, time\nORDER BY series, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, series"
+          "rawSql": "SELECT time, series, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, concat('Basal Energy', ' (', source_key, ')') AS series, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('basal-energy-burned')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, series"
         },
         {
           "datasource": {
@@ -1616,7 +1616,7 @@
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT time, series, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, concat('Active Energy', ' (', source_key, ')') AS series, sum(toFloat64OrNull(value_json)) AS value\nFROM analytics.grafana_telemetry\nWHERE patient_id = toUUIDOrNull(${deviceId:sqlstring}) AND event_time >= $__fromTime_ms AND event_time < $__toTime_ms AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('active-energy-burned')\n    AND field_name = 'value' AND isFinite(toFloat64OrNull(value_json))\nGROUP BY source_key, time\nORDER BY series, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, series"
+          "rawSql": "SELECT time, series, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, concat('Active Energy', ' (', source_key, ')') AS series, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('active-energy-burned')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, series"
         }
       ],
       "title": "Energy Burned (Active + Basal)",
@@ -1691,7 +1691,7 @@
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT max(event_time) AS time, concat('active-energy-burned', ' (', source_key, ')') AS series, sum(toFloat64OrNull(value_json)) AS value\nFROM analytics.grafana_telemetry\nWHERE patient_id = toUUIDOrNull(${deviceId:sqlstring}) AND event_time >= now() - INTERVAL 1 DAY AND event_time < now() AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('active-energy-burned')\n    AND field_name = 'value' AND isFinite(toFloat64OrNull(value_json))\nGROUP BY source_key\nORDER BY time, series"
+          "rawSql": "SELECT max(event_time) AS time, concat('active-energy-burned', ' (', source_key, ')') AS series, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano(now64() - INTERVAL 1 DAY) AND storage_time_ns < toUnixTimestamp64Nano(now64()) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('active-energy-burned')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, series"
         }
       ],
       "title": "Active Energy Today",
@@ -1758,7 +1758,7 @@
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT max(event_time) AS time, concat('basal-energy-burned', ' (', source_key, ')') AS series, sum(toFloat64OrNull(value_json)) AS value\nFROM analytics.grafana_telemetry\nWHERE patient_id = toUUIDOrNull(${deviceId:sqlstring}) AND event_time >= now() - INTERVAL 1 DAY AND event_time < now() AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('basal-energy-burned')\n    AND field_name = 'value' AND isFinite(toFloat64OrNull(value_json))\nGROUP BY source_key\nORDER BY time, series"
+          "rawSql": "SELECT max(event_time) AS time, concat('basal-energy-burned', ' (', source_key, ')') AS series, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano(now64() - INTERVAL 1 DAY) AND storage_time_ns < toUnixTimestamp64Nano(now64()) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('basal-energy-burned')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, series"
         }
       ],
       "title": "Basal Energy Today",
@@ -1793,8 +1793,8 @@
           "type": "grafana-clickhouse-datasource",
           "uid": "wearables-telemetry"
         },
-        "query": "SELECT DISTINCT source_key FROM analytics.grafana_telemetry WHERE patient_id = toUUIDOrNull(${deviceId:sqlstring}) AND event_time >= $__fromTime_ms AND event_time < $__toTime_ms AND source_key != '' ORDER BY source_key",
-        "definition": "SELECT DISTINCT source_key FROM analytics.grafana_telemetry WHERE patient_id = toUUIDOrNull(${deviceId:sqlstring}) AND event_time >= $__fromTime_ms AND event_time < $__toTime_ms AND source_key != '' ORDER BY source_key",
+        "query": "SELECT DISTINCT source_key FROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring}) WHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND source_key != '' ORDER BY source_key",
+        "definition": "SELECT DISTINCT source_key FROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring}) WHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND source_key != '' ORDER BY source_key",
         "refresh": 2,
         "sort": 1,
         "multi": false,

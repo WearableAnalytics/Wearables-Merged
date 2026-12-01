@@ -7,7 +7,7 @@ SELECT 1, generateUUIDv4(), generateUUIDv4(), generateUUIDv4(), generateUUIDv4()
     'resolved', 'landing_fixture', map('t_ingested', 'overridden'),
     'landing-fixture', 0, 1, 0, 0, toDateTime64('2025-02-01 00:00:00.123456', 6, 'UTC');
 
-SELECT throwIf(count() = 0 OR count() != countIf(value_json = '1738368000123456000'),
-    'Generated t_ingested must use nanoseconds from the first landed delivery')
-FROM analytics.compatibility_fields
-WHERE measurement = 'landing_fixture' AND field_name = 't_ingested';
+SELECT throwIf(count() = 0 OR count() != countIf(fields['t_ingested'] = '1738368000123456000'),
+    'Generated t_ingested must use the stored delivery''s landing time in nanoseconds')
+FROM analytics.compatibility_points
+WHERE measurement = 'landing_fixture';

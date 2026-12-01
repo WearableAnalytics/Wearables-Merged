@@ -126,7 +126,7 @@ class Worker:
             GROUP BY receipt_id
             HAVING uniqExact(delivery_id) = 1
                 AND countIf(
-                    (receipt_id, output_sha256, storage_time_ns) NOT IN (SELECT receipt_id, hash, ts FROM wanted)
+                    (receipt_id, output_sha256, storage_time_ns) NOT IN (SELECT receipt_id, toFixedString(unhex(hash), 32), ts FROM wanted)
                     OR source_row != 0 OR source_row_count != 1
                 ) = 0
             FORMAT TabSeparated

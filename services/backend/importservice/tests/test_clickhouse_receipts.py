@@ -47,7 +47,7 @@ def land(receipt, index, delivery=None, source_row=0, source_row_count=1, hash_=
         "receipt_id, output_sha256, source_row, source_row_count, typed_partition, typed_offset) VALUES "
         f"(1, '{delivery or uuid4()}', '{uuid4()}', '{uuid4()}', '{SCOPE}', '{DATASET}', '{SUBJECT}', "
         f"{ts or 1000 + index}, {ts or 1000 + index}, 'ns', 'resolved', 'heart-rate', '{receipt}', "
-        f"'{hash_ or sha(index)}', {source_row}, {source_row_count}, 0, {index})"
+        f"unhex('{hash_ or sha(index)}'), {source_row}, {source_row_count}, 0, {index})"
     )
 
 
@@ -130,7 +130,7 @@ async def test_a_large_batch_is_a_single_bounded_read(worker):
         "receipt_id, output_sha256, source_row, source_row_count, typed_partition, typed_offset) "
         f"SELECT 1, generateUUIDv4(), generateUUIDv4(), generateUUIDv4(), '{SCOPE}', '{DATASET}', '{SUBJECT}', "
         "number, number, 'ns', 'resolved', 'heart-rate', toUUID(concat('00000000-0000-0000-0000-', lpad(hex(number + 5000000), 12, '0'))), "
-        "lower(hex(SHA256(toString(number)))), 0, 1, 0, number FROM numbers(200000)"
+        "SHA256(toString(number)), 0, 1, 0, number FROM numbers(200000)"
     )
     rows = [
         entry(UUID(int=n + 5000000), n, hash_=hashlib.sha256(str(n).encode()).hexdigest(), ts=n)

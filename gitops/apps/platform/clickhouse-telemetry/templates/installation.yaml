@@ -121,7 +121,7 @@ spec:
                 - -ec
                 - |
                   clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" \
-                    --query 'EXISTS TABLE analytics.compatibility_fields' | grep -qx 1
+                    --query 'EXISTS TABLE analytics.compatibility_points' | grep -qx 1
             periodSeconds: 5
           volumeMounts:
             - {name: data, mountPath: /var/lib/clickhouse}

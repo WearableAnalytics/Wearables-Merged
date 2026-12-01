@@ -14,26 +14,20 @@ AGGREGATE = re.compile(r'^SELECT (mean|sum|last)\("value"\)(?: / (60|1000))? FRO
 CONSTANT = re.compile(r'^SELECT "value" \*0\+([1-4]) +AS "([^"]+)" FROM ')
 
 
-TABLE = "analytics.grafana_telemetry"
-PATIENT = "patient_id = toUUIDOrNull(${deviceId:sqlstring})"
-TIME = "event_time >= $__fromTime_ms AND event_time < $__toTime_ms"
+# A parameterized view: the patient selects the subject, so reads use the primary key.
+TABLE = "analytics.grafana_telemetry(patient = ${deviceId:sqlstring})"
+TIME = (
+    "storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) "
+    "AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms)"
+)
 SOURCE = "('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring}))"
-SOURCES = f"SELECT DISTINCT source_key FROM {TABLE} WHERE {PATIENT} AND {TIME} AND source_key != '' ORDER BY source_key"
+SOURCES = f"SELECT DISTINCT source_key FROM {TABLE} WHERE {TIME} AND source_key != '' ORDER BY source_key"
 
 WORKOUTS = f"""
-SELECT event_time AS time, source_key AS source, measurement,
-    maxIf(toFloat64OrNull(value_json), field_name = 'value') AS value,
-    maxIf(JSONExtractString(value_json), field_name = 'type') AS type,
-    maxIf(JSONExtractString(value_json), field_name = 'input_unit') AS unit,
-    maxIf(JSONExtractString(value_json), field_name = 'source_name') AS device,
-    maxIf(JSONExtractString(value_json), field_name = 'period_start') AS period_start,
-    maxIf(JSONExtractString(value_json), field_name = 'period_end') AS period_end,
-    maxIf(toFloat64OrNull(value_json), field_name = 'duration') AS duration,
-    maxIf(toFloat64OrNull(value_json), field_name = 'distance') AS distance,
-    maxIf(toFloat64OrNull(value_json), field_name = 'calories') AS calories
+SELECT event_time AS time, source_key AS source, measurement, value_number AS value, workout_type AS type,
+    input_unit AS unit, source_name AS device, period_start, period_end, duration, distance, calories
 FROM {TABLE}
-WHERE {PATIENT} AND {TIME} AND {SOURCE} AND measurement IN ('workout', 'workout-elapsed-time')
-GROUP BY event_time, source_key, measurement, point_id
+WHERE {TIME} AND {SOURCE} AND measurement IN ('workout', 'workout-elapsed-time')
 ORDER BY time DESC LIMIT 20
 """.strip()
 
@@ -61,7 +55,7 @@ def target_query(target, title):
     label = target.get("alias") or (constant[2] if constant else name) or title
     # Labels come from the checked-in dashboard JSON, not browser input.
     label = label.replace("\\", "\\\\").replace("'", "\\'")
-    value = "toFloat64OrNull(value_json)"
+    value = "value_number"
     time = "event_time"
     grouping = ""
     if aggregate:
@@ -88,15 +82,16 @@ def target_query(target, title):
         expression = f"toFloat64({constant[1]})"
 
     bounds = (
-        "event_time >= now() - INTERVAL 1 DAY AND event_time < now()"
+        "storage_time_ns >= toUnixTimestamp64Nano(now64() - INTERVAL 1 DAY) "
+        "AND storage_time_ns < toUnixTimestamp64Nano(now64())"
         if "time >= now() - 1d" in query
         else TIME
     )
     sql = f"""
 SELECT {time} AS time, concat('{label}', ' (', source_key, ')') AS series, {expression} AS value
 FROM {TABLE}
-WHERE {PATIENT} AND {bounds} AND {SOURCE} AND measurement IN ({names})
-    AND field_name = 'value' AND isFinite({value})
+WHERE {bounds} AND {SOURCE} AND measurement IN ({names})
+    AND isFinite({value})
 {grouping}
 """.strip()
     if time == "toStartOfDay(event_time)" and "fill(" in query:

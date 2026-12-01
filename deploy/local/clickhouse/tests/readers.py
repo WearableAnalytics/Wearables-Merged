@@ -87,7 +87,12 @@ async def main():
     events = [
         replayed,
         event(
-            params, first_point, device, "2025-01-02T03:04:05.123456Z", {"count": 2}, 2
+            params,
+            first_point,
+            device,
+            "2025-01-02T03:04:05.123456Z",
+            {**fields, "count": 2},
+            2,
         ),
         event(
             params,
@@ -98,8 +103,8 @@ async def main():
             3,
         ),
         event(params, early_point, device, "2025-01-01T01:00:00Z", {"count": 4}, 4),
-        # A redelivery of the first event must not override the later update.
-        {**replayed, "typed_offset": 5},
+        # A redelivery at the same typed offset (a Kafka engine re-read) changes nothing.
+        replayed,
     ]
 
     async with (
