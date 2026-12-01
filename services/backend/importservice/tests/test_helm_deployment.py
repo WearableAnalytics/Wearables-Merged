@@ -558,3 +558,141 @@ def test_postgres_requests_a_certificate_only_with_an_issuer():
     assert certificate["spec"]["secretName"] == "prod-postgres-tls"
     assert "review.default.svc.cluster.local" in certificate["spec"]["dnsNames"]
     assert not any(d["kind"] == "Certificate" for d in render("platform/prod-postgres", image=False))
+
+
+SWITCHED_CHARTS = ["services/importservice", "services/db-lord", "monitoring/grafana-proxy"]
+
+
+def render_backend(chart, backend, *arguments, success=True):
+    return render(chart, "--set", f"telemetryBackend={backend}", *arguments, image=False, success=success)
+
+
+def env_values(deploy):
+    return {entry["name"]: entry.get("value") for entry in container(deploy).get("env", [])}
+
+
+def test_importer_backend_switch_changes_only_receipt_settings(monkeypatch):
+    old, new = (render_backend("services/importservice", backend) for backend in ("influxdb", "clickhouse"))
+    old_config, new_config = (resource(d, "ConfigMap")["data"] for d in (old, new))
+    changed = {key for key in old_config.keys() | new_config.keys() if old_config.get(key) != new_config.get(key)}
+    assert changed == {
+        "TELEMETRY_STORAGE_BACKEND",
+        "CLICKHOUSE_RECEIPT_URL",
+        "CLICKHOUSE_RECEIPT_USER",
+        "SSL_CERT_FILE",
+    }
+    old_deploy, new_deploy = (resource(d, "Deployment") for d in (old, new))
+    assert container(new_deploy)["envFrom"][1:] == [{"secretRef": {"name": "importservice-telemetry"}}]
+    assert container(new_deploy)["volumeMounts"] == [
+        {"name": "telemetry-clickhouse-ca", "mountPath": "/etc/clickhouse-ca", "readOnly": True}
+    ]
+    assert new_deploy["spec"]["template"]["spec"]["volumes"] == [
+        {"name": "telemetry-clickhouse-ca", "configMap": {"name": "wearables-internal-ca"}}
+    ]
+    assert container(old_deploy)["envFrom"] == container(new_deploy)["envFrom"][:1]
+    assert "volumes" not in old_deploy["spec"]["template"]["spec"]
+    for key, value in new_config.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("CLICKHOUSE_RECEIPT_PASSWORD", "synthetic")
+    monkeypatch.setenv("INGEST_DATABASE_URL", "postgresql://example/ingestion")
+    monkeypatch.setenv("JWT_SECRET", "synthetic-test-" + "x" * 32)
+    monkeypatch.setenv("INGEST_ARCHIVE_KEY", base64.b64encode(b"a" * 32).decode())
+    monkeypatch.setenv("INGEST_SIGNING_KEY", base64.b64encode(b"s" * 32).decode())
+    Settings().validate()
+
+
+def test_db_lord_backend_switch_changes_only_clickhouse_settings():
+    old, new = (resource(render_backend("services/db-lord", b), "Deployment") for b in ("influxdb", "clickhouse"))
+    assert env_values(old) == {"TELEMETRY_STORAGE_BACKEND": "influxdb"}
+    assert env_values(new) == {
+        "TELEMETRY_STORAGE_BACKEND": "clickhouse",
+        "TELEMETRY_SCOPE_ID": "8bec8899-facd-4a87-9f6e-35475f566afe",
+        "CLICKHOUSE_URL": "https://clickhouse-telemetry.clickhouse.svc.cluster.local:8443",
+        "CLICKHOUSE_USER": "telemetry_reader",
+        "SSL_CERT_FILE": "/etc/clickhouse-ca/ca.crt",
+    }
+    assert container(new)["envFrom"] == container(old)["envFrom"] + [{"secretRef": {"name": "db-lord-telemetry"}}]
+    assert new["spec"]["template"]["spec"]["volumes"] == [
+        {"name": "telemetry-clickhouse-ca", "configMap": {"name": "wearables-internal-ca"}}
+    ]
+
+
+def test_grafana_proxy_backend_switch_moves_all_three_grafana_settings_and_restarts():
+    old, new = (render_backend("monitoring/grafana-proxy", b) for b in ("influxdb", "clickhouse"))
+    old_config, new_config = (resource(d, "ConfigMap")["data"] for d in (old, new))
+    changed = {key for key in old_config if old_config[key] != new_config[key]}
+    assert changed == {"GRAFANA_BASE_URL", "GRAFANA_PATH_PREFIX", "GRAFANA_DASHBOARD_DATASOURCE"}
+    assert new_config["GRAFANA_BASE_URL"] == "http://grafana.grafana-telemetry.svc.cluster.local:3000"
+    old_pod, new_pod = (resource(d, "Deployment")["spec"]["template"]["metadata"]["annotations"] for d in (old, new))
+    assert old_pod["checksum/config"] != new_pod["checksum/config"]
+
+
+def test_grafana_proxy_targets_the_patient_grafana_path_and_datasource():
+    proxy = yaml.safe_load((ROOT / "gitops/apps/monitoring/grafana-proxy/values.yaml").read_text())["telemetryGrafana"]
+    grafana = yaml.safe_load((ROOT / "gitops/apps/monitoring/grafana/values-telemetry.yaml").read_text())
+    provisioning = (ROOT / "gitops/apps/monitoring/grafana/templates/provisioning.yaml").read_text()
+    assert proxy["pathPrefix"] == grafana["server"]["subPath"]
+    assert f"uid: {proxy['dashboardDatasource']}" in provisioning
+
+
+@pytest.mark.parametrize("chart", SWITCHED_CHARTS)
+def test_backend_switch_rejects_unknown_values(chart):
+    assert "telemetryBackend must be influxdb or clickhouse" in render_backend(chart, "postgres", success=False)
+
+
+@pytest.mark.parametrize("chart", ["services/importservice", "services/db-lord"])
+def test_backend_is_set_only_through_the_switch(chart):
+    error = render_backend(chart, "influxdb", "--set", "env.TELEMETRY_STORAGE_BACKEND=clickhouse", success=False)
+    assert "Set telemetryBackend instead" in error
+
+
+def test_db_lord_reads_the_clickhouse_scope_of_the_server_values():
+    db_lord = yaml.safe_load((ROOT / "gitops/apps/services/db-lord/values.yaml").read_text())
+    clickhouse = yaml.safe_load((ROOT / "gitops/apps/platform/clickhouse-telemetry/values-server.yaml").read_text())
+    assert db_lord["clickhouse"]["scopeId"] == clickhouse["scopeId"]
+
+
+def render_apps(*arguments, success=True):
+    command = [HELM, "template", "apps", str(ROOT / "gitops/setup/argocd/apps"), *arguments]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    if not success:
+        assert result.returncode != 0
+        return result.stderr
+    assert result.returncode == 0, result.stderr
+    return [document for document in yaml.safe_load_all(result.stdout) if document]
+
+
+def production_apps_with_telemetry(disabled=None):
+    values = ROOT / "gitops/setup/argocd/apps/values.yaml"
+    apps = yaml.safe_load(values.read_text())["apps"]
+    for app in apps:
+        if app["name"] in {"clickhouse-telemetry", "grafana-telemetry"}:
+            app["enabled"] = app["name"] != disabled
+    return "apps=" + json.dumps(apps)
+
+
+@pytest.mark.parametrize("backend", ["influxdb", "clickhouse"])
+def test_argocd_passes_one_backend_switch_outside_the_ignored_parameters(backend):
+    arguments = ["--set", f"telemetryBackend={backend}"]
+    if backend == "clickhouse":
+        arguments.extend(["--set-json", production_apps_with_telemetry()])
+    applications = render_apps(*arguments)
+    switched = {
+        app["metadata"]["name"]: app["spec"]["source"]["helm"]["valuesObject"]
+        for app in applications
+        if "valuesObject" in app["spec"]["source"]["helm"]
+    }
+    assert switched == dict.fromkeys(["db-lord", "importservice", "grafana-proxy"], {"telemetryBackend": backend})
+    root = yaml.safe_load((ROOT / "gitops/setup/argocd/root-app.yaml").read_text())
+    ignored = [pointer for rule in root["spec"]["ignoreDifferences"] for pointer in rule["jsonPointers"]]
+    assert ignored == ["/spec/source/helm/parameters"]
+    assert "telemetryBackend must be" in render_apps("--set", "telemetryBackend=other", success=False)
+
+
+@pytest.mark.parametrize("disabled", ["clickhouse-telemetry", "grafana-telemetry"])
+def test_argocd_refuses_cutover_without_the_production_telemetry_apps(disabled):
+    arguments = ["--set-json", production_apps_with_telemetry(disabled)]
+    error = render_apps(*arguments, "--set", "telemetryBackend=clickhouse", success=False)
+    assert f"telemetryBackend=clickhouse requires the {disabled} application" in error
+    applications = render_apps(*arguments, "--set", "telemetryBackend=influxdb")
+    assert "grafana-proxy" in {app["metadata"]["name"] for app in applications}

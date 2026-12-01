@@ -1,3 +1,19 @@
+{{- if not (has .Values.telemetryBackend (list "influxdb" "clickhouse")) }}
+{{- fail "telemetryBackend must be influxdb or clickhouse" }}
+{{- end }}
+{{- if and .Values.production (eq .Values.telemetryBackend "clickhouse") }}
+{{- $requiredApps := dict "clickhouse-telemetry" false "grafana-telemetry" false }}
+{{- range .Values.apps }}
+{{- if hasKey $requiredApps .name }}
+{{- $_ := set $requiredApps .name (ne .enabled false) }}
+{{- end }}
+{{- end }}
+{{- range $name, $enabled := $requiredApps }}
+{{- if not $enabled }}
+{{- fail (printf "telemetryBackend=clickhouse requires the %s application" $name) }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- range .Values.apps }}
 {{- if and (ne .enabled false) (or $.Values.production (not .productionOnly)) }}
 ---
@@ -24,6 +40,10 @@ spec:
         {{- range (.valueFiles | default $.Values.valueFiles) }}
         - {{ . }}
         {{- end }}
+      {{- if .telemetryBackend }}
+      valuesObject:
+        telemetryBackend: {{ $.Values.telemetryBackend | quote }}
+      {{- end }}
   destination:
     server: https://kubernetes.default.svc
     namespace: {{ .namespace }}

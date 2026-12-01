@@ -2,11 +2,6 @@ image:
   repository: wearables-local/db-lord
   tag: clickhouse-test
   pullPolicy: Never
-extraVolumes:
-  - name: clickhouse-ca
-    configMap: {name: telemetry-clickhouse-ca}
-extraVolumeMounts:
-  - {name: clickhouse-ca, mountPath: /etc/clickhouse-ca, readOnly: true}
 migration:
   extraVolumes:
     - name: postgres-ca

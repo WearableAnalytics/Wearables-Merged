@@ -12,6 +12,12 @@ deleteResources: false
 # Apps with enabled: false are not rendered.
 production: true
 
+# Telemetry store that db-lord, importservice and grafana-proxy read: influxdb or
+# clickhouse. Telegraf and the telemetry adapter write to both stores, so switching
+# back is a rollback. Passed as helm.valuesObject to apps with telemetryBackend: true,
+# because the root app ignores helm.parameters (written by the image updater).
+telemetryBackend: influxdb
+
 apps:
   # Argo CD tooling
   - name: argocd-image-updater
@@ -51,8 +57,7 @@ apps:
     path: gitops/apps/platform/kafka
     namespace: kafka
     prune: false
-  # Telemetry store. Services keep using InfluxDB until their values switch
-  # TELEMETRY_STORAGE_BACKEND (gitops/setup/clickhouse-rollout/README.md).
+  # Telemetry store, written alongside InfluxDB; read once telemetryBackend is clickhouse.
   - name: clickhouse-telemetry
     path: gitops/apps/platform/clickhouse-telemetry
     namespace: clickhouse
@@ -64,6 +69,7 @@ apps:
   - name: db-lord
     path: gitops/apps/services/db-lord
     namespace: db-lord
+    telemetryBackend: true
   - name: extraction-service
     path: gitops/apps/services/extraction-service
     namespace: extraction-service
@@ -73,6 +79,7 @@ apps:
   - name: importservice
     path: gitops/apps/services/importservice
     namespace: importservice
+    telemetryBackend: true
   - name: mapper-validator
     path: gitops/apps/services/mapper-validator
     namespace: kafka
@@ -91,6 +98,7 @@ apps:
   - name: grafana-proxy
     path: gitops/apps/monitoring/grafana-proxy
     namespace: monitoring
+    telemetryBackend: true
   # Patient dashboards on ClickHouse, embedded through grafana-proxy. Enable
   # after setting telemetryDatasource.jwtPublicKey in values-telemetry.yaml and
   # sealing grafana-telemetry/grafana-prediction-influx
