@@ -397,9 +397,13 @@ def test_clickhouse_setup_keeps_login_passwords_equal_to_the_secret():
 
 def test_clickhouse_adapter_builds_settings_from_values_and_credentials():
     server_values = ROOT / "gitops/apps/platform/clickhouse-telemetry/values-server.yaml"
-    enable = "adapter.enabled=true,adapter.image=adapter:1"
-    error = render_clickhouse("-f", str(server_values), "--set", enable, success=False)
-    assert "set adapter.journal.database" in error or "set adapter.group" in error
+    enable = "adapter.enabled=true,adapter.image.repository=adapter,adapter.image.tag=1"
+    defaults = render_clickhouse("-f", str(server_values))
+    default_adapter = container(resource(defaults, "Deployment", "review-adapter"))
+    default_env = {e["name"]: e.get("value") for e in default_adapter["env"]}
+    assert default_adapter["image"] == "ghcr.io/wearableanalytics/wearables-importservice:latest"
+    assert default_env["TELEMETRY_ADAPTER_GROUP"] == "wearables-telemetry-adapter-v1"
+    assert default_env["TELEMETRY_START_OFFSETS"] == ""
     cutover = enable + ",adapter.journal.database=ingestion,adapter.group=g1,adapter.sourceGeneration=s1"
     documents = render_clickhouse(
         "-f", str(server_values), "--set", cutover, "--set-json", 'adapter.startOffsets="{\\"0\\":5}"'

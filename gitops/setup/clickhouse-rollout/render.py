@@ -85,18 +85,6 @@ def render_package(config, output):
         )
     if not re.fullmatch(r"[a-zA-Z0-9.-]+", host):
         raise ValueError("public_host must be a hostname")
-    journal_database = config["journal_database"]
-    if not re.fullmatch(r"[a-z_][a-z0-9_]*", journal_database):
-        raise ValueError("journal_database must be a PostgreSQL database name")
-    # Recorded at the cutover boundary (deploy/local/clickhouse/CUTOVER.md).
-    cutover = config["cutover"]
-    if not re.fullmatch(r"[A-Za-z0-9._-]+", cutover["adapter_group"]):
-        raise ValueError("cutover.adapter_group must be a Kafka group name")
-    if not cutover["source_generation"].strip():
-        raise ValueError("cutover.source_generation must not be empty")
-    offsets = {str(int(p)): int(o) for p, o in cutover["start_offsets"].items()}
-    if not offsets or min(offsets.values()) < 0:
-        raise ValueError("cutover.start_offsets needs a non-negative offset per partition")
     images = config["images"]
     image = {
         "importservice": image_values(images["importservice"], "pullPolicy"),
@@ -131,19 +119,7 @@ def render_package(config, output):
         "clickhouse-telemetry",
         "platform/clickhouse-telemetry",
         "clickhouse",
-        {
-            **clickhouse,
-            "adapter": {
-                "enabled": True,
-                "image": images["importservice"],
-                "imagePullPolicy": image["importservice"]["image"]["pullPolicy"],
-                "postgresCAConfigMapName": POSTGRES_CA,
-                "journal": {"database": journal_database},
-                "group": cutover["adapter_group"],
-                "sourceGeneration": cutover["source_generation"],
-                "startOffsets": json.dumps(offsets, separators=(",", ":")),
-            },
-        },
+        clickhouse,
         [APPS / "platform/clickhouse-telemetry/values-server.yaml"],
     )
 

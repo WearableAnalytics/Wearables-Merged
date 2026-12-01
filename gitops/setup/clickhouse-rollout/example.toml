@@ -1,9 +1,6 @@
 public_host = "wearables.example.test"
 storage_class = "cinder-csi"
 kafka_bootstrap = "kafka-kafka-bootstrap.kafka.svc.cluster.local:9095"
-# importservice's PostgreSQL database ("Journal database" in the prod-postgres
-# telemetry-provisioning Job log).
-journal_database = "wearables_ingestion"
 
 # Pinned tags published by .github/workflows/publish-images.yml.
 [images]
@@ -12,10 +9,3 @@ db-lord = "ghcr.io/wearableanalytics/wearables-db-lord:X.Y.Z"
 mapper-validator = "ghcr.io/wearableanalytics/wearables-mapper-validator:X.Y.Z"
 extraction-service = "ghcr.io/wearableanalytics/wearables-extraction-service:X.Y.Z"
 grafana-proxy = "ghcr.io/wearableanalytics/wearables-grafana-proxy:X.Y.Z"
-
-# Recorded at the boundary: a new adapter group, a stable source generation and
-# the next wearables-lp offset per partition.
-[cutover]
-adapter_group = "wearables-telemetry-adapter-v1"
-source_generation = "00000000-0000-4000-8000-000000000000"
-start_offsets = { "0" = 0, "1" = 0, "2" = 0 }

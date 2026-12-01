@@ -21,7 +21,10 @@ datasetId: ""
 setupCAConfigMapName: telemetry-clickhouse-ca
 adapter:
   enabled: false
-  image: ""
+  # The importservice image; argocd-image-updater sets the tag in production.
+  image:
+    repository: ghcr.io/wearableanalytics/wearables-importservice
+    tag: latest
   imagePullPolicy: IfNotPresent
   # Without credentialsSecretName, all settings come from this Secret.
   configSecretName: telemetry-adapter
@@ -34,10 +37,11 @@ adapter:
   catalog: {database: "", user: telemetry_catalog}
   journal: {database: "", user: telemetry_journal}
   bucketAlias: measurements
-  # Set at the cutover boundary (deploy/local/clickhouse/CUTOVER.md).
   group: ""
   sourceGeneration: ""
-  startOffsets: ""             # JSON: partition -> offset of the source topic
+  # JSON: source partition -> first offset for a new group. Empty: start at the end
+  # of the source topic; earlier uploads stay in InfluxDB only.
+  startOffsets: ""
   replicas: 1
   postgresCAConfigMapName: ""
 

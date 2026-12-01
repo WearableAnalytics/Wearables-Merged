@@ -199,7 +199,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: adapter
-          image: {{ required "adapter.image is required when enabling the adapter" .Values.adapter.image | quote }}
+          image: "{{ .Values.adapter.image.repository }}:{{ required "set adapter.image.tag" .Values.adapter.image.tag }}"
           imagePullPolicy: {{ .Values.adapter.imagePullPolicy | default "IfNotPresent" }}
           command: [python, -m, app.telemetry_adapter]
           {{- with .Values.adapter.credentialsSecretName }}
@@ -219,7 +219,7 @@ spec:
             - {name: TELEMETRY_BUCKET_ALIAS, value: {{ $a.bucketAlias | default "measurements" | quote }}}
             - {name: TELEMETRY_ADAPTER_GROUP, value: {{ required "set adapter.group" $a.group | quote }}}
             - {name: TELEMETRY_SOURCE_GENERATION, value: {{ required "set adapter.sourceGeneration" $a.sourceGeneration | quote }}}
-            - {name: TELEMETRY_START_OFFSETS, value: {{ required "set adapter.startOffsets" $a.startOffsets | quote }}}
+            - {name: TELEMETRY_START_OFFSETS, value: {{ $a.startOffsets | default "" | quote }}}
             - name: TELEMETRY_CATALOG_DSN
               value: {{ printf "postgresql://%s:$(ADAPTER_CATALOG_PASSWORD)@%s/%s%s" ($a.catalog.user | default "telemetry_catalog") (required "set adapter.postgresHost" $a.postgresHost) (required "set adapter.catalog.database" $a.catalog.database) $ssl | quote }}
             - name: TELEMETRY_JOURNAL_DSN

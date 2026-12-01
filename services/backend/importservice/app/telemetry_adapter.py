@@ -8,7 +8,7 @@ from contextlib import ExitStack
 from uuid import UUID
 
 import psycopg
-from confluent_kafka import Consumer, KafkaError, KafkaException, Producer
+from confluent_kafka import Consumer, KafkaError, KafkaException, Producer, TopicPartition
 
 from .config import get_settings
 from .telemetry_events import make_event, parse_point
@@ -114,17 +114,75 @@ def translate(message, catalog, generation):
 
 
 def assign_offsets(consumer, partitions, starting_offsets):
+    """Resume from committed offsets; a new group starts at TELEMETRY_START_OFFSETS or the end.
+
+    A start at the end is committed at once, so a restart before the first batch does not
+    move the start past messages that arrived meanwhile.
+    """
     committed = consumer.committed(partitions, timeout=10)
+    started = []
     for partition in committed:
         if partition.offset >= 0:
+            continue
+        low, high = consumer.get_watermark_offsets(partition, timeout=10)
+        if not starting_offsets:
+            partition.offset = high
+            started.append(TopicPartition(partition.topic, partition.partition, high))
             continue
         if partition.partition not in starting_offsets:
             raise ValueError("Missing cutover offset for source partition")
         partition.offset = starting_offsets[partition.partition]
-        low, high = consumer.get_watermark_offsets(partition, timeout=10)
         if not low <= partition.offset <= high:
             raise ValueError("Cutover offset is outside source retention")
     consumer.assign(committed)
+    if started:
+        commit(consumer, started)
+
+
+def commit(consumer, offsets):
+    for partition in consumer.commit(offsets=offsets, asynchronous=False):
+        if partition.error is not None:
+            raise KafkaException(partition.error)
+
+
+def reject(generation, message, error):
+    # Recover the original from the shared topic while its retention permits.
+    coordinate = f"{generation}:{message.partition()}:{message.offset()}"
+    return (
+        coordinate,
+        {
+            "generation": generation,
+            "topic": SOURCE,
+            "partition": message.partition(),
+            "offset": message.offset(),
+            "reason": ("invalid UTF-8" if isinstance(error, UnicodeError) else str(error)),
+        },
+    )
+
+
+def process_batch(messages, catalog, generation, producer, consumer):
+    """Publish a batch with one flush per topic, then commit each partition's next offset once."""
+    events, rejects, next_offsets = [], [], {}
+    for message in messages:
+        if message.error():
+            if message.error().code() == KafkaError._PARTITION_EOF:
+                continue
+            raise KafkaException(message.error())
+        try:
+            events.extend(translate(message, catalog, generation))
+        except (UnicodeError, ValueError) as error:
+            rejects.append(reject(generation, message, error))
+            logger.warning("telemetry_adapter_rejected_point")
+        key = (message.topic(), message.partition())
+        next_offsets[key] = max(next_offsets.get(key, 0), message.offset() + 1)
+    if rejects:
+        publish(producer, REJECTS, rejects)
+    if events:
+        publish(producer, TARGET, events)
+    if next_offsets:
+        commit(
+            consumer, [TopicPartition(topic, partition, offset) for (topic, partition), offset in next_offsets.items()]
+        )
 
 
 def main():
@@ -137,6 +195,7 @@ def main():
     starting_offsets = {
         int(key): int(value) for key, value in json.loads(os.getenv("TELEMETRY_START_OFFSETS") or "{}").items()
     }
+    batch_size = int(os.getenv("TELEMETRY_ADAPTER_BATCH") or 500)
     common = {"bootstrap.servers": settings.kafka_bootstrap_servers, **json.loads(settings.kafka_security_json)}
     producer = Producer(
         {
@@ -179,40 +238,9 @@ def main():
             )
             catalog = Catalog(connection, scope_id, os.environ["TELEMETRY_BUCKET_ALIAS"], journal)
             while running:
-                message = consumer.poll(1)
-                if message is None:
-                    continue
-                if message.error():
-                    if message.error().code() == KafkaError._PARTITION_EOF:
-                        continue
-                    raise KafkaException(message.error())
-                try:
-                    events = translate(message, catalog, generation)
-                except (UnicodeError, ValueError) as error:
-                    # Recover the original from the shared topic while its retention permits.
-                    coordinate = f"{generation}:{message.partition()}:{message.offset()}"
-                    publish(
-                        producer,
-                        REJECTS,
-                        [
-                            (
-                                coordinate,
-                                {
-                                    "generation": generation,
-                                    "topic": SOURCE,
-                                    "partition": message.partition(),
-                                    "offset": message.offset(),
-                                    "reason": ("invalid UTF-8" if isinstance(error, UnicodeError) else str(error)),
-                                },
-                            )
-                        ],
-                    )
-                    logger.warning("telemetry_adapter_rejected_point")
-                else:
-                    publish(producer, TARGET, events)
-                for partition in consumer.commit(message=message, asynchronous=False):
-                    if partition.error is not None:
-                        raise KafkaException(partition.error)
+                messages = consumer.consume(num_messages=batch_size, timeout=1)
+                if messages:
+                    process_batch(messages, catalog, generation, producer, consumer)
     finally:
         consumer.close()
 
