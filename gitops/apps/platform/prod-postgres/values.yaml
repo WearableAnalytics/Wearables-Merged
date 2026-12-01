@@ -40,8 +40,8 @@ storage:
 # clients verify it with the wearables-internal-ca ConfigMap. Enabling TLS
 # restarts Postgres.
 tls:
-  secretName: ""
-  certificateIssuer: ""
+  secretName: prod-postgres-tls
+  certificateIssuer: wearables-internal-ca
 
 # ClickHouse telemetry: a post-sync Job (templates/telemetry-provisioning.yaml)
 # creates the adapter's catalog and journal logins and the Grafana catalog

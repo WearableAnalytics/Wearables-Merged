@@ -17,6 +17,11 @@ storage:
   size: 2Gi                    # Prod: 20Gi
   storageClassName: standard   # Prod: cinder-csi
 
+# The internal CA is production-only.
+tls:
+  secretName: ""
+  certificateIssuer: ""
+
 # ClickHouse telemetry is production-only, so its logins are not provisioned here.
 telemetryProvisioning:
   enabled: false

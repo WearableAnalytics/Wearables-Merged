@@ -557,7 +557,17 @@ def test_postgres_requests_a_certificate_only_with_an_issuer():
     certificate = resource(documents, "Certificate")
     assert certificate["spec"]["secretName"] == "prod-postgres-tls"
     assert "review.default.svc.cluster.local" in certificate["spec"]["dnsNames"]
-    assert not any(d["kind"] == "Certificate" for d in render("platform/prod-postgres", image=False))
+    local = ROOT / "gitops/apps/platform/prod-postgres/values-local.yaml"
+    assert not any(d["kind"] == "Certificate" for d in render("platform/prod-postgres", "-f", str(local), image=False))
+
+
+def test_production_postgres_serves_tls_to_the_clickhouse_clients():
+    postgres = yaml.safe_load((ROOT / "gitops/apps/platform/prod-postgres/values.yaml").read_text())
+    clickhouse = yaml.safe_load((ROOT / "gitops/apps/platform/clickhouse-telemetry/values-server.yaml").read_text())
+    assert postgres["tls"] == {"secretName": "prod-postgres-tls", "certificateIssuer": "wearables-internal-ca"}
+    for client in (clickhouse["adapter"], clickhouse["grafanaCatalog"]):
+        assert client["postgresCAConfigMapName"] == "wearables-internal-ca"
+    assert clickhouse["grafanaCatalog"]["secretName"] == "clickhouse-grafana-catalog"
 
 
 SWITCHED_CHARTS = ["services/importservice", "services/db-lord", "monitoring/grafana-proxy"]
