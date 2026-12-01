@@ -582,6 +582,12 @@ def test_postgres_requests_a_certificate_only_with_an_issuer():
     assert not any(d["kind"] == "Certificate" for d in render("platform/prod-postgres", "-f", str(local), image=False))
 
 
+def test_postgres_readiness_checks_the_service_listener():
+    documents = render("platform/prod-postgres", image=False)
+    postgres = container(resource(documents, "StatefulSet"))
+    assert postgres["readinessProbe"]["exec"]["command"] == ["pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+
+
 def test_production_postgres_serves_tls_to_the_clickhouse_clients():
     postgres = yaml.safe_load((ROOT / "gitops/apps/platform/prod-postgres/values.yaml").read_text())
     clickhouse = yaml.safe_load((ROOT / "gitops/apps/platform/clickhouse-telemetry/values-server.yaml").read_text())
