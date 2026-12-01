@@ -38,7 +38,6 @@ from app.api.routers import (
 from app.core.config import settings
 from app.core.exceptions import BadRequestError, ConflictError, DuplicateEntityError, EntityNotFoundError
 from app.core.json_types import JsonObject
-from app.db.clickhouse.manual import ManualWriter
 from app.db.clickhouse.telemetry import ClickHouseTelemetryRepo
 from app.db.influx.client import create_influx_client
 from app.db.influx.telemetry import TelemetryRepo
@@ -103,10 +102,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
                     settings.CLICKHOUSE_URL,
                     settings.CLICKHOUSE_USER,
                     settings.CLICKHOUSE_PASSWORD,
-                    settings.TELEMETRY_KAFKA_BROKERS,
                 )
             ):
-                raise ValueError("ClickHouse telemetry requires a scope, storage credentials and Kafka brokers")
+                raise ValueError("ClickHouse telemetry requires a scope and storage credentials")
             async with pg_engine.begin() as conn:
                 await conn.exec_driver_sql("SELECT 1")
             client = await resources.enter_async_context(
@@ -116,7 +114,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
                     timeout=(settings.INFLUX_TIMEOUT_MS or 60_000) / 1_000,
                 )
             )
-            repo = ClickHouseTelemetryRepo(client, settings.TELEMETRY_SCOPE_ID, ManualWriter())
+            repo = ClickHouseTelemetryRepo(client, settings.TELEMETRY_SCOPE_ID)
             if not await _wait_for_clickhouse(repo):
                 raise ConnectionError("Failed to query ClickHouse during startup.")
         else:

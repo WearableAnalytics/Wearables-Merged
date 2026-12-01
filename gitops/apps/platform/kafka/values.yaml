@@ -61,11 +61,6 @@ telemetry:
           operations: [Write]
         - resource: {type: topic, name: wearables-telemetry-rejected-v1}
           operations: [Write]
-    - name: telemetry-reader
-      passwordSecret: telemetry-reader-password
-      acls:
-        - resource: {type: topic, name: wearables-telemetry-v1}
-          operations: [Write]
     - name: telemetry-importer
       passwordSecret: telemetry-importer-password
       acls:

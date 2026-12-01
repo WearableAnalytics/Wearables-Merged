@@ -21,6 +21,7 @@ from app.telemetry.constants import TELEMETRY_DEFAULT_LIMIT, TELEMETRY_MAX_LIMIT
 from app.telemetry.types import MeasurementSchema, RawTelemetryItem, StructuredTelemetryItem, TelemetryWindowResult
 
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+WRITES_REJECTED = "telemetry writes go through importservice"
 
 
 def ns(value: datetime) -> int:
@@ -33,14 +34,13 @@ def timestamp(value: int | str) -> datetime:
 
 
 class ClickHouseTelemetryRepo:
-    def __init__(self, client: httpx.AsyncClient, scope_id: UUID, writer):
+    def __init__(self, client: httpx.AsyncClient, scope_id: UUID):
         self.client = client
         self.scope_id = scope_id
-        self.writer = writer
 
     async def ready(self) -> bool:
         try:
-            async with aclosing(self.query("SELECT delivery_id FROM analytics.manual_deliveries LIMIT 0")) as rows:
+            async with aclosing(self.query("SELECT point_id FROM analytics.compatibility_fields LIMIT 0")) as rows:
                 return await anext(rows, None) is None
         except ApiException:
             return False
@@ -86,12 +86,10 @@ class ClickHouseTelemetryRepo:
                 yield row
 
     async def write_point(self, point: TelemetryCreate) -> None:
-        await self.write_batch([point])
+        raise BadRequestError(WRITES_REJECTED)
 
     async def write_batch(self, points: Iterable[TelemetryCreate]) -> None:
-        batch = list(points)
-        if batch:
-            await self.writer(self, await self.dataset(None), batch)
+        raise BadRequestError(WRITES_REJECTED)
 
     async def _stream(self, raw, measurement, start, end, tags, fields, limit, bucket):
         if limit is not None and not 1 <= limit <= TELEMETRY_MAX_LIMIT:

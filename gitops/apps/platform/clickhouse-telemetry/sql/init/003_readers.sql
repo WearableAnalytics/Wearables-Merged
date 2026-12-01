@@ -35,12 +35,5 @@ SELECT
 FROM expanded
 GROUP BY scope_id, dataset_id, subject_key, storage_time_ns, measurement, point_id, field_name;
 
-CREATE OR REPLACE VIEW analytics.manual_deliveries
-DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
-SELECT scope_id, dataset_id, delivery_id
-FROM analytics.telemetry_deliveries
-WHERE source_generation IS NULL AND receipt_id IS NULL;
-
 CREATE ROLE IF NOT EXISTS telemetry_db_lord;
 GRANT SELECT ON analytics.compatibility_fields TO telemetry_db_lord;
-GRANT SELECT ON analytics.manual_deliveries TO telemetry_db_lord;

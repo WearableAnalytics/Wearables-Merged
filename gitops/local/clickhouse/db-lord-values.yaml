@@ -3,12 +3,9 @@ image:
   tag: clickhouse-test
   pullPolicy: Never
 extraVolumes:
-  - name: kafka-ca
-    configMap: {name: telemetry-kafka-ca}
   - name: clickhouse-ca
     configMap: {name: telemetry-clickhouse-ca}
 extraVolumeMounts:
-  - {name: kafka-ca, mountPath: /etc/kafka-ca, readOnly: true}
   - {name: clickhouse-ca, mountPath: /etc/clickhouse-ca, readOnly: true}
 migration:
   extraVolumes:

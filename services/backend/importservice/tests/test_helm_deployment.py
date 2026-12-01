@@ -487,7 +487,7 @@ def test_cloud_connector_builds_scram_settings_from_a_password_secret():
 
 def test_kafka_client_users_take_their_passwords_from_sealed_secrets():
     documents = render("platform/kafka", image=False)
-    sealed = ("sink", "cloud-connector", "telegraf", "adapter", "reader", "importer")
+    sealed = ("sink", "cloud-connector", "telegraf", "adapter", "importer")
     for user in (f"telemetry-{name}" for name in sealed):
         password = resource(documents, "KafkaUser", user)["spec"]["authentication"]["password"]
         assert password["valueFrom"]["secretKeyRef"]["name"] == f"{user}-password"

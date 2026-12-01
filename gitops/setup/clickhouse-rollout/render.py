@@ -179,7 +179,7 @@ def render_package(config, output):
         "db-lord",
         {
             **image["db-lord"],
-            **ca_mounts(ch_ca, kafka_ca, pg_ca),
+            **ca_mounts(ch_ca, pg_ca),
             "migration": ca_mounts(pg_ca),
             "extraSecretRefs": ["db-lord-telemetry"],
             "env": {
@@ -189,8 +189,6 @@ def render_package(config, output):
                 "CLICKHOUSE_USER": "telemetry_reader",
                 # Below the liveness probe's restart threshold (20 s delay + 3 x 20 s).
                 "CLICKHOUSE_STARTUP_WAIT_SECONDS": "60",
-                "TELEMETRY_KAFKA_BROKERS": broker,
-                "TELEMETRY_AUTO_REGISTER_CASES": "true",
                 "SSL_CERT_FILE": "/etc/clickhouse-ca/ca.crt",
             },
         },
