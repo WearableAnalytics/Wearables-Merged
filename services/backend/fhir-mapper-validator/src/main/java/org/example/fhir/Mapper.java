@@ -194,6 +194,14 @@ public class Mapper {
         }
 
         JsonObject measurements = measurementsEl.getAsJsonObject();
+        // Reuse one root with empty measurement arrays. Copying the full root
+        // for every element takes quadratic time.
+        JsonObject singleMeasurement = new JsonObject();
+        for (String name : measurements.keySet()) {
+            singleMeasurement.add(name, new JsonArray());
+        }
+        root.add("measurements", singleMeasurement);
+
         List<String> result = new ArrayList<>();
 
         for (Map.Entry<String, JsonElement> entry : measurements.entrySet()) {
@@ -208,24 +216,13 @@ public class Mapper {
 
             JsonArray categoryArr = categoryEl.getAsJsonArray();
 
+            JsonArray single = singleMeasurement.getAsJsonArray(listName);
+
             // For each element in this array, create one output JSON
             for (JsonElement element : categoryArr) {
-                // Deep copy the whole root JSON
-                JsonObject copy = root.deepCopy();
-
-                JsonObject copiedMeasurements = copy.getAsJsonObject("measurements");
-
-                // Clear ALL measurement arrays in the copy (set each to empty array)
-                for (String name : new ArrayList<>(copiedMeasurements.keySet())) {
-                    copiedMeasurements.add(name, new JsonArray());
-                }
-
-                // Put ONLY this one element into the current list
-                JsonArray single = new JsonArray();
-                single.add(element.deepCopy()); // deepCopy to be safe
-                copiedMeasurements.add(listName, single);
-
-                result.add(copy.toString()); // Gson serializes via toString()
+                single.add(element);
+                result.add(root.toString()); // Gson serializes via toString()
+                single.remove(0);
             }
         }
 
