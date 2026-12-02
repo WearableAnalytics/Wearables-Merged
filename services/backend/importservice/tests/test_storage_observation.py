@@ -22,6 +22,18 @@ async def none_expired(max_age):
     return 0
 
 
+@pytest.fixture
+def sleeps(monkeypatch):
+    """Record the sleeps the worker asks for without waiting."""
+    requested = []
+
+    async def sleep(seconds):
+        requested.append(seconds)
+
+    monkeypatch.setattr("app.worker.asyncio.sleep", sleep)
+    return requested
+
+
 def row(index):
     return {"id": uuid4(), "generation": 1, "output_sha256": f"{index:064x}", "timestamp_ns": 1_700_000_000 + index}
 
@@ -57,13 +69,13 @@ async def test_clickhouse_error_raises_so_no_row_is_confirmed(settings):
         await worker.observed_rows([row(1)])
 
 
-async def test_observe_drains_full_batches_without_sleeping_then_polls(settings):
+async def test_observe_drains_full_batches_without_sleeping_then_polls(settings, sleeps):
     settings.observation_batch_size, settings.observation_poll_seconds = 2, 0.05
     pages = [[row(1), row(2)], [row(3), row(4)], [row(5)], []]
     calls, confirmed = [], []
 
     async def unconfirmed(limit, retry, retry_max):
-        calls.append((limit, retry, retry_max, asyncio.get_running_loop().time()))
+        calls.append((limit, retry, retry_max))
         if pages:
             return pages.pop(0)
         raise asyncio.CancelledError
@@ -82,12 +94,9 @@ async def test_observe_drains_full_batches_without_sleeping_then_polls(settings)
     worker.observed_rows = observed
     with pytest.raises(asyncio.CancelledError):
         await worker.observe()
-    assert [c[:3] for c in calls] == [
-        (2, settings.observation_retry_seconds, settings.observation_retry_max_seconds)
-    ] * 5
+    assert calls == [(2, settings.observation_retry_seconds, settings.observation_retry_max_seconds)] * 5
     assert len(confirmed) == 5
-    assert calls[1][3] - calls[0][3] < 0.04, "a full batch should be followed immediately by another"
-    assert calls[3][3] - calls[2][3] >= 0.04, "a partial batch should wait for the poll interval"
+    assert sleeps == [0, 0, 0.05, 0.05], "only a full batch is followed immediately by another"
 
 
 async def test_client_waits_longer_than_the_server_query_limit(settings):
@@ -103,15 +112,14 @@ async def test_client_waits_longer_than_the_server_query_limit(settings):
     assert client_limit > server_limit
 
 
-async def test_a_failed_full_batch_waits_for_the_poll_interval(settings, caplog):
+async def test_a_failed_full_batch_waits_for_the_poll_interval(settings, caplog, sleeps):
     settings.observation_batch_size, settings.observation_poll_seconds = 2, 0.05
-    calls = []
+    pages = [[row(1), row(2)], [row(1), row(2)]]
 
     async def unconfirmed(limit, retry, retry_max):
-        calls.append(asyncio.get_running_loop().time())
-        if len(calls) > 2:
-            raise asyncio.CancelledError
-        return [row(1), row(2)]
+        if pages:
+            return pages.pop(0)
+        raise asyncio.CancelledError
 
     async def confirm(rows):
         raise AssertionError("nothing may be confirmed while ClickHouse fails")
@@ -122,7 +130,7 @@ async def test_a_failed_full_batch_waits_for_the_poll_interval(settings, caplog)
     )
     with pytest.raises(asyncio.CancelledError):
         await worker.observe()
-    assert calls[1] - calls[0] >= 0.04, "a failure must not trigger an immediate next batch"
+    assert sleeps == [0.05, 0.05], "a failure must not trigger an immediate next batch"
     assert "ingestion_storage_observation_unavailable: HTTPStatusError" in caplog.text
     assert "unavailable" not in caplog.text.replace("observation_unavailable", "")
 

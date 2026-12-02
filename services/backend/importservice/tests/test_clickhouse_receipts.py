@@ -6,6 +6,7 @@ the lookups run as a temporary login that holds only the `telemetry_receipt` rol
 """
 
 import hashlib
+import json
 import os
 import secrets
 from pathlib import Path
@@ -89,51 +90,62 @@ def entry(receipt, index, hash_=None, ts=None):
 
 
 async def test_single_delivery_is_observed_and_mismatches_are_not(worker):
-    receipts = [uuid4() for _ in range(6)]
+    receipts = [uuid4() for _ in range(5)]
     for index in range(4):
         land(receipts[index], index)
-    land(receipts[4], 4, source_row=1, source_row_count=2)  # not the single-row shape
     rows = [
         entry(receipts[0], 0),
         entry(receipts[1], 1, hash_=sha(99)),  # wrong hash
         entry(receipts[2], 2, ts=5),  # wrong time
         entry(receipts[3], 3),
-        entry(receipts[4], 4),
-        entry(receipts[5], 5),  # not landed
+        entry(receipts[4], 4),  # not landed
     ]
     assert [r["id"] for r in await worker.observed_rows(rows)] == [receipts[0], receipts[3]]
 
 
-async def test_a_redelivered_message_is_one_delivery_but_two_deliveries_are_not(worker):
-    redelivered, conflicting = uuid4(), uuid4()
-    delivery = uuid4()
-    land(redelivered, 10, delivery=delivery)
-    land(redelivered, 10, delivery=delivery)
-    land(conflicting, 11)
-    land(conflicting, 11)
-    observed = await worker.observed_rows([entry(redelivered, 10), entry(conflicting, 11)])
-    assert [r["id"] for r in observed] == [redelivered]
-
-
-@pytest.mark.parametrize("same_delivery", [False, True])
-async def test_matching_copy_does_not_hide_conflicting_receipt_metadata(worker, same_delivery):
+async def test_a_redelivered_message_is_one_delivery(worker):
     receipt, delivery = uuid4(), uuid4()
-    land(receipt, 20, delivery=delivery)
-    land(receipt, 21, delivery=delivery if same_delivery else None)
+    land(receipt, 10, delivery=delivery)
+    land(receipt, 10, delivery=delivery)
+    assert [r["id"] for r in await worker.observed_rows([entry(receipt, 10)])] == [receipt]
+
+
+async def test_a_second_delivery_with_another_output_hides_the_matching_one(worker):
+    receipt = uuid4()
+    land(receipt, 20)
+    land(receipt, 21)
     assert await worker.observed_rows([entry(receipt, 20)]) == []
 
 
-async def test_a_large_batch_is_a_single_bounded_read(worker):
+async def test_malformed_sink_rows_are_not_observed(worker):
+    """Defensive: the adapter sends one point per receipt and derives the delivery ID from its hash."""
+    several_points, two_deliveries, two_hashes = uuid4(), uuid4(), uuid4()
+    land(several_points, 30, source_row=1, source_row_count=2)
+    land(two_deliveries, 31)
+    land(two_deliveries, 31)
+    delivery = uuid4()
+    land(two_hashes, 32, delivery=delivery)
+    land(two_hashes, 33, delivery=delivery)
+    rows = [entry(several_points, 30), entry(two_deliveries, 31), entry(two_hashes, 32)]
+    assert await worker.observed_rows(rows) == []
+
+
+async def test_a_batch_lookup_reads_a_small_part_of_the_receipt_index(worker):
+    total, batch = 200_000, 1_000
     run(
         "INSERT INTO analytics.telemetry_events (schema_version, delivery_id, observation_id, point_id, scope_id, "
         "dataset_id, patient_id, event_time_ns, storage_time_ns, time_precision, measurement, "
         "receipt_id, output_sha256, source_row, source_row_count, typed_partition, typed_offset) "
         f"SELECT 1, generateUUIDv4(), generateUUIDv4(), generateUUIDv4(), '{SCOPE}', '{DATASET}', '{PATIENT}', "
         "number, number, 'ns', 'heart-rate', toUUID(concat('00000000-0000-0000-0000-', lpad(hex(number + 5000000), 12, '0'))), "
-        "SHA256(toString(number)), 0, 1, 0, number FROM numbers(200000)"
+        f"SHA256(toString(number)), 0, 1, 0, number FROM numbers({total})"
     )
-    rows = [
-        entry(UUID(int=n + 5000000), n, hash_=hashlib.sha256(str(n).encode()).hexdigest(), ts=n)
-        for n in range(1, 200000, 200)
-    ]
-    assert len(await worker.observed_rows(rows)) == len(rows)
+    summaries = []
+
+    async def record(response):
+        summaries.append(json.loads(response.headers["x-clickhouse-summary"]))
+
+    worker.http.event_hooks["response"].append(record)
+    rows = [entry(UUID(int=n + 5000000), n, ts=n) for n in range(1, batch + 1)]
+    assert len(await worker.observed_rows(rows)) == batch
+    assert [int(s["read_rows"]) < total // 10 for s in summaries] == [True], summaries

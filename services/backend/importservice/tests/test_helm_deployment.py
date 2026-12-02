@@ -557,10 +557,10 @@ def test_kafka_has_only_the_telemetry_users_with_sealed_passwords_and_no_authori
     assert "authorization" not in resource(documents, "Kafka")["spec"]["kafka"]
 
 
-def test_minikube_rehearsal_renders_telemetry_resources_from_the_kafka_chart():
+def test_minikube_renders_telemetry_resources_from_the_kafka_chart():
     local = ROOT / "gitops/apps/platform/kafka/values-local.yaml"
-    rehearsal = ROOT / "gitops/local/clickhouse/kafka-values.yaml"
-    documents = render("platform/kafka", "-f", str(local), "-f", str(rehearsal), image=False)
+    minikube = ROOT / "gitops/local/clickhouse/kafka-values.yaml"
+    documents = render("platform/kafka", "-f", str(local), "-f", str(minikube), image=False)
     plain, telemetry = resource(documents, "Kafka")["spec"]["kafka"]["listeners"]
     assert (plain["port"], plain["tls"]) == (9092, False)
     assert (telemetry["port"], telemetry["tls"]) == (9095, True)
@@ -579,7 +579,7 @@ def test_minikube_rehearsal_renders_telemetry_resources_from_the_kafka_chart():
         assert (topic["partitions"], topic["replicas"]) == (partitions, 1)
 
 
-def test_minikube_rehearsal_uses_chart_provisioning_for_both_databases():
+def test_minikube_uses_chart_provisioning_for_both_databases():
     local = ROOT / "gitops/local/clickhouse"
     namespace = ("--namespace", "telemetry-local")
     postgres = render("platform/prod-postgres", *namespace, "-f", str(local / "postgres-values.yaml"), image=False)
@@ -603,7 +603,7 @@ def test_minikube_rehearsal_uses_chart_provisioning_for_both_databases():
 
 @pytest.mark.parametrize("backend", ["influxdb", "clickhouse"])
 @pytest.mark.parametrize("service", ["db-lord", "importservice"])
-def test_minikube_rehearsal_readers_mount_postgres_ca_for_both_backends(service, backend):
+def test_minikube_readers_mount_postgres_ca_for_both_backends(service, backend):
     values = ROOT / f"gitops/local/clickhouse/{service}-values.yaml"
     documents = render(f"services/{service}", "-f", str(values), "--set", f"telemetryBackend={backend}", image=False)
     mount = {"name": "postgres-ca", "mountPath": "/etc/postgres-ca", "readOnly": True}
@@ -744,21 +744,18 @@ def render_apps(*arguments, success=True):
     return [document for document in yaml.safe_load_all(result.stdout) if document]
 
 
-def production_apps_with_telemetry(disabled=None):
+def production_apps_without(disabled):
     values = ROOT / "gitops/setup/argocd/apps/values.yaml"
     apps = yaml.safe_load(values.read_text())["apps"]
     for app in apps:
-        if app["name"] in {"clickhouse-telemetry", "grafana-telemetry"}:
-            app["enabled"] = app["name"] != disabled
+        if app["name"] == disabled:
+            app["enabled"] = False
     return "apps=" + json.dumps(apps)
 
 
 @pytest.mark.parametrize("backend", ["influxdb", "clickhouse"])
 def test_argocd_passes_one_backend_switch_outside_the_ignored_parameters(backend):
-    arguments = ["--set", f"telemetryBackend={backend}"]
-    if backend == "clickhouse":
-        arguments.extend(["--set-json", production_apps_with_telemetry()])
-    applications = render_apps(*arguments)
+    applications = render_apps("--set", f"telemetryBackend={backend}")
     switched = {
         app["metadata"]["name"]: app["spec"]["source"]["helm"]["valuesObject"]
         for app in applications
@@ -768,12 +765,15 @@ def test_argocd_passes_one_backend_switch_outside_the_ignored_parameters(backend
     root = yaml.safe_load((ROOT / "gitops/setup/argocd/root-app.yaml").read_text())
     ignored = [pointer for rule in root["spec"]["ignoreDifferences"] for pointer in rule["jsonPointers"]]
     assert ignored == ["/spec/source/helm/parameters"]
+
+
+def test_argocd_rejects_an_unknown_backend():
     assert "telemetryBackend must be" in render_apps("--set", "telemetryBackend=other", success=False)
 
 
 @pytest.mark.parametrize("disabled", ["clickhouse-telemetry", "grafana-telemetry"])
 def test_argocd_refuses_cutover_without_the_production_telemetry_apps(disabled):
-    arguments = ["--set-json", production_apps_with_telemetry(disabled)]
+    arguments = ["--set-json", production_apps_without(disabled)]
     error = render_apps(*arguments, "--set", "telemetryBackend=clickhouse", success=False)
     assert f"telemetryBackend=clickhouse requires the {disabled} application" in error
     applications = render_apps(*arguments, "--set", "telemetryBackend=influxdb")
