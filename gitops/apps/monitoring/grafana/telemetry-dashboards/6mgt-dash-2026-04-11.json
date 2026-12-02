@@ -37,7 +37,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "${DS_INFLUXDB}"
+        "uid": "${DS_CLICKHOUSE}"
       },
       "fieldConfig": {
         "defaults": {
@@ -97,7 +97,7 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "${DS_INFLUXDB}"
+            "uid": "${DS_CLICKHOUSE}"
           },
           "refId": "A",
           "editorType": "sql",
@@ -113,7 +113,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "${DS_INFLUXDB}"
+        "uid": "${DS_CLICKHOUSE}"
       },
       "fieldConfig": {
         "defaults": {
@@ -165,7 +165,7 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "${DS_INFLUXDB}"
+            "uid": "${DS_CLICKHOUSE}"
           },
           "refId": "A",
           "editorType": "sql",
@@ -181,7 +181,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "${DS_INFLUXDB}"
+        "uid": "${DS_CLICKHOUSE}"
       },
       "fieldConfig": {
         "defaults": {
@@ -283,7 +283,7 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "${DS_INFLUXDB}"
+            "uid": "${DS_CLICKHOUSE}"
           },
           "refId": "A",
           "editorType": "sql",
@@ -312,7 +312,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "${DS_INFLUXDB}"
+        "uid": "${DS_CLICKHOUSE}"
       },
       "fieldConfig": {
         "defaults": {
@@ -414,7 +414,7 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "${DS_INFLUXDB}"
+            "uid": "${DS_CLICKHOUSE}"
           },
           "refId": "A",
           "editorType": "sql",
@@ -430,7 +430,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "${DS_INFLUXDB}"
+        "uid": "${DS_CLICKHOUSE}"
       },
       "fieldConfig": {
         "defaults": {
@@ -513,7 +513,7 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "${DS_INFLUXDB}"
+            "uid": "${DS_CLICKHOUSE}"
           },
           "refId": "A",
           "editorType": "sql",
@@ -529,7 +529,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "${DS_INFLUXDB}"
+        "uid": "${DS_CLICKHOUSE}"
       },
       "fieldConfig": {
         "defaults": {
@@ -592,7 +592,7 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "${DS_INFLUXDB}"
+            "uid": "${DS_CLICKHOUSE}"
           },
           "refId": "A",
           "editorType": "sql",
@@ -608,7 +608,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "${DS_INFLUXDB}"
+        "uid": "${DS_CLICKHOUSE}"
       },
       "fieldConfig": {
         "defaults": {
@@ -671,7 +671,7 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "${DS_INFLUXDB}"
+            "uid": "${DS_CLICKHOUSE}"
           },
           "refId": "A",
           "editorType": "sql",
@@ -687,7 +687,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "${DS_INFLUXDB}"
+        "uid": "${DS_CLICKHOUSE}"
       },
       "fieldConfig": {
         "defaults": {
@@ -773,7 +773,7 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "${DS_INFLUXDB}"
+            "uid": "${DS_CLICKHOUSE}"
           },
           "refId": "A",
           "editorType": "sql",
@@ -789,7 +789,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "${DS_INFLUXDB}"
+        "uid": "${DS_CLICKHOUSE}"
       },
       "fieldConfig": {
         "defaults": {
@@ -873,7 +873,7 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "${DS_INFLUXDB}"
+            "uid": "${DS_CLICKHOUSE}"
           },
           "refId": "A",
           "editorType": "sql",
@@ -889,7 +889,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "${DS_INFLUXDB}"
+        "uid": "${DS_CLICKHOUSE}"
       },
       "fieldConfig": {
         "defaults": {
@@ -972,7 +972,7 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "${DS_INFLUXDB}"
+            "uid": "${DS_CLICKHOUSE}"
           },
           "refId": "A",
           "editorType": "sql",
@@ -1001,7 +1001,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "${DS_INFLUXDB}"
+        "uid": "${DS_CLICKHOUSE}"
       },
       "fieldConfig": {
         "defaults": {
@@ -1094,7 +1094,7 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "${DS_INFLUXDB}"
+            "uid": "${DS_CLICKHOUSE}"
           },
           "refId": "A",
           "editorType": "sql",
@@ -1110,7 +1110,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "${DS_INFLUXDB}"
+        "uid": "${DS_CLICKHOUSE}"
       },
       "fieldConfig": {
         "defaults": {
@@ -1170,7 +1170,7 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "${DS_INFLUXDB}"
+            "uid": "${DS_CLICKHOUSE}"
           },
           "refId": "A",
           "editorType": "sql",
@@ -1186,7 +1186,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "${DS_INFLUXDB}"
+        "uid": "${DS_CLICKHOUSE}"
       },
       "fieldConfig": {
         "defaults": {
@@ -1245,7 +1245,7 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "${DS_INFLUXDB}"
+            "uid": "${DS_CLICKHOUSE}"
           },
           "refId": "A",
           "editorType": "sql",
@@ -1261,7 +1261,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "${DS_INFLUXDB}"
+        "uid": "${DS_CLICKHOUSE}"
       },
       "fieldConfig": {
         "defaults": {
@@ -1344,7 +1344,7 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "${DS_INFLUXDB}"
+            "uid": "${DS_CLICKHOUSE}"
           },
           "refId": "A",
           "editorType": "sql",
@@ -1355,7 +1355,7 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "${DS_INFLUXDB}"
+            "uid": "${DS_CLICKHOUSE}"
           },
           "refId": "B",
           "editorType": "sql",
@@ -1371,7 +1371,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "${DS_INFLUXDB}"
+        "uid": "${DS_CLICKHOUSE}"
       },
       "fieldConfig": {
         "defaults": {
@@ -1455,7 +1455,7 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "${DS_INFLUXDB}"
+            "uid": "${DS_CLICKHOUSE}"
           },
           "refId": "A",
           "editorType": "sql",
@@ -1484,7 +1484,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "${DS_INFLUXDB}"
+        "uid": "${DS_CLICKHOUSE}"
       },
       "fieldConfig": {
         "defaults": {
@@ -1599,7 +1599,7 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "${DS_INFLUXDB}"
+            "uid": "${DS_CLICKHOUSE}"
           },
           "refId": "B",
           "editorType": "sql",
@@ -1610,7 +1610,7 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "${DS_INFLUXDB}"
+            "uid": "${DS_CLICKHOUSE}"
           },
           "refId": "A",
           "editorType": "sql",
@@ -1626,7 +1626,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "${DS_INFLUXDB}"
+        "uid": "${DS_CLICKHOUSE}"
       },
       "fieldConfig": {
         "defaults": {
@@ -1685,7 +1685,7 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "${DS_INFLUXDB}"
+            "uid": "${DS_CLICKHOUSE}"
           },
           "refId": "A",
           "editorType": "sql",
@@ -1701,7 +1701,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "${DS_INFLUXDB}"
+        "uid": "${DS_CLICKHOUSE}"
       },
       "fieldConfig": {
         "defaults": {
@@ -1752,7 +1752,7 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "${DS_INFLUXDB}"
+            "uid": "${DS_CLICKHOUSE}"
           },
           "refId": "A",
           "editorType": "sql",
@@ -1782,7 +1782,7 @@
         },
         "includeAll": false,
         "label": "Data Source",
-        "name": "DS_INFLUXDB",
+        "name": "DS_CLICKHOUSE",
         "options": [],
         "query": "grafana-clickhouse-datasource",
         "refresh": 1,
@@ -1793,7 +1793,7 @@
         "current": {},
         "datasource": {
           "type": "grafana-clickhouse-datasource",
-          "uid": "${DS_INFLUXDB}"
+          "uid": "${DS_CLICKHOUSE}"
         },
         "definition": "SELECT patient_id FROM analytics.grafana_viewable_patients ORDER BY patient_id",
         "includeAll": false,
@@ -1814,7 +1814,7 @@
         "type": "query",
         "datasource": {
           "type": "grafana-clickhouse-datasource",
-          "uid": "${DS_INFLUXDB}"
+          "uid": "${DS_CLICKHOUSE}"
         },
         "query": "SELECT DISTINCT source_key FROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring}) WHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND source_key != '' ORDER BY source_key",
         "definition": "SELECT DISTINCT source_key FROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring}) WHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND source_key != '' ORDER BY source_key",

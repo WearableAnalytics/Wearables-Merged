@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 PLUGIN = "grafana-clickhouse-datasource"
-DATASOURCE = {"type": PLUGIN, "uid": "${DS_INFLUXDB}"}
+DATASOURCE = {"type": PLUGIN, "uid": "${DS_CLICKHOUSE}"}
 DASHBOARDS = ("standard-dash-2026-04-11.json", "6mgt-dash-2026-04-11.json")
 MEASUREMENTS = re.compile(
     r' FROM "(?P<measurement>[a-z_-]+)" | FROM /\^sleep-\(light\|asleep-core\)\$/ '
@@ -135,8 +135,8 @@ def convert_panels(panels):
 def convert(dashboard):
     convert_panels(dashboard["panels"])
     variables = {var["name"]: var for var in dashboard["templating"]["list"]}
-    # The proxy passes this variable by name.
     variables["DS_INFLUXDB"].update(
+        name="DS_CLICKHOUSE",
         current={"text": "Wearables Telemetry", "value": "wearables-telemetry"},
         query=PLUGIN,
     )
