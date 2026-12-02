@@ -421,6 +421,7 @@ def test_clickhouse_setup_keeps_login_passwords_equal_to_the_secret():
     documents = render_clickhouse()
     sql = resource(documents, "ConfigMap", "review-setup")["data"]["users.sql"]
     assert "ALTER USER telemetry_reader IDENTIFIED WITH sha256_password BY {reader:String}" in sql
+    assert "max_memory_usage_for_user = 4294967296 CONST" in sql
     assert "ALTER USER telemetry_verifier IDENTIFIED WITH sha256_password BY {receipt:String}" in sql
     job = resource(documents, "Job", "review-setup")
     assert container(job)["envFrom"] == [{"secretRef": {"name": "clickhouse-telemetry-users"}}]
