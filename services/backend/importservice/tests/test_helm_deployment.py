@@ -245,6 +245,8 @@ GRAFANA_CATALOG = (
 def render_clickhouse_with_migrations(tmp_path, files, *arguments, success=True):
     chart = tmp_path / "clickhouse-telemetry"
     shutil.copytree(ROOT / "gitops/apps/platform/clickhouse-telemetry", chart)
+    for migration in (chart / "sql/migrations").glob("*.sql"):
+        migration.unlink()
     for name, sql in files.items():
         (chart / "sql/migrations" / name).write_text(sql)
     command = [HELM, "template", "review", str(chart), *arguments]
@@ -271,6 +273,15 @@ def test_clickhouse_migrations_run_before_setup_with_ids_substituted(tmp_path):
     assert "EXISTS TABLE analytics.deduplicated_points" in script
 
 
+def test_research_migration_matches_the_fresh_schema():
+    chart = ROOT / "gitops/apps/platform/clickhouse-telemetry"
+    fresh = chart / "sql/init/004_research.sql"
+    migration = chart / "sql/migrations/001_research.sql"
+    assert fresh.read_bytes() == migration.read_bytes()
+    documents = render_clickhouse()
+    assert resource(documents, "ConfigMap", "review-migrations")["data"][migration.name] == migration.read_text()
+
+
 def test_clickhouse_migrations_need_ids_and_ordered_names(tmp_path):
     needs_ids = render_clickhouse_with_migrations(
         tmp_path / "a", {"001_x.sql": "SELECT '__SCOPE_UUID__'"}, success=False
@@ -280,8 +291,8 @@ def test_clickhouse_migrations_need_ids_and_ordered_names(tmp_path):
     assert 'invalid migration name "later"' in bad_name
 
 
-def test_clickhouse_migration_job_renders_without_migration_files():
-    documents = render_clickhouse()
+def test_clickhouse_migration_job_renders_without_migration_files(tmp_path):
+    documents = render_clickhouse_with_migrations(tmp_path, {})
     data = resource(documents, "ConfigMap", "review-migrations")["data"]
     assert not [name for name in data if name.endswith(".sql")]
     assert resource(documents, "Job", "review-migrate")
@@ -292,7 +303,7 @@ def test_clickhouse_compose_and_helm_share_the_initial_schema():
     volumes = yaml.safe_load(compose.read_text())["services"]["clickhouse"]["volumes"]
     source = next(volume.split(":")[0] for volume in volumes if ":/docker-entrypoint-initdb.d:" in volume)
     expected = {path.name: path.read_text().strip() for path in (compose.parent / source).glob("*.sql")}
-    assert set(expected) == {"001_telemetry.sql", "002_kafka.sql", "003_readers.sql"}
+    assert set(expected) == {"001_telemetry.sql", "002_kafka.sql", "003_readers.sql", "004_research.sql"}
     documents = render_clickhouse("--set", "kafkaBroker=kafka:9092")
     data = resource(documents, "ConfigMap", "review-sql")["data"]
     assert {name: sql.strip() for name, sql in data.items() if name.endswith(".sql")} == expected

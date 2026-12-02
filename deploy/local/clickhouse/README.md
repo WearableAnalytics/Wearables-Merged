@@ -90,3 +90,20 @@ docker run --rm --pull never --network wearables-clickhouse-foundation_default \
 ```
 
 For the Grafana reader, see the [patient dashboard setup](../../../observability/grafana-clickhouse/README.md).
+
+## Research release fixture
+
+The fixture checks publication, retry after rollback, late writes to staging
+and consent withdrawal. It runs as `telemetry_admin` and passes the snapshot UUID
+from `authorized_generation` to the queries as `generation`. The ClickHouse
+volume must contain the research schema; on an older volume, apply
+[001_research.sql](../../../gitops/apps/platform/clickhouse-telemetry/sql/migrations/001_research.sql)
+first.
+
+```bash
+"${compose[@]}" run --rm --no-deps --build --entrypoint /app/.venv/bin/alembic db-lord upgrade head
+"${compose[@]}" run --rm --no-deps -e CLICKHOUSE_PASSWORD --entrypoint /app/.venv/bin/python \
+  -v "$PWD/clickhouse/tests/research.py:/app/fixture.py:ro" \
+  -v "$PWD/clickhouse/research:/fixtures/queries:ro" \
+  db-lord /app/fixture.py
+```
