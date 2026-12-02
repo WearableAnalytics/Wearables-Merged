@@ -22,6 +22,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
@@ -116,6 +117,34 @@ public class MalformedRawMessageTest {
         raw.pipeInput("k", (String) null);
         assertTrue(strictJson(dlq.readValue()).get("payload").isJsonNull());
         assertTrue(dlq.isEmpty());
+    }
+
+    @Test
+    public void oversizedDlqRecordsAreShortened() throws Exception {
+        // Each control character is escaped to six bytes.
+        String control = "\u0001".repeat(900_000);
+        String emoji = "x" + "\uD83D\uDE00".repeat(1_300_000);
+        for (String value : new String[]{control, emoji}) {
+            raw.pipeInput("k", value);
+            String record = dlq.readValue();
+            assertTrue(record.getBytes(StandardCharsets.UTF_8).length < 1_000_000);
+            JsonObject entry = strictJson(record);
+            assertFalse(entry.get("valid").getAsBoolean());
+            assertTrue(entry.get("payloadTruncated").getAsBoolean());
+            byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+            assertEquals(bytes.length, entry.get("payloadBytes").getAsInt());
+            assertEquals(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)),
+                    entry.get("payloadSha256").getAsString());
+            String kept = entry.get("payload").getAsString();
+            assertTrue(value.startsWith(kept));
+            assertFalse(Character.isHighSurrogate(kept.charAt(kept.length() - 1)));
+        }
+
+        String longError = "e".repeat(5_000_000);
+        assertTrue(Mapper.dlq(longError, "{}").length() < 100_000);
+
+        raw.pipeInput("k", "{}");
+        assertFalse(strictJson(dlq.readValue()).has("payloadTruncated"));
     }
 
     /** JsonParser accepts raw control characters in strings, a strict reader does not. */

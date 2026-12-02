@@ -12,6 +12,9 @@ import org.javatuples.Pair;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import java.util.concurrent.SynchronousQueue;
 
@@ -22,6 +25,11 @@ import static org.example.fhir.FhirTransformer.resolveFhirTransformation;
 public class Mapper {
 
     private static final Logger log = LoggerFactory.getLogger(Mapper.class);
+    // Leaves room for the key and headers below the producer limit.
+    static final int MAX_DLQ_BYTES = 4 * 1024 * 1024;
+    private static final int DLQ_PAYLOAD_CHARS = 64 * 1024;
+    private static final int DLQ_ERROR_CHARS = 4 * 1024;
+
     private final MappingYaml yaml;
     private final int validationFrq;
     private int validationCounter;
@@ -368,11 +376,37 @@ public class Mapper {
     }
 
     public static String dlq(String error, String payload) {
+        String record = dlqEntry(String.valueOf(error), payload).toString();
+        if (payload == null || record.getBytes(StandardCharsets.UTF_8).length <= MAX_DLQ_BYTES) return record;
+
+        // A record the producer rejects would stop the mapper at the same message after every restart.
+        byte[] bytes = payload.getBytes(StandardCharsets.UTF_8);
+        JsonObject entry = dlqEntry(prefix(String.valueOf(error), DLQ_ERROR_CHARS), prefix(payload, DLQ_PAYLOAD_CHARS));
+        entry.addProperty("payloadTruncated", true);
+        entry.addProperty("payloadBytes", bytes.length);
+        entry.addProperty("payloadSha256", sha256(bytes));
+        return entry.toString();
+    }
+
+    private static JsonObject dlqEntry(String error, String payload) {
         JsonObject entry = new JsonObject();
         entry.addProperty("valid", false);
-        entry.addProperty("error", String.valueOf(error));
+        entry.addProperty("error", error);
         entry.addProperty("payload", payload);
-        return entry.toString();
+        return entry;
+    }
+
+    private static String prefix(String value, int chars) {
+        if (value.length() <= chars) return value;
+        return value.substring(0, Character.isHighSurrogate(value.charAt(chars - 1)) ? chars - 1 : chars);
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
     }
 
     private static String dlqEmptyPayload() {
