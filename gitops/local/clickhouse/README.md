@@ -28,9 +28,13 @@ to InfluxDB.
 gitops/local/clickhouse/dashboards.sh "$state"
 ```
 
-This deploys Grafana, uploads synthetic readings through importservice, waits
-until their receipts are confirmed in ClickHouse, and serves the patient
-dashboards at <http://127.0.0.1:13003>.
+This deploys Grafana, uploads seven days of synthetic readings through
+importservice, waits until their receipts are confirmed in ClickHouse, and serves
+the patient dashboards at <http://127.0.0.1:13003>; `localhost` is not accepted.
+
+Heart rate variability, blood oxygen, cycling distance, weight, BMI and body fat
+stay empty. The mapper has no mapping for the measurement names these panels
+query.
 
 ## Status
 

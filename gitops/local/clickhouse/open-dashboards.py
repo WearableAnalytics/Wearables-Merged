@@ -3,7 +3,6 @@
 import json
 import re
 import sys
-from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import urlencode
@@ -13,8 +12,6 @@ HOST = "127.0.0.1"
 PORT = 13003
 ORIGIN = f"http://{HOST}:{PORT}"
 GRAFANA_PROXY = f"http://{HOST}:13002/proxy"
-FIXTURE_FROM = datetime.fromisoformat("2026-10-30T10:00:00+00:00")
-FIXTURE_TO = datetime.fromisoformat("2026-10-30T11:00:00+00:00")
 DASHBOARDS = {
     "/standard": "wearables-health-real",
     "/six-minute": "wearables-six-min",
@@ -60,8 +57,8 @@ class DashboardLauncher(BaseHTTPRequestHandler):
             {
                 "deviceId": patient,
                 "dashboardUid": dashboard,
-                "from": int(FIXTURE_FROM.timestamp() * 1000),
-                "to": int(FIXTURE_TO.timestamp() * 1000),
+                "from": "now-7d",
+                "to": "now",
             }
         )
         self.send_response(303)
