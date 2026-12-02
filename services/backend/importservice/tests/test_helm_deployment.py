@@ -338,6 +338,7 @@ def test_clickhouse_grafana_setup_runs_after_install_and_upgrade_with_ids_substi
     assert job["metadata"]["annotations"]["helm.sh/hook"] == "post-install,post-upgrade"
     data = resource(documents, "ConfigMap", "review-setup")["data"]
     assert "__SCOPE_UUID__" not in data["grafana.sql"]
+    assert "GRANT SELECT ON analytics.grafana_viewable_patients TO telemetry_grafana_read" in data["grafana.sql"]
     assert "10000000-0000-4000-8000-000000000002" in data["grafana.sql"]
     assert "--queries-file /setup/users.sql /setup/grafana.sql" in container(job)["args"][0]
     assert "verificationMode>strict" in data["client.xml"]

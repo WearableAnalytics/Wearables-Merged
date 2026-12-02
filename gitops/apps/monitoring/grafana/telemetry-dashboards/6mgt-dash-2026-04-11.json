@@ -37,7 +37,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "wearables-telemetry"
+        "uid": "${DS_INFLUXDB}"
       },
       "fieldConfig": {
         "defaults": {
@@ -97,13 +97,13 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "wearables-telemetry"
+            "uid": "${DS_INFLUXDB}"
           },
           "refId": "A",
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT max(event_time) AS time, concat('steps', ' (', source_key, ')') AS series, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano(now64() - INTERVAL 1 DAY) AND storage_time_ns < toUnixTimestamp64Nano(now64()) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('steps')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, series"
+          "rawSql": "SELECT max(event_time) AS time, source_key AS source, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano(now64() - INTERVAL 1 DAY) AND storage_time_ns < toUnixTimestamp64Nano(now64()) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('steps')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, source"
         }
       ],
       "title": "Steps Walked",
@@ -113,7 +113,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "wearables-telemetry"
+        "uid": "${DS_INFLUXDB}"
       },
       "fieldConfig": {
         "defaults": {
@@ -165,13 +165,13 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "wearables-telemetry"
+            "uid": "${DS_INFLUXDB}"
           },
           "refId": "A",
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT max(event_time) AS time, concat('steps', ' (', source_key, ')') AS series, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano(now64() - INTERVAL 1 DAY) AND storage_time_ns < toUnixTimestamp64Nano(now64()) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('steps')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, series"
+          "rawSql": "SELECT max(event_time) AS time, source_key AS source, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano(now64() - INTERVAL 1 DAY) AND storage_time_ns < toUnixTimestamp64Nano(now64()) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('steps')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, source"
         }
       ],
       "title": "Distance Walking",
@@ -181,7 +181,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "wearables-telemetry"
+        "uid": "${DS_INFLUXDB}"
       },
       "fieldConfig": {
         "defaults": {
@@ -283,13 +283,13 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "wearables-telemetry"
+            "uid": "${DS_INFLUXDB}"
           },
           "refId": "A",
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, concat('Heart Rate', ' (', source_key, ')') AS series, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('heart-rate')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, series"
+          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, 'Heart Rate' AS series, source_key AS source, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('heart-rate')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, source"
         }
       ],
       "title": "Heart Rate",
@@ -312,7 +312,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "wearables-telemetry"
+        "uid": "${DS_INFLUXDB}"
       },
       "fieldConfig": {
         "defaults": {
@@ -414,13 +414,13 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "wearables-telemetry"
+            "uid": "${DS_INFLUXDB}"
           },
           "refId": "A",
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, concat('Heart Rate', ' (', source_key, ')') AS series, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('heart-rate')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, series"
+          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, 'Heart Rate' AS series, source_key AS source, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('heart-rate')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, source"
         }
       ],
       "title": "Heart Rate",
@@ -430,7 +430,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "wearables-telemetry"
+        "uid": "${DS_INFLUXDB}"
       },
       "fieldConfig": {
         "defaults": {
@@ -513,13 +513,13 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "wearables-telemetry"
+            "uid": "${DS_INFLUXDB}"
           },
           "refId": "A",
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, concat('HRV', ' (', source_key, ')') AS series, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('heart-rate-variability')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, series"
+          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, 'HRV' AS series, source_key AS source, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('heart-rate-variability')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, source"
         }
       ],
       "title": "Heart Rate Variability",
@@ -529,7 +529,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "wearables-telemetry"
+        "uid": "${DS_INFLUXDB}"
       },
       "fieldConfig": {
         "defaults": {
@@ -592,13 +592,13 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "wearables-telemetry"
+            "uid": "${DS_INFLUXDB}"
           },
           "refId": "A",
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT max(event_time) AS time, concat('resting-heart-rate', ' (', source_key, ')') AS series, argMax(value_number, tuple(event_time, point_id)) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('resting-heart-rate')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, series"
+          "rawSql": "SELECT max(event_time) AS time, source_key AS source, argMax(value_number, tuple(event_time, point_id)) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('resting-heart-rate')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, source"
         }
       ],
       "title": "Resting Heart Rate",
@@ -608,7 +608,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "wearables-telemetry"
+        "uid": "${DS_INFLUXDB}"
       },
       "fieldConfig": {
         "defaults": {
@@ -671,13 +671,13 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "wearables-telemetry"
+            "uid": "${DS_INFLUXDB}"
           },
           "refId": "A",
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT max(event_time) AS time, concat('heart-rate', ' (', source_key, ')') AS series, argMax(value_number, tuple(event_time, point_id)) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('heart-rate')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, series"
+          "rawSql": "SELECT max(event_time) AS time, source_key AS source, argMax(value_number, tuple(event_time, point_id)) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('heart-rate')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, source"
         }
       ],
       "title": "Current Heart Rate",
@@ -687,7 +687,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "wearables-telemetry"
+        "uid": "${DS_INFLUXDB}"
       },
       "fieldConfig": {
         "defaults": {
@@ -773,13 +773,13 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "wearables-telemetry"
+            "uid": "${DS_INFLUXDB}"
           },
           "refId": "A",
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, concat('SpO2', ' (', source_key, ')') AS series, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('blood-oxygen')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, series"
+          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, 'SpO2' AS series, source_key AS source, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('blood-oxygen')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, source"
         }
       ],
       "title": "Blood Oxygen Saturation",
@@ -789,7 +789,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "wearables-telemetry"
+        "uid": "${DS_INFLUXDB}"
       },
       "fieldConfig": {
         "defaults": {
@@ -873,13 +873,13 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "wearables-telemetry"
+            "uid": "${DS_INFLUXDB}"
           },
           "refId": "A",
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, concat('Respiratory Rate', ' (', source_key, ')') AS series, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('respiratory-rate')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, series"
+          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, 'Respiratory Rate' AS series, source_key AS source, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('respiratory-rate')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, source"
         }
       ],
       "title": "Respiratory Rate",
@@ -889,7 +889,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "wearables-telemetry"
+        "uid": "${DS_INFLUXDB}"
       },
       "fieldConfig": {
         "defaults": {
@@ -972,13 +972,13 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "wearables-telemetry"
+            "uid": "${DS_INFLUXDB}"
           },
           "refId": "A",
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, concat('Walking Heart Rate', ' (', source_key, ')') AS series, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('walking-heart-rate')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, series"
+          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, 'Walking Heart Rate' AS series, source_key AS source, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('walking-heart-rate')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, source"
         }
       ],
       "title": "Walking Heart Rate Average",
@@ -1001,7 +1001,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "wearables-telemetry"
+        "uid": "${DS_INFLUXDB}"
       },
       "fieldConfig": {
         "defaults": {
@@ -1094,13 +1094,13 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "wearables-telemetry"
+            "uid": "${DS_INFLUXDB}"
           },
           "refId": "A",
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT time, series, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, concat('Daily Steps', ' (', source_key, ')') AS series, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('steps')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, series"
+          "rawSql": "SELECT time, series, source, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, 'Daily Steps' AS series, source_key AS source, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('steps')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, source, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, source"
         }
       ],
       "title": "Daily Steps",
@@ -1110,7 +1110,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "wearables-telemetry"
+        "uid": "${DS_INFLUXDB}"
       },
       "fieldConfig": {
         "defaults": {
@@ -1170,13 +1170,13 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "wearables-telemetry"
+            "uid": "${DS_INFLUXDB}"
           },
           "refId": "A",
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT max(event_time) AS time, concat('steps', ' (', source_key, ')') AS series, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano(now64() - INTERVAL 1 DAY) AND storage_time_ns < toUnixTimestamp64Nano(now64()) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('steps')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, series"
+          "rawSql": "SELECT max(event_time) AS time, source_key AS source, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano(now64() - INTERVAL 1 DAY) AND storage_time_ns < toUnixTimestamp64Nano(now64()) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('steps')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, source"
         }
       ],
       "title": "Time period steps",
@@ -1186,7 +1186,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "wearables-telemetry"
+        "uid": "${DS_INFLUXDB}"
       },
       "fieldConfig": {
         "defaults": {
@@ -1245,13 +1245,13 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "wearables-telemetry"
+            "uid": "${DS_INFLUXDB}"
           },
           "refId": "A",
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT max(event_time) AS time, concat('flights-climbed', ' (', source_key, ')') AS series, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano(now64() - INTERVAL 1 DAY) AND storage_time_ns < toUnixTimestamp64Nano(now64()) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('flights-climbed')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, series"
+          "rawSql": "SELECT max(event_time) AS time, source_key AS source, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano(now64() - INTERVAL 1 DAY) AND storage_time_ns < toUnixTimestamp64Nano(now64()) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('flights-climbed')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, source"
         }
       ],
       "title": "Flights Climbed Today",
@@ -1261,7 +1261,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "wearables-telemetry"
+        "uid": "${DS_INFLUXDB}"
       },
       "fieldConfig": {
         "defaults": {
@@ -1344,24 +1344,24 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "wearables-telemetry"
+            "uid": "${DS_INFLUXDB}"
           },
           "refId": "A",
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT time, series, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, concat('Walking/Running', ' (', source_key, ')') AS series, sum(value_number) / 1000 AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('distance-walking-running')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, series"
+          "rawSql": "SELECT time, series, source, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, 'Walking/Running' AS series, source_key AS source, sum(value_number) / 1000 AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('distance-walking-running')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, source, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, source"
         },
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "wearables-telemetry"
+            "uid": "${DS_INFLUXDB}"
           },
           "refId": "B",
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT time, series, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, concat('Cycling', ' (', source_key, ')') AS series, sum(value_number) / 1000 AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('distance-cycling')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, series"
+          "rawSql": "SELECT time, series, source, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, 'Cycling' AS series, source_key AS source, sum(value_number) / 1000 AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('distance-cycling')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, source, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, source"
         }
       ],
       "title": "Distance by Activity Type (Daily)",
@@ -1371,7 +1371,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "wearables-telemetry"
+        "uid": "${DS_INFLUXDB}"
       },
       "fieldConfig": {
         "defaults": {
@@ -1455,13 +1455,13 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "wearables-telemetry"
+            "uid": "${DS_INFLUXDB}"
           },
           "refId": "A",
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT time, series, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, concat('Exercise Time', ' (', source_key, ')') AS series, sum(value_number) / 60 AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('exercise-time')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, series"
+          "rawSql": "SELECT time, series, source, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, 'Exercise Time' AS series, source_key AS source, sum(value_number) / 60 AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('exercise-time')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, source, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, source"
         }
       ],
       "title": "Daily Exercise Time",
@@ -1484,7 +1484,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "wearables-telemetry"
+        "uid": "${DS_INFLUXDB}"
       },
       "fieldConfig": {
         "defaults": {
@@ -1599,24 +1599,24 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "wearables-telemetry"
+            "uid": "${DS_INFLUXDB}"
           },
           "refId": "B",
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT time, series, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, concat('Basal Energy', ' (', source_key, ')') AS series, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('basal-energy-burned')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, series"
+          "rawSql": "SELECT time, series, source, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, 'Basal Energy' AS series, source_key AS source, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('basal-energy-burned')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, source, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, source"
         },
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "wearables-telemetry"
+            "uid": "${DS_INFLUXDB}"
           },
           "refId": "A",
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT time, series, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, concat('Active Energy', ' (', source_key, ')') AS series, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('active-energy-burned')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, series"
+          "rawSql": "SELECT time, series, source, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, 'Active Energy' AS series, source_key AS source, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('active-energy-burned')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, source, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, source"
         }
       ],
       "title": "Energy Burned (Active + Basal)",
@@ -1626,7 +1626,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "wearables-telemetry"
+        "uid": "${DS_INFLUXDB}"
       },
       "fieldConfig": {
         "defaults": {
@@ -1685,13 +1685,13 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "wearables-telemetry"
+            "uid": "${DS_INFLUXDB}"
           },
           "refId": "A",
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT max(event_time) AS time, concat('active-energy-burned', ' (', source_key, ')') AS series, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano(now64() - INTERVAL 1 DAY) AND storage_time_ns < toUnixTimestamp64Nano(now64()) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('active-energy-burned')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, series"
+          "rawSql": "SELECT max(event_time) AS time, source_key AS source, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano(now64() - INTERVAL 1 DAY) AND storage_time_ns < toUnixTimestamp64Nano(now64()) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('active-energy-burned')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, source"
         }
       ],
       "title": "Active Energy Today",
@@ -1701,7 +1701,7 @@
     {
       "datasource": {
         "type": "grafana-clickhouse-datasource",
-        "uid": "wearables-telemetry"
+        "uid": "${DS_INFLUXDB}"
       },
       "fieldConfig": {
         "defaults": {
@@ -1752,13 +1752,13 @@
         {
           "datasource": {
             "type": "grafana-clickhouse-datasource",
-            "uid": "wearables-telemetry"
+            "uid": "${DS_INFLUXDB}"
           },
           "refId": "A",
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT max(event_time) AS time, concat('basal-energy-burned', ' (', source_key, ')') AS series, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano(now64() - INTERVAL 1 DAY) AND storage_time_ns < toUnixTimestamp64Nano(now64()) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('basal-energy-burned')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, series"
+          "rawSql": "SELECT max(event_time) AS time, source_key AS source, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano(now64() - INTERVAL 1 DAY) AND storage_time_ns < toUnixTimestamp64Nano(now64()) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('basal-energy-burned')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, source"
         }
       ],
       "title": "Basal Energy Today",
@@ -1776,14 +1776,37 @@
   "templating": {
     "list": [
       {
-        "name": "deviceId",
-        "type": "textbox",
-        "hide": 2,
-        "query": "",
         "current": {
-          "text": "",
-          "value": ""
-        }
+          "text": "Wearables Telemetry",
+          "value": "wearables-telemetry"
+        },
+        "includeAll": false,
+        "label": "Data Source",
+        "name": "DS_INFLUXDB",
+        "options": [],
+        "query": "grafana-clickhouse-datasource",
+        "refresh": 1,
+        "regex": "",
+        "type": "datasource"
+      },
+      {
+        "current": {},
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "${DS_INFLUXDB}"
+        },
+        "definition": "SELECT patient_id FROM analytics.grafana_viewable_patients ORDER BY patient_id",
+        "includeAll": false,
+        "label": "Participant ID",
+        "multi": false,
+        "name": "deviceId",
+        "options": [],
+        "query": "SELECT patient_id FROM analytics.grafana_viewable_patients ORDER BY patient_id",
+        "refresh": 2,
+        "regex": "",
+        "sort": 1,
+        "type": "query",
+        "description": "Participant identifier. The pipeline retains device-id as a compatibility alias for Patient/<id>; source-device-id identifies the uploader, not the participant."
       },
       {
         "name": "sourceKey",
@@ -1791,7 +1814,7 @@
         "type": "query",
         "datasource": {
           "type": "grafana-clickhouse-datasource",
-          "uid": "wearables-telemetry"
+          "uid": "${DS_INFLUXDB}"
         },
         "query": "SELECT DISTINCT source_key FROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring}) WHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND source_key != '' ORDER BY source_key",
         "definition": "SELECT DISTINCT source_key FROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring}) WHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND source_key != '' ORDER BY source_key",

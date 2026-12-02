@@ -24,6 +24,7 @@ clickhouse-telemetry chart; the
 Access is set per scope in `telemetry.grafana_access_policy`:
 `approved_staff` (approved admins and practitioners) or `patient_grants`
 (individual grants). A scope without a policy returns no rows.
+The patient list, `analytics.grafana_viewable_patients`, applies the same rules.
 
 Panels query the parameterized view
 `analytics.grafana_telemetry(patient = ${deviceId:sqlstring})` and filter on

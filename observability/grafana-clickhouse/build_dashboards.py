@@ -5,7 +5,8 @@ import json
 import re
 from pathlib import Path
 
-DATASOURCE = {"type": "grafana-clickhouse-datasource", "uid": "wearables-telemetry"}
+PLUGIN = "grafana-clickhouse-datasource"
+DATASOURCE = {"type": PLUGIN, "uid": "${DS_INFLUXDB}"}
 DASHBOARDS = ("standard-dash-2026-04-11.json", "6mgt-dash-2026-04-11.json")
 MEASUREMENTS = re.compile(
     r' FROM "(?P<measurement>[a-z_-]+)" | FROM /\^sleep-\(light\|asleep-core\)\$/ '
@@ -23,6 +24,10 @@ TIME = (
 SOURCE = "('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring}))"
 SOURCES = f"SELECT DISTINCT source_key FROM {TABLE} WHERE {TIME} AND source_key != '' ORDER BY source_key"
 
+PATIENTS = (
+    "SELECT patient_id FROM analytics.grafana_viewable_patients ORDER BY patient_id"
+)
+
 WORKOUTS = f"""
 SELECT event_time AS time, source_key AS source, measurement, value_number AS value, workout_type AS type,
     input_unit AS unit, source_name AS device, period_start, period_end, duration, distance, calories
@@ -32,7 +37,7 @@ ORDER BY time DESC LIMIT 20
 """.strip()
 
 
-def target_query(target, title):
+def target_query(target):
     query = " ".join(target["query"].split())
     result = {
         "datasource": DATASOURCE,
@@ -52,9 +57,12 @@ def target_query(target, title):
 
     name = measurement["measurement"]
     names = f"'{name}'" if name else "'sleep-light', 'sleep-asleep-core'"
-    label = target.get("alias") or (constant[2] if constant else name) or title
+    label = target.get("alias") or (constant[2] if constant else None)
     # Labels come from the checked-in dashboard JSON, not browser input.
-    label = label.replace("\\", "\\\\").replace("'", "\\'")
+    series = ""
+    if label:
+        label = label.replace("\\", "\\\\").replace("'", "\\'")
+        series = f"'{label}' AS series, "
     value = "value_number"
     time = "event_time"
     grouping = ""
@@ -88,7 +96,7 @@ def target_query(target, title):
         else TIME
     )
     sql = f"""
-SELECT {time} AS time, concat('{label}', ' (', source_key, ')') AS series, {expression} AS value
+SELECT {time} AS time, {series}source_key AS source, {expression} AS value
 FROM {TABLE}
 WHERE {bounds} AND {SOURCE} AND measurement IN ({names})
     AND isFinite({value})
@@ -97,14 +105,14 @@ WHERE {bounds} AND {SOURCE} AND measurement IN ({names})
     if time == "toStartOfDay(event_time)" and "fill(" in query:
         displayed_value = "coalesce(value, 0)" if "fill(0)" in query else "value"
         sql = f"""
-SELECT time, series, {displayed_value} AS value FROM (
+SELECT time, series, source, {displayed_value} AS value FROM (
 {sql}
-ORDER BY series, time WITH FILL FROM toStartOfDay($__fromTime_ms)
+ORDER BY series, source, time WITH FILL FROM toStartOfDay($__fromTime_ms)
     TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY
 )
 WHERE series != ''
 """.strip()
-    sql += "\nORDER BY time, series"
+    sql += "\nORDER BY time, source"
     return {**result, "format": 0, "rawSql": sql}
 
 
@@ -114,10 +122,10 @@ def convert_panels(panels):
             panel["datasource"] = DATASOURCE
         for index, target in enumerate(panel.get("targets", [])):
             if target.get("datasource", {}).get("type") == "influxdb":
-                panel["targets"][index] = target_query(target, panel["title"])
+                panel["targets"][index] = target_query(target)
                 if panel["type"] == "table":
                     panel["options"]["frameIndex"] = 0
-                elif panel["type"] == "timeseries":
+                elif "AS series" in panel["targets"][index]["rawSql"]:
                     panel["fieldConfig"]["defaults"].setdefault(
                         "displayName", "${__field.labels.series}"
                     )
@@ -126,31 +134,29 @@ def convert_panels(panels):
 
 def convert(dashboard):
     convert_panels(dashboard["panels"])
-    source = next(
-        var for var in dashboard["templating"]["list"] if var["name"] == "sourceKey"
+    variables = {var["name"]: var for var in dashboard["templating"]["list"]}
+    # The proxy passes this variable by name.
+    variables["DS_INFLUXDB"].update(
+        current={"text": "Wearables Telemetry", "value": "wearables-telemetry"},
+        query=PLUGIN,
     )
-    source.update(
+    # The view takes one patient.
+    variables["deviceId"].update(
+        datasource=DATASOURCE,
+        query=PATIENTS,
+        definition=PATIENTS,
+        current={},
+        multi=False,
+        includeAll=False,
+    )
+    del variables["deviceId"]["allValue"]
+    variables["sourceKey"].update(
         datasource=DATASOURCE,
         query=SOURCES,
         definition=SOURCES,
         refresh=2,
         allValue="''",
     )
-    dashboard["templating"]["list"] = [
-        {
-            "name": var["name"],
-            "type": "textbox",
-            "hide": 2,
-            "query": "",
-            "current": {"text": "", "value": ""},
-        }
-        if var["name"] == "deviceId"
-        else var
-        for var in dashboard["templating"]["list"]
-        if var["name"] != "DS_INFLUXDB"
-    ]
-    dashboard.pop("__inputs", None)
-    dashboard.pop("__requires", None)
     return dashboard
 
 
