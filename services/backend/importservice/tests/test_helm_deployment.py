@@ -484,12 +484,16 @@ def test_patient_dashboards_in_the_grafana_chart_match_the_generator(tmp_path):
     )
 
 
-def test_patient_dashboard_grafana_application_is_switched_off():
+def test_patient_dashboard_grafana_application_has_its_inputs():
     command = [HELM, "template", "apps", str(ROOT / "gitops/setup/argocd/apps")]
     result = subprocess.run(command, capture_output=True, text=True, check=True)
     names = [d["metadata"]["name"] for d in yaml.safe_load_all(result.stdout) if d]
     assert "grafana-proxy" in names
-    assert "grafana-telemetry" not in names
+    assert "grafana-telemetry" in names
+    values = yaml.safe_load((ROOT / "gitops/apps/monitoring/grafana/values-telemetry.yaml").read_text())
+    assert values["telemetryDatasource"]["jwtPublicKey"].startswith("-----BEGIN PUBLIC KEY-----")
+    for source in ("telemetryDatasource", "influxDatasource"):
+        assert (ROOT / f"gitops/secrets/prod/grafana-telemetry/{values[source]['secretName']}.yaml").is_file()
 
 
 def test_clickhouse_network_policy_admits_only_listed_namespaces_on_tls_ports():

@@ -99,14 +99,11 @@ apps:
     path: gitops/apps/monitoring/grafana-proxy
     namespace: monitoring
     telemetryBackend: true
-  # Patient dashboards on ClickHouse, embedded through grafana-proxy. Enable
-  # after setting telemetryDatasource.jwtPublicKey in values-telemetry.yaml and
-  # sealing grafana-telemetry/grafana-prediction-influx
+  # Patient dashboards on ClickHouse, embedded through grafana-proxy
   # (gitops/setup/clickhouse-rollout/README.md).
   - name: grafana-telemetry
     path: gitops/apps/monitoring/grafana
     namespace: grafana-telemetry
     releaseName: grafana
     productionOnly: true
-    enabled: false
     valueFiles: [values.yaml, values-telemetry.yaml]
