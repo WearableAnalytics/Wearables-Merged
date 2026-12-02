@@ -1301,9 +1301,9 @@ export function PatientDashboard({
                   type="button"
                   size="icon"
                   variant="ghost"
-                  className="h-8 w-8"
-                  title="Print/PDF"
-                  onClick={() => window.print()}
+                  disabled
+                  className="h-8 w-8 opacity-40 cursor-not-allowed"
+                  title="Print/PDF (coming soon)"
                 >
                   <Printer className="h-3.5 w-3.5" />
                 </Button>

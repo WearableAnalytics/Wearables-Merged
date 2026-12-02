@@ -17,6 +17,7 @@ import {
   caseService,
   hospitalCaseService,
 } from './services/index.js';
+import { databaseApiClient } from './clients/databaseApi.js';
 import type {
   CasesFromHospitalCasePostRequest,
   CasesVerifyTokenPostRequest,
@@ -141,6 +142,50 @@ app.get(route('/cases/:caseId'), async (req, res) => {
   } catch (error) {
     logger.error('Error fetching case', error as Error);
     return sendError(res, 500, 'Internal server error');
+  }
+});
+
+app.get(route('/cases/:caseId/telemetry'), async (req, res) => {
+  try {
+    const caseRecord = await caseService.getCase(req.params.caseId);
+    if (!caseRecord) {
+      return sendError(res, 404, 'Case not found', 'NOT_FOUND');
+    }
+
+    const now = new Date();
+    const rawEnd =
+      typeof req.query.end === 'string' && req.query.end.trim()
+        ? new Date(req.query.end)
+        : now;
+    const rawStart =
+      typeof req.query.start === 'string' && req.query.start.trim()
+        ? new Date(req.query.start)
+        : new Date(rawEnd.getTime() - 7 * 86400_000);
+
+    if (
+      Number.isNaN(rawStart.getTime()) ||
+      Number.isNaN(rawEnd.getTime()) ||
+      rawStart.getTime() >= rawEnd.getTime()
+    ) {
+      return sendError(res, 400, 'Invalid start/end time range');
+    }
+
+    const items = await databaseApiClient.getPatientTelemetry(
+      caseRecord.patientId,
+      rawStart.toISOString(),
+      rawEnd.toISOString(),
+    );
+
+    return res.json({
+      caseId: caseRecord.caseId,
+      patientId: caseRecord.patientId,
+      start: rawStart.toISOString(),
+      end: rawEnd.toISOString(),
+      items,
+    });
+  } catch (error) {
+    logger.error('Error fetching case telemetry', error as Error);
+    return sendError(res, 502, 'Unable to load telemetry from db-lord');
   }
 });
 

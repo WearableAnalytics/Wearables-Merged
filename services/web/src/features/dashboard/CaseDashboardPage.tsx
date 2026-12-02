@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { defaultApi } from '@/api/defaultApi';
 import type { Case, Patient } from '@/api/openapi-client';
@@ -7,7 +7,8 @@ import { appRuntimeConfig } from '@/config/runtimeConfig';
 import { formatDateDayMonthYear } from '@/lib/date';
 import { useMessageToast } from '@/lib/toast';
 import { PatientDashboard, type PatientSidebarMeta } from './PatientDashboard';
-import { generateSimulatedDashboard } from './mockSimulator';
+import { fetchCaseTelemetry } from './telemetryAdapter';
+import type { DashboardPayload } from './types';
 
 const GENERAL_GRAFANA_UID = 'wearables-health-real';
 
@@ -22,25 +23,29 @@ export function CaseDashboardPage() {
   const { caseId } = useParams();
   const [caseData, setCaseData] = useState<Case | null>(null);
   const [patient, setPatient] = useState<Patient | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [telemetry, setTelemetry] = useState<DashboardPayload | null>(null);
+  const [loadingCase, setLoadingCase] = useState(true);
+  const [loadingTelemetry, setLoadingTelemetry] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [telemetryError, setTelemetryError] = useState<string | null>(null);
   const [rangeDays, setRangeDays] = useState<number>(7);
   const [refreshTick, setRefreshTick] = useState<number>(0);
   const [notes, setNotes] = useState<string>('');
 
   useMessageToast('error', 'case-dashboard-error', error);
+  useMessageToast('error', 'case-dashboard-telemetry-error', telemetryError);
 
   useEffect(() => {
     let cancelled = false;
 
-    const load = async () => {
+    const loadCase = async () => {
       if (!caseId) {
         setError('No case ID provided.');
-        setLoading(false);
+        setLoadingCase(false);
         return;
       }
 
-      setLoading(true);
+      setLoadingCase(true);
       setError(null);
 
       try {
@@ -62,23 +67,54 @@ export function CaseDashboardPage() {
           setError(err instanceof Error ? err.message : 'Unable to load case.');
         }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setLoadingCase(false);
       }
     };
 
-    void load();
+    void loadCase();
     return () => {
       cancelled = true;
     };
   }, [caseId]);
 
-  const data = useMemo(
-    () => generateSimulatedDashboard('multi', rangeDays),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rangeDays, refreshTick],
-  );
+  useEffect(() => {
+    const activeCaseId = caseData?.caseId;
+    const patientId = caseData?.patientId;
+    if (!activeCaseId || !patientId) return;
 
-  if (loading) {
+    const controller = new AbortController();
+    setLoadingTelemetry(true);
+    setTelemetryError(null);
+
+    void fetchCaseTelemetry(activeCaseId, patientId, rangeDays, controller.signal)
+      .then((payload) => {
+        if (!controller.signal.aborted) {
+          setTelemetry(payload);
+        }
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        setTelemetryError(err instanceof Error ? err.message : 'Unable to load telemetry data.');
+        setTelemetry((prev) =>
+          prev ?? {
+            patientId,
+            rangeDays,
+            generatedAt: new Date().toISOString(),
+            sources: [],
+            series: [],
+          },
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoadingTelemetry(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [caseData?.caseId, caseData?.patientId, rangeDays, refreshTick]);
+
+  if (loadingCase) {
     return (
       <div className="surface-card p-6 text-sm text-muted-foreground">
         Loading patient dashboard...
@@ -110,15 +146,35 @@ export function CaseDashboardPage() {
     ? `${appRuntimeConfig.grafanaProxyUrl}/embed?deviceId=${encodeURIComponent(caseToken)}&dashboardUid=${GENERAL_GRAFANA_UID}`
     : undefined;
 
+  const dashboardData: DashboardPayload = telemetry ?? {
+    patientId: caseData.patientId,
+    rangeDays,
+    generatedAt: new Date().toISOString(),
+    sources: [],
+    series: [],
+  };
+
   return (
-    <PatientDashboard
-      data={data}
-      patientMeta={patientMeta}
-      rangeDays={rangeDays}
-      onRangeDaysChange={setRangeDays}
-      onRefresh={() => setRefreshTick((t) => t + 1)}
-      onSaveNotes={setNotes}
-      grafanaUrl={grafanaUrl}
-    />
+    <div className="space-y-3">
+      {loadingTelemetry ? (
+        <div className="rounded-lg border border-border bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground">
+          Loading telemetry measurements...
+        </div>
+      ) : null}
+      {telemetryError ? (
+        <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          {telemetryError}
+        </div>
+      ) : null}
+      <PatientDashboard
+        data={dashboardData}
+        patientMeta={patientMeta}
+        rangeDays={rangeDays}
+        onRangeDaysChange={setRangeDays}
+        onRefresh={() => setRefreshTick((t) => t + 1)}
+        onSaveNotes={setNotes}
+        grafanaUrl={grafanaUrl}
+      />
+    </div>
   );
 }
