@@ -1,3 +1,6 @@
+from typing import Literal
+from uuid import UUID
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -36,6 +39,14 @@ class Settings(BaseSettings):
     INFLUX_STRUCTURED_READ_INITIAL_WINDOW_SECONDS: int = 3_600
     INFLUX_STRUCTURED_READ_MAX_WINDOW_SECONDS: int = 86_400
     INFLUX_STRUCTURED_READ_WINDOW_GROWTH_FACTOR: float = 4.0
+
+    TELEMETRY_STORAGE_BACKEND: Literal["influxdb", "clickhouse"] = "influxdb"
+    TELEMETRY_SCOPE_ID: UUID | None = None
+    CLICKHOUSE_URL: str = ""
+    CLICKHOUSE_USER: str = ""
+    CLICKHOUSE_PASSWORD: str = ""
+    # How long startup waits for ClickHouse to answer before failing.
+    CLICKHOUSE_STARTUP_WAIT_SECONDS: float = 60.0
 
     # Runtime / concurrency
     WEB_CONCURRENCY: int = 4
@@ -90,7 +101,7 @@ class Settings(BaseSettings):
             database=self.POSTGRES_DB,
         )
 
-    model_config = SettingsConfigDict(env_file=".env", env_ignore_empty=True, extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", env_ignore_empty=True, extra="ignore", hide_input_in_errors=True)
 
 
 settings = Settings()

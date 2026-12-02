@@ -51,6 +51,17 @@ kafkaSecuritySecret:
   name: "" # Optional Python Kafka TLS/SASL JSON; TLS certificates can be mounted below.
   key: KAFKA_SECURITY_JSON
 
+# Telemetry store for receipt checks: influxdb or clickhouse. The Argo CD apps chart
+# sets the same value for db-lord, importservice and grafana-proxy.
+telemetryBackend: influxdb
+
+# Rendered only with telemetryBackend: clickhouse.
+clickhouse:
+  receiptUrl: "https://clickhouse-telemetry.clickhouse.svc.cluster.local:8443"
+  receiptUser: telemetry_verifier
+  secretName: importservice-telemetry # CLICKHOUSE_RECEIPT_PASSWORD
+  caConfigMap: wearables-internal-ca  # Mounted at /etc/clickhouse-ca.
+
 migration:
   enabled: true
   secretName: importservice-migration # Must differ from runtimeSecret.name.
@@ -88,6 +99,7 @@ readinessProbe:
   periodSeconds: 10
 
 ingress:
+  enabled: true
   host: "wearables.charite.de"
   prefix: "/import"
   httpOnly: false

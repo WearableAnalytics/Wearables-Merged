@@ -1,3 +1,13 @@
+{{- $listeners := .Values.kafka.listeners }}
+{{- with .Values.telemetry }}
+{{- if .enabled }}
+{{- $listener := deepCopy .listener }}
+{{- if .certificateIssuer }}
+{{- $_ := set $listener "configuration" (dict "brokerCertChainAndKey" (dict "secretName" (printf "%s-telemetry-tls" $.Release.Name) "certificate" "tls.crt" "key" "tls.key")) }}
+{{- end }}
+{{- $listeners = append $listeners $listener }}
+{{- end }}
+{{- end }}
 apiVersion: kafka.strimzi.io/v1
 kind: Kafka
 metadata:
@@ -9,23 +19,11 @@ spec:
     metricsConfig:
       type: strimziMetricsReporter
     listeners:
-      - name: plain
-        port: 9092
-        type: internal
-        tls: false
-      - name: tls
-        port: 9093
-        type: internal
-        tls: true
-      - name: bench
-        port: 9094
-        type: internal
-        tls: false
-        configuration:
-          brokers:
-            - broker: 0
-              advertisedHost: localhost
-              advertisedPort: 19092
+      {{- toYaml $listeners | nindent 6 }}
+    {{- with .Values.kafka.authorization }}
+    authorization:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
     config:
       offsets.topic.replication.factor: {{ index .Values "offsets.topic.replication.factor" }}
       transaction.state.log.replication.factor: {{ index .Values "transaction.state.log.replication.factor" }}

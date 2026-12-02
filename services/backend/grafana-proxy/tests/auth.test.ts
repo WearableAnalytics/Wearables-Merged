@@ -128,8 +128,11 @@ test('Grafana WebSocket upgrades require current authority and close after revoc
     upgrades++;
     upstreamSocket = socket;
     assert.equal(req.headers.cookie, undefined);
+    assert.equal(req.headers['x-grafana-user'], undefined);
     const { default: jwt } = requireJwt;
-    assert.equal(jwt.verify(req.headers['x-jwt-assertion'] as string, publicKey, { algorithms: ['RS256'], issuer: 'wearables-grafana-proxy', audience: 'grafana' }).role, 'Viewer');
+    const assertion = jwt.verify(req.headers['x-jwt-assertion'] as string, publicKey, { algorithms: ['RS256'], issuer: 'wearables-grafana-proxy', audience: 'grafana' });
+    assert.equal(assertion.role, 'Viewer');
+    assert.equal(assertion.staff_id, 'staff');
     const accept = crypto.createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
     socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n');
     upstreamSocket = socket;
@@ -146,7 +149,7 @@ test('Grafana WebSocket upgrades require current authority and close after revoc
       await new Promise(resolve => setTimeout(resolve, 50));
     }
     clientSocket = await new Promise<import('node:stream').Duplex>((resolve, reject) => {
-      const request = http.request({ hostname: '127.0.0.1', port, path: '/grafana-proxy/api/live/ws', headers: { Cookie: 'jwt=synthetic-session', Upgrade: 'websocket', Connection: 'Upgrade', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': crypto.randomBytes(16).toString('base64') } });
+      const request = http.request({ hostname: '127.0.0.1', port, path: '/grafana-proxy/api/live/ws', headers: { Cookie: 'jwt=synthetic-session', 'X-Grafana-User': 'untrusted', Upgrade: 'websocket', Connection: 'Upgrade', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': crypto.randomBytes(16).toString('base64') } });
       request.setTimeout(3000, () => request.destroy(new Error('WebSocket handshake timeout')));
       request.on('upgrade', (_res, socket) => resolve(socket)); request.on('error', reject); request.end();
     });

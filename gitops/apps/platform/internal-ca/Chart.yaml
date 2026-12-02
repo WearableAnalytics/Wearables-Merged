@@ -1,0 +1,12 @@
+apiVersion: v2
+name: internal-ca
+description: Private CA for in-cluster TLS (ClickHouse, Kafka telemetry listener) and its trust bundle
+type: application
+version: 0.1.0
+
+# Umbrella chart: installs the official chart as a sub-chart
+# https://github.com/cert-manager/trust-manager/tree/main/deploy/charts/trust-manager
+dependencies:
+  - name: trust-manager
+    version: "v0.26.0"
+    repository: https://charts.jetstack.io
