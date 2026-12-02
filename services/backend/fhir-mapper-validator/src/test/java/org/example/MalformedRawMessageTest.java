@@ -1,7 +1,10 @@
 package org.example;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.Strictness;
+import com.google.gson.stream.JsonReader;
 import org.apache.kafka.common.serialization.Serdes;
 import org.apache.kafka.streams.StreamsConfig;
 import org.apache.kafka.streams.TestInputTopic;
@@ -17,6 +20,7 @@ import org.junit.Test;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.HexFormat;
@@ -91,6 +95,34 @@ public class MalformedRawMessageTest {
         assertTrue(lines.get(0), lines.get(0).contains("value=72.5"));
 
         assertEquals(1, results.readValuesToList().size());
+    }
+
+    @Test
+    public void dlqRecordsAreStrictJsonAndKeepTheRawPayload() throws Exception {
+        String[] malformed = {
+                "{}", "not json", "a\tb", "trailing\\", "\u0001x",
+                "{\n  \"a\": 1\r\n}",
+                "{\"a\":\"C:\\\\temp\\\\new\"}",
+                "{\"a\":\"say \\\"hi\\\"\"}",
+                "{\"a\":\"<\u00e9\uD83D\uDE00>\"}",
+        };
+        for (String value : malformed) {
+            raw.pipeInput("k", value);
+            JsonObject entry = strictJson(dlq.readValue());
+            assertFalse(entry.get("valid").getAsBoolean());
+            assertEquals(value, entry.get("payload").getAsString());
+        }
+
+        raw.pipeInput("k", (String) null);
+        assertTrue(strictJson(dlq.readValue()).get("payload").isJsonNull());
+        assertTrue(dlq.isEmpty());
+    }
+
+    /** JsonParser accepts raw control characters in strings, a strict reader does not. */
+    private static JsonObject strictJson(String value) throws Exception {
+        JsonReader reader = new JsonReader(new StringReader(value));
+        reader.setStrictness(Strictness.STRICT);
+        return new Gson().getAdapter(JsonObject.class).read(reader);
     }
 
     private static String envelope(JsonObject data) throws Exception {

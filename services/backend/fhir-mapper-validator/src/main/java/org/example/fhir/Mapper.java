@@ -368,16 +368,11 @@ public class Mapper {
     }
 
     public static String dlq(String error, String payload) {
-        return """
-                {
-                    "valid": false,
-                    "error": "%s",
-                    "payload": %s
-                }
-                """.formatted(
-                escape(error),
-                payload == null ? "null" : "\"" + escape(payload) + "\""
-        ).trim();
+        JsonObject entry = new JsonObject();
+        entry.addProperty("valid", false);
+        entry.addProperty("error", String.valueOf(error));
+        entry.addProperty("payload", payload);
+        return entry.toString();
     }
 
     private static String dlqEmptyPayload() {
@@ -388,10 +383,6 @@ public class Mapper {
                     "payload": null
                 }
                 """.trim();
-    }
-
-    private static String escape(String s) {
-        return s == null ? null : s.replace("\"", "\\\"");
     }
 
 }
