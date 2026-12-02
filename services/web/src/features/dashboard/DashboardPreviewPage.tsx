@@ -1,0 +1,121 @@
+import { useMemo, useState } from 'react';
+import { FlaskConical } from 'lucide-react';
+import { appRuntimeConfig } from '@/config/runtimeConfig';
+import { PatientDashboard, type PatientSidebarMeta } from './PatientDashboard';
+import {
+  generateSimulatedDashboard,
+  SIMULATOR_SCENARIOS,
+  type SimulatorScenarioId,
+} from './mockSimulator';
+
+const SCENARIO_PATIENT_META: Record<SimulatorScenarioId, PatientSidebarMeta> = {
+  multi: {
+    patientId: '01a1c042-683f-7566-a6ec-8a1a4b303cf6',
+    firstName: 'Max',
+    lastName: 'M.',
+    birthDate: '01 Jan 2000',
+    caseId: '01a1c042-690c-726f-b032-59470fa6f75c',
+    caseToken: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJwYXRpZW50SWQiOiIwMWExYzA0Mi02ODNmLTc1NjYtYTZlYy04YTFhNGIzMDNjZjYifQ.demo',
+    status: 'active',
+    enrolledSince: '12 Nov 2026',
+    notes: 'Wears Garmin watch during day, Oura ring overnight, Withings scale weekly.',
+  },
+  garmin_only: {
+    patientId: '01a1c042-119b-7012-9b14-2c8e1f009a11',
+    firstName: 'Anna',
+    lastName: 'K.',
+    birthDate: '14 May 1994',
+    caseId: '01a1c042-119c-7a21-88c1-4091b2201d0e',
+    caseToken: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJwYXRpZW50SWQiOiIwMWExYzA0Mi0xMTliLTcwMTItOWIxNC0yYzhlMWYwMDlhMTEifQ.demo',
+    status: 'active',
+    enrolledSince: '04 Nov 2026',
+    notes: 'Single Garmin Venu 3 synced via Cloud Connector.',
+  },
+  polar_apple: {
+    patientId: '01a1c042-510d-7411-b09a-9f12a44c8e20',
+    firstName: 'Lukas',
+    lastName: 'S.',
+    birthDate: '22 Sep 1988',
+    caseId: '01a1c042-510e-7b90-a71d-3381c9920f44',
+    caseToken: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJwYXRpZW50SWQiOiIwMWExYzA0Mi01MTBkLTc0MTEtYjA5YS05ZjEyYTQ0YzhlMjAifQ.demo',
+    status: 'active',
+    enrolledSince: '18 Nov 2026',
+    notes: 'Polar 360 band paired via Bluetooth + Apple Health steps.',
+  },
+  withings_home: {
+    patientId: '01a1c042-630a-7991-c31e-5b77d2109c88',
+    firstName: 'Maria',
+    lastName: 'H.',
+    birthDate: '09 Mar 1976',
+    caseId: '01a1c042-630b-7c22-d02a-6120e44a3b19',
+    caseToken: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJwYXRpZW50SWQiOiIwMWExYzA0Mi02MzBhLTc5OTEtYzMxZS01Yjc3ZDIxMDljODgifQ.demo',
+    status: 'active',
+    enrolledSince: '21 Nov 2026',
+    notes: 'Home blood pressure & weight monitoring via Withings Cloud.',
+  },
+};
+
+/**
+ * Local of the data-driven dashboard
+ */
+export function DashboardPreviewPage() {
+  const [scenarioId, setScenarioId] = useState<SimulatorScenarioId>('multi');
+  const [rangeDays, setRangeDays] = useState<number>(7);
+  const [refreshTick, setRefreshTick] = useState<number>(0);
+  const [notesByScenario, setNotesByScenario] = useState<Partial<Record<SimulatorScenarioId, string>>>({});
+
+  const data = useMemo(
+    () => generateSimulatedDashboard(scenarioId, rangeDays),
+    [scenarioId, rangeDays, refreshTick],
+  );
+
+  const activeScenario = SIMULATOR_SCENARIOS.find((s) => s.id === scenarioId);
+
+  const devSimulatorControl = (
+    <div className="rounded-xl border border-dashed border-border p-3 space-y-2">
+      <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+        <FlaskConical className="h-3.5 w-3.5 text-primary" />
+        Dev Simulator
+      </div>
+      <select
+        aria-label="Simulator scenario"
+        value={scenarioId}
+        onChange={(e) => setScenarioId(e.target.value as SimulatorScenarioId)}
+        className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"
+      >
+        {SIMULATOR_SCENARIOS.map((sc) => (
+          <option key={sc.id} value={sc.id}>
+            {sc.label}
+          </option>
+        ))}
+      </select>
+      {activeScenario ? (
+        <p className="text-[11px] leading-snug text-muted-foreground">
+          {activeScenario.description}
+        </p>
+      ) : null}
+    </div>
+  );
+
+  const baseMeta = SCENARIO_PATIENT_META[scenarioId];
+  const activeMeta: PatientSidebarMeta = {
+    ...baseMeta,
+    notes: notesByScenario[scenarioId] ?? baseMeta.notes,
+  };
+  const grafanaUrl = `${appRuntimeConfig.grafanaProxyUrl}/embed?deviceId=${encodeURIComponent(activeMeta.caseToken)}&dashboardUid=wearables-health-real`;
+
+  return (
+    <PatientDashboard
+      data={data}
+      patientMeta={activeMeta}
+      rangeDays={rangeDays}
+      onRangeDaysChange={setRangeDays}
+      onRefresh={() => setRefreshTick((t) => t + 1)}
+      onSaveNotes={(nextNotes) =>
+        setNotesByScenario((prev) => ({ ...prev, [scenarioId]: nextNotes }))
+      }
+      grafanaUrl={grafanaUrl}
+      sidebarFooter={devSimulatorControl}
+    />
+  );
+}
