@@ -8,7 +8,7 @@ from typing import Dict, Any, Mapping, Optional, List, Callable
 from urllib.parse import urlencode
 import httpx
 
-from .base import BaseCloudProvider
+from .base import BaseCloudProvider, attach_source_device_id, extract_device_model
 from ..models import (
     IngestPayload,
     DeviceInfo,
@@ -1450,5 +1450,7 @@ class GarminProvider(BaseCloudProvider):
             steps = max(steps, s)
         if "steps" in bundle:
             steps = max(steps, int(bundle["steps"]))
+
+        attach_source_device_id((inst, cum, dur), extract_device_model(bundle))
 
         return inst, cum, dur, wav, steps

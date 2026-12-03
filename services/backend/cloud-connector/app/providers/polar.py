@@ -7,7 +7,7 @@ from typing import Dict, Any, Optional, List, Callable
 from urllib.parse import urlencode
 import httpx
 
-from .base import BaseCloudProvider
+from .base import BaseCloudProvider, attach_source_device_id, extract_device_model
 from ..models import (
     IngestPayload,
     DeviceInfo,
@@ -257,10 +257,15 @@ class PolarProvider(BaseCloudProvider):
                         headers=headers,
                     )
                     if exercises_resp.status_code == 200:
-                        inst, cum, dur = self._parse_exercises(exercises_resp.json())
+                        exercises_json = exercises_resp.json()
+                        inst, cum, dur = self._parse_exercises(exercises_json)
                         instantaneous_list.extend(inst)
                         cumulative_list.extend(cum)
                         duration_list.extend(dur)
+                        attach_source_device_id(
+                            (instantaneous_list, cumulative_list, duration_list),
+                            extract_device_model(exercises_json),
+                        )
                 except Exception as e:
                     logger.warning("Failed to fetch Polar exercises: %s", e)
 
