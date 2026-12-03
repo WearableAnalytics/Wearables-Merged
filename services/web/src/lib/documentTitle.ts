@@ -18,6 +18,10 @@ export function getDocumentTitle(pathname: string): string {
   if (pathname === '/') {
     return PLATFORM_NAME;
   }
-  const page = /^\/cases\/[^/]+$/.test(pathname) ? 'Patient case' : PAGE_TITLES[pathname] ?? 'Page not found';
+  const page = /^\/cases\/[^/]+(\/dashboard)?$/.test(pathname)
+    ? 'Patient case'
+    : pathname === '/dev/dashboard'
+      ? 'Patient dashboard preview'
+      : PAGE_TITLES[pathname] ?? 'Page not found';
   return `${page} | ${PLATFORM_NAME}`;
 }

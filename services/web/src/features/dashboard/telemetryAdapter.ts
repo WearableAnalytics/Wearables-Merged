@@ -58,7 +58,10 @@ function normalizeMetricKey(raw: string): string {
 }
 
 function looksLikeOpaqueId(value: string): boolean {
-  const v = value.trim();
+  const v = value.trim().toLowerCase();
+  if (v === 'unknown' || v === 'none' || v === 'null' || v === 'n/a' || v === 'undefined') {
+    return true;
+  }
   return /^[a-f0-9]{20,}$/i.test(v) || /^[a-f0-9-]{32,}$/i.test(v);
 }
 
@@ -86,6 +89,26 @@ function formatSourceLabel(sourceId: string): string {
     .filter(Boolean)
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join(' ');
+}
+
+function canonicalSourceId(raw: string): string {
+  const normalized = raw.toLowerCase().replace(/[^a-z0-9_-]+/g, '_');
+  if (normalized.includes('garmin')) return 'garmin';
+  if (normalized.includes('oura')) return 'oura';
+  if (normalized.includes('withings')) return 'withings';
+  if (normalized.includes('polar')) return 'polar';
+  if (normalized.includes('fitbit')) return 'fitbit';
+  if (normalized.includes('whoop')) return 'whoop';
+  if (normalized.includes('apple') || normalized.includes('healthkit')) return 'apple_health';
+  if (
+    normalized.includes('health_connect') ||
+    normalized.includes('healthconnect') ||
+    normalized.includes('google_health') ||
+    normalized.includes('google-health')
+  ) {
+    return 'health_connect';
+  }
+  return normalized;
 }
 
 function asNonEmptyString(val: unknown): string | undefined {
@@ -122,7 +145,7 @@ function extractSource(
 
   const readablePlatform = platformCandidates.find((c) => !looksLikeOpaqueId(c));
   const rawId = readablePlatform || 'wearable';
-  const id = rawId.toLowerCase().replace(/[^a-z0-9_-]+/g, '_');
+  const id = canonicalSourceId(rawId);
 
   // Pick most informative device/model hint
   const hintCandidates = [
@@ -216,7 +239,11 @@ export async function fetchCaseTelemetry(
       if (new Date(item.timestamp).getTime() > new Date(existingSource.lastSyncedAt).getTime()) {
         existingSource.lastSyncedAt = item.timestamp;
       }
-      if (!existingSource.deviceHint && deviceHint) {
+      if (
+        deviceHint &&
+        (!existingSource.deviceHint || existingSource.deviceHint === 'Cloud Connector') &&
+        deviceHint !== 'Cloud Connector'
+      ) {
         existingSource.deviceHint = deviceHint;
       }
     }
