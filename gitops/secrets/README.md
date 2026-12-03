@@ -212,6 +212,8 @@ The certificate `sealed-secrets-cert.pem` is public; a leaked certificate is har
 
 Do it in this order. The steps before the merge only change files.
 
+**Planned key change without a leak:** do steps 1, 2, 3, 5, 7 and 8 only. The values stay the same, so nothing needs rotating (step 4) and no pod needs a restart (step 6).
+
 **1. Generate a new Sealing Key.** In `gitops/apps/platform/sealed-secrets/values.yaml`, set the cutoff time to now (RFC 1123, from `date -R`):
 
 ```yaml
