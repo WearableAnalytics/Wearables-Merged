@@ -39,6 +39,7 @@ const METRIC_ALIASES: Record<string, string> = {
   CALORIES: 'CALORIES',
   ACTIVE_CALORIES: 'CALORIES',
   ACTIVE_ENERGY: 'CALORIES',
+  ACTIVE_ENERGY_BURNED: 'CALORIES',
   TOTAL_CALORIES: 'CALORIES',
   BODY_WEIGHT: 'BODY_WEIGHT',
   WEIGHT: 'BODY_WEIGHT',
@@ -56,8 +57,15 @@ function normalizeMetricKey(raw: string): string {
   return METRIC_ALIASES[upper] ?? upper;
 }
 
+function looksLikeOpaqueId(value: string): boolean {
+  const v = value.trim();
+  return /^[a-f0-9]{20,}$/i.test(v) || /^[a-f0-9-]{32,}$/i.test(v);
+}
+
 function formatSourceLabel(sourceId: string): string {
   const lower = sourceId.toLowerCase();
+  if (lower === 'legacy') return 'Mobile App (Legacy)';
+  if (lower === 'wearable') return 'Wearables App';
   if (lower.includes('garmin')) return 'Garmin Connect';
   if (lower.includes('oura')) return 'Oura Ring';
   if (lower.includes('withings')) return 'Withings';
@@ -76,24 +84,41 @@ function formatSourceLabel(sourceId: string): string {
 
 function extractSource(tags: Record<string, string> | undefined): { id: string; deviceHint?: string } {
   if (!tags) return { id: 'wearable' };
-  const rawSource =
-    tags['source-key'] ||
-    tags.source_key ||
-    tags.provider ||
-    tags.source ||
-    tags['source-app'] ||
-    tags['source-device-id'] ||
-    'wearable';
-  const deviceHint =
+
+  const sourceDeviceId = tags['source-device-id']?.trim() || '';
+  if (sourceDeviceId.toLowerCase().startsWith('cloud-connector:')) {
+    const provider = sourceDeviceId.slice('cloud-connector:'.length).trim();
+    if (provider) {
+      return {
+        id: provider.toLowerCase().replace(/[^a-z0-9_-]+/g, '_'),
+        deviceHint: 'Cloud Connector',
+      };
+    }
+  }
+
+  const candidates = [
+    tags['source-name'],
+    tags['source-label'],
+    tags.provider,
+    tags.source,
+    tags['source-app'],
+    tags['source-key'],
+    tags.source_key,
+    sourceDeviceId,
+  ].filter((v): v is string => Boolean(v && v.trim()));
+
+  const readable = candidates.find((c) => !looksLikeOpaqueId(c));
+  const rawId = readable || 'wearable';
+
+  const rawHint =
     tags['device-model'] ||
     tags.device_model ||
     tags.device ||
-    (tags['source-device-id'] && tags['source-device-id'] !== rawSource
-      ? tags['source-device-id']
-      : undefined);
+    (sourceDeviceId && sourceDeviceId !== rawId ? sourceDeviceId : undefined);
+  const deviceHint = rawHint && !looksLikeOpaqueId(rawHint) ? rawHint : undefined;
 
   return {
-    id: rawSource.toLowerCase().replace(/[^a-z0-9_-]+/g, '_'),
+    id: rawId.toLowerCase().replace(/[^a-z0-9_-]+/g, '_'),
     deviceHint,
   };
 }

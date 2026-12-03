@@ -87,7 +87,8 @@ function App() {
   const location = useLocation();
   const { isDark } = useTheme();
   const isCaseDetailRoute =
-    /^\/cases\/[^/]+$/.test(location.pathname) || location.pathname === '/dev/dashboard';
+    /^\/cases\/[^/]+(\/dashboard)?$/.test(location.pathname) ||
+    location.pathname === '/dev/dashboard';
 
   return (
     <div className="min-h-screen bg-background text-foreground">
