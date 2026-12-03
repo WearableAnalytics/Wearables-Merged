@@ -19,6 +19,16 @@ function normalizeStatus(status: string | undefined): PatientSidebarMeta['status
   return 'active';
 }
 
+function extractUuidV7Date(uuid: string | undefined): Date | null {
+  if (!uuid) return null;
+  const hex = uuid.replace(/-/g, '');
+  if (hex.length !== 32 || hex[12] !== '7') return null;
+  const ms = Number.parseInt(hex.slice(0, 12), 16);
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  const date = new Date(ms);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 export function CaseDashboardPage() {
   const { caseId } = useParams();
   const [caseData, setCaseData] = useState<Case | null>(null);
@@ -131,6 +141,7 @@ export function CaseDashboardPage() {
   }
 
   const caseToken = caseData.caseToken?.trim() ?? '';
+  const createdDate = extractUuidV7Date(caseData.caseId);
   const patientMeta: PatientSidebarMeta = {
     patientId: caseData.patientId,
     firstName: patient?.firstName ?? 'Unknown',
@@ -139,6 +150,7 @@ export function CaseDashboardPage() {
     caseId: caseData.caseId,
     caseToken: caseToken || caseData.caseId,
     status: normalizeStatus(caseData.status),
+    enrolledSince: createdDate ? formatDateDayMonthYear(createdDate) : undefined,
     notes: notes || undefined,
   };
 

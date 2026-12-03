@@ -64,15 +64,21 @@ function looksLikeOpaqueId(value: string): boolean {
 
 function formatSourceLabel(sourceId: string): string {
   const lower = sourceId.toLowerCase();
-  if (lower === 'legacy') return 'Mobile App (Legacy)';
+  if (lower === 'legacy') return 'Mobile App';
   if (lower === 'wearable') return 'Wearables App';
   if (lower.includes('garmin')) return 'Garmin Connect';
   if (lower.includes('oura')) return 'Oura Ring';
   if (lower.includes('withings')) return 'Withings';
   if (lower.includes('polar')) return 'Polar';
   if (lower.includes('fitbit')) return 'Fitbit';
+  if (lower.includes('whoop')) return 'Whoop';
   if (lower.includes('apple') || lower.includes('healthkit')) return 'Apple Health';
-  if (lower.includes('health_connect') || lower.includes('healthconnect') || lower.includes('google')) {
+  if (
+    lower.includes('health_connect') ||
+    lower.includes('healthconnect') ||
+    lower.includes('google_health') ||
+    lower.includes('google-health')
+  ) {
     return 'Health Connect';
   }
   return sourceId
@@ -82,45 +88,58 @@ function formatSourceLabel(sourceId: string): string {
     .join(' ');
 }
 
-function extractSource(tags: Record<string, string> | undefined): { id: string; deviceHint?: string } {
-  if (!tags) return { id: 'wearable' };
+function asNonEmptyString(val: unknown): string | undefined {
+  return typeof val === 'string' && val.trim() ? val.trim() : undefined;
+}
 
-  const sourceDeviceId = tags['source-device-id']?.trim() || '';
-  if (sourceDeviceId.toLowerCase().startsWith('cloud-connector:')) {
-    const provider = sourceDeviceId.slice('cloud-connector:'.length).trim();
-    if (provider) {
-      return {
-        id: provider.toLowerCase().replace(/[^a-z0-9_-]+/g, '_'),
-        deviceHint: 'Cloud Connector',
-      };
-    }
-  }
+function extractSource(
+  tags: Record<string, string> | undefined,
+  fields: Record<string, unknown> | undefined,
+): { id: string; label?: string; deviceHint?: string } {
+  const fieldPlatform = asNonEmptyString(fields?.source_platform);
+  const fieldSourceName = asNonEmptyString(fields?.source_name);
+  const fieldDeviceId = asNonEmptyString(fields?.source_device_id);
+  const tagDeviceId = asNonEmptyString(tags?.['source-device-id']);
 
-  const candidates = [
-    tags['source-name'],
-    tags['source-label'],
-    tags.provider,
-    tags.source,
-    tags['source-app'],
-    tags['source-key'],
-    tags.source_key,
-    sourceDeviceId,
-  ].filter((v): v is string => Boolean(v && v.trim()));
+  const cloudConnectorMatch = [tagDeviceId, fieldDeviceId].find((v) =>
+    v?.toLowerCase().startsWith('cloud-connector:'),
+  );
 
-  const readable = candidates.find((c) => !looksLikeOpaqueId(c));
-  const rawId = readable || 'wearable';
+  // platform/provider identifier
+  const platformCandidates = [
+    fieldPlatform,
+    cloudConnectorMatch ? cloudConnectorMatch.slice('cloud-connector:'.length).trim() : undefined,
+    asNonEmptyString(tags?.provider),
+    asNonEmptyString(tags?.source),
+    asNonEmptyString(tags?.['source-app']),
+    fieldSourceName,
+    asNonEmptyString(tags?.['source-name']),
+    asNonEmptyString(tags?.['source-label']),
+    asNonEmptyString(tags?.['source-key']),
+    asNonEmptyString(tags?.source_key),
+    tagDeviceId,
+  ].filter((v): v is string => Boolean(v));
 
-  const rawHint =
-    tags['device-model'] ||
-    tags.device_model ||
-    tags.device ||
-    (sourceDeviceId && sourceDeviceId !== rawId ? sourceDeviceId : undefined);
-  const deviceHint = rawHint && !looksLikeOpaqueId(rawHint) ? rawHint : undefined;
+  const readablePlatform = platformCandidates.find((c) => !looksLikeOpaqueId(c));
+  const rawId = readablePlatform || 'wearable';
+  const id = rawId.toLowerCase().replace(/[^a-z0-9_-]+/g, '_');
 
-  return {
-    id: rawId.toLowerCase().replace(/[^a-z0-9_-]+/g, '_'),
-    deviceHint,
-  };
+  // Pick most informative device/model hint
+  const hintCandidates = [
+    asNonEmptyString(tags?.['device-model']),
+    asNonEmptyString(tags?.device_model),
+    asNonEmptyString(tags?.device),
+    fieldDeviceId && !fieldDeviceId.toLowerCase().startsWith('cloud-connector:')
+      ? fieldDeviceId
+      : undefined,
+    fieldSourceName && fieldSourceName.toLowerCase() !== formatSourceLabel(id).toLowerCase()
+      ? fieldSourceName
+      : undefined,
+    cloudConnectorMatch ? 'Cloud Connector' : undefined,
+  ].filter((v): v is string => Boolean(v && !looksLikeOpaqueId(v)));
+
+  const deviceHint = hintCandidates[0];
+  return { id, deviceHint };
 }
 
 function parseNumeric(val: unknown): number | null {
@@ -183,7 +202,7 @@ export async function fetchCaseTelemetry(
   for (const item of allItems) {
     if (!item.timestamp || !item.measurement) continue;
     const metric = normalizeMetricKey(item.measurement);
-    const { id: sourceId, deviceHint } = extractSource(item.tags);
+    const { id: sourceId, deviceHint } = extractSource(item.tags, item.fields);
 
     const existingSource = sourcesMap.get(sourceId);
     if (!existingSource) {
@@ -221,9 +240,9 @@ export async function fetchCaseTelemetry(
       ...(sleepStage ? { sleepStage } : {}),
       ...(parseNumeric(item.fields?.duration_minutes ?? item.fields?.duration) !== null
         ? {
-            durationMinutes:
-              parseNumeric(item.fields?.duration_minutes ?? item.fields?.duration) ?? undefined,
-          }
+          durationMinutes:
+            parseNumeric(item.fields?.duration_minutes ?? item.fields?.duration) ?? undefined,
+        }
         : {}),
     };
 

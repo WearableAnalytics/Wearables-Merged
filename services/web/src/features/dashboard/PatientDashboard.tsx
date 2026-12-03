@@ -347,6 +347,7 @@ function buildChartOption(
   sourceMap: Map<string, SourceInfo>,
   compareSources: boolean,
   isDark: boolean,
+  timeWindow: [number, number],
 ): EChartsOption {
   const { config, series } = group;
   const axisColor = isDark ? '#94a3b8' : '#64748b';
@@ -498,6 +499,8 @@ function buildChartOption(
       grid: { top: 28, right: 16, bottom: 26, left: 42 },
       xAxis: {
         type: 'time',
+        min: timeWindow[0],
+        max: timeWindow[1],
         axisLabel: { color: axisColor, fontSize: 11 },
         axisLine: { lineStyle: { color: splitLineColor } },
       },
@@ -613,6 +616,8 @@ function buildChartOption(
     grid: { top: echartsSeries.length > 1 ? 28 : 14, right: 16, bottom: 26, left: 44 },
     xAxis: {
       type: 'time',
+      min: timeWindow[0],
+      max: timeWindow[1],
       axisLabel: { color: axisColor, fontSize: 11 },
       axisLine: { lineStyle: { color: splitLineColor } },
     },
@@ -742,6 +747,12 @@ export function PatientDashboard({
     return [fromMs, toMs];
   }, [customRangeOpen, customFrom, customTo, customEndLive, liveNowMs]);
 
+  const activeTimeWindow = useMemo<[number, number]>(() => {
+    if (customWindowMs) return customWindowMs;
+    const endMs = data.generatedAt ? new Date(data.generatedAt).getTime() : Date.now();
+    return [endMs - rangeDays * 86400_000, endMs];
+  }, [customWindowMs, data.generatedAt, rangeDays]);
+
   const resolvedGrafanaUrl = useMemo(() => {
     if (!grafanaUrl) return null;
     try {
@@ -847,7 +858,13 @@ export function PatientDashboard({
   );
 
   const renderChartCard = (group: MetricGroup) => {
-    const option = buildChartOption(group, sourceMap, compareSources, isDark);
+    const option = buildChartOption(
+      group,
+      sourceMap,
+      compareSources,
+      isDark,
+      activeTimeWindow,
+    );
     const isWide = group.config.chartKind === 'hypnogram';
     const singleSource =
       group.series.length === 1
