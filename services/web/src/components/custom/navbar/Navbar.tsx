@@ -31,6 +31,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   const { activeCase, patient } = useActiveCase();
   const { user, logout } = useAuth();
   const isCasePage = location.pathname.startsWith('/cases/');
+  const isWideDashboardRoute =
+    /^\/cases\/[^/]+(\/dashboard)?$/.test(location.pathname) ||
+    location.pathname === '/dev/dashboard';
   const activePatientName = patient ? `${patient.firstName} ${patient.lastName}` : null;
   const isAuthenticated = !!user;
   const isAdmin = isAdminUser(user);
@@ -130,7 +133,13 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <nav className="w-full fixed top-0 left-0 right-0 z-50 border-b border-border bg-background">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div
+        className={
+          isWideDashboardRoute
+            ? 'w-full px-[clamp(16px,4vw,48px)]'
+            : 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8'
+        }
+      >
         <div className="flex items-center justify-between gap-4 h-16">
           <Logo />
 

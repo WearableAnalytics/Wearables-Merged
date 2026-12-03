@@ -602,6 +602,15 @@ function buildChartOption(
       backgroundColor: tooltipBg,
       borderColor: tooltipBorder,
       textStyle: { color: tooltipText, fontSize: 12 },
+      valueFormatter: (val) => {
+        if (typeof val !== 'number' || !Number.isFinite(val)) return String(val ?? '-');
+        if (config.unit === 'min' && val >= 60) {
+          return formatMinutes(val);
+        }
+        const dec = config.decimals ?? 1;
+        const unit = config.unit ? ` ${config.unit}` : '';
+        return `${formatNum(val, dec)}${unit}`;
+      },
     },
     legend:
       echartsSeries.length > 1

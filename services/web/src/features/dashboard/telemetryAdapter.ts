@@ -293,6 +293,98 @@ export async function fetchCaseTelemetry(
     series.points.sort((a, b) => new Date(a.ts).getTime() - new Date(b.ts).getTime());
   }
 
+  // Synthesize a combined SLEEP_STAGE hypnogram series per source from individual stage segments
+  const STAGE_METRIC_MAP: Record<string, SleepStage> = {
+    SLEEP_DEEP: 'deep',
+    SLEEP_LIGHT: 'light',
+    SLEEP_ASLEEP_CORE: 'light',
+    SLEEP_REM: 'rem',
+    SLEEP_AWAKE: 'awake',
+  };
+  const stageSegmentsBySource = new Map<string, DataPoint[]>();
+  for (const series of seriesMap.values()) {
+    const stage = STAGE_METRIC_MAP[series.metric];
+    if (!stage) continue;
+    const list = stageSegmentsBySource.get(series.sourceId) ?? [];
+    for (const pt of series.points) {
+      if (pt.value > 0) {
+        list.push({
+          ts: pt.ts,
+          value: pt.value,
+          stage,
+        });
+      }
+    }
+    stageSegmentsBySource.set(series.sourceId, list);
+  }
+
+  for (const [sourceId, segments] of stageSegmentsBySource.entries()) {
+    const existingKey = `SLEEP_STAGE::${sourceId}`;
+    if (!seriesMap.has(existingKey) && segments.length >= 2) {
+      segments.sort((a, b) => new Date(a.ts).getTime() - new Date(b.ts).getTime());
+      const latestMs = new Date(segments[segments.length - 1].ts).getTime();
+      const latestNight = segments.filter(
+        (pt) => latestMs - new Date(pt.ts).getTime() <= 18 * 3600_000,
+      );
+      if (latestNight.length >= 2) {
+        seriesMap.set(existingKey, {
+          metric: 'SLEEP_STAGE',
+          sourceId,
+          points: latestNight,
+        });
+      }
+    }
+
+    // If this source has no SLEEP_DURATION, sum asleep stages (deep + light + rem) into hours
+    const durKey = `SLEEP_DURATION::${sourceId}`;
+    const asleepKey = `SLEEP_ASLEEP::${sourceId}`;
+    if (!seriesMap.has(durKey) && !seriesMap.has(asleepKey)) {
+      const byNight = new Map<string, { ts: string; mins: number }>();
+      for (const pt of segments) {
+        if (pt.stage === 'awake') continue;
+        // Shift by -12h for one night
+        const d = new Date(new Date(pt.ts).getTime() - 12 * 3600_000);
+        const nightKey = `${d.getUTCFullYear()}-${d.getUTCMonth()}-${d.getUTCDate()}`;
+        const prev = byNight.get(nightKey);
+        if (prev) {
+          prev.mins += pt.value;
+        } else {
+          byNight.set(nightKey, { ts: pt.ts, mins: pt.value });
+        }
+      }
+      const nightPoints: DataPoint[] = Array.from(byNight.values())
+        .filter((n) => n.mins > 0)
+        .map((n) => ({ ts: n.ts, value: Math.round((n.mins / 60) * 100) / 100 }))
+        .sort((a, b) => new Date(a.ts).getTime() - new Date(b.ts).getTime());
+      if (nightPoints.length > 0) {
+        seriesMap.set(durKey, {
+          metric: 'SLEEP_DURATION',
+          sourceId,
+          unit: 'h',
+          points: nightPoints,
+        });
+      }
+    }
+  }
+
+  // Convert SLEEP_ASLEEP (minutes) into SLEEP_DURATION (hours)
+  for (const [key, series] of Array.from(seriesMap.entries())) {
+    if (series.metric !== 'SLEEP_ASLEEP') continue;
+    const durKey = `SLEEP_DURATION::${series.sourceId}`;
+    if (!seriesMap.has(durKey)) {
+      seriesMap.set(durKey, {
+        metric: 'SLEEP_DURATION',
+        sourceId: series.sourceId,
+        unit: 'h',
+        points: series.points.map((pt) => ({
+          ...pt,
+          value: Math.round((pt.value / 60) * 100) / 100,
+        })),
+      });
+    }
+    seriesMap.delete(key);
+  }
+
   return {
     patientId,
     rangeDays,

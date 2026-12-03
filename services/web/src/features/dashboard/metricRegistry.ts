@@ -306,6 +306,40 @@ function humanizeMetricKey(key: string): string {
     .join(' ');
 }
 
+function inferFallbackCategory(key: string): MetricCategory {
+  if (key.startsWith('SLEEP_') || key.includes('_SLEEP')) return 'sleep';
+  if (
+    key.includes('HEART_RATE') ||
+    key.includes('HRV') ||
+    key.includes('SPO2') ||
+    key.includes('OXYGEN') ||
+    key.includes('BLOOD_PRESSURE') ||
+    key.includes('RESPIRAT')
+  ) {
+    return 'vitals';
+  }
+  if (
+    key.includes('STEP') ||
+    key.includes('CALORIE') ||
+    key.includes('ENERGY') ||
+    key.includes('DISTANCE') ||
+    key.includes('FLIGHT') ||
+    key.includes('WORKOUT') ||
+    key.includes('EXERCISE')
+  ) {
+    return 'activity';
+  }
+  if (
+    key.includes('WEIGHT') ||
+    key.includes('BMI') ||
+    key.includes('BODY_') ||
+    key.includes('TEMP')
+  ) {
+    return 'body';
+  }
+  return 'other';
+}
+
 /**
  * Resolves metadata for any metric
  */
@@ -324,13 +358,14 @@ export function getMetricConfig(
     };
   }
   const label = fallbackLabel || humanizeMetricKey(key);
+  const category = inferFallbackCategory(key);
   return {
     metric: key,
     label,
     shortLabel: label,
     unit: fallbackUnit && fallbackUnit !== '1' ? fallbackUnit : '',
-    category: 'other',
-    chartKind: 'line',
+    category,
+    chartKind: category === 'activity' || category === 'sleep' ? 'bar' : 'line',
     showKpi: true,
     kpiMode: 'latest',
     order: 200,
