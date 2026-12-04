@@ -54,7 +54,7 @@ class CloudProvider {
   static const fitbit = CloudProvider(
     id: 'fitbit',
     name: 'Google Health',
-    displayName: 'Google Health (Fitbit & Pixel Watch)',
+    displayName: 'Google Health (Fitbit, Pixel Watch & Connect Health)',
     description: 'Cloud sync for Fitbit, Pixel Watch and Health Connect.',
     icon: Symbols.watch_button_sharp,
     enabled: true,
@@ -134,19 +134,56 @@ class CloudProviderCapabilities {
     this.supportsHistoricalBackfill = false,
     this.backfillEnabled = false,
     this.preAuthHistoryAllowed = false,
+    this.maxBackfillDays = 90,
+    this.backfillDayOptions = const [7, 30, 90],
+    this.requiresHistoricalPermission = false,
+    this.backfillMode = 'pull',
   });
 
+  static List<int> defaultDayOptionsFor(int maxDays) {
+    final capped = maxDays < 1 ? 1 : maxDays;
+    final presets = <int>[7, 30, 90].where((d) => d <= capped).toList();
+    if (presets.isEmpty || (capped < 90 && !presets.contains(capped))) {
+      presets.add(capped);
+      presets.sort();
+    }
+    return presets;
+  }
+
   factory CloudProviderCapabilities.fromJson(Map<String, dynamic> json) {
+    final rawMax = json['max_backfill_days'];
+    final maxDays = rawMax is num && rawMax.toInt() > 0 ? rawMax.toInt() : 90;
+    final rawOptions = json['backfill_day_options'];
+    final parsedOptions = rawOptions is List
+        ? rawOptions
+            .whereType<num>()
+            .map((n) => n.toInt())
+            .where((d) => d > 0 && d <= maxDays)
+            .toSet()
+            .toList()
+        : <int>[];
+    parsedOptions.sort();
     return CloudProviderCapabilities(
       supportsHistoricalBackfill: json['supports_historical_backfill'] == true,
       backfillEnabled: json['backfill_enabled'] == true,
       preAuthHistoryAllowed: json['pre_auth_history_allowed'] == true,
+      maxBackfillDays: maxDays,
+      backfillDayOptions: parsedOptions.isNotEmpty
+          ? parsedOptions
+          : defaultDayOptionsFor(maxDays),
+      requiresHistoricalPermission:
+          json['requires_historical_permission'] == true,
+      backfillMode: (json['backfill_mode'] as String?) ?? 'pull',
     );
   }
 
   final bool supportsHistoricalBackfill;
   final bool backfillEnabled;
   final bool preAuthHistoryAllowed;
+  final int maxBackfillDays;
+  final List<int> backfillDayOptions;
+  final bool requiresHistoricalPermission;
+  final String backfillMode;
 }
 
 class HistoricalBackfillResult {
@@ -443,6 +480,9 @@ class CloudConnectorService {
     );
   }
 
+  /// Last user level local health sync preference returned by GET /cloud/connections
+  bool? lastFetchedLocalHealthSyncEnabled;
+
   /// Queries GET /cloud/connections and returns provider ID
   Future<Map<String, CloudConnectionStatus>> fetchAllConnectionStatuses(
     String deviceId,
@@ -457,6 +497,14 @@ class CloudConnectorService {
     if (decoded is! Map<String, dynamic>) {
       throw const FormatException('Unexpected cloud connections payload');
     }
+    final rawPrefs = decoded['preferences'];
+    if (rawPrefs is Map<String, dynamic> &&
+        rawPrefs['local_health_sync_enabled'] is bool) {
+      lastFetchedLocalHealthSyncEnabled =
+          rawPrefs['local_health_sync_enabled'] as bool;
+    } else {
+      lastFetchedLocalHealthSyncEnabled = null;
+    }
     final list = decoded['connections'];
     final result = <String, CloudConnectionStatus>{};
     if (list is List) {
@@ -468,6 +516,30 @@ class CloudConnectorService {
       }
     }
     return result;
+  }
+
+  /// Syncs the local Health Connect/Apple Health toggle to the server
+  Future<bool?> updateLocalHealthSyncPreference(
+    String deviceId,
+    bool enabled,
+  ) async {
+    final decoded = await _sendJsonRequest(
+      deviceId,
+      method: 'PUT',
+      subPath: '/connections/preferences',
+      body: {'local_health_sync_enabled': enabled},
+      errorMessage: 'Failed to update sync mode preference',
+    );
+    if (decoded is Map<String, dynamic>) {
+      final rawPrefs = decoded['preferences'];
+      if (rawPrefs is Map<String, dynamic> &&
+          rawPrefs['local_health_sync_enabled'] is bool) {
+        lastFetchedLocalHealthSyncEnabled =
+            rawPrefs['local_health_sync_enabled'] as bool;
+        return lastFetchedLocalHealthSyncEnabled;
+      }
+    }
+    return enabled;
   }
 
   /// Queries the server (GET /cloud/connections?provider=...) to verify whether the participant currently has an active cloud connection

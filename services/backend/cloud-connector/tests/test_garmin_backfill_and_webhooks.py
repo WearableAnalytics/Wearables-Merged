@@ -523,7 +523,11 @@ def test_providers_endpoint_reports_dynamic_backfill_capabilities(monkeypatch, g
     assert garmin_default == {
         "supports_historical_backfill": True,
         "backfill_enabled": False,
+        "backfill_mode": "webhook",
+        "max_backfill_days": 90,
+        "backfill_day_options": [7, 30, 90],
         "pre_auth_history_allowed": False,
+        "requires_historical_permission": True,
     }
 
     # Enterprise/Production with backfill + pre-auth enabled
@@ -538,7 +542,11 @@ def test_providers_endpoint_reports_dynamic_backfill_capabilities(monkeypatch, g
         assert garmin_enabled == {
             "supports_historical_backfill": True,
             "backfill_enabled": True,
+            "backfill_mode": "webhook",
+            "max_backfill_days": 90,
+            "backfill_day_options": [7, 30, 90],
             "pre_auth_history_allowed": True,
+            "requires_historical_permission": True,
         }
     finally:
         get_settings.cache_clear()

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -26,6 +28,7 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
   bool _showCode = false;
   String? _awaitingAuthProvider;
   String _version = '';
+  Timer? _cloudRefreshTimer;
 
   AppState get state => widget.state;
 
@@ -36,7 +39,19 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
     state.oauthCallbackCount.addListener(_onAuthReturned);
     if (state.isLinked && !state.isCodeUnusable) {
       state.refreshCloudCapabilities();
+      state.refreshCloudStatusesQuietly();
     }
+    _cloudRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!mounted ||
+          !state.isLinked ||
+          state.isCodeUnusable ||
+          _awaitingAuthProvider != null) {
+        return;
+      }
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        state.refreshCloudStatusesQuietly();
+      }
+    });
     PackageInfo.fromPlatform().then((info) {
       if (mounted) {
         setState(() => _version = '${info.version} (${info.buildNumber})');
@@ -55,6 +70,7 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _cloudRefreshTimer?.cancel();
     state.oauthCallbackCount.removeListener(_onAuthReturned);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -63,7 +79,11 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState lifecycleState) {
     if (lifecycleState == AppLifecycleState.resumed) {
-      _onAuthReturned();
+      if (_awaitingAuthProvider != null) {
+        _onAuthReturned();
+      } else if (state.isLinked && !state.isCodeUnusable) {
+        state.refreshCloudStatusesQuietly(force: true);
+      }
     }
   }
 
@@ -322,8 +342,11 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
       return;
     }
     final allowPreAuthSupported = state.isCloudPreAuthAllowed(provider.id);
+    final requiresHistoricalPerm =
+        state.cloudRequiresHistoricalPermission(provider.id);
     final hasHistoricalPerm = state.cloudHasHistoricalPermission(provider.id);
-    var selectedDays = 30;
+    final dayOptions = state.cloudBackfillDayOptions(provider.id);
+    var selectedDays = dayOptions.contains(30) ? 30 : dayOptions.last;
     var allowPreAuth = state.cloudAllowPreAuthHistory(provider.id);
 
     final confirmed = await showDialog<bool>(
@@ -342,7 +365,7 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
               Wrap(
                 spacing: 8,
                 children: [
-                  for (final days in const [7, 30, 90])
+                  for (final days in dayOptions)
                     ChoiceChip(
                       label: Text('$days days'),
                       selected: selectedDays == days,
@@ -363,7 +386,7 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
                   onChanged: (v) => setDialogState(() => allowPreAuth = v),
                 ),
               ],
-              if (!hasHistoricalPerm) ...[
+              if (requiresHistoricalPerm && !hasHistoricalPerm) ...[
                 const SizedBox(height: 12),
                 const Text(
                   'Note: Your connection does not currently list HISTORICAL_DATA_EXPORT permission. Re linking with historical export consent may be required.',
@@ -676,8 +699,11 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
       appBar: AppBar(title: const Text('Account')),
       body: ListenableBuilder(
         listenable: state,
-        builder: (context, _) => ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+        builder: (context, _) => RefreshIndicator(
+          onRefresh: () => state.refreshCloudStatusesQuietly(force: true),
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
           children: [
             _SectionLabel('Personal code'),
             Card(
@@ -980,6 +1006,7 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
               ),
             ),
           ],
+          ),
         ),
       ),
     );

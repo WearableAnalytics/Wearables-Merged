@@ -13,6 +13,7 @@ from .models import (
     HistoryBackfillResponse,
     OAuthInitRequest,
     PreAuthConsentRequest,
+    SyncPreferencesRequest,
     SyncRequest,
     SyncResponse,
 )
@@ -63,13 +64,188 @@ def _resolve_publish_fn():
 outbox_worker = OutboxWorker(_resolve_outbox, _resolve_publish_fn)
 
 
+async def _publish_or_enqueue_payload(
+    payload,
+    publisher: CloudKafkaPublisher,
+    outbox: OutboxQueue,
+) -> bool:
+    """Publishes single normalized IngestPayload on Kafka, falling back to disk outbox"""
+    payload_dict = payload.model_dump(mode="json")
+    published = 0
+    if not await asyncio.to_thread(outbox.has_pending):
+        fast_timeout = get_settings().kafka_webhook_fast_timeout
+        published = await asyncio.to_thread(
+            _publish_fast_path_sync, publisher, [payload_dict], fast_timeout
+        )
+    if published > 0:
+        return True
+    await asyncio.to_thread(outbox.enqueue, [payload_dict])
+    outbox_worker.notify()
+    return True
+
+
+async def run_periodic_sync_once(
+    *,
+    store: Optional[ConnectionStore] = None,
+    publisher: Optional[CloudKafkaPublisher] = None,
+    outbox: Optional[OutboxQueue] = None,
+    now: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    """Catches up all REST providers since their last_synced_at (for server downtime)"""
+    runtime_settings = get_settings()
+    active_store = store or get_store()
+    active_publisher = publisher or get_publisher()
+    active_outbox = outbox or get_outbox()
+    effective_now = now or datetime.now(timezone.utc)
+    overlap = timedelta(minutes=runtime_settings.periodic_sync_overlap_minutes)
+
+    synced = 0
+    skipped = 0
+    failed = 0
+
+    for conn in active_store.iter_connections_with_tokens():
+        provider_name = (conn.get("provider") or "").lower()
+        patient_id = conn.get("patient_id")
+        if not provider_name or not patient_id or not conn.get("access_token"):
+            skipped += 1
+            continue
+        try:
+            provider = get_provider(provider_name)
+        except ValueError:
+            skipped += 1
+            continue
+
+        if not provider.supports_periodic_sync:
+            skipped += 1
+            continue
+
+        since_raw = conn.get("last_synced_at") or conn.get("linked_at")
+        if since_raw:
+            try:
+                since_dt = _to_utc_datetime(datetime.fromisoformat(since_raw), effective_now - timedelta(days=1))
+            except ValueError:
+                since_dt = effective_now - timedelta(days=1)
+        else:
+            since_dt = effective_now - timedelta(days=1)
+
+        min_allowed = effective_now - timedelta(days=max(1, int(provider.max_backfill_days)))
+        effective_start = max(since_dt - overlap, min_allowed)
+        if effective_start >= effective_now:
+            skipped += 1
+            continue
+
+        try:
+            fresh_conn = await _ensure_fresh_connection(
+                provider, active_store, provider_name, patient_id, conn
+            )
+
+            async def _publish_one(payload) -> bool:
+                return await _publish_or_enqueue_payload(payload, active_publisher, active_outbox)
+
+            result = await provider.request_backfill(
+                patient_id=patient_id,
+                access_token=fresh_conn["access_token"],
+                start_time=effective_start,
+                end_time=effective_now,
+                chunk_days=provider.backfill_chunk_days,
+                delay_seconds=runtime_settings.garmin_backfill_delay_seconds,
+                max_attempts=runtime_settings.garmin_sync_max_attempts,
+                publish_payload=_publish_one,
+            )
+
+            if result.get("auth_failed") and fresh_conn.get("refresh_token"):
+                refreshed = await _ensure_fresh_connection(
+                    provider, active_store, provider_name, patient_id, fresh_conn, force_refresh=True
+                )
+                if refreshed.get("access_token") != fresh_conn.get("access_token"):
+                    result = await provider.request_backfill(
+                        patient_id=patient_id,
+                        access_token=refreshed["access_token"],
+                        start_time=effective_start,
+                        end_time=effective_now,
+                        chunk_days=provider.backfill_chunk_days,
+                        delay_seconds=runtime_settings.garmin_backfill_delay_seconds,
+                        max_attempts=runtime_settings.garmin_sync_max_attempts,
+                        publish_payload=_publish_one,
+                    )
+
+            if result.get("status") in ("synced", "triggered"):
+                active_store.update_last_synced_at(provider_name, patient_id, effective_now)
+                synced += 1
+            elif result.get("status") == "skipped":
+                skipped += 1
+            else:
+                failed += 1
+        except Exception as exc:
+            logger.warning("Periodic sync failed for %s/%s: %s", provider_name, patient_id, exc)
+            failed += 1
+
+    return {"synced": synced, "skipped": skipped, "failed": failed}
+
+
+class _PeriodicSyncWorker:
+    """Background worker that periodically polls REST providers and recovers downtime windows"""
+
+    def __init__(self) -> None:
+        self._task: Optional[asyncio.Task] = None
+        self._stop_event: Optional[asyncio.Event] = None
+
+    def start(self) -> None:
+        if not get_settings().periodic_sync_enabled:
+            return
+        if self._task is not None and not self._task.done():
+            return
+        self._stop_event = asyncio.Event()
+        self._task = asyncio.create_task(self._run(), name="periodic-sync-worker")
+
+    async def stop(self) -> None:
+        if self._stop_event is not None:
+            self._stop_event.set()
+        if self._task is not None:
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                pass
+            self._task = None
+
+    async def _run(self) -> None:
+        assert self._stop_event is not None
+        settings = get_settings()
+        delay = settings.periodic_sync_startup_delay_seconds
+        if delay > 0:
+            try:
+                await asyncio.wait_for(self._stop_event.wait(), timeout=delay)
+                return
+            except asyncio.TimeoutError:
+                pass
+
+        while not self._stop_event.is_set():
+            try:
+                stats = await run_periodic_sync_once()
+                if stats["synced"] or stats["failed"]:
+                    logger.info("Periodic REST sync cycle complete: %s", stats)
+            except Exception as exc:
+                logger.warning("Periodic REST sync cycle error: %s", exc)
+
+            interval = get_settings().periodic_sync_interval_seconds
+            try:
+                await asyncio.wait_for(self._stop_event.wait(), timeout=interval)
+            except asyncio.TimeoutError:
+                continue
+
+
+periodic_sync_worker = _PeriodicSyncWorker()
+
+
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
     start_internal_server()
     outbox_worker.start()
+    periodic_sync_worker.start()
     try:
         yield
     finally:
+        await periodic_sync_worker.stop()
         await outbox_worker.stop()
 
 
@@ -95,21 +271,19 @@ async def health():
 
 @app.get("/providers")
 async def get_providers():
-    runtime_settings = get_settings()
     providers = list_available_providers()
     capabilities = {}
     for name in providers:
         provider = get_provider(name)
         backfill_enabled = provider.is_backfill_enabled()
-        pre_auth_allowed = (
-            backfill_enabled
-            and name == "garmin"
-            and runtime_settings.garmin_allow_pre_auth_history
-        )
         capabilities[name] = {
             "supports_historical_backfill": provider.supports_historical_backfill,
             "backfill_enabled": backfill_enabled,
-            "pre_auth_history_allowed": pre_auth_allowed,
+            "backfill_mode": provider.backfill_mode,
+            "max_backfill_days": provider.max_backfill_days,
+            "backfill_day_options": provider.get_backfill_day_options(),
+            "pre_auth_history_allowed": provider.is_pre_auth_history_allowed(),
+            "requires_historical_permission": provider.requires_historical_permission,
         }
     return {
         "available_providers": providers,
@@ -371,10 +545,27 @@ async def list_connections(
     store: ConnectionStore = Depends(get_store),
     claims: dict = Depends(verify_case_verification_token),
 ):
-    """Lists linked cloud provider accounts for the authenticated patient only (without exposing tokens)"""
+    """Lists linked cloud provider accounts and sync preferences for the authenticated patient only"""
     patient_id = extract_patient_id(claims)
     return {
         "connections": store.list_connections(provider=provider, patient_id=patient_id),
+        "preferences": store.get_patient_preferences(patient_id),
+    }
+
+
+@app.put("/connections/preferences")
+async def update_sync_preferences(
+    body: SyncPreferencesRequest,
+    store: ConnectionStore = Depends(get_store),
+    claims: dict = Depends(verify_case_verification_token),
+):
+    """Stores user sync mode preference (Health Connect/Apple Health vs. Cloud only)"""
+    patient_id = extract_patient_id(claims)
+    prefs = store.set_local_health_sync_enabled(patient_id, body.local_health_sync_enabled)
+    return {
+        "status": "updated",
+        "patient_id": patient_id,
+        "preferences": prefs,
     }
 
 
@@ -550,6 +741,8 @@ async def sync_provider(
 
     payload_dict = payload.model_dump(mode="json")
     published = publisher.publish_payload(payload_dict)
+    now_synced = _to_utc_datetime(request.end_time, datetime.now(timezone.utc))
+    store.update_last_synced_at(provider_name, request.patient_id, now_synced)
 
     return SyncResponse(
         provider=provider_name,
@@ -568,10 +761,12 @@ async def sync_provider(
 async def sync_provider_history(
     provider_name: str,
     request: HistoryBackfillRequest,
+    publisher: CloudKafkaPublisher = Depends(get_publisher),
+    outbox: OutboxQueue = Depends(get_outbox),
     store: ConnectionStore = Depends(get_store),
     claims: dict = Depends(verify_case_verification_token),
 ):
-    """Triggers asynchronous historical backfill (e.g. Garmin Enterprise) with pre-auth & loop guards"""
+    """Triggers historical backfill (webhook or REST pull) with provider limits, pre-auth & loop guards"""
     assert_patient_matches(claims, request.patient_id)
     try:
         provider = get_provider(provider_name)
@@ -581,7 +776,7 @@ async def sync_provider_history(
     if not provider.supports_historical_backfill:
         raise HTTPException(
             status_code=501,
-            detail=f"Historical webhook backfill is not implemented for '{provider_name}'",
+            detail=f"Historical backfill is not implemented for '{provider_name}'",
         )
 
     runtime_settings = get_settings()
@@ -621,10 +816,15 @@ async def sync_provider_history(
 
     now = datetime.now(timezone.utc)
     effective_end = _to_utc_datetime(request.end_time, now)
-    requested_start = _to_utc_datetime(request.start_time, effective_end - timedelta(days=request.days))
+    max_days = max(1, int(provider.max_backfill_days))
+    capped_days = min(request.days, max_days)
+    requested_start = _to_utc_datetime(request.start_time, effective_end - timedelta(days=capped_days))
+    earliest_allowed = effective_end - timedelta(days=max_days)
+    if requested_start < earliest_allowed:
+        requested_start = earliest_allowed
 
     pre_auth_allowed = (
-        runtime_settings.garmin_allow_pre_auth_history
+        provider.is_pre_auth_history_allowed()
         and request.allow_pre_auth
         and bool(conn.get("allow_pre_auth_history", False))
     )
@@ -652,6 +852,14 @@ async def sync_provider_history(
         )
 
     max_attempts = runtime_settings.garmin_sync_max_attempts
+    chunk_days = (
+        runtime_settings.garmin_backfill_chunk_days
+        if provider.backfill_mode == "webhook"
+        else provider.backfill_chunk_days
+    )
+
+    async def _publish_one(payload) -> bool:
+        return await _publish_or_enqueue_payload(payload, publisher, outbox)
 
     async def _run_backfill(token: str) -> Dict[str, Any]:
         return await provider.request_backfill(
@@ -660,11 +868,12 @@ async def sync_provider_history(
             start_time=effective_start,
             end_time=effective_end,
             data_types=request.data_types,
-            chunk_days=runtime_settings.garmin_backfill_chunk_days,
+            chunk_days=chunk_days,
             delay_seconds=runtime_settings.garmin_backfill_delay_seconds,
             max_attempts=max_attempts,
             should_skip_window=lambda k: store.should_skip_sync_window(k, max_attempts=max_attempts),
             record_window=store.record_sync_window,
+            publish_payload=_publish_one,
         )
 
     result = await _run_backfill(conn["access_token"])
@@ -675,6 +884,9 @@ async def sync_provider_history(
         )
         if refreshed_conn.get("access_token") != conn.get("access_token"):
             result = await _run_backfill(refreshed_conn["access_token"])
+
+    if result.get("status") in ("synced", "triggered"):
+        store.update_last_synced_at(provider_name, request.patient_id, effective_end)
 
     return HistoryBackfillResponse(
         provider=provider_name,

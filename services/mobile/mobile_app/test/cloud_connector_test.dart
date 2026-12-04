@@ -831,10 +831,75 @@ void main() {
       );
     },
   );
+
+  test(
+    'CloudProviderCapabilities parses dynamic max_backfill_days and options for any provider',
+    () {
+      final polar = CloudProviderCapabilities.fromJson({
+        'supports_historical_backfill': true,
+        'backfill_enabled': true,
+        'backfill_mode': 'pull',
+        'max_backfill_days': 30,
+        'backfill_day_options': [7, 30],
+        'pre_auth_history_allowed': false,
+        'requires_historical_permission': false,
+      });
+      expect(polar.supportsHistoricalBackfill, isTrue);
+      expect(polar.backfillEnabled, isTrue);
+      expect(polar.maxBackfillDays, 30);
+      expect(polar.backfillDayOptions, [7, 30]);
+      expect(polar.requiresHistoricalPermission, isFalse);
+
+      // Future provider only max_backfill_days=14 gets automatic presets
+      final futureProvider = CloudProviderCapabilities.fromJson({
+        'supports_historical_backfill': true,
+        'backfill_enabled': true,
+        'max_backfill_days': 14,
+      });
+      expect(futureProvider.maxBackfillDays, 14);
+      expect(futureProvider.backfillDayOptions, [7, 14]);
+      expect(futureProvider.requiresHistoricalPermission, isFalse);
+    },
+  );
+
+  test(
+    'AppState syncs cloud connections and localHealthSyncEnabled preference across devices',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final fakeCloud = _FakeCloudConnectorService()
+        ..connectedProviders.addAll(['garmin', 'oura'])
+        ..lastFetchedLocalHealthSyncEnabled = false;
+      final state = AppState(cloudService: fakeCloud);
+      await state.linkStudyCode(_studyCodeWithPatient, resetLastSync: true);
+      expect(state.localHealthSyncEnabled, isTrue);
+
+      // Second device refreshing from server
+      await state.refreshCloudStatusesQuietly(force: true);
+      expect(state.isCloudConnected('garmin'), isTrue);
+      expect(state.isCloudConnected('oura'), isTrue);
+      expect(state.localHealthSyncEnabled, isFalse);
+
+      // Toggling back on pushes preference to server
+      await state.setLocalHealthSyncEnabled(true);
+      expect(fakeCloud.preferenceUpdates, [true]);
+      expect(state.localHealthSyncEnabled, isTrue);
+    },
+  );
 }
 
 class _FakeCloudConnectorService extends CloudConnectorService {
   final Set<String> connectedProviders = {};
+  final List<bool> preferenceUpdates = [];
+
+  @override
+  Future<bool?> updateLocalHealthSyncPreference(
+    String deviceId,
+    bool enabled,
+  ) async {
+    preferenceUpdates.add(enabled);
+    lastFetchedLocalHealthSyncEnabled = enabled;
+    return enabled;
+  }
   bool rejectAuth = false;
   int disconnectCalls = 0;
   int fetchAllCalls = 0;
@@ -844,6 +909,7 @@ class _FakeCloudConnectorService extends CloudConnectorService {
     supportsHistoricalBackfill: true,
     backfillEnabled: false,
     preAuthHistoryAllowed: false,
+    requiresHistoricalPermission: true,
   );
   int preAuthCalls = 0;
   int backfillCalls = 0;
