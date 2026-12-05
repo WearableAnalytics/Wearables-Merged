@@ -142,6 +142,9 @@ Transforms are processed in order. Supported types (see `RawTransformer` / `Fhir
 }
 ```
 
+If the record would exceed 4 MiB, `payload` and `error` hold only their first part, and
+`payloadTruncated`, `payloadBytes` and `payloadSha256` (of the full payload as UTF-8) are added.
+
 ## Files of interest
 - `src/main/java/org/example/Main.java`: Kafka Streams topology and orchestration.
 - `src/main/java/org/example/fhir/Mapper.java`: JSON -> FHIR mapping using YAML.
