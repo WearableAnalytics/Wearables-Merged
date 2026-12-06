@@ -212,3 +212,25 @@ def test_grafana_proxy_wires_current_authority_over_explicit_private_http():
     config = resource(documents, "ConfigMap")["data"]
     assert config["AUTH_API_URL"] == "http://wearables-bff.wearables-bff.svc.cluster.local:3001/api/me"
     assert config["ALLOW_PRIVATE_AUTHORITY_HTTP"] == "true"
+
+
+def test_deployment_check_is_opt_in_and_preserves_the_migration_hook():
+    chart = "services/importservice"
+    assert not any(d["metadata"]["name"].endswith("-deployment-check") for d in render(chart))
+    enable = ("--set", "deploymentCheck.enabled=true", "--set", "deploymentCheck.baseUrl=https://demo.example.test")
+    assert "existingSecret is required" in render(chart, *enable, success=False)
+    docs = render(chart, *enable, "--set", "deploymentCheck.existingSecret=synthetic-demo")
+    job = resource(docs, "Job", "review-deployment-check")
+    jobs = [d for d in docs if d["kind"] == "Job"]
+    assert {d["metadata"]["annotations"]["helm.sh/hook"] for d in jobs} == {
+        "pre-install,pre-upgrade", "post-install,post-upgrade"
+    }
+    assert all("argocd.argoproj.io/hook" not in d["metadata"]["annotations"] for d in jobs)
+    assert job["spec"]["activeDeadlineSeconds"] > 120
+    assert job["spec"]["backoffLimit"] == 0
+    check = container(job)
+    assert check["image"] == container(resource(docs, "Deployment"))["image"]
+    assert check["command"][-1] == "app.deployment_check"
+    credentials = {e["name"]: e["valueFrom"]["secretKeyRef"] for e in check["env"] if "valueFrom" in e}
+    assert credentials == {key: {"name": "synthetic-demo", "key": key}
+                           for key in ("SMOKE_CASE_TOKEN", "SMOKE_PATIENT_ID", "SMOKE_EXPORT_TOKEN")}

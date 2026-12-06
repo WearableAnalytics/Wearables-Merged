@@ -99,3 +99,9 @@ certificate:
   name: wearables-cert
   secretName: wearables-tls
 
+
+# Opt in after a dedicated synthetic patient and its two application tokens exist.
+deploymentCheck:
+  enabled: false
+  baseUrl: ""
+  existingSecret: ""

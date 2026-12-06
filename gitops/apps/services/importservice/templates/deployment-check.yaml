@@ -1,0 +1,49 @@
+{{- if .Values.deploymentCheck.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-deployment-check
+  annotations:
+    # Argo CD maps Helm post hooks to PostSync. Keep the migration's Helm pre-hooks active.
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  activeDeadlineSeconds: 180
+  backoffLimit: 0
+  template:
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: check
+          image: {{ include "importservice.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-B", "-m", "app.deployment_check"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          env:
+            - name: SMOKE_BASE_URL
+              value: {{ required "deploymentCheck.baseUrl is required" .Values.deploymentCheck.baseUrl | quote }}
+            {{- range $name := list "SMOKE_PATIENT_ID" "SMOKE_CASE_TOKEN" "SMOKE_EXPORT_TOKEN" }}
+            - name: {{ $name }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "deploymentCheck.existingSecret is required" $.Values.deploymentCheck.existingSecret | quote }}
+                  key: {{ $name }}
+            {{- end }}
+{{- end }}
