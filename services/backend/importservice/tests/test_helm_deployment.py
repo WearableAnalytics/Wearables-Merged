@@ -216,7 +216,7 @@ def test_grafana_proxy_wires_current_authority_over_explicit_private_http():
 
 def test_deployment_check_is_opt_in_and_preserves_the_migration_hook():
     chart = "services/importservice"
-    assert not any(d["metadata"]["name"].endswith("-deployment-check") for d in render(chart))
+    assert not any(d["metadata"]["name"].endswith(("-deployment-check", "-manual-check")) for d in render(chart))
     enable = ("--set", "deploymentCheck.enabled=true", "--set", "deploymentCheck.baseUrl=https://demo.example.test")
     assert "existingSecret is required" in render(chart, *enable, success=False)
     docs = render(chart, *enable, "--set", "deploymentCheck.existingSecret=synthetic-demo")
@@ -234,3 +234,18 @@ def test_deployment_check_is_opt_in_and_preserves_the_migration_hook():
     credentials = {e["name"]: e["valueFrom"]["secretKeyRef"] for e in check["env"] if "valueFrom" in e}
     assert credentials == {key: {"name": "synthetic-demo", "key": key}
                            for key in ("SMOKE_CASE_TOKEN", "SMOKE_PATIENT_ID", "SMOKE_EXPORT_TOKEN")}
+
+    assert not any(d["kind"] == "CronJob" for d in docs)
+    manual = ("--set", "deploymentCheck.manualEnabled=true")
+    assert "baseUrl is required" in render(chart, *manual, success=False)
+    assert "existingSecret is required" in render(chart, *manual, "--set", "deploymentCheck.baseUrl=https://demo.example.test", success=False)
+    config = ("--set", "deploymentCheck.baseUrl=https://demo.example.test", "--set", "deploymentCheck.existingSecret=synthetic-demo")
+    manual_docs = render(chart, *manual, *config)
+    assert not any(d["metadata"]["name"].endswith("-deployment-check") for d in manual_docs)
+    cron = resource(manual_docs, "CronJob", "review-manual-check")
+    assert cron["spec"]["suspend"] is True
+    assert cron["metadata"]["annotations"] == {"argocd.argoproj.io/ignore-healthcheck": "true"}
+    assert cron["spec"]["jobTemplate"]["spec"] == job["spec"] | {"ttlSecondsAfterFinished": 86400}
+    both = render(chart, *manual, *config, "--set", "deploymentCheck.enabled=true")
+    assert resource(both, "CronJob") == cron
+    assert resource(both, "Job", "review-deployment-check") == job
