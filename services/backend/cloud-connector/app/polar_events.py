@@ -33,6 +33,8 @@ def accept_notification(raw, headers, data, store):
         raise HTTPException(403, "Invalid Polar signature")
     if event == "PING":
         return {"status": "ok", "signature_verified": True}
+    if not get_settings().polar_cloud_available:
+        raise HTTPException(503, "Polar Flow is unavailable for this study")
     if event not in DAILY_EVENTS and event != "EXERCISE":
         return {"status": "ignored"}
     try:
@@ -100,7 +102,8 @@ async def deliver_next(store, provider, publisher):
 async def run_polar_worker():
     while True:
         try:
-            if get_settings().polar_webhook_secret and await deliver_next(
+            settings = get_settings()
+            if settings.polar_cloud_available and settings.polar_webhook_secret and await deliver_next(
                 get_store(), PolarProvider(), get_publisher()
             ):
                 await asyncio.sleep(0)

@@ -58,24 +58,10 @@ spec:
                   optional: true
             - name: POLAR_DEVICE_TIMEZONE
               value: {{ .Values.polarDeviceTimezone | quote }}
-            - name: POLAR_WEBHOOK_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.secrets.secretName }}
-                  key: {{ .Values.secrets.polarWebhookSecretKey }}
-                  optional: true
-            - name: POLAR_CLIENT_ID
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.secrets.secretName }}
-                  key: {{ .Values.secrets.polarClientIdKey }}
-                  optional: true
-            - name: POLAR_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.secrets.secretName }}
-                  key: {{ .Values.secrets.polarClientSecretKey }}
-                  optional: true
+            - name: POLAR_SECRET_DIR
+              value: /var/run/wearables/polar
+            - name: POLAR_REQUIRE_WEBHOOK
+              value: "true"
             - name: GOOGLE_HEALTH_CLIENT_ID
               valueFrom:
                 secretKeyRef:
@@ -125,6 +111,9 @@ spec:
                   key: {{ .Values.secrets.withingsClientSecretKey }}
                   optional: true
           volumeMounts:
+            - name: polar-credentials
+              mountPath: /var/run/wearables/polar
+              readOnly: true
             - name: data-volume
               mountPath: /data
           livenessProbe:
@@ -140,6 +129,17 @@ spec:
             initialDelaySeconds: {{ .Values.readinessProbe.initialDelaySeconds }}
             periodSeconds: {{ .Values.readinessProbe.periodSeconds }}
       volumes:
+        - name: polar-credentials
+          secret:
+            secretName: {{ .Values.secrets.secretName }}
+            optional: true
+            items:
+              - key: {{ .Values.secrets.polarClientIdKey }}
+                path: POLAR_CLIENT_ID
+              - key: {{ .Values.secrets.polarClientSecretKey }}
+                path: POLAR_CLIENT_SECRET
+              - key: {{ .Values.secrets.polarWebhookSecretKey }}
+                path: POLAR_WEBHOOK_SECRET
         - name: data-volume
           {{- if .Values.persistence.enabled }}
           persistentVolumeClaim:

@@ -65,9 +65,10 @@ Future<void> _loadFonts() async {
 class _PolarFixture extends CloudConnectorService {
   PolarSource selection = (mode: PolarMode.none, id: null);
   bool offline = false;
+  bool flowEnabled = true;
   @override
   Future<Map<String, CloudProviderCapabilities>> fetchProviderCapabilities(String token) async => {
-    'polar': const CloudProviderCapabilities(supportsHistoricalBackfill: true,
+    'polar': CloudProviderCapabilities(connectionEnabled: flowEnabled, supportsHistoricalBackfill: true,
         backfillEnabled: true, maxBackfillDays: 28, backfillDayOptions: [7, 28]),
   };
   @override
@@ -253,6 +254,29 @@ void main() {
     await back();
     expect(find.text('Sign in to Polar Flow'), findsOneWidget);
     expect(find.text('Polar 360'), findsNothing);
+  });
+
+  testWidgets('Account shows unavailable Polar Flow and keeps Bluetooth setup accessible', (tester) async {
+    final cloud = _PolarFixture()..flowEnabled = false;
+    final state = await tester.runAsync(() => _state({'device_id': _studyCode}, cloud: cloud));
+    await _pump(tester, state!);
+    await tester.tap(find.text('Account'));
+    await tester.pumpAndSettle();
+    final providers = find.byKey(const Key('cloud_providers_dropdown'));
+    await tester.ensureVisible(providers);
+    await tester.pumpAndSettle();
+    await tester.tap(providers);
+    await tester.pumpAndSettle();
+    final tile = tester.widget<ListTile>(find.ancestor(of: find.text('Connect Polar Flow'), matching: find.byType(ListTile)));
+    expect(tile.enabled, isFalse);
+    expect(tile.onTap, isNull);
+    expect(find.text('Polar Flow is unavailable for this study.'), findsOneWidget);
+    final bluetooth = find.text('Bluetooth');
+    await tester.ensureVisible(bluetooth);
+    await tester.pumpAndSettle();
+    await tester.tap(bluetooth);
+    await tester.pumpAndSettle();
+    expect(find.text('Polar 360'), findsOneWidget);
   });
 
   testWidgets('active Flow opens from cloud connections and blocks Bluetooth setup even after an offline refresh', (tester) async {

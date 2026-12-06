@@ -76,7 +76,7 @@ def configure(client, url, key_file, credentials, *, check):
         out.write(key + "\n")
         out.flush()
         os.fsync(out.fileno())
-    return "Webhook registered. Install the saved key as POLAR_WEBHOOK_SECRET, restart the connector and run --check."
+    return "Webhook registered. Install the saved key as POLAR_WEBHOOK_SECRET and run --check after the connector picks it up."
 
 
 def main():

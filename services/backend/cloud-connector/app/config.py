@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 from functools import lru_cache
 from dataclasses import dataclass, field
 
@@ -126,12 +127,35 @@ class Settings:
         default_factory=lambda: max(1, int(os.getenv("GARMIN_SYNC_MAX_ATTEMPTS", "3")))
     )
 
-    # Polar AccesLink OAuth 2.0 & API settings
-    polar_client_id: str = field(default_factory=lambda: os.getenv("POLAR_CLIENT_ID", ""))
-    polar_client_secret: str = field(
-        default_factory=lambda: os.getenv("POLAR_CLIENT_SECRET", "")
-    )
-    polar_webhook_secret: str = field(default_factory=lambda: os.getenv("POLAR_WEBHOOK_SECRET", ""))
+    # Kubernetes projects the team's SealedSecret here. Compose uses environment variables.
+    polar_secret_dir: str = field(default_factory=lambda: os.getenv("POLAR_SECRET_DIR", ""))
+    polar_require_webhook: bool = field(default_factory=lambda: _env_bool("POLAR_REQUIRE_WEBHOOK", False))
+
+    def _polar_secret(self, name: str) -> str:
+        if not self.polar_secret_dir:
+            return os.getenv(name, "").strip()
+        try:
+            return (Path(self.polar_secret_dir) / name).read_text(encoding="utf-8").strip()
+        except FileNotFoundError:
+            return ""
+
+    @property
+    def polar_client_id(self) -> str:
+        return self._polar_secret("POLAR_CLIENT_ID")
+
+    @property
+    def polar_client_secret(self) -> str:
+        return self._polar_secret("POLAR_CLIENT_SECRET")
+
+    @property
+    def polar_webhook_secret(self) -> str:
+        return self._polar_secret("POLAR_WEBHOOK_SECRET")
+
+    @property
+    def polar_cloud_available(self) -> bool:
+        return bool(self.polar_client_id and self.polar_client_secret
+                    and (not self.polar_require_webhook or self.polar_webhook_secret))
+
     polar_device_timezone: str = field(default_factory=lambda: os.getenv("POLAR_DEVICE_TIMEZONE", "Europe/Berlin"))
     polar_auth_url: str = field(
         default_factory=lambda: os.getenv(

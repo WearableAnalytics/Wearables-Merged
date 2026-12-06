@@ -114,6 +114,45 @@ def test_source_switch_blocks_other_path_and_stale_requests(setup, tmp_path):
     assert client.get(route).json() == renewed
 
 
+@pytest.mark.asyncio
+async def test_cluster_keys_enable_cloud_without_restart_and_keep_bluetooth_available(setup, monkeypatch, tmp_path):
+    client, store, publisher = setup
+    mounted = tmp_path / "secret"
+    mounted.mkdir()
+    monkeypatch.setenv("POLAR_SECRET_DIR", str(mounted))
+    monkeypatch.setenv("POLAR_REQUIRE_WEBHOOK", "true")
+    get_settings.cache_clear()
+    def capabilities():
+        return client.get("/providers").json()["capabilities"]["polar"]
+
+    assert not capabilities()["connection_enabled"]
+    selection = client.put("/polar/source").json()
+    assert selection["mode"] == "bluetooth"
+    assert client.post("/auth/polar/login").status_code == 503
+    client.delete("/polar/source", params={"selection_id": selection["id"]}).raise_for_status()
+    for name in ("POLAR_CLIENT_ID", "POLAR_CLIENT_SECRET"):
+        (mounted / name).write_text("fixture")
+    assert not capabilities()["backfill_enabled"]
+    assert sign_event(client, {"event": "PING"}).json()["signature_verified"] is False
+    signing_key = mounted / "POLAR_WEBHOOK_SECRET"
+    signing_key.write_text("fixture")
+    assert capabilities()["connection_enabled"] and capabilities()["backfill_enabled"]
+    assert sign_event(client, {"event": "PING"}).json()["signature_verified"] is True
+    state = start(client)
+    (mounted / "POLAR_CLIENT_ID").unlink()
+    assert callback(client, state).status_code == 503
+    store.save_connection("polar", "case-a", "482", "fixture")
+    preference = store.set_local_health_sync_enabled("case-a", False)
+    assert ConnectionStore(str(tmp_path / "links.json")).get_patient_preferences("case-a") == preference
+    assert sign_event(client, {"event": "EXERCISE", "user_id": 482, "entity_id": "workout",
+                               "timestamp": datetime.now(timezone.utc).isoformat()}).status_code == 503
+    assert store.next_polar_event() is None
+    assert client.post("/sync/polar", json={"patient_id": "case-a"}).status_code == 503
+    assert client.post("/sync/polar/history", json={"patient_id": "case-a", "days": 7}).status_code == 503
+    assert client.post("/connections/polar/case-a/refresh").status_code == 503
+    assert (await main.run_periodic_sync_once(store=store, publisher=publisher))["skipped"] == 1
+
+
 def test_cannot_switch_while_callback_registers_with_polar(setup):
     client, store, _ = setup
     start(client)

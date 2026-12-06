@@ -15,6 +15,7 @@ from .models import (
     HistoryBackfillResponse,
     OAuthInitRequest,
     PreAuthConsentRequest,
+    SyncPreferencesRequest,
     SyncRequest,
     SyncResponse,
 )
@@ -118,6 +119,9 @@ async def run_periodic_sync_once(
             continue
 
         if provider_name == "polar":
+            if not runtime_settings.polar_cloud_available:
+                skipped += 1
+                continue
             conn = active_store.get_connection("polar", patient_id)
             if not conn or conn.get("disconnecting") or conn["expires_at"] <= effective_now.timestamp():
                 skipped += 1
@@ -293,7 +297,8 @@ async def get_providers():
     capabilities = {}
     for name in providers:
         provider = get_provider(name)
-        backfill_enabled = provider.is_backfill_enabled()
+        connection_enabled = name != "polar" or get_settings().polar_cloud_available
+        backfill_enabled = connection_enabled and provider.is_backfill_enabled()
         capabilities[name] = {
             "supports_historical_backfill": provider.supports_historical_backfill,
             "backfill_enabled": backfill_enabled,
@@ -303,10 +308,17 @@ async def get_providers():
             "pre_auth_history_allowed": provider.is_pre_auth_history_allowed(),
             "requires_historical_permission": provider.requires_historical_permission,
         }
+        if name == "polar":
+            capabilities[name]["connection_enabled"] = connection_enabled
     return {
         "available_providers": providers,
         "capabilities": capabilities,
     }
+
+
+def _require_cloud_connection(provider_name: str) -> None:
+    if provider_name.lower() == "polar" and not get_settings().polar_cloud_available:
+        raise HTTPException(503, "Polar Flow is unavailable until the study configures its AccessLink credentials.")
 
 
 def _create_oauth_session(
@@ -326,6 +338,7 @@ def _create_oauth_session(
         raise HTTPException(status_code=400, detail=str(e))
 
     provider_name = provider_name.lower()
+    _require_cloud_connection(provider_name)
     if provider_name == "polar":
         device_timezone = device_timezone or get_settings().polar_device_timezone
         try:
@@ -479,6 +492,7 @@ async def _handle_oauth_callback(
         raise HTTPException(status_code=400, detail="Invalid or expired OAuth state parameter")
 
     provider_name = pending["provider"].lower()
+    _require_cloud_connection(provider_name)
     if provider_override and provider_override.lower() != provider_name:
         raise HTTPException(400, "OAuth provider mismatch")
     if provider_name == "polar" and (datetime.now(timezone.utc) - datetime.fromisoformat(pending["created_at"])).total_seconds() > 600:
@@ -624,10 +638,27 @@ async def list_connections(
     store: ConnectionStore = Depends(get_store),
     claims: dict = Depends(verify_case_verification_token),
 ):
-    """Lists linked cloud provider accounts for the authenticated patient only (without exposing tokens)"""
+    """Lists linked cloud provider accounts and sync preferences for the authenticated patient only"""
     patient_id = extract_patient_id(claims)
     return {
         "connections": store.list_connections(provider=provider, patient_id=patient_id),
+        "preferences": store.get_patient_preferences(patient_id),
+    }
+
+
+@app.put("/connections/preferences")
+async def update_sync_preferences(
+    body: SyncPreferencesRequest,
+    store: ConnectionStore = Depends(get_store),
+    claims: dict = Depends(verify_case_verification_token),
+):
+    """Stores user sync mode preference (Health Connect/Apple Health vs. Cloud only)"""
+    patient_id = extract_patient_id(claims)
+    prefs = store.set_local_health_sync_enabled(patient_id, body.local_health_sync_enabled)
+    return {
+        "status": "updated",
+        "patient_id": patient_id,
+        "preferences": prefs,
     }
 
 
@@ -640,6 +671,7 @@ async def refresh_connection_token(
 ):
     """Refreshes an OAuth 2.0 access token using the stored refresh_token"""
     assert_patient_matches(claims, patient_id)
+    _require_cloud_connection(provider_name)
     conn = store.get_connection(provider_name, patient_id)
     if not conn or not conn.get("refresh_token"):
         raise HTTPException(
@@ -783,6 +815,7 @@ async def sync_provider(
     claims: dict = Depends(verify_case_verification_token),
 ):
     assert_patient_matches(claims, request.patient_id)
+    _require_cloud_connection(provider_name)
     try:
         provider = get_provider(provider_name)
     except ValueError as e:
@@ -878,6 +911,7 @@ async def sync_provider_history(
 ):
     """Triggers historical backfill (webhook or REST pull) with provider limits, pre-auth & loop guards"""
     assert_patient_matches(claims, request.patient_id)
+    _require_cloud_connection(provider_name)
     try:
         provider = get_provider(provider_name)
     except ValueError as e:

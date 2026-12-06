@@ -121,6 +121,9 @@ class _PolarSourcePageState extends State<PolarSourcePage>
     PolarSource? confirmed;
     try {
       if (sameCase) {
+        if (widget.method == PolarConnectionMethod.flow) {
+          await widget.state.refreshCloudCapabilities();
+        }
         confirmed = await widget.state.polarSource();
         if (sameCase &&
             (confirmed.mode == PolarMode.flow ||
@@ -223,6 +226,7 @@ class _PolarSourcePageState extends State<PolarSourcePage>
   @override
   Widget build(BuildContext context) {
     final current = source;
+    final flowAvailable = widget.state.isCloudConnectionEnabled('polar');
     final bluetooth = widget.method == PolarConnectionMethod.bluetooth;
     final otherMethodActive =
         current != null &&
@@ -298,10 +302,11 @@ class _PolarSourcePageState extends State<PolarSourcePage>
                 ListTile(
                   leading: const Icon(Icons.cloud_outlined),
                   title: const Text('Sign in to Polar Flow'),
-                  subtitle: const Text(
-                    'Share readings synced to your Polar account.',
-                  ),
-                  onTap: () => perform(() async {
+                  enabled: flowAvailable,
+                  subtitle: Text(flowAvailable
+                      ? 'Share readings synced to your Polar account.'
+                      : 'Polar Flow is unavailable for this study.'),
+                  onTap: !flowAvailable ? null : () => perform(() async {
                     final opened = await widget.state.startCloudConnect(
                       'polar',
                     );

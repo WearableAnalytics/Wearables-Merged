@@ -134,3 +134,7 @@ class HistoryBackfillResponse(BaseModel):
 
 class PreAuthConsentRequest(BaseModel):
     allow_pre_auth_history: bool
+
+
+class SyncPreferencesRequest(BaseModel):
+    local_health_sync_enabled: bool

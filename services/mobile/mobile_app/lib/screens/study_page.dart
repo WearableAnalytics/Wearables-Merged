@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -27,6 +29,7 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
   bool _showCode = false;
   String? _awaitingAuthProvider;
   String _version = '';
+  Timer? _cloudRefreshTimer;
 
   AppState get state => widget.state;
 
@@ -37,7 +40,19 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
     state.oauthCallbackCount.addListener(_onAuthReturned);
     if (state.isLinked && !state.isCodeUnusable) {
       state.refreshCloudCapabilities();
+      state.refreshCloudStatusesQuietly();
     }
+    _cloudRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!mounted ||
+          !state.isLinked ||
+          state.isCodeUnusable ||
+          _awaitingAuthProvider != null) {
+        return;
+      }
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        state.refreshCloudStatusesQuietly();
+      }
+    });
     PackageInfo.fromPlatform().then((info) {
       if (mounted) {
         setState(() => _version = '${info.version} (${info.buildNumber})');
@@ -56,6 +71,7 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _cloudRefreshTimer?.cancel();
     state.oauthCallbackCount.removeListener(_onAuthReturned);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -64,7 +80,11 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState lifecycleState) {
     if (lifecycleState == AppLifecycleState.resumed) {
-      _onAuthReturned();
+      if (_awaitingAuthProvider != null) {
+        _onAuthReturned();
+      } else if (state.isLinked && !state.isCodeUnusable) {
+        state.refreshCloudStatusesQuietly(force: true);
+      }
     }
   }
 
@@ -713,8 +733,11 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
       appBar: AppBar(title: const Text('Account')),
       body: ListenableBuilder(
         listenable: state,
-        builder: (context, _) => ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+        builder: (context, _) => RefreshIndicator(
+          onRefresh: () => state.refreshCloudStatusesQuietly(force: true),
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
           children: [
             _SectionLabel('Personal code'),
             Card(
@@ -887,6 +910,7 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
                                   ),
                                 _CloudProviderTile(
                                   provider: activeCloud[i],
+                                  connectionEnabled: state.isCloudConnectionEnabled(activeCloud[i].id),
                                   connected: true,
                                   busy: state.isCloudBusy(activeCloud[i].id),
                                   supportsHistoricalBackfill:
@@ -971,6 +995,7 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
                               for (final provider in availableCloud)
                                 _CloudProviderTile(
                                   provider: provider,
+                                  connectionEnabled: state.isCloudConnectionEnabled(provider.id),
                                   connected: false,
                                   busy: state.isCloudBusy(provider.id),
                                   onRefresh: () =>
@@ -1021,6 +1046,7 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
               ),
             ),
           ],
+          ),
         ),
       ),
     );
@@ -1076,6 +1102,7 @@ class _CloudProviderTile extends StatelessWidget {
   const _CloudProviderTile({
     required this.provider,
     required this.connected,
+    required this.connectionEnabled,
     required this.busy,
     this.supportsHistoricalBackfill = false,
     this.backfillEnabled = false,
@@ -1088,6 +1115,7 @@ class _CloudProviderTile extends StatelessWidget {
 
   final CloudProvider provider;
   final bool connected;
+  final bool connectionEnabled;
   final bool busy;
   final bool supportsHistoricalBackfill;
   final bool backfillEnabled;
@@ -1107,7 +1135,8 @@ class _CloudProviderTile extends StatelessWidget {
               ? 'Connect ${provider.name}'
               : 'Connect ${provider.name} Cloud',
         ),
-        subtitle: Text(provider.description),
+        enabled: connectionEnabled,
+        subtitle: Text(connectionEnabled ? provider.description : 'Polar Flow is unavailable for this study.'),
         trailing: busy
             ? const SizedBox(
                 width: 20,
@@ -1115,7 +1144,7 @@ class _CloudProviderTile extends StatelessWidget {
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
             : const Icon(Symbols.open_in_new_sharp, size: 20),
-        onTap: busy ? null : onConnect,
+        onTap: busy || !connectionEnabled ? null : onConnect,
       );
     }
 
@@ -1151,7 +1180,7 @@ class _CloudProviderTile extends StatelessWidget {
           color: AppColors.success,
         ),
         title: Text(provider.displayName),
-        subtitle: const Text('Direct cloud sync active'),
+        subtitle: Text(connectionEnabled ? 'Direct cloud sync active' : 'Polar Flow sharing is paused for this study.'),
         onTap: provider.id == 'polar' && !busy ? onConnect : null,
         trailing: trailingWidget,
       );
@@ -1169,7 +1198,7 @@ class _CloudProviderTile extends StatelessWidget {
             color: AppColors.success,
           ),
           title: Text(provider.displayName),
-          subtitle: const Text('Direct cloud sync active'),
+          subtitle: Text(connectionEnabled ? 'Direct cloud sync active' : 'Polar Flow sharing is paused for this study.'),
         onTap: provider.id == 'polar' && !busy ? onConnect : null,
           trailing: trailingWidget,
         ),
@@ -1212,7 +1241,7 @@ class _CloudProviderTile extends StatelessWidget {
                           ),
                           Text(
                             !backfillEnabled
-                                ? 'Disabled, requires other server tier'
+                                ? (connectionEnabled ? 'Disabled, requires other server tier' : 'Polar Flow is unavailable for this study.')
                                 : hasHistoricalPermission
                                 ? 'Request past ${provider.name} data'
                                 : 'Requires historical export permission',

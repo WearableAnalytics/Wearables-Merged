@@ -11,7 +11,8 @@ Served on port 8000 locally and routed under `/cloud/*` in Kubernetes:
 | POST | `/auth/{provider_name}/login` | JWT | Start OAuth 2.0 PKCE and return `authorization_url` (optional `redirect_uri`, `return_url`, `allow_pre_auth`) |
 | GET | `/callback` | None | OAuth callback (exchanges code, links patient, returns redirect/HTML or `?format=json`) |
 | GET | `/auth/{provider_name}/callback` | None | Provider-scoped OAuth callback alias |
-| GET | `/connections` | JWT | List linked accounts for the authenticated patient (optional `?provider=...`, tokens omitted) |
+| GET | `/connections` | JWT | List linked accounts and sync preferences for the authenticated patient (optional `?provider=...`, tokens omitted) |
+| PUT | `/connections/preferences` | JWT | Save patient sync mode preference (`local_health_sync_enabled`) |
 | POST | <code>/connections/{provider_name}<br>/{patient_id}/refresh</code> | JWT | Refresh stored OAuth access token |
 | PUT | <code>/connections/{provider_name}<br>/{patient_id}/pre-auth</code> | JWT | Toggle pre-link historical data consent |
 | DELETE | <code>/connections/{provider_name}<br>/{patient_id}</code> | JWT | Deregister at provider and delete local link |

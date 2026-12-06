@@ -30,20 +30,35 @@ Most provider APIs have rate limits alongside different testing limits and produ
 
 ## Polar Flow setup and verification
 
-1. Register the study application in the [Polar AccessLink portal](https://admin.polaraccesslink.com). Use the project's real application details. Register the exact connector callback URL configured by `OAUTH_REDIRECT_URI`, including its public path (typically `/cloud/callback`).
-2. Supply `POLAR_CLIENT_ID` and `POLAR_CLIENT_SECRET` to the connector at runtime. Use the local environment or the cloud-connector Kubernetes Secret. Polar receives the participant's approval on its own website. The connector registers an opaque member ID with AccessLink and saves the verified Polar user ID against the authenticated study participant. A Polar account can belong to one active study participant in this deployment.
+Cluster deployments show **Polar Flow is unavailable for this study** until the connector can read the project's client ID, client secret and webhook signing key. Direct Polar Bluetooth remains available. The registration PING is available during setup. The mounted secret refreshes through Kubernetes, so adding the three keys needs no additional enable switch or connector restart.
+
+1. Use a project-owned AccessLink client in the [Polar portal](https://admin.polaraccesslink.com). Register the exact OAuth redirect URL, normally `https://wearables.charite.de/cloud/callback`. This callback completes participant sign-in. Polar sends measurement notifications to a different URL in step 3.
+2. Use the existing [Sealed Secrets workflow](../../../gitops/secrets/README.md#4-change-or-rotate-a-value) for `cloud-connector/cloud-connector-secrets`. The two OAuth key names already exist in the production manifest. Use their project-owned values for registration. To provision or replace them, run the following from the repository root and supply values at the hidden prompts.
+
+   ```sh
+   ./gitops/secrets/seal.sh set cloud-connector/cloud-connector-secrets POLAR_CLIENT_ID
+   ./gitops/secrets/seal.sh set cloud-connector/cloud-connector-secrets POLAR_CLIENT_SECRET
+   ```
+
 3. Deploy the Polar receiver behind the shared cloud-connector ingress. The cluster webhook is `https://wearables.charite.de/cloud/webhooks/polar`. Use the intended environment's hostname and client credentials. From `services/backend/cloud-connector`, run the command below with its Python dependencies installed. It checks Polar's registry and sends a harmless PING to the receiver before requesting the client's single webhook. An existing subscription or a generic HTTP 200 from an older connector stops creation. Polar sends its own PING during creation and returns the signing key once. The command saves the key to a new private file.
 
    ```sh
    python -m app.register_polar_webhook https://wearables.charite.de/cloud/webhooks/polar /private/path/polar-webhook.key
    ```
 
-4. Install that file's value as `POLAR_WEBHOOK_SECRET` and restart the connector. During initial setup the receiver only acknowledges PING until the signing key is installed. It then verifies HMAC-SHA256 over the original bytes for both PING and data events. Verify the active registration, callback URL, required event subscriptions and installed key using the command below. It sends a signed test PING and leaves the subscription unchanged.
+4. From the repository root seal the key returned by Polar, then submit the encrypted manifest through the usual GitOps review and release process.
+
+   ```sh
+   ./gitops/secrets/seal.sh set cloud-connector/cloud-connector-secrets POLAR_WEBHOOK_SECRET < /private/path/polar-webhook.key
+   ./gitops/secrets/seal.sh check
+   ```
+
+   Wait for the secret update to reach the running connector. During initial setup the receiver only acknowledges PING until the signing key is installed. It then verifies HMAC-SHA256 over the original bytes for both PING and data events. Verify the active registration, callback URL, required event subscriptions and installed key using the command below. It sends a signed test PING and leaves the subscription unchanged.
 
    ```sh
    python -m app.register_polar_webhook --check https://wearables.charite.de/cloud/webhooks/polar /private/path/polar-webhook.key
    ```
-5. In Wearables, link the study QR code, then open **Account → Data sources → Connect cloud provider → Connect Polar Flow → Sign in to Polar Flow**. After consent, open **Active cloud connections → Send historical data** under Polar Flow. Select 7 days, 28 days or **Choose a specific day**. The connector uses the linked band time zone for the selected date and limits the range to the active link. This also works independently of webhook setup. A previously linked account with a missing or incorrect Polar ID should be disconnected and linked again.
+5. In Wearables, link the study QR code, then open **Account → Data sources → Connect cloud provider → Connect Polar Flow → Sign in to Polar Flow**. After consent, open **Active cloud connections → Send historical data** under Polar Flow. Select 7 days, 28 days or **Choose a specific day**. The connector uses the linked band time zone for the selected date and limits the range to the active link. For local Compose runs using environment variables, manual history also works with only the OAuth credentials. Cluster deployments require all three keys. A previously linked account with a missing or incorrect Polar ID should be disconnected and linked again.
 6. Sync the participant's band to Flow. Verify the selected day under **Case → General data → Stored readings**, with the case, source and time window selected. The app reports the number of readings accepted for processing. The connector can retain batches in its outbox while Kafka is unavailable. Verify storage separately in the dashboard.
 
 For a live webhook acceptance test, sync a new supported measurement after linking the test participant. Confirm a matching event in the connector's persistent queue for that connection, then its completion after Kafka acknowledgement, and the reading for the same case in the dashboard. A history import or periodic sync can also populate the dashboard, so the queue entry is needed to attribute delivery to the webhook.

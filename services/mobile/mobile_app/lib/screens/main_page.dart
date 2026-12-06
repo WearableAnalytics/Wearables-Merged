@@ -86,7 +86,12 @@ class _MainPageState extends State<MainPage> {
                   ),
                   child: NavigationBar(
                     selectedIndex: _tab,
-                    onDestinationSelected: (i) => setState(() => _tab = i),
+                    onDestinationSelected: (i) {
+                      setState(() => _tab = i);
+                      if (i == 0 || i == 2) {
+                        _state.refreshCloudStatusesQuietly();
+                      }
+                    },
                     destinations: const [
                       NavigationDestination(
                         icon: Icon(Symbols.home_sharp),

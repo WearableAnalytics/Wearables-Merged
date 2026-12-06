@@ -132,6 +132,7 @@ class CloudProvider {
 
 class CloudProviderCapabilities {
   const CloudProviderCapabilities({
+    this.connectionEnabled = true,
     this.supportsHistoricalBackfill = false,
     this.backfillEnabled = false,
     this.preAuthHistoryAllowed = false,
@@ -151,7 +152,7 @@ class CloudProviderCapabilities {
     return presets;
   }
 
-  factory CloudProviderCapabilities.fromJson(Map<String, dynamic> json) {
+  factory CloudProviderCapabilities.fromJson(Map<String, dynamic> json, {bool defaultConnectionEnabled = true}) {
     final rawMax = json['max_backfill_days'];
     final maxDays = rawMax is num && rawMax.toInt() > 0 ? rawMax.toInt() : 90;
     final rawOptions = json['backfill_day_options'];
@@ -165,6 +166,7 @@ class CloudProviderCapabilities {
         : <int>[];
     parsedOptions.sort();
     return CloudProviderCapabilities(
+      connectionEnabled: json['connection_enabled'] as bool? ?? defaultConnectionEnabled,
       supportsHistoricalBackfill: json['supports_historical_backfill'] == true,
       backfillEnabled: json['backfill_enabled'] == true,
       preAuthHistoryAllowed: json['pre_auth_history_allowed'] == true,
@@ -178,6 +180,7 @@ class CloudProviderCapabilities {
     );
   }
 
+  final bool connectionEnabled;
   final bool supportsHistoricalBackfill;
   final bool backfillEnabled;
   final bool preAuthHistoryAllowed;
@@ -456,7 +459,7 @@ class CloudConnectorService {
     final result = <String, CloudProviderCapabilities>{};
     rawCaps.forEach((key, value) {
       if (value is Map<String, dynamic>) {
-        result[key.toLowerCase()] = CloudProviderCapabilities.fromJson(value);
+        result[key.toLowerCase()] = CloudProviderCapabilities.fromJson(value, defaultConnectionEnabled: key.toLowerCase() != 'polar');
       }
     });
     return result;
@@ -490,6 +493,9 @@ class CloudConnectorService {
     );
   }
 
+  /// Last user level local health sync preference returned by GET /cloud/connections
+  bool? lastFetchedLocalHealthSyncEnabled;
+
   /// Queries GET /cloud/connections and returns provider ID
   Future<Map<String, CloudConnectionStatus>> fetchAllConnectionStatuses(
     String deviceId,
@@ -503,6 +509,14 @@ class CloudConnectorService {
     );
     if (decoded is! Map<String, dynamic>) {
       throw const FormatException('Unexpected cloud connections payload');
+    }
+    final rawPrefs = decoded['preferences'];
+    if (rawPrefs is Map<String, dynamic> &&
+        rawPrefs['local_health_sync_enabled'] is bool) {
+      lastFetchedLocalHealthSyncEnabled =
+          rawPrefs['local_health_sync_enabled'] as bool;
+    } else {
+      lastFetchedLocalHealthSyncEnabled = null;
     }
     final list = decoded['connections'];
     final result = <String, CloudConnectionStatus>{};
@@ -553,6 +567,30 @@ class CloudConnectorService {
     if (current.mode != PolarMode.bluetooth || current.id != selectionId) {
       throw const CloudConnectorException('Direct Bluetooth is no longer selected.', statusCode: 409);
     }
+  }
+
+  /// Syncs the local Health Connect/Apple Health toggle to the server
+  Future<bool?> updateLocalHealthSyncPreference(
+    String deviceId,
+    bool enabled,
+  ) async {
+    final decoded = await _sendJsonRequest(
+      deviceId,
+      method: 'PUT',
+      subPath: '/connections/preferences',
+      body: {'local_health_sync_enabled': enabled},
+      errorMessage: 'Failed to update sync mode preference',
+    );
+    if (decoded is Map<String, dynamic>) {
+      final rawPrefs = decoded['preferences'];
+      if (rawPrefs is Map<String, dynamic> &&
+          rawPrefs['local_health_sync_enabled'] is bool) {
+        lastFetchedLocalHealthSyncEnabled =
+            rawPrefs['local_health_sync_enabled'] as bool;
+        return lastFetchedLocalHealthSyncEnabled;
+      }
+    }
+    return enabled;
   }
 
   /// Queries the server (GET /cloud/connections?provider=...) to verify whether the participant currently has an active cloud connection
