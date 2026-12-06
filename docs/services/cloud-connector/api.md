@@ -18,7 +18,9 @@ Served on port 8000 locally and routed under `/cloud/*` in Kubernetes:
 | DELETE | <code>/connections/{provider_name}<br>/{patient_id}</code> | JWT | Deregister at provider and delete local link |
 | POST | `/sync/{provider_name}` | JWT | Fetch provider data and publish to Kafka |
 | POST | `/sync/{provider_name}/history` | JWT | Trigger historical backfill (chunked REST pull or webhook backfill) |
-| POST | `/webhooks/{provider_name}` | None | Receive provider PUSH notifications (Kafka fast path with disk outbox fallback) |
+| POST | `/webhooks/{provider_name}` | Provider-specific | Polar verifies signed data notifications and queues a fetch. Other providers use their configured webhook handling. |
+
+For Polar, both the day picker and the range buttons call `POST /sync/polar/history`. Send `polar_date` as an ISO calendar date for the linked device time zone, or `days` for a rolling window. The response includes `records_accepted` for a REST import. Accepted batches have reached Kafka or the durable connector outbox. The case dashboard shows downstream storage. The existing `POST /sync/polar` endpoint remains available to earlier app versions.
 
 ## Cluster-Internal Admin Endpoints
 

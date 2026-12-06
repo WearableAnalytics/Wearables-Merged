@@ -69,8 +69,10 @@ class _FakeProducer:
         self.messages = []
         self.flush_calls = 0
 
-    def produce(self, topic, key, value):
+    def produce(self, topic, key, value, on_delivery):
         self.messages.append((topic, key, value))
+        if self.remaining == 0:
+            on_delivery(None, object())
 
     def poll(self, timeout):
         return 0

@@ -55,6 +55,8 @@ def _sample_payload(provider: str, patient_id: str, ts: datetime) -> IngestPaylo
 
 @pytest.fixture
 def isolated_app(tmp_path, monkeypatch):
+    monkeypatch.setenv("POLAR_CLIENT_ID", "fixture")
+    monkeypatch.setenv("POLAR_CLIENT_SECRET", "fixture")
     monkeypatch.setenv("JWT_SECRET", JWT_SECRET)
     monkeypatch.setenv("JWT_ISSUER", "wearables-bff")
     monkeypatch.setenv("GARMIN_BACKFILL_ENABLED", "false")
@@ -167,7 +169,7 @@ async def test_periodic_sync_recovers_server_downtime_gap(tmp_path, monkeypatch)
     )
     store.update_last_synced_at("oura", "patient-oura-1", outage_start)
 
-    # Garmin should be skipped by REST sync 
+    # Garmin should be skipped by REST sync
     store.save_connection(
         provider="garmin",
         patient_id="patient-garmin-1",

@@ -119,6 +119,16 @@ class MeasurementContractTest {
         assertEquals("kcal", energy.getValue1().getAsJsonObject("valueQuantity").get("unit").getAsString());
     }
 
+    @Test void preservesPolarDailyBasalEnergyCollectedByAndroid() {
+        JsonObject input = input("cumulative", "BASAL_ENERGY_BURNED", 1400, "kcal");
+        input.getAsJsonObject("deviceInfo").addProperty("platform", "android");
+        input.addProperty("sourcePlatform", "bluetooth-le");
+        input.addProperty("sourceId", "polar-band-history");
+        var result = mapper.mapFhir(input.toString());
+        assertEquals("measurements.cumulative", result.getValue0());
+        assertEquals("kcal", result.getValue1().getAsJsonObject("valueQuantity").get("unit").getAsString());
+    }
+
     @Test void preservesFractionalDurationAndIntervalsThroughStorage() throws Exception {
         var mapped = mapper.mapFhir(input("duration", "SLEEP_LIGHT", 90.25, "SECOND").toString());
         assertEquals(90.25 / 60, mapped.getValue1().getAsJsonObject("valueQuantity").get("value").getAsDouble(), 1e-12);
@@ -129,7 +139,7 @@ class MeasurementContractTest {
         String line = new LineProtocolParser(config).parse(mapped.getValue0(), mapped.getValue1(), graph.build().get(mapped.getValue0()));
         assertTrue(line.contains("period_end=\"2026-11-12T10:00:00.123456Z\""), line);
         assertTrue(line.contains("input_unit=\"SECOND\""), line);
-        assertTrue(line.contains("version=2.1.0"), line);
+        assertTrue(line.contains("version=2.2.0"), line);
         Files.createDirectories(Path.of("target/contract"));
         Files.writeString(Path.of("target/contract/sleep-light.lp"), line);
     }

@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 import 'package:charite_wearables/main.dart' as app_main;
 import 'package:charite_wearables/screens/main_page.dart';
@@ -25,6 +27,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(() {
+    SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
     PackageInfo.setMockInitialValues(
       appName: 'Wearables',
       packageName: 'de.charite.wearables.app',
@@ -132,6 +135,37 @@ void main() {
 
       final after = await service.fetchConnectionStatus(_studyCodeWithPatient);
       expect(after.connected, isFalse);
+    });
+
+    test('imports the selected Polar calendar day for the linked patient', () async {
+      subscription = server.listen((request) async {
+        expect(request.method, 'POST');
+        expect(request.uri.path, '/cloud/sync/polar/history');
+        expect(request.headers.value(HttpHeaders.authorizationHeader), 'Bearer $_studyCodeWithPatient');
+        final body = jsonDecode(await utf8.decoder.bind(request).join());
+        expect(body, {'patient_id': 'patient-42', 'polar_date': '2026-11-27', 'days': 1, 'allow_pre_auth': false});
+        request.response.write(jsonEncode({
+          'provider': 'polar', 'patient_id': 'patient-42', 'status': 'synced', 'records_accepted': 10,
+        }));
+        await request.response.close();
+      });
+      final result = await service.triggerHistoricalBackfill(_studyCodeWithPatient,
+          provider: 'polar', days: 1, polarDate: DateTime(2026, 11, 27));
+      expect(result.recordsAccepted, 10);
+    });
+
+    test('source checks require the current Bluetooth selection for this study', () async {
+      var mode = 'bluetooth';
+      subscription = server.listen((request) async {
+        expect(request.uri.path, '/cloud/polar/source');
+        expect(request.headers.value(HttpHeaders.authorizationHeader), 'Bearer $_studyCodeWithPatient');
+        request.response.write(jsonEncode({'mode': mode, if (mode == 'bluetooth') 'id': 'current'}));
+        await request.response.close();
+      });
+      await service.requirePolarBluetooth(_studyCodeWithPatient, 'current');
+      await expectLater(service.requirePolarBluetooth(_studyCodeWithPatient, 'old'), throwsA(isA<CloudConnectorException>()));
+      mode = 'flow';
+      await expectLater(service.requirePolarBluetooth(_studyCodeWithPatient, 'current'), throwsA(isA<CloudConnectorException>()));
     });
 
     test('initiates OAuth login via authenticated POST and rejects 401', () async {
@@ -1010,6 +1044,7 @@ class _FakeCloudConnectorService extends CloudConnectorService {
     String deviceId, {
     String provider = 'garmin',
     int days = 30,
+    DateTime? polarDate,
     bool allowPreAuth = false,
   }) async {
     if (rejectAuth) {

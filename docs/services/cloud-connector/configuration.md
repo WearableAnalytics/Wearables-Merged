@@ -19,6 +19,10 @@ When registering an app in Garmin's [Endpoint Configuration](https://apis.garmin
 - Cluster: `https://wearables.charite.de/cloud/webhooks/garmin`
 - Local dev: `<tunnel-url>/webhooks/garmin`
 
+## Polar webhook setup
+
+The same HTTPS ingress routes `https://wearables.charite.de/cloud/webhooks/polar` to the Polar handler. The participant signs in through the separate OAuth callback at `/cloud/callback`. Polar Flow is disabled in cluster deployments until all three project credentials (`POLAR_CLIENT_ID`, `POLAR_CLIENT_SECRET` and `POLAR_WEBHOOK_SECRET`) are projected from the existing cloud-connector SealedSecret. Register the webhook once per project AccessLink client after deploying the Polar receiver to obtain the signing key. The [Polar setup and verification guide](providers.md#polar-flow-setup-and-verification) covers registration, signing-key installation and a test with a new Flow event.
+
 ## Local Development & Tests
 
 ```bash
