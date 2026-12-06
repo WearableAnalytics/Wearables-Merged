@@ -32,15 +32,21 @@ Most provider APIs have rate limits alongside different testing limits and produ
 
 1. Register the study application in the [Polar AccessLink portal](https://admin.polaraccesslink.com). Use the project's real application details. Register the exact connector callback URL configured by `OAUTH_REDIRECT_URI`, including its public path (typically `/cloud/callback`).
 2. Supply `POLAR_CLIENT_ID` and `POLAR_CLIENT_SECRET` to the connector at runtime. Use the local environment or the cloud-connector Kubernetes Secret. Polar receives the participant's approval on its own website. The connector registers an opaque member ID with AccessLink and saves the verified Polar user ID against the authenticated study participant. A Polar account can belong to one active study participant in this deployment.
-3. For automatic delivery, expose the connector's HTTPS webhook URL to Polar. AccessLink supports one webhook per application. Check existing registrations with the project owner first. From `services/backend/cloud-connector` with its Python dependencies installed, run the following with the client credentials in the environment. The command creates a new webhook and saves its signing key once to a new, owner-readable private file.
+3. Deploy the Polar receiver behind the shared cloud-connector ingress. The cluster webhook is `https://wearables.charite.de/cloud/webhooks/polar`. Use the intended environment's hostname and client credentials. From `services/backend/cloud-connector`, run the command below with its Python dependencies installed. It checks Polar's registry and sends a harmless PING to the receiver before requesting the client's single webhook. An existing subscription or a generic HTTP 200 from an older connector stops creation. Polar sends its own PING during creation and returns the signing key once. The command saves the key to a new private file.
 
    ```sh
-   python -m app.register_polar_webhook https://YOUR-STUDY-HOST/cloud/webhooks/polar /private/path/polar-webhook.key
+   python -m app.register_polar_webhook https://wearables.charite.de/cloud/webhooks/polar /private/path/polar-webhook.key
    ```
 
-4. Supply that file's value as `POLAR_WEBHOOK_SECRET` and restart the connector. Keep the key separate from the OAuth client secret. During registration the endpoint accepts Polar's initial PING. Data notifications require a signature over the original request bytes.
+4. Install that file's value as `POLAR_WEBHOOK_SECRET` and restart the connector. During initial setup the receiver only acknowledges PING until the signing key is installed. It then verifies HMAC-SHA256 over the original bytes for both PING and data events. Verify the active registration, callback URL, required event subscriptions and installed key using the command below. It sends a signed test PING and leaves the subscription unchanged.
+
+   ```sh
+   python -m app.register_polar_webhook --check https://wearables.charite.de/cloud/webhooks/polar /private/path/polar-webhook.key
+   ```
 5. In Wearables, link the study QR code, then open **Account → Data sources → Connect cloud provider → Connect Polar Flow → Sign in to Polar Flow**. After consent, open **Active cloud connections → Send historical data** under Polar Flow. Select 7 days, 28 days or **Choose a specific day**. The connector uses the linked band time zone for the selected date and limits the range to the active link. This also works independently of webhook setup. A previously linked account with a missing or incorrect Polar ID should be disconnected and linked again.
 6. Sync the participant's band to Flow. Verify the selected day under **Case → General data → Stored readings**, with the case, source and time window selected. The app reports the number of readings accepted for processing. The connector can retain batches in its outbox while Kafka is unavailable. Verify storage separately in the dashboard.
+
+For a live webhook acceptance test, sync a new supported measurement after linking the test participant. Confirm a matching event in the connector's persistent queue for that connection, then its completion after Kafka acknowledgement, and the reading for the same case in the dashboard. A history import or periodic sync can also populate the dashboard, so the queue entry is needed to attribute delivery to the webhook.
 
 ### Coverage
 
@@ -65,6 +71,10 @@ The connected regression test uses synthetic Polar API responses and real Kafka,
 ### Local verification on 29 November 2026
 
 The local integration test submitted the same synthetic Flow day twice. All 18 expected observations appeared through the case dashboard's stored-readings query with their dates and case identity. The connector tests also exercised a signed event, a restart with pending work, a failed publication followed by a retry, and disconnect during a provider outage. The Flutter tests and the unsigned iOS release build passed. A subsequent local test on 30 November verified real Flow authorization and imported an actual Flow day through the shared history endpoint. The case dashboard query returned all eight readings. Delivery from Polar to a public HTTPS webhook remains to be tested.
+
+### HTTPS verification on 6 December 2026
+
+The shared public cluster URL answered a diagnostic PING with the generic connector response. On the Polar branch, a local TLS test verified initial registration PING handling, rejection of unsigned data, and persistence of one work item after replaying a signed notification. The connected regression used synthetic AccessLink responses for all five subscribed event types. After replay, the case dashboard query returned the 18 expected observations through Kafka, the Java mapper, Telegraf and InfluxDB. End-to-end verification with a notification sent by Polar still requires deployment, registration and a fresh Flow sync.
 
 ## Historical Backfill & Downtime Recovery
 

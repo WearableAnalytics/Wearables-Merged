@@ -22,15 +22,17 @@ def accept_notification(raw, headers, data, store):
     event = headers.get("polar-webhook-event")
     if not event or event != data.get("event"):
         raise HTTPException(400, "Invalid Polar event")
-    # During webhook registration Polar pings before it reveals the signing key.
-    if event == "PING":
-        return {"status": "ok"}
     secret = get_settings().polar_webhook_secret
     if not secret:
+        # AccessLink sends the first PING before it issues the signing key.
+        if event == "PING":
+            return {"status": "ok", "signature_verified": False}
         raise HTTPException(503, "Polar webhook signing key is missing")
     expected = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
     if not hmac.compare_digest(expected.encode(), headers.get("polar-webhook-signature", "").encode()):
         raise HTTPException(403, "Invalid Polar signature")
+    if event == "PING":
+        return {"status": "ok", "signature_verified": True}
     if event not in DAILY_EVENTS and event != "EXERCISE":
         return {"status": "ignored"}
     try:

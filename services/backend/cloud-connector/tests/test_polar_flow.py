@@ -1,5 +1,6 @@
 """AccessLink v3 contract checks with synthetic provider responses and a real local store."""
 
+import asyncio
 import hashlib
 import hmac
 import json
@@ -22,7 +23,7 @@ from app.config import get_settings
 from app.kafka_publisher import get_publisher
 from app.outbox import OutboxQueue, get_outbox
 from app.polar_events import deliver_next
-from app.providers.polar import PolarProvider
+from app.providers.polar import DAILY_EVENTS, PolarProvider
 from app.security import verify_case_verification_token
 from app.storage import ConnectionStore, get_store
 
@@ -335,8 +336,8 @@ def test_polar_calendar_day_uses_shared_history_and_rejects_changed_link(setup, 
 @pytest.mark.skipif(
     os.getenv("POLAR_TEST_STACK") != "1", reason="Requires isolated Kafka, Telegraf and InfluxDB"
 )
-@pytest.mark.parametrize("shared_history", [False, True], ids=["day-api", "shared-history"])
-def test_cloud_day_through_mapper_and_influx(setup, monkeypatch, flow_day, tmp_path, shared_history):
+@pytest.mark.parametrize("source", ["day-api", "shared-history", "webhook"])
+def test_cloud_day_through_mapper_and_influx(setup, monkeypatch, flow_day, tmp_path, source):
     from app.kafka_publisher import CloudKafkaPublisher
 
     client, store, _ = setup
@@ -367,6 +368,8 @@ def test_cloud_day_through_mapper_and_influx(setup, monkeypatch, flow_day, tmp_p
         try:
             def reply(req):
                 path = req.url.path.removeprefix("/v3/")
+                if path == "exercises/session":
+                    return httpx.Response(200, json=responses["exercises"][0])
                 if path.endswith("skintemperature") and req.url.params.get("from") != day:
                     return httpx.Response(204)
                 if path not in responses:
@@ -374,7 +377,17 @@ def test_cloud_day_through_mapper_and_influx(setup, monkeypatch, flow_day, tmp_p
                 return httpx.Response(200, json=responses[path])
             mock_polar(monkeypatch, reply)
             for attempt in range(2):
-                if shared_history:
+                if source == "webhook":
+                    for event in ["EXERCISE", *DAILY_EVENTS]:
+                        notification = {"event": event, "user_id": 482, "timestamp": day + "T23:59:59Z"}
+                        if event == "EXERCISE":
+                            notification["entity_id"] = "session"
+                        else:
+                            notification["date"] = day
+                        assert sign_event(client, notification).status_code == 200
+                        assert asyncio.run(deliver_next(store, PolarProvider(), publisher)) == (attempt == 0)
+                    assert all("done" in item for item in conn["events"].values())
+                elif source == "shared-history":
                     result = client.post("/sync/polar/history", json={
                         "patient_id": patient, "start_time": "2026-11-26T00:00:00Z", "end_time": "2026-11-28T00:00:00Z",
                     })
