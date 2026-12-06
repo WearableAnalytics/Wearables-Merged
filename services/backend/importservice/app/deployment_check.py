@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import time
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from http.client import HTTPException
 from urllib.error import HTTPError, URLError
@@ -24,6 +25,21 @@ PENDING = {"awaiting-delivery", "awaiting-processing", "awaiting-storage"}
 
 class CheckFailed(Exception):
     pass
+
+
+class UnexpectedStatus(CheckFailed):
+    def __init__(self, stage, status):
+        super().__init__(f"{stage}: HTTP {status}")
+        self.status = status
+
+
+@contextmanager
+def timed_step(name):
+    start = time.monotonic()
+    try:
+        yield
+    finally:
+        print(f"TIME  {name}: {time.monotonic() - start:.3f} s", flush=True)
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -43,7 +59,7 @@ def request(stage, url, token, *, expected, data=None, headers=None, timeout=8):
             response = exc
         with response:
             if response.status not in expected:
-                raise CheckFailed(f"{stage}: HTTP {response.status}")
+                raise UnexpectedStatus(stage, response.status)
             if response.status in (401, 403):
                 return b""
             body = response.read(MAX_RESPONSE + 1)
@@ -119,6 +135,44 @@ def verify_export(body, patient, record_id, instant, digest):
         raise CheckFailed("Export: expected exactly one matching reading with its original value and provenance") from exc
 
 
+def wait_for_storage(url, token, digest, upload_id, wait_seconds):
+    deadline = time.monotonic() + wait_seconds
+    last_state = None
+    last_http = None
+    retries = 0
+    retry_delays = (1, 2, 4)
+    while (remaining := deadline - time.monotonic()) > 0:
+        try:
+            body = request("Receipt lookup", url, token, expected=(200,), timeout=min(remaining, 8))
+        except UnexpectedStatus as exc:
+            last_http = exc.status
+            if last_http not in (502, 503, 504) or retries == len(retry_delays):
+                raise
+            delay = min(retry_delays[retries], max(0, deadline - time.monotonic()))
+            if delay <= 0:
+                break
+            retries += 1
+            print(f"WAIT  Receipt lookup HTTP {last_http}; retry {retries}/{len(retry_delays)} in {delay:g} s", flush=True)
+        else:
+            last_http = None
+            result = receipt(body, digest, upload_id)
+            state = result.get("processingState")
+            if state == "storage-observed" and result.get("storedConfirmedCount") == result.get("normalizedCount") == 1:
+                if time.monotonic() < deadline:
+                    return
+                break
+            if not isinstance(state, str) or state not in PENDING:
+                reason = state if state in ("rejected", "partially-rejected", "blocked", "needs-review") else "invalid receipt state"
+                raise CheckFailed(f"Storage: {reason}")
+            if state != last_state:
+                print(f"WAIT  {state}", flush=True)
+                last_state = state
+            delay = 2
+        time.sleep(min(delay, max(0, deadline - time.monotonic())))
+    detail = f", last HTTP {last_http}" if last_http else ""
+    raise CheckFailed(f"Storage: deadline exceeded (last state: {last_state or 'unknown'}{detail})")
+
+
 def run(base, patient, case_token, export_token, wait_seconds=120):
     check_config(base, patient, case_token, export_token)
     base = base.rstrip("/")
@@ -132,7 +186,8 @@ def run(base, patient, case_token, export_token, wait_seconds=120):
         "start": (instant - timedelta(seconds=1)).isoformat(),
         "end": (instant + timedelta(seconds=1)).isoformat(),
     })
-    request("Export access without credentials", csv_url, None, expected=(401, 403))
+    with timed_step("Anonymous export check"):
+        request("Export access without credentials", csv_url, None, expected=(401, 403))
     print("PASS  Export requires authentication", flush=True)
 
     body = json.dumps({
@@ -143,41 +198,26 @@ def run(base, patient, case_token, export_token, wait_seconds=120):
             "sourceRecordId": record_id, "value": VALUE, "unit": "BEATS_PER_MINUTE"}]},
     }, separators=(",", ":")).encode()
     digest = hashlib.sha256(body).hexdigest()
-    result = receipt(request("Upload", upload_url, case_token, expected=(202,), data=body,
-                             headers={"Content-Type": "application/json", "Idempotency-Key": record_id}), digest)
+    with timed_step("Upload to archive acknowledgement"):
+        result = receipt(request("Upload", upload_url, case_token, expected=(202,), data=body,
+                                 headers={"Content-Type": "application/json", "Idempotency-Key": record_id}), digest)
     upload_id = result["acceptanceId"]
     print(f"PASS  Upload archived (HTTP 202, matching SHA-256, receipt {upload_id})", flush=True)
 
-    deadline = time.monotonic() + wait_seconds
-    last_state = None
-    while True:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise CheckFailed(f"Storage: deadline exceeded (last state: {last_state or 'unknown'})")
-        result = receipt(request("Receipt lookup", upload_url + "/" + upload_id, case_token, expected=(200,),
-                                 timeout=min(remaining, 8)), digest, upload_id)
-        state = result.get("processingState")
-        if state == "storage-observed" and result.get("storedConfirmedCount") == result.get("normalizedCount") == 1:
-            break
-        if not isinstance(state, str):
-            raise CheckFailed("Storage: invalid receipt state")
-        if state not in PENDING:
-            reason = state if state in ("rejected", "partially-rejected", "blocked", "needs-review") else "invalid receipt state"
-            raise CheckFailed(f"Storage: {reason}")
-        if state != last_state:
-            print(f"WAIT  {state}", flush=True)
-            last_state = state
-        time.sleep(max(0, min(2, deadline - time.monotonic())))
+    with timed_step("Archive acknowledgement to storage observation"):
+        wait_for_storage(upload_url + "/" + upload_id, case_token, digest, upload_id, wait_seconds)
     print("PASS  Storage observed for this receipt", flush=True)
-    readiness = request("Export readiness (BFF -> extraction -> db-lord)", base + "/api/extraction/ready",
-                        export_token, expected=(200,))
-    try:
-        if json.loads(readiness) != {"status": "ok"}:
-            raise ValueError
-    except ValueError as exc:
-        raise CheckFailed("Export readiness: unexpected response") from exc
-    verify_export(request("Authorized CSV export", csv_url, export_token, expected=(200,)),
-                  patient, record_id, instant, digest)
+    with timed_step("Export readiness"):
+        readiness = request("Export readiness (BFF -> extraction -> db-lord)", base + "/api/extraction/ready",
+                            export_token, expected=(200,))
+        try:
+            if json.loads(readiness) != {"status": "ok"}:
+                raise ValueError
+        except ValueError as exc:
+            raise CheckFailed("Export readiness: unexpected response") from exc
+    with timed_step("Fetch and verify CSV"):
+        verify_export(request("Authorized CSV export", csv_url, export_token, expected=(200,)),
+                      patient, record_id, instant, digest)
     print("PASS  Protected CSV returned this synthetic heart rate (72 bpm) with matching source, time and hash", flush=True)
 
 
@@ -188,13 +228,14 @@ def main():
     if not 1 <= args.timeout <= 600:
         parser.error("--timeout must be between 1 and 600 seconds")
     try:
-        run(
-            base=os.environ.get("SMOKE_BASE_URL", ""),
-            patient=os.environ.get("SMOKE_PATIENT_ID", ""),
-            case_token=os.environ.get("SMOKE_CASE_TOKEN", ""),
-            export_token=os.environ.get("SMOKE_EXPORT_TOKEN", ""),
-            wait_seconds=args.timeout,
-        )
+        with timed_step("Total run"):
+            run(
+                base=os.environ.get("SMOKE_BASE_URL", ""),
+                patient=os.environ.get("SMOKE_PATIENT_ID", ""),
+                case_token=os.environ.get("SMOKE_CASE_TOKEN", ""),
+                export_token=os.environ.get("SMOKE_EXPORT_TOKEN", ""),
+                wait_seconds=args.timeout,
+            )
     except CheckFailed as exc:
         print(f"FAIL  {exc}", file=sys.stderr, flush=True)
         return 1
