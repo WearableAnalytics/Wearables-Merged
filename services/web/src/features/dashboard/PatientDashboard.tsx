@@ -329,13 +329,16 @@ function computeSleepBlocks(series: MetricSeries): {
     const startMs = new Date(pts[i].ts).getTime();
     const nextStartMs =
       i < pts.length - 1 ? new Date(pts[i + 1].ts).getTime() : Number.POSITIVE_INFINITY;
-    const durationFromVal =
-      pts[i].stage && pts[i].value > 0 ? pts[i].value * 60_000 : Number.POSITIVE_INFINITY;
+    const explicitDur = pts[i].durationMinutes;
+    const durationMs =
+      typeof explicitDur === 'number' && explicitDur > 0
+        ? explicitDur * 60_000
+        : Number.POSITIVE_INFINITY;
     const endMs =
       i < pts.length - 1
-        ? Math.min(nextStartMs, startMs + durationFromVal)
-        : Number.isFinite(durationFromVal)
-          ? startMs + durationFromVal
+        ? Math.min(nextStartMs, startMs + durationMs)
+        : Number.isFinite(durationMs)
+          ? startMs + durationMs
           : startMs;
     if (!Number.isFinite(endMs) || endMs <= startMs) continue;
     const durationMins = (endMs - startMs) / 60_000;

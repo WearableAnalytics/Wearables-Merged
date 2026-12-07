@@ -312,6 +312,7 @@ export async function fetchCaseTelemetry(
           ts: pt.ts,
           value: pt.value,
           stage,
+          durationMinutes: pt.value,
         });
       }
     }

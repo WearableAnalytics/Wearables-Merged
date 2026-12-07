@@ -19,6 +19,8 @@ export type DataPoint = {
   valueSecondary?: number;
   /** Optional sleep stage */
   stage?: SleepStage;
+  /** Optional explicit duration in minutes for sleep stage segments */
+  durationMinutes?: number;
 };
 
 export type MetricSeries = {
