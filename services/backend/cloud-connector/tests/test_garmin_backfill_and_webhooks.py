@@ -69,8 +69,10 @@ class _FakeProducer:
         self.messages = []
         self.flush_calls = 0
 
-    def produce(self, topic, key, value):
+    def produce(self, topic, key, value, on_delivery):
         self.messages.append((topic, key, value))
+        if self.remaining == 0:
+            on_delivery(None, object())
 
     def poll(self, timeout):
         return 0
@@ -521,6 +523,7 @@ def test_providers_endpoint_reports_dynamic_backfill_capabilities(monkeypatch, g
     assert "garmin" in body_default["available_providers"]
     garmin_default = body_default["capabilities"]["garmin"]
     assert garmin_default == {
+        "connection_enabled": True,
         "supports_historical_backfill": True,
         "backfill_enabled": False,
         "backfill_mode": "webhook",
@@ -540,6 +543,7 @@ def test_providers_endpoint_reports_dynamic_backfill_capabilities(monkeypatch, g
         assert res_enabled.status_code == 200
         garmin_enabled = res_enabled.json()["capabilities"]["garmin"]
         assert garmin_enabled == {
+            "connection_enabled": True,
             "supports_historical_backfill": True,
             "backfill_enabled": True,
             "backfill_mode": "webhook",
