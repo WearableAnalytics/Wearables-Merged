@@ -12,16 +12,10 @@ All environment variables are listed in `services/backend/cloud-connector/.env.e
 - `GARMIN_BACKFILL_ENABLED` and `GARMIN_ALLOW_PRE_AUTH_HISTORY`: Enable Garmin webhook backfill and optional pre link history (requires higher Garmin tier)
 - `KAFKA_BOOTSTRAP_SERVERS` and `KAFKA_TOPIC`: Target Kafka broker and raw topic (`wearables-raw`)
 
-## Garmin Webhook Setup
+## Provider Webhook Setup
 
-When registering an app in Garmin's [Endpoint Configuration](https://apis.garmin.com/tools/endpoints), log in with the Client ID and Client Secret, set the webhook URL, and check **enabled** for the `ACTIVITY`, `COMMON`, and `HEALTH` endpoints:
-
-- Cluster: `https://wearables.charite.de/cloud/webhooks/garmin`
-- Local dev: `<tunnel-url>/webhooks/garmin`
-
-## Polar webhook setup
-
-The same HTTPS ingress routes `https://wearables.charite.de/cloud/webhooks/polar` to the Polar handler. The participant signs in through the separate OAuth callback at `/cloud/callback`. Polar Flow is disabled in cluster deployments until all three project credentials (`POLAR_CLIENT_ID`, `POLAR_CLIENT_SECRET` and `POLAR_WEBHOOK_SECRET`) are projected from the existing cloud-connector SealedSecret. Register the webhook once per project AccessLink client after deploying the Polar receiver to obtain the signing key. The [Polar setup and verification guide](providers.md#polar-flow-setup-and-verification) covers registration, signing-key installation and a test with a new Flow event.
+- **Garmin:** In Garmin's [Endpoint Configuration](https://apis.garmin.com/tools/endpoints), enable `ACTIVITY`, `COMMON`, and `HEALTH` pointing to `https://wearables.charite.de/cloud/webhooks/garmin` (local dev: `<tunnel-url>/webhooks/garmin`).
+- **Polar Flow:** Disabled in cluster deployments until `POLAR_CLIENT_ID`, `POLAR_CLIENT_SECRET`, and `POLAR_WEBHOOK_SECRET` are provisioned in `cloud-connector-secrets` and registered at `https://wearables.charite.de/cloud/webhooks/polar` (see the [Polar Flow runbook](../../runbooks/polar-flow.md)).
 
 ## Local Development & Tests
 

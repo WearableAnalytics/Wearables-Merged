@@ -89,11 +89,16 @@ class OAuthInitRequest(BaseModel):
 
 
 class SyncRequest(BaseModel):
+    target_date: Optional[date] = None
     polar_date: Optional[date] = None
     patient_id: str
     credentials: Dict[str, Any] = Field(default_factory=dict)
     start_time: Optional[datetime] = None
     end_time: Optional[datetime] = None
+
+    @property
+    def requested_date(self) -> Optional[date]:
+        return self.target_date or self.polar_date
 
 
 class SyncResponse(BaseModel):
@@ -110,12 +115,17 @@ class SyncResponse(BaseModel):
 
 class HistoryBackfillRequest(BaseModel):
     patient_id: str
+    target_date: Optional[date] = None
     polar_date: Optional[date] = None
     start_time: Optional[datetime] = None
     end_time: Optional[datetime] = None
     days: int = Field(default=30, ge=1, le=365)
     data_types: Optional[List[str]] = None
     allow_pre_auth: bool = False
+
+    @property
+    def requested_date(self) -> Optional[date]:
+        return self.target_date or self.polar_date
 
 
 class HistoryBackfillResponse(BaseModel):

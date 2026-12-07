@@ -19,6 +19,7 @@ class CloudProvider {
     this.icon,
     this.enabled = true,
     this.supportsHistoricalBackfill = false,
+    this.supportsDateBackfill = false,
   });
 
   /// Unique provider key matching the backend route (e.g. garmin)
@@ -41,6 +42,20 @@ class CloudProvider {
 
   /// Whether this provider supports server-side historical backfill in principle
   final bool supportsHistoricalBackfill;
+
+  /// Whether historical backfill targets a single calendar date
+  final bool supportsDateBackfill;
+
+  /// Label used in the "Connect ..." button/tile
+  String get connectLabel {
+    if (name.endsWith('Health') || name.endsWith('Cloud')) {
+      return 'Connect $name';
+    }
+    if (displayName == 'Polar Flow') {
+      return 'Connect $displayName';
+    }
+    return 'Connect $name Cloud';
+  }
 
   static const garmin = CloudProvider(
     id: 'garmin',
@@ -95,6 +110,7 @@ class CloudProvider {
     description: 'Cloud sync for Polar watches and sensors.',
     icon: Symbols.cardiology_sharp,
     enabled: true,
+    supportsDateBackfill: true,
   );
 
   /// Active providers currently enabled in the mobile app UI
@@ -459,7 +475,7 @@ class CloudConnectorService {
     final result = <String, CloudProviderCapabilities>{};
     rawCaps.forEach((key, value) {
       if (value is Map<String, dynamic>) {
-        result[key.toLowerCase()] = CloudProviderCapabilities.fromJson(value, defaultConnectionEnabled: key.toLowerCase() != 'polar');
+        result[key.toLowerCase()] = CloudProviderCapabilities.fromJson(value);
       }
     });
     return result;
@@ -654,7 +670,7 @@ class CloudConnectorService {
     String deviceId, {
     String provider = 'garmin',
     int days = 30,
-    DateTime? polarDate,
+    DateTime? targetDate,
     bool allowPreAuth = false,
   }) async {
     final patientId = patientIdFor(deviceId);
@@ -665,7 +681,7 @@ class CloudConnectorService {
       body: {
         'patient_id': patientId,
         'days': days,
-        if (polarDate != null) 'polar_date': polarDate.toIso8601String().split('T').first,
+        if (targetDate != null) 'target_date': targetDate.toIso8601String().split('T').first,
         'allow_pre_auth': allowPreAuth,
       },
       errorMessage: 'Could not start historical $provider sync',

@@ -270,7 +270,7 @@ void main() {
     final tile = tester.widget<ListTile>(find.ancestor(of: find.text('Connect Polar Flow'), matching: find.byType(ListTile)));
     expect(tile.enabled, isFalse);
     expect(tile.onTap, isNull);
-    expect(find.text('Polar Flow is unavailable for this study.'), findsOneWidget);
+    expect(find.text('Polar Flow is currently unavailable.'), findsOneWidget);
     final bluetooth = find.text('Bluetooth');
     await tester.ensureVisible(bluetooth);
     await tester.pumpAndSettle();
@@ -354,7 +354,7 @@ void main() {
           'last_data_send_time': last.millisecondsSinceEpoch,
         }));
     await _pump(tester, state!);
-    expect(find.text('Linked to your study'), findsOneWidget);
+    expect(find.text('You are connected'), findsOneWidget);
     expect(find.byType(NavigationBar), findsOneWidget);
     await _shot('screenshots/02_connected.png');
 
@@ -440,7 +440,7 @@ void main() {
       find.text('Welcome back. Your data transfer has resumed.'),
       findsOneWidget,
     );
-    expect(find.text('Linked to your study'), findsOneWidget);
+    expect(find.text('You are connected'), findsOneWidget);
     expect(state.syncCalls, 1);
     await _shot('screenshots/08_resumed.png');
   });

@@ -43,6 +43,14 @@ class PolarProvider(BaseCloudProvider):
     def provider_name(self) -> str:
         return "polar"
 
+    def is_connection_available(self, settings: Any) -> bool:
+        return bool(settings.polar_cloud_available)
+
+    def split_ingest_batches(self, payload: IngestPayload) -> List[Dict[str, Any]]:
+        from ..polar_events import polar_batches
+
+        return list(polar_batches(payload))
+
     def __init__(self, base_url: Optional[str] = None):
         self._settings = get_settings()
         self.base_url = base_url or self._settings.polar_api_base_url

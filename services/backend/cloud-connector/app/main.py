@@ -19,7 +19,7 @@ from .models import (
     SyncRequest,
     SyncResponse,
 )
-from .polar_events import accept_notification, polar_batches, publish_readings, run_polar_worker
+from .polar_events import accept_notification, publish_readings, run_polar_worker
 from .providers import get_provider, list_available_providers
 from .kafka_publisher import get_publisher, CloudKafkaPublisher
 from .outbox import OutboxFullError, OutboxQueue, OutboxWorker, get_outbox
@@ -73,7 +73,12 @@ async def _publish_or_enqueue_payload(
     outbox: OutboxQueue,
 ) -> bool:
     """Publishes single normalized IngestPayload on Kafka, falling back to disk outbox"""
-    batches = list(polar_batches(payload)) if payload.sourcePlatform == "polar-flow" else [payload.model_dump(mode="json")]
+    batches: list[dict[str, Any]]
+    provider_key = (payload.sourcePlatform or payload.deviceInfo.platform or "").lower()
+    if "polar" in provider_key:
+        batches = get_provider("polar").split_ingest_batches(payload)
+    else:
+        batches = [payload.model_dump(mode="json")]
     published = 0
     if not await asyncio.to_thread(outbox.has_pending):
         fast_timeout = get_settings().kafka_webhook_fast_timeout
@@ -294,10 +299,11 @@ async def health():
 @app.get("/providers")
 async def get_providers():
     providers = list_available_providers()
+    settings = get_settings()
     capabilities = {}
     for name in providers:
         provider = get_provider(name)
-        connection_enabled = name != "polar" or get_settings().polar_cloud_available
+        connection_enabled = provider.is_connection_available(settings)
         backfill_enabled = connection_enabled and provider.is_backfill_enabled()
         capabilities[name] = {
             "supports_historical_backfill": provider.supports_historical_backfill,
@@ -307,9 +313,8 @@ async def get_providers():
             "backfill_day_options": provider.get_backfill_day_options(),
             "pre_auth_history_allowed": provider.is_pre_auth_history_allowed(),
             "requires_historical_permission": provider.requires_historical_permission,
+            "connection_enabled": connection_enabled,
         }
-        if name == "polar":
-            capabilities[name]["connection_enabled"] = connection_enabled
     return {
         "available_providers": providers,
         "capabilities": capabilities,
@@ -317,8 +322,12 @@ async def get_providers():
 
 
 def _require_cloud_connection(provider_name: str) -> None:
-    if provider_name.lower() == "polar" and not get_settings().polar_cloud_available:
-        raise HTTPException(503, "Polar Flow is unavailable until the study configures its AccessLink credentials.")
+    provider = get_provider(provider_name)
+    if not provider.is_connection_available(get_settings()):
+        raise HTTPException(
+            503,
+            f"{provider_name.capitalize()} cloud sync is unavailable until its credentials are configured.",
+        )
 
 
 def _create_oauth_session(
@@ -444,8 +453,7 @@ async def start_oauth_login(
 
 def _render_connected_html(provider_name: str, permissions: list[str]) -> str:
     provider_label = provider_name.capitalize()
-    sharing = ("Return to Wearables to import an available day from Polar Flow."
-               if provider_name == "polar" else "Health and activity data will now synchronize automatically.")
+    sharing = "Health and activity data will now synchronize automatically."
     perms_badges = "".join(
         f'<span style="display:inline-block;background:#e0f2fe;color:#0369a1;padding:4px 10px;'
         f'border-radius:999px;font-size:12px;font-weight:600;margin:2px;">{p}</span>'
@@ -851,10 +859,11 @@ async def sync_provider(
         )
 
     try:
-        if request.polar_date is not None:
+        requested_date = request.requested_date
+        if requested_date is not None:
             if not polar_connection or request.start_time or request.end_time:
-                raise ValueError("A Polar day requires a linked account and no separate time range")
-            payload = await provider.fetch_day(polar_connection, request.polar_date)
+                raise ValueError("A calendar day sync requires a linked account and no separate time range")
+            payload = await provider.fetch_day(polar_connection, requested_date)
         else:
             payload = await provider.fetch_telemetry(
                 patient_id=request.patient_id,
@@ -970,14 +979,15 @@ async def sync_provider_history(
     max_days = max(1, int(provider.max_backfill_days))
     capped_days = min(request.days, max_days)
     requested_start = _to_utc_datetime(request.start_time, effective_end - timedelta(days=capped_days))
-    if request.polar_date is not None:
+    requested_date = request.requested_date
+    if requested_date is not None:
         if not is_polar or request.start_time or request.end_time:
-            raise HTTPException(422, "A Polar calendar day cannot be combined with a time range")
+            raise HTTPException(422, "A calendar day import cannot be combined with a time range")
         today = now.astimezone(provider.zone).date()
-        if not today - timedelta(days=max_days - 1) <= request.polar_date <= today:
-            raise HTTPException(422, "Selected date is outside the Polar history window")
-        requested_start = datetime.combine(request.polar_date, time.min, provider.zone).astimezone(timezone.utc)
-        next_day = datetime.combine(request.polar_date + timedelta(days=1), time.min, provider.zone)
+        if not today - timedelta(days=max_days - 1) <= requested_date <= today:
+            raise HTTPException(422, "Selected date is outside the supported history window")
+        requested_start = datetime.combine(requested_date, time.min, provider.zone).astimezone(timezone.utc)
+        next_day = datetime.combine(requested_date + timedelta(days=1), time.min, provider.zone)
         effective_end = min(now, next_day.astimezone(timezone.utc))
     earliest_allowed = effective_end - timedelta(days=max_days)
     if requested_start < earliest_allowed:

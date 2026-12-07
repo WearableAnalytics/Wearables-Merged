@@ -383,7 +383,7 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
                     ),
                 ],
               ),
-              if (provider.id == 'polar')
+              if (provider.supportsDateBackfill)
                 TextButton.icon(
                   icon: const Icon(Icons.calendar_today),
                   label: Text(selectedDate == null
@@ -394,7 +394,7 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
                     final day = await showDatePicker(
                       context: ctx,
                       initialDate: selectedDate ?? today,
-                      firstDate: today.subtract(Duration(days: state.cloudMaxBackfillDays('polar') - 1)),
+                      firstDate: today.subtract(Duration(days: state.cloudMaxBackfillDays(provider.id) - 1)),
                       lastDate: today,
                     );
                     if (day != null && ctx.mounted) setDialogState(() => selectedDate = day);
@@ -445,7 +445,7 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
       final result = await state.triggerCloudHistorySync(
         provider.id,
         days: selectedDate == null ? selectedDays : 1,
-        polarDate: selectedDate,
+        targetDate: selectedDate,
         allowPreAuth: allowPreAuthSupported && allowPreAuth,
       );
       if (!mounted) return;
@@ -1130,13 +1130,13 @@ class _CloudProviderTile extends StatelessWidget {
     if (!connected) {
       return ListTile(
         leading: Icon(provider.icon ?? Symbols.watch_sharp),
-        title: Text(
-          provider.id == 'polar' ? 'Connect Polar Flow' : provider.name.endsWith('Health') || provider.name.endsWith('Cloud')
-              ? 'Connect ${provider.name}'
-              : 'Connect ${provider.name} Cloud',
-        ),
+        title: Text(provider.connectLabel),
         enabled: connectionEnabled,
-        subtitle: Text(connectionEnabled ? provider.description : 'Polar Flow is unavailable for this study.'),
+        subtitle: Text(
+          connectionEnabled
+              ? provider.description
+              : '${provider.displayName} is currently unavailable.',
+        ),
         trailing: busy
             ? const SizedBox(
                 width: 20,
@@ -1180,7 +1180,11 @@ class _CloudProviderTile extends StatelessWidget {
           color: AppColors.success,
         ),
         title: Text(provider.displayName),
-        subtitle: Text(connectionEnabled ? 'Direct cloud sync active' : 'Polar Flow sharing is paused for this study.'),
+        subtitle: Text(
+          connectionEnabled
+              ? 'Direct cloud sync active'
+              : '${provider.displayName} sharing is paused.',
+        ),
         onTap: provider.id == 'polar' && !busy ? onConnect : null,
         trailing: trailingWidget,
       );
@@ -1198,8 +1202,12 @@ class _CloudProviderTile extends StatelessWidget {
             color: AppColors.success,
           ),
           title: Text(provider.displayName),
-          subtitle: Text(connectionEnabled ? 'Direct cloud sync active' : 'Polar Flow sharing is paused for this study.'),
-        onTap: provider.id == 'polar' && !busy ? onConnect : null,
+          subtitle: Text(
+            connectionEnabled
+                ? 'Direct cloud sync active'
+                : '${provider.displayName} sharing is paused.',
+          ),
+          onTap: provider.id == 'polar' && !busy ? onConnect : null,
           trailing: trailingWidget,
         ),
         Padding(
@@ -1241,7 +1249,9 @@ class _CloudProviderTile extends StatelessWidget {
                           ),
                           Text(
                             !backfillEnabled
-                                ? (connectionEnabled ? 'Disabled, requires other server tier' : 'Polar Flow is unavailable for this study.')
+                                ? (connectionEnabled
+                                    ? 'Disabled, requires other server tier'
+                                    : '${provider.displayName} is currently unavailable.')
                                 : hasHistoricalPermission
                                 ? 'Request past ${provider.name} data'
                                 : 'Requires historical export permission',

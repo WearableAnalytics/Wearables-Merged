@@ -92,7 +92,7 @@ class AppState extends ChangeNotifier {
       cloudCapabilitiesFor(provider).supportsHistoricalBackfill ||
       CloudProvider.find(provider).supportsHistoricalBackfill;
   bool isCloudConnectionEnabled(String provider) =>
-      cloudCapabilities[provider.toLowerCase()]?.connectionEnabled ?? (provider.toLowerCase() != 'polar');
+      cloudCapabilities[provider.toLowerCase()]?.connectionEnabled ?? true;
 
   bool isCloudBackfillEnabled(String provider) =>
       cloudCapabilitiesFor(provider).backfillEnabled ||
@@ -542,7 +542,7 @@ class AppState extends ChangeNotifier {
   Future<HistoricalBackfillResult> triggerCloudHistorySync(
     String provider, {
     int days = 30,
-    DateTime? polarDate,
+    DateTime? targetDate,
     bool allowPreAuth = false,
   }) async {
     final key = provider.toLowerCase();
@@ -560,7 +560,7 @@ class AppState extends ChangeNotifier {
         deviceId,
         provider: provider,
         days: days,
-        polarDate: polarDate,
+        targetDate: targetDate,
         allowPreAuth: allowPreAuth,
       );
       _lastHistorySyncAt[key] = _clock();

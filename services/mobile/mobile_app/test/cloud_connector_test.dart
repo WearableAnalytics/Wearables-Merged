@@ -143,14 +143,14 @@ void main() {
         expect(request.uri.path, '/cloud/sync/polar/history');
         expect(request.headers.value(HttpHeaders.authorizationHeader), 'Bearer $_studyCodeWithPatient');
         final body = jsonDecode(await utf8.decoder.bind(request).join());
-        expect(body, {'patient_id': 'patient-42', 'polar_date': '2026-11-27', 'days': 1, 'allow_pre_auth': false});
+        expect(body, {'patient_id': 'patient-42', 'target_date': '2026-11-27', 'days': 1, 'allow_pre_auth': false});
         request.response.write(jsonEncode({
           'provider': 'polar', 'patient_id': 'patient-42', 'status': 'synced', 'records_accepted': 10,
         }));
         await request.response.close();
       });
       final result = await service.triggerHistoricalBackfill(_studyCodeWithPatient,
-          provider: 'polar', days: 1, polarDate: DateTime(2026, 11, 27));
+          provider: 'polar', days: 1, targetDate: DateTime(2026, 11, 27));
       expect(result.recordsAccepted, 10);
     });
 
@@ -1044,7 +1044,7 @@ class _FakeCloudConnectorService extends CloudConnectorService {
     String deviceId, {
     String provider = 'garmin',
     int days = 30,
-    DateTime? polarDate,
+    DateTime? targetDate,
     bool allowPreAuth = false,
   }) async {
     if (rejectAuth) {

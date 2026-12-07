@@ -11,6 +11,16 @@ def _env_bool(name: str, default: bool = False) -> bool:
     return raw.strip().lower() in ("1", "true", "yes", "on")
 
 
+def _read_secret_or_env(secret_dir: str, name: str) -> str:
+    """Reads a secret from a mounted Kubernetes secret directory, falling back to env vars."""
+    if not secret_dir:
+        return os.getenv(name, "").strip()
+    try:
+        return (Path(secret_dir) / name).read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return ""
+
+
 @dataclass
 class Settings:
     app_name: str = "Wearables Cloud Connector"
@@ -132,12 +142,7 @@ class Settings:
     polar_require_webhook: bool = field(default_factory=lambda: _env_bool("POLAR_REQUIRE_WEBHOOK", False))
 
     def _polar_secret(self, name: str) -> str:
-        if not self.polar_secret_dir:
-            return os.getenv(name, "").strip()
-        try:
-            return (Path(self.polar_secret_dir) / name).read_text(encoding="utf-8").strip()
-        except FileNotFoundError:
-            return ""
+        return _read_secret_or_env(self.polar_secret_dir, name)
 
     @property
     def polar_client_id(self) -> str:

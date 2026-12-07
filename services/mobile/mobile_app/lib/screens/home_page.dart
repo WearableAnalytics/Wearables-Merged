@@ -339,7 +339,7 @@ class _ConnectedView extends StatelessWidget {
                           ? 'Last upload failed'
                           : incomplete
                           ? 'Not fully shared yet'
-                          : 'Linked to your study',
+                          : 'You are connected',
                       style: textTheme.headlineMedium,
                       textAlign: TextAlign.center,
                     ),
@@ -368,7 +368,7 @@ class _ConnectedView extends StatelessWidget {
                           ? 'Your ${AppConfig.healthStore} data and ${state.cloudTileLabel} are '
                                 'shared securely with the Charité Wearables platform.'
                           : !state.localHealthSyncEnabled
-                          ? 'This phone is linked to your study.'
+                          ? 'This phone is connected.'
                           : 'Your ${AppConfig.healthStore} data is shared securely with the '
                                 'Charité Wearables platform.',
                       style: textTheme.bodyLarge?.copyWith(
