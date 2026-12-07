@@ -12,6 +12,7 @@ import {
   Eye,
   EyeOff,
   Layers,
+  Maximize2,
   Minus,
   Pencil,
   Printer,
@@ -733,6 +734,7 @@ export function PatientDashboard({
   const [caseModalOpen, setCaseModalOpen] = useState<boolean>(false);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [qrRevealed, setQrRevealed] = useState<boolean>(false);
+  const [qrExpanded, setQrExpanded] = useState<boolean>(false);
   const [copiedToken, setCopiedToken] = useState<boolean>(false);
   const [editingNotes, setEditingNotes] = useState<boolean>(false);
   const [notesDraft, setNotesDraft] = useState<string>('');
@@ -749,9 +751,10 @@ export function PatientDashboard({
 
   useEffect(() => {
     setQrRevealed(false);
+    setQrExpanded(false);
     if (!caseModalOpen) return;
     let cancelled = false;
-    void QRCode.toDataURL(meta.caseToken, { width: 180, margin: 1 }).then((url) => {
+    void QRCode.toDataURL(meta.caseToken, { width: 560, margin: 1 }).then((url) => {
       if (!cancelled) setQrDataUrl(url);
     });
     return () => {
@@ -1623,14 +1626,27 @@ export function PatientDashboard({
                   <div className="h-36 w-36 animate-pulse rounded-lg bg-muted" />
                 )}
                 {qrRevealed ? (
-                  <button
-                    type="button"
-                    onClick={() => setQrRevealed(false)}
-                    className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
-                  >
-                    <EyeOff className="h-3 w-3" />
-                    Hide QR
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQrRevealed(false);
+                        setQrExpanded(false);
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
+                    >
+                      <EyeOff className="h-3 w-3" />
+                      Hide QR
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQrExpanded(true)}
+                      className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline"
+                    >
+                      <Maximize2 className="h-3 w-3" />
+                      Enlarge
+                    </button>
+                  </div>
                 ) : null}
                 <span className="text-center text-[10px] text-muted-foreground">
                   {qrRevealed
@@ -1639,6 +1655,39 @@ export function PatientDashboard({
                 </span>
               </div>
             </div>
+          </div>
+        </div>
+      ) : null}
+
+      {caseModalOpen && qrRevealed && qrExpanded && qrDataUrl ? (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4"
+          onClick={() => setQrExpanded(false)}
+        >
+          <div
+            className="surface-card flex flex-col items-center gap-3 p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex w-full items-center justify-between gap-4">
+              <span className="text-sm font-semibold text-foreground">App Pairing QR</span>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="h-8 w-8"
+                onClick={() => setQrExpanded(false)}
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+            <img
+              src={qrDataUrl}
+              alt="Enlarged Case QR Code"
+              className="w-[min(78vw,78vh,460px)] aspect-square rounded-xl bg-white p-3"
+            />
+            <span className="text-xs text-muted-foreground">
+              Scan in Wearables mobile app to link this case
+            </span>
           </div>
         </div>
       ) : null}
