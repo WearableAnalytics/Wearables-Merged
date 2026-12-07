@@ -13,8 +13,13 @@ const resolveConfigValue = (
   viteValue: string | undefined,
 ): string | undefined => readConfigValue(runtimeValue) ?? readConfigValue(viteValue);
 
-const requireConfigValue = (name: keyof AppRuntimeConfig, value: string | undefined): string => {
+const requireConfigValue = (
+  name: keyof AppRuntimeConfig,
+  value: string | undefined,
+  devFallback: string,
+): string => {
   if (value) return value;
+  if (import.meta.env.DEV) return devFallback;
   throw new Error(
     `[runtime-config] Missing required config "${name}". Set window.__APP_CONFIG__.${name} ` +
       `in /runtime-config.js (Kubernetes) or VITE_${name} in services/web/.env (local).`,
@@ -32,6 +37,6 @@ const grafanaProxyUrl = resolveConfigValue(
 );
 
 export const appRuntimeConfig = {
-  apiBaseUrl: requireConfigValue('API_BASE_URL', apiBaseUrl),
-  grafanaProxyUrl: requireConfigValue('GRAFANA_PROXY_URL', grafanaProxyUrl),
+  apiBaseUrl: requireConfigValue('API_BASE_URL', apiBaseUrl, 'http://localhost:3000'),
+  grafanaProxyUrl: requireConfigValue('GRAFANA_PROXY_URL', grafanaProxyUrl, 'http://localhost:3001'),
 } as const;

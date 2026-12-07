@@ -32,6 +32,56 @@ def _payload_measurement_count(payload: IngestPayload) -> int:
     return len(m.instantaneous) + len(m.cumulative) + len(m.duration) + len(m.waveforms)
 
 
+_DEVICE_MODEL_KEYS = (
+    "deviceName",
+    "device_name",
+    "deviceModel",
+    "device_model",
+    "device",
+    "model",
+    "hardware_type",
+    "generation",
+)
+
+
+def extract_device_model(obj: Any, _depth: int = 0) -> Optional[str]:
+    """Extracts a wearable device/model name from raw provider payloads"""
+    if _depth > 3 or obj is None:
+        return None
+    if isinstance(obj, dict):
+        for key in _DEVICE_MODEL_KEYS:
+            val = obj.get(key)
+            if isinstance(val, str):
+                cleaned = val.strip()
+                if cleaned and len(cleaned) <= 128 and not cleaned.isdigit():
+                    return cleaned
+            elif isinstance(val, dict):
+                nested = extract_device_model(val, _depth + 1)
+                if nested:
+                    return nested
+        for v in obj.values():
+            if isinstance(v, (dict, list)):
+                nested = extract_device_model(v, _depth + 1)
+                if nested:
+                    return nested
+    elif isinstance(obj, list):
+        for item in obj[:25]:
+            nested = extract_device_model(item, _depth + 1)
+            if nested:
+                return nested
+    return None
+
+
+def attach_source_device_id(collections: tuple[List[Any], ...], device_model: Optional[str]) -> None:
+    """Sets sourceDeviceId on measurements that do not already carry one"""
+    if not device_model:
+        return
+    for collection in collections:
+        for m in collection:
+            if getattr(m, "sourceDeviceId", None) is None:
+                m.sourceDeviceId = device_model
+
+
 class BaseCloudProvider(ABC):
     """Abstract base class for all cloud wearable providers (Garmin, Fitbit, etc.)"""
 
