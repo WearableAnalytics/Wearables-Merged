@@ -316,7 +316,7 @@ function computeSleepBlocks(series: MetricSeries): {
     (a, b) => new Date(a.ts).getTime() - new Date(b.ts).getTime(),
   );
   const blocks: SleepBlock[] = [];
-  for (let i = 0; i < pts.length - 1; i += 1) {
+  for (let i = 0; i < pts.length; i += 1) {
     const stage: SleepStage =
       pts[i].stage ??
       (pts[i].value === 1
@@ -327,8 +327,17 @@ function computeSleepBlocks(series: MetricSeries): {
             ? 'rem'
             : 'awake');
     const startMs = new Date(pts[i].ts).getTime();
-    const endMs = new Date(pts[i + 1].ts).getTime();
-    if (endMs <= startMs) continue;
+    const nextStartMs =
+      i < pts.length - 1 ? new Date(pts[i + 1].ts).getTime() : Number.POSITIVE_INFINITY;
+    const durationFromVal =
+      pts[i].stage && pts[i].value > 0 ? pts[i].value * 60_000 : Number.POSITIVE_INFINITY;
+    const endMs =
+      i < pts.length - 1
+        ? Math.min(nextStartMs, startMs + durationFromVal)
+        : Number.isFinite(durationFromVal)
+          ? startMs + durationFromVal
+          : startMs;
+    if (!Number.isFinite(endMs) || endMs <= startMs) continue;
     const durationMins = (endMs - startMs) / 60_000;
     totals[stage] += durationMins;
     blocks.push({
@@ -340,6 +349,14 @@ function computeSleepBlocks(series: MetricSeries): {
     });
   }
   return { blocks, totals };
+}
+
+function pickBestSleepSeries(series: MetricSeries[]): MetricSeries {
+  return (
+    series
+      .map((s) => ({ s, computed: computeSleepBlocks(s) }))
+      .sort((a, b) => b.computed.blocks.length - a.computed.blocks.length)[0]?.s ?? series[0]
+  );
 }
 
 function buildChartOption(
@@ -357,7 +374,7 @@ function buildChartOption(
   const tooltipText = isDark ? '#f8fafc' : '#0f172a';
 
   if (config.chartKind === 'hypnogram') {
-    const primary = series[0];
+    const primary = pickBestSleepSeries(series);
     const { blocks } = computeSleepBlocks(primary);
     const blockData = blocks.map((b, idx) => ({
       value: [
@@ -880,7 +897,9 @@ export function PatientDashboard({
         ? sourceMap.get(group.series[0].sourceId)?.label ?? group.series[0].sourceId
         : null;
     const sleepSummary =
-      group.config.chartKind === 'hypnogram' ? computeSleepBlocks(group.series[0]) : null;
+      group.config.chartKind === 'hypnogram'
+        ? computeSleepBlocks(pickBestSleepSeries(group.series))
+        : null;
 
     return (
       <div

@@ -382,7 +382,7 @@ const KNOWN_SOURCE_COLORS: Record<string, string> = {
   whoop: '#EA580C',
   withings: '#0891B2',
   apple_health: '#DB2777',
-  health_connect: '#2563EB',
+  health_connect: '#10B981',
   samsung: '#1D4ED8',
 };
 

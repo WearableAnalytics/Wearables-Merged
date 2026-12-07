@@ -344,7 +344,10 @@ export async function fetchCaseTelemetry(
 
     const latestSession = sessions[sessions.length - 1];
     const existingKey = `SLEEP_STAGE::${sourceId}`;
-    if (!seriesMap.has(existingKey) && latestSession && latestSession.length >= 2) {
+    const distinctStarts = latestSession
+      ? new Set(latestSession.map((pt) => new Date(pt.ts).getTime())).size
+      : 0;
+    if (!seriesMap.has(existingKey) && latestSession && distinctStarts >= 2) {
       seriesMap.set(existingKey, {
         metric: 'SLEEP_STAGE',
         sourceId,
