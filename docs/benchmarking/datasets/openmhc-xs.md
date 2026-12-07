@@ -70,8 +70,7 @@ year. `--shift-end-to YYYY-MM-DD` moves each timeline to end on a chosen date in
 ### Prerequisites
 
 - You are registered for OpenMHC on Dataverse and accepted the agreement **yourself**.
-- `kubectl` access to the development cluster (context `kpkbhm7ch2`, via the deNBI SOCKS tunnel)
-  with permission to read Secrets in the `importservice` and `db-lord` namespaces.
+- `kubectl` access to the development cluster
 - [`uv`](https://docs.astral.sh/uv/), and about 3 GB of free disk space.
 
 ### 1. Download and unpack (outside the repository)
