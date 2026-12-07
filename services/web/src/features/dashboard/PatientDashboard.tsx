@@ -15,9 +15,10 @@ import {
   Maximize2,
   Minus,
   Pencil,
-  Printer,
+  // Printer,
   QrCode,
   RefreshCw,
+  SkipForward,
   Table2,
   UserRound,
   X,
@@ -52,6 +53,10 @@ type PatientDashboardProps = {
   patientMeta?: PatientSidebarMeta;
   rangeDays: number;
   onRangeDaysChange?: (days: number) => void;
+  customRange?: { start: Date; end: Date } | null;
+  onCustomRangeChange?: (range: { start: Date; end: Date } | null) => void;
+  onJumpToLatest?: () => void;
+  jumpingToLatest?: boolean;
   onRefresh?: () => void;
   onSaveNotes?: (notes: string) => void;
   grafanaUrl?: string;
@@ -699,6 +704,10 @@ export function PatientDashboard({
   patientMeta,
   rangeDays,
   onRangeDaysChange,
+  customRange,
+  onCustomRangeChange,
+  onJumpToLatest,
+  jumpingToLatest = false,
   onRefresh,
   onSaveNotes,
   grafanaUrl,
@@ -717,6 +726,35 @@ export function PatientDashboard({
   const [customTo, setCustomTo] = useState<string>(() => toDatetimeLocalInput(new Date()));
   const [customEndLive, setCustomEndLive] = useState<boolean>(true);
   const [liveNowMs, setLiveNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (!customRange) return;
+    setCustomRangeOpen(true);
+    setCustomEndLive(false);
+    setCustomFrom(toDatetimeLocalInput(customRange.start));
+    setCustomTo(toDatetimeLocalInput(customRange.end));
+  }, [customRange]);
+
+  useEffect(() => {
+    if (!onCustomRangeChange) return;
+    if (!customRangeOpen) {
+      if (customRange) onCustomRangeChange(null);
+      return;
+    }
+    const start = new Date(customFrom);
+    const end = customEndLive ? new Date(liveNowMs) : new Date(customTo);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start.getTime() >= end.getTime()) {
+      return;
+    }
+    if (
+      customRange &&
+      Math.abs(customRange.start.getTime() - start.getTime()) < 60_000 &&
+      Math.abs(customRange.end.getTime() - end.getTime()) < 60_000
+    ) {
+      return;
+    }
+    onCustomRangeChange({ start, end });
+  }, [customRangeOpen, customFrom, customTo, customEndLive, liveNowMs, customRange, onCustomRangeChange]);
 
   useEffect(() => {
     if (!customRangeOpen || !customEndLive) return;
@@ -1305,6 +1343,7 @@ export function PatientDashboard({
                         type="button"
                         onClick={() => {
                           setCustomRangeOpen(false);
+                          onCustomRangeChange?.(null);
                           onRangeDaysChange(opt.days);
                         }}
                         className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
@@ -1336,6 +1375,18 @@ export function PatientDashboard({
                     </button>
                   </div>
                 ) : null}
+                {onJumpToLatest ? (
+                  <button
+                    type="button"
+                    disabled={jumpingToLatest}
+                    onClick={onJumpToLatest}
+                    title="Jump time window to the most recent recorded data"
+                    className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted/30 px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <SkipForward className="h-3 w-3" />
+                    {jumpingToLatest ? 'Finding…' : 'Latest'}
+                  </button>
+                ) : null}
                 {onRefresh ? (
                   <Button
                     type="button"
@@ -1348,6 +1399,7 @@ export function PatientDashboard({
                     <RefreshCw className="h-3.5 w-3.5" />
                   </Button>
                 ) : null}
+                {/* PDF button temporarily hidden
                 <Button
                   type="button"
                   size="icon"
@@ -1358,6 +1410,7 @@ export function PatientDashboard({
                 >
                   <Printer className="h-3.5 w-3.5" />
                 </Button>
+                */}
               </div>
             </div>
 

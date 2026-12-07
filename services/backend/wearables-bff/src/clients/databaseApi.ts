@@ -286,6 +286,64 @@ class DatabaseApiClient {
   }
 
   /**
+   * Finds the recent telemetry timestamp for a patient across all known tag keys
+   */
+  async getLatestTelemetryTimestamp(patientId: string): Promise<string | null> {
+    const tagFilters: Array<[string, string]> = [
+      ['patient-id', patientId],
+      ['patient_id', patientId],
+      ['device-id', patientId],
+      ['device-id-reference', `Patient/${patientId}`],
+    ];
+
+    const timestamps = await Promise.all(
+      tagFilters.map(async ([tagKey, tagValue]) => {
+        const params = new URLSearchParams({
+          limit: '1',
+          [tagKey]: tagValue,
+        });
+        const url = `${this.baseUrl}/telemetry/?${params.toString()}`;
+        const controller = new AbortController();
+        const timeoutId = setTimeout(
+          () => controller.abort(),
+          Math.max(this.timeout, 15_000),
+        );
+        try {
+          const response = await fetch(url, {
+            signal: controller.signal,
+            headers: {
+              Accept: 'application/json',
+              'X-Legacy-Operator-Token': config.databaseOperatorToken,
+            },
+          });
+          if (!response.ok) return null;
+          const body = (await response.json()) as {
+            items?: Array<{ timestamp?: string }>;
+          };
+          const ts = body.items?.[0]?.timestamp;
+          return typeof ts === 'string' && !Number.isNaN(new Date(ts).getTime())
+            ? ts
+            : null;
+        } finally {
+          clearTimeout(timeoutId);
+        }
+      }),
+    );
+
+    let latest: string | null = null;
+    let latestMs = -Infinity;
+    for (const ts of timestamps) {
+      if (!ts) continue;
+      const ms = new Date(ts).getTime();
+      if (ms > latestMs) {
+        latestMs = ms;
+        latest = ts;
+      }
+    }
+    return latest;
+  }
+
+  /**
    * Streams telemetry for one patient directly from db_lord (/telemetry/stream) and deduplicates.
    */
   async getPatientTelemetry(

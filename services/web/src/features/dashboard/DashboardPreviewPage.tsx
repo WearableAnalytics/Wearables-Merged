@@ -61,6 +61,7 @@ const SCENARIO_PATIENT_META: Record<SimulatorScenarioId, PatientSidebarMeta> = {
 export function DashboardPreviewPage() {
   const [scenarioId, setScenarioId] = useState<SimulatorScenarioId>('multi');
   const [rangeDays, setRangeDays] = useState<number>(7);
+  const [customRange, setCustomRange] = useState<{ start: Date; end: Date } | null>(null);
   const [refreshTick, setRefreshTick] = useState<number>(0);
   const [notesByScenario, setNotesByScenario] = useState<Partial<Record<SimulatorScenarioId, string>>>({});
 
@@ -104,12 +105,28 @@ export function DashboardPreviewPage() {
   };
   const grafanaUrl = `${appRuntimeConfig.grafanaProxyUrl}/embed?deviceId=${encodeURIComponent(activeMeta.caseToken)}&dashboardUid=wearables-health-real`;
 
+  const handleJumpToLatest = () => {
+    let latestMs = -Infinity;
+    for (const s of data.series) {
+      for (const pt of s.points) {
+        const ms = new Date(pt.ts).getTime();
+        if (ms > latestMs) latestMs = ms;
+      }
+    }
+    const end = Number.isFinite(latestMs) ? new Date(latestMs + 1000) : new Date();
+    const start = new Date(end.getTime() - rangeDays * 86400_000);
+    setCustomRange({ start, end });
+  };
+
   return (
     <PatientDashboard
       data={data}
       patientMeta={activeMeta}
       rangeDays={rangeDays}
       onRangeDaysChange={setRangeDays}
+      customRange={customRange}
+      onCustomRangeChange={setCustomRange}
+      onJumpToLatest={handleJumpToLatest}
       onRefresh={() => setRefreshTick((t) => t + 1)}
       onSaveNotes={(nextNotes) =>
         setNotesByScenario((prev) => ({ ...prev, [scenarioId]: nextNotes }))

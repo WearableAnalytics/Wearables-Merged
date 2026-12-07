@@ -185,6 +185,29 @@ function parseSleepStage(val: unknown): SleepStage | undefined {
 }
 
 /**
+ * Finds the latest available timestamp for a case on wearables-bff
+ */
+export async function fetchLatestCaseTelemetryTimestamp(
+  caseId: string,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  const base = API_BASE_PATH.replace(/\/$/, '');
+  const response = await fetch(
+    `${base}/cases/${encodeURIComponent(caseId)}/telemetry/latest`,
+    {
+      credentials: 'include',
+      headers: { Accept: 'application/json' },
+      signal,
+    },
+  );
+  if (!response.ok) {
+    throw new Error(`Failed to inspect latest telemetry (${response.status} ${response.statusText})`);
+  }
+  const payload = (await response.json()) as { latestTimestamp?: string | null };
+  return typeof payload.latestTimestamp === 'string' ? payload.latestTimestamp : null;
+}
+
+/**
  * Fetches telemetry for a case via wearables-bff (/cases/:caseId/telemetry) -> db-lord
  */
 export async function fetchCaseTelemetry(
@@ -192,10 +215,13 @@ export async function fetchCaseTelemetry(
   patientId: string,
   rangeDays: number,
   signal?: AbortSignal,
+  customRange?: { start: Date; end: Date } | null,
 ): Promise<DashboardPayload> {
   const base = API_BASE_PATH.replace(/\/$/, '');
-  const endDate = new Date();
-  const startDate = new Date(endDate.getTime() - rangeDays * 86400_000);
+  const endDate = customRange ? customRange.end : new Date();
+  const startDate = customRange
+    ? customRange.start
+    : new Date(endDate.getTime() - rangeDays * 86400_000);
 
   const params = new URLSearchParams({
     start: startDate.toISOString(),

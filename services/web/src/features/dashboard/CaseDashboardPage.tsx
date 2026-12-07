@@ -7,7 +7,7 @@ import { appRuntimeConfig } from '@/config/runtimeConfig';
 import { formatDateDayMonthYear } from '@/lib/date';
 import { useMessageToast } from '@/lib/toast';
 import { PatientDashboard, type PatientSidebarMeta } from './PatientDashboard';
-import { fetchCaseTelemetry } from './telemetryAdapter';
+import { fetchCaseTelemetry, fetchLatestCaseTelemetryTimestamp } from './telemetryAdapter';
 import type { DashboardPayload } from './types';
 
 const GENERAL_GRAFANA_UID = 'wearables-health-real';
@@ -39,11 +39,15 @@ export function CaseDashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [telemetryError, setTelemetryError] = useState<string | null>(null);
   const [rangeDays, setRangeDays] = useState<number>(7);
+  const [customRange, setCustomRange] = useState<{ start: Date; end: Date } | null>(null);
+  const [jumpingToLatest, setJumpingToLatest] = useState<boolean>(false);
+  const [latestNotice, setLatestNotice] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState<number>(0);
   const [notes, setNotes] = useState<string>('');
 
   useMessageToast('error', 'case-dashboard-error', error);
   useMessageToast('error', 'case-dashboard-telemetry-error', telemetryError);
+  useMessageToast('info', 'case-dashboard-latest-info', latestNotice);
 
   useEffect(() => {
     let cancelled = false;
@@ -96,7 +100,7 @@ export function CaseDashboardPage() {
     setLoadingTelemetry(true);
     setTelemetryError(null);
 
-    void fetchCaseTelemetry(activeCaseId, patientId, rangeDays, controller.signal)
+    void fetchCaseTelemetry(activeCaseId, patientId, rangeDays, controller.signal, customRange)
       .then((payload) => {
         if (!controller.signal.aborted) {
           setTelemetry(payload);
@@ -122,7 +126,34 @@ export function CaseDashboardPage() {
       });
 
     return () => controller.abort();
-  }, [caseData?.caseId, caseData?.patientId, rangeDays, refreshTick]);
+  }, [caseData?.caseId, caseData?.patientId, rangeDays, customRange, refreshTick]);
+
+  const handleJumpToLatest = async () => {
+    const activeCaseId = caseData?.caseId;
+    if (!activeCaseId || jumpingToLatest) return;
+    setJumpingToLatest(true);
+    setLatestNotice(null);
+    setTelemetryError(null);
+    try {
+      const latestIso = await fetchLatestCaseTelemetryTimestamp(activeCaseId);
+      if (!latestIso) {
+        setLatestNotice('No telemetry data found for this case.');
+        return;
+      }
+      const latestMs = new Date(latestIso).getTime();
+      if (Number.isNaN(latestMs)) {
+        setLatestNotice('No telemetry data found for this case.');
+        return;
+      }
+      const end = new Date(latestMs + 1000);
+      const start = new Date(end.getTime() - rangeDays * 86400_000);
+      setCustomRange({ start, end });
+    } catch (err) {
+      setTelemetryError(err instanceof Error ? err.message : 'Unable to locate latest telemetry.');
+    } finally {
+      setJumpingToLatest(false);
+    }
+  };
 
   if (loadingCase) {
     return (
@@ -183,6 +214,10 @@ export function CaseDashboardPage() {
         patientMeta={patientMeta}
         rangeDays={rangeDays}
         onRangeDaysChange={setRangeDays}
+        customRange={customRange}
+        onCustomRangeChange={setCustomRange}
+        onJumpToLatest={() => void handleJumpToLatest()}
+        jumpingToLatest={jumpingToLatest}
         onRefresh={() => setRefreshTick((t) => t + 1)}
         onSaveNotes={setNotes}
         grafanaUrl={grafanaUrl}

@@ -145,6 +145,28 @@ app.get(route('/cases/:caseId'), async (req, res) => {
   }
 });
 
+app.get(route('/cases/:caseId/telemetry/latest'), async (req, res) => {
+  try {
+    const caseRecord = await caseService.getCase(req.params.caseId);
+    if (!caseRecord) {
+      return sendError(res, 404, 'Case not found', 'NOT_FOUND');
+    }
+
+    const latestTimestamp = await databaseApiClient.getLatestTelemetryTimestamp(
+      caseRecord.patientId,
+    );
+
+    return res.json({
+      caseId: caseRecord.caseId,
+      patientId: caseRecord.patientId,
+      latestTimestamp,
+    });
+  } catch (error) {
+    logger.error('Error fetching latest case telemetry timestamp', error as Error);
+    return sendError(res, 502, 'Unable to load telemetry from db-lord');
+  }
+});
+
 app.get(route('/cases/:caseId/telemetry'), async (req, res) => {
   try {
     const caseRecord = await caseService.getCase(req.params.caseId);
