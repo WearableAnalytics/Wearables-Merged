@@ -1,14 +1,25 @@
+import asyncio
 import logging
 import os
 import secrets
-from datetime import datetime, timezone
-from typing import Optional
-from fastapi import Body, FastAPI, HTTPException, Depends, Query
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, Optional
+from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse, HTMLResponse
 
-from .models import OAuthInitRequest, SyncRequest, SyncResponse
+from .models import (
+    HistoryBackfillRequest,
+    HistoryBackfillResponse,
+    OAuthInitRequest,
+    PreAuthConsentRequest,
+    SyncPreferencesRequest,
+    SyncRequest,
+    SyncResponse,
+)
 from .providers import get_provider, list_available_providers
 from .kafka_publisher import get_publisher, CloudKafkaPublisher
+from .outbox import OutboxFullError, OutboxQueue, OutboxWorker, get_outbox
 from .storage import get_store, ConnectionStore
 from .config import get_settings
 from .internal_server import start_internal_server
@@ -39,6 +50,205 @@ settings = get_settings()
 _root_path = os.getenv("ROOT_PATH", "/cloud" if "wearables.charite.de" in settings.public_base_url else "")
 _enable_docs = os.getenv("ENABLE_DOCS", "true").lower() == "true"
 
+def _resolve_outbox() -> OutboxQueue:
+    override = app.dependency_overrides.get(get_outbox)
+    return override() if override is not None else get_outbox()
+
+
+def _resolve_publish_fn():
+    override = app.dependency_overrides.get(get_publisher)
+    pub = override() if override is not None else get_publisher()
+    return lambda payload: pub.publish_payload(payload)
+
+
+outbox_worker = OutboxWorker(_resolve_outbox, _resolve_publish_fn)
+
+
+async def _publish_or_enqueue_payload(
+    payload,
+    publisher: CloudKafkaPublisher,
+    outbox: OutboxQueue,
+) -> bool:
+    """Publishes single normalized IngestPayload on Kafka, falling back to disk outbox"""
+    payload_dict = payload.model_dump(mode="json")
+    published = 0
+    if not await asyncio.to_thread(outbox.has_pending):
+        fast_timeout = get_settings().kafka_webhook_fast_timeout
+        published = await asyncio.to_thread(
+            _publish_fast_path_sync, publisher, [payload_dict], fast_timeout
+        )
+    if published > 0:
+        return True
+    await asyncio.to_thread(outbox.enqueue, [payload_dict])
+    outbox_worker.notify()
+    return True
+
+
+async def run_periodic_sync_once(
+    *,
+    store: Optional[ConnectionStore] = None,
+    publisher: Optional[CloudKafkaPublisher] = None,
+    outbox: Optional[OutboxQueue] = None,
+    now: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    """Catches up all REST providers since their last_synced_at (for server downtime)"""
+    runtime_settings = get_settings()
+    active_store = store or get_store()
+    active_publisher = publisher or get_publisher()
+    active_outbox = outbox or get_outbox()
+    effective_now = now or datetime.now(timezone.utc)
+    overlap = timedelta(minutes=runtime_settings.periodic_sync_overlap_minutes)
+
+    synced = 0
+    skipped = 0
+    failed = 0
+
+    for conn in active_store.iter_connections_with_tokens():
+        provider_name = (conn.get("provider") or "").lower()
+        patient_id = conn.get("patient_id")
+        if not provider_name or not patient_id or not conn.get("access_token"):
+            skipped += 1
+            continue
+        try:
+            provider = get_provider(provider_name)
+        except ValueError:
+            skipped += 1
+            continue
+
+        if not provider.supports_periodic_sync:
+            skipped += 1
+            continue
+
+        since_raw = conn.get("last_synced_at") or conn.get("linked_at")
+        if since_raw:
+            try:
+                since_dt = _to_utc_datetime(datetime.fromisoformat(since_raw), effective_now - timedelta(days=1))
+            except ValueError:
+                since_dt = effective_now - timedelta(days=1)
+        else:
+            since_dt = effective_now - timedelta(days=1)
+
+        min_allowed = effective_now - timedelta(days=max(1, int(provider.max_backfill_days)))
+        effective_start = max(since_dt - overlap, min_allowed)
+        if effective_start >= effective_now:
+            skipped += 1
+            continue
+
+        try:
+            fresh_conn = await _ensure_fresh_connection(
+                provider, active_store, provider_name, patient_id, conn
+            )
+
+            async def _publish_one(payload) -> bool:
+                return await _publish_or_enqueue_payload(payload, active_publisher, active_outbox)
+
+            result = await provider.request_backfill(
+                patient_id=patient_id,
+                access_token=fresh_conn["access_token"],
+                start_time=effective_start,
+                end_time=effective_now,
+                chunk_days=provider.backfill_chunk_days,
+                delay_seconds=runtime_settings.garmin_backfill_delay_seconds,
+                max_attempts=runtime_settings.garmin_sync_max_attempts,
+                publish_payload=_publish_one,
+            )
+
+            if result.get("auth_failed") and fresh_conn.get("refresh_token"):
+                refreshed = await _ensure_fresh_connection(
+                    provider, active_store, provider_name, patient_id, fresh_conn, force_refresh=True
+                )
+                if refreshed.get("access_token") != fresh_conn.get("access_token"):
+                    result = await provider.request_backfill(
+                        patient_id=patient_id,
+                        access_token=refreshed["access_token"],
+                        start_time=effective_start,
+                        end_time=effective_now,
+                        chunk_days=provider.backfill_chunk_days,
+                        delay_seconds=runtime_settings.garmin_backfill_delay_seconds,
+                        max_attempts=runtime_settings.garmin_sync_max_attempts,
+                        publish_payload=_publish_one,
+                    )
+
+            if result.get("status") in ("synced", "triggered"):
+                active_store.update_last_synced_at(provider_name, patient_id, effective_now)
+                synced += 1
+            elif result.get("status") == "skipped":
+                skipped += 1
+            else:
+                failed += 1
+        except Exception as exc:
+            logger.warning("Periodic sync failed for %s/%s: %s", provider_name, patient_id, exc)
+            failed += 1
+
+    return {"synced": synced, "skipped": skipped, "failed": failed}
+
+
+class _PeriodicSyncWorker:
+    """Background worker that periodically polls REST providers and recovers downtime windows"""
+
+    def __init__(self) -> None:
+        self._task: Optional[asyncio.Task] = None
+        self._stop_event: Optional[asyncio.Event] = None
+
+    def start(self) -> None:
+        if not get_settings().periodic_sync_enabled:
+            return
+        if self._task is not None and not self._task.done():
+            return
+        self._stop_event = asyncio.Event()
+        self._task = asyncio.create_task(self._run(), name="periodic-sync-worker")
+
+    async def stop(self) -> None:
+        if self._stop_event is not None:
+            self._stop_event.set()
+        if self._task is not None:
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                pass
+            self._task = None
+
+    async def _run(self) -> None:
+        assert self._stop_event is not None
+        settings = get_settings()
+        delay = settings.periodic_sync_startup_delay_seconds
+        if delay > 0:
+            try:
+                await asyncio.wait_for(self._stop_event.wait(), timeout=delay)
+                return
+            except asyncio.TimeoutError:
+                pass
+
+        while not self._stop_event.is_set():
+            try:
+                stats = await run_periodic_sync_once()
+                if stats["synced"] or stats["failed"]:
+                    logger.info("Periodic REST sync cycle complete: %s", stats)
+            except Exception as exc:
+                logger.warning("Periodic REST sync cycle error: %s", exc)
+
+            interval = get_settings().periodic_sync_interval_seconds
+            try:
+                await asyncio.wait_for(self._stop_event.wait(), timeout=interval)
+            except asyncio.TimeoutError:
+                continue
+
+
+periodic_sync_worker = _PeriodicSyncWorker()
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    start_internal_server()
+    outbox_worker.start()
+    periodic_sync_worker.start()
+    try:
+        yield
+    finally:
+        await periodic_sync_worker.stop()
+        await outbox_worker.stop()
+
+
 app = FastAPI(
     title="Wearables Cloud Connector Service",
     description="Modular multi-provider cloud telemetry connector for the Wearables platform",
@@ -46,12 +256,8 @@ app = FastAPI(
     root_path=_root_path,
     docs_url="/docs" if _enable_docs else None,
     redoc_url="/redoc" if _enable_docs else None,
+    lifespan=_lifespan,
 )
-
-
-@app.on_event("startup")
-async def _start_internal_admin():
-    start_internal_server()
 
 
 @app.get("/health")
@@ -65,8 +271,23 @@ async def health():
 
 @app.get("/providers")
 async def get_providers():
+    providers = list_available_providers()
+    capabilities = {}
+    for name in providers:
+        provider = get_provider(name)
+        backfill_enabled = provider.is_backfill_enabled()
+        capabilities[name] = {
+            "supports_historical_backfill": provider.supports_historical_backfill,
+            "backfill_enabled": backfill_enabled,
+            "backfill_mode": provider.backfill_mode,
+            "max_backfill_days": provider.max_backfill_days,
+            "backfill_day_options": provider.get_backfill_day_options(),
+            "pre_auth_history_allowed": provider.is_pre_auth_history_allowed(),
+            "requires_historical_permission": provider.requires_historical_permission,
+        }
     return {
-        "available_providers": list_available_providers(),
+        "available_providers": providers,
+        "capabilities": capabilities,
     }
 
 
@@ -76,6 +297,7 @@ def _create_oauth_session(
     patient_id: str,
     redirect_uri: Optional[str],
     return_url: Optional[str],
+    allow_pre_auth: bool = False,
     store: ConnectionStore,
 ) -> dict:
     """Generates PKCE pair, stores pending state, and builds the provider authorization URL"""
@@ -105,6 +327,7 @@ def _create_oauth_session(
         code_verifier=code_verifier,
         redirect_uri=effective_redirect,
         return_url=return_url,
+        allow_pre_auth=allow_pre_auth,
     )
 
     return {
@@ -129,6 +352,7 @@ async def init_oauth_login(
         patient_id=patient_id,
         redirect_uri=request.redirect_uri if request else None,
         return_url=request.return_url if request else None,
+        allow_pre_auth=request.allow_pre_auth if request else False,
         store=store,
     )
 
@@ -140,6 +364,10 @@ async def start_oauth_login(
     redirect: bool = Query(True, description="Redirect browser directly to the provider consent page"),
     redirect_uri: Optional[str] = Query(None, description="Optional override for OAuth redirect_uri"),
     return_url: Optional[str] = Query(None, description="Optional URL to redirect the user to after linking"),
+    allow_pre_auth: bool = Query(
+        False,
+        description="Explicit patient option allowing pre-auth historical backfill when enabled",
+    ),
     store: ConnectionStore = Depends(get_store),
     claims: dict = Depends(verify_case_verification_token),
 ):
@@ -156,6 +384,7 @@ async def start_oauth_login(
         patient_id=effective_patient_id,
         redirect_uri=redirect_uri,
         return_url=return_url,
+        allow_pre_auth=allow_pre_auth,
         store=store,
     )
 
@@ -239,6 +468,7 @@ async def _handle_oauth_callback(
     provider_user_id = user_info.get("provider_user_id") or token_data.get("userId") or patient_id
     permissions = user_info.get("permissions", [])
 
+    allow_pre_auth = bool(pending.get("allow_pre_auth", False))
     conn = store.save_connection(
         provider=provider_name,
         patient_id=patient_id,
@@ -249,6 +479,7 @@ async def _handle_oauth_callback(
         refresh_token_expires_in=refresh_expires_in,
         scope=scope,
         permissions=permissions,
+        allow_pre_auth_history=allow_pre_auth,
     )
 
     logger.info(
@@ -267,6 +498,7 @@ async def _handle_oauth_callback(
             "provider_user_id": provider_user_id,
             "permissions": permissions,
             "scope": scope,
+            "allow_pre_auth_history": conn.get("allow_pre_auth_history", False),
             "linked_at": conn["linked_at"],
         }
 
@@ -313,10 +545,27 @@ async def list_connections(
     store: ConnectionStore = Depends(get_store),
     claims: dict = Depends(verify_case_verification_token),
 ):
-    """Lists linked cloud provider accounts for the authenticated patient only (without exposing tokens)"""
+    """Lists linked cloud provider accounts and sync preferences for the authenticated patient only"""
     patient_id = extract_patient_id(claims)
     return {
         "connections": store.list_connections(provider=provider, patient_id=patient_id),
+        "preferences": store.get_patient_preferences(patient_id),
+    }
+
+
+@app.put("/connections/preferences")
+async def update_sync_preferences(
+    body: SyncPreferencesRequest,
+    store: ConnectionStore = Depends(get_store),
+    claims: dict = Depends(verify_case_verification_token),
+):
+    """Stores user sync mode preference (Health Connect/Apple Health vs. Cloud only)"""
+    patient_id = extract_patient_id(claims)
+    prefs = store.set_local_health_sync_enabled(patient_id, body.local_health_sync_enabled)
+    return {
+        "status": "updated",
+        "patient_id": patient_id,
+        "preferences": prefs,
     }
 
 
@@ -360,6 +609,64 @@ async def refresh_connection_token(
     }
 
 
+async def _ensure_fresh_connection(
+    provider,
+    store: ConnectionStore,
+    provider_name: str,
+    patient_id: str,
+    conn: Dict[str, Any],
+    *,
+    force_refresh: bool = False,
+) -> Dict[str, Any]:
+    """Refreshes stored OAuth access token if expired (or forced)"""
+    now_ts = int(datetime.now(timezone.utc).timestamp())
+    expired = bool(conn.get("expires_at") and now_ts >= conn["expires_at"])
+    if (force_refresh or expired) and conn.get("refresh_token"):
+        try:
+            refreshed = await provider.refresh_access_token(conn["refresh_token"])
+            return store.save_connection(
+                provider=provider_name,
+                patient_id=patient_id,
+                provider_user_id=conn["provider_user_id"],
+                access_token=refreshed["access_token"],
+                refresh_token=refreshed.get("refresh_token", conn["refresh_token"]),
+                expires_in=refreshed.get("expires_in"),
+                refresh_token_expires_in=refreshed.get("refresh_token_expires_in"),
+                scope=refreshed.get("scope"),
+            )
+        except Exception as exc:
+            logger.warning("Auto-refresh failed for patient %s: %s", patient_id, exc)
+    return conn
+
+
+def _to_utc_datetime(value: Optional[datetime], default: datetime) -> datetime:
+    dt = value or default
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+@app.put("/connections/{provider_name}/{patient_id}/pre-auth")
+async def update_pre_auth_consent(
+    provider_name: str,
+    patient_id: str,
+    body: PreAuthConsentRequest,
+    store: ConnectionStore = Depends(get_store),
+    claims: dict = Depends(verify_case_verification_token),
+):
+    """Updates patient consent for requesting historical data recorded prior to account linking"""
+    assert_patient_matches(claims, patient_id)
+    updated = store.set_pre_auth_history(provider_name, patient_id, body.allow_pre_auth_history)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Connection not found")
+    return {
+        "status": "updated",
+        "provider": provider_name,
+        "patient_id": patient_id,
+        "allow_pre_auth_history": updated["allow_pre_auth_history"],
+    }
+
+
 @app.delete("/connections/{provider_name}/{patient_id}")
 async def delete_connection(
     provider_name: str,
@@ -375,6 +682,7 @@ async def delete_connection(
 
     try:
         provider = get_provider(provider_name)
+        conn = await _ensure_fresh_connection(provider, store, provider_name, patient_id, conn)
         if conn.get("access_token"):
             await provider.deregister_user(conn["access_token"])
     except Exception as e:
@@ -408,22 +716,9 @@ async def sync_provider(
     if not credentials.get("token") and not credentials.get("personal_token") and not credentials.get("mock_data"):
         conn = store.get_connection(provider_name, request.patient_id)
         if conn:
-            now_ts = int(datetime.now(timezone.utc).timestamp())
-            if conn.get("expires_at") and now_ts >= conn["expires_at"] and conn.get("refresh_token"):
-                try:
-                    refreshed = await provider.refresh_access_token(conn["refresh_token"])
-                    conn = store.save_connection(
-                        provider=provider_name,
-                        patient_id=request.patient_id,
-                        provider_user_id=conn["provider_user_id"],
-                        access_token=refreshed["access_token"],
-                        refresh_token=refreshed.get("refresh_token", conn["refresh_token"]),
-                        expires_in=refreshed.get("expires_in"),
-                        refresh_token_expires_in=refreshed.get("refresh_token_expires_in"),
-                        scope=refreshed.get("scope"),
-                    )
-                except Exception as e:
-                    logger.warning("Auto-refresh failed for patient %s: %s", request.patient_id, e)
+            conn = await _ensure_fresh_connection(
+                provider, store, provider_name, request.patient_id, conn
+            )
             credentials["token"] = conn.get("access_token", "")
 
     is_valid = await provider.validate_credentials(credentials)
@@ -446,6 +741,8 @@ async def sync_provider(
 
     payload_dict = payload.model_dump(mode="json")
     published = publisher.publish_payload(payload_dict)
+    now_synced = _to_utc_datetime(request.end_time, datetime.now(timezone.utc))
+    store.update_last_synced_at(provider_name, request.patient_id, now_synced)
 
     return SyncResponse(
         provider=provider_name,
@@ -460,24 +757,195 @@ async def sync_provider(
     )
 
 
-@app.post("/webhooks/{provider_name}")
-async def provider_webhook(
+@app.post("/sync/{provider_name}/history", response_model=HistoryBackfillResponse)
+async def sync_provider_history(
     provider_name: str,
-    data: dict,
-    default_patient_id: Optional[str] = Query(
-        None, description="Optional fallback patient_id if webhook items omit a linked userId"
-    ),
+    request: HistoryBackfillRequest,
     publisher: CloudKafkaPublisher = Depends(get_publisher),
+    outbox: OutboxQueue = Depends(get_outbox),
     store: ConnectionStore = Depends(get_store),
+    claims: dict = Depends(verify_case_verification_token),
 ):
-    """Receives asynchronous PUSH notifications from cloud provider"""
+    """Triggers historical backfill (webhook or REST pull) with provider limits, pre-auth & loop guards"""
+    assert_patient_matches(claims, request.patient_id)
     try:
         provider = get_provider(provider_name)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+    if not provider.supports_historical_backfill:
+        raise HTTPException(
+            status_code=501,
+            detail=f"Historical backfill is not implemented for '{provider_name}'",
+        )
+
+    runtime_settings = get_settings()
+    if not provider.is_backfill_enabled():
+        raise HTTPException(
+            status_code=503,
+            detail=f"Historical backfill is disabled for '{provider_name}' (requires production/enterprise access and backfill enabled)",
+        )
+
+    conn = store.get_connection(provider_name, request.patient_id)
+    if not conn or not conn.get("access_token"):
+        raise HTTPException(
+            status_code=404,
+            detail=f"No linked connection found for patient '{request.patient_id}' on '{provider_name}'",
+        )
+
+    conn = await _ensure_fresh_connection(
+        provider, store, provider_name, request.patient_id, conn
+    )
+
+    permissions = list(conn.get("permissions", []))
+    if not provider.has_historical_permission(permissions):
+        try:
+            user_info = await provider.fetch_user_info(conn["access_token"])
+            refreshed_perms = user_info.get("permissions", [])
+            if refreshed_perms:
+                permissions = refreshed_perms
+                store.update_permissions(provider_name, conn["provider_user_id"], permissions)
+        except Exception as exc:
+            logger.warning("Failed to refresh permissions before backfill for %s: %s", request.patient_id, exc)
+
+        if not provider.has_historical_permission(permissions):
+            raise HTTPException(
+                status_code=403,
+                detail="Missing HISTORICAL_DATA_EXPORT permission from user consent",
+            )
+
+    now = datetime.now(timezone.utc)
+    effective_end = _to_utc_datetime(request.end_time, now)
+    max_days = max(1, int(provider.max_backfill_days))
+    capped_days = min(request.days, max_days)
+    requested_start = _to_utc_datetime(request.start_time, effective_end - timedelta(days=capped_days))
+    earliest_allowed = effective_end - timedelta(days=max_days)
+    if requested_start < earliest_allowed:
+        requested_start = earliest_allowed
+
+    pre_auth_allowed = (
+        provider.is_pre_auth_history_allowed()
+        and request.allow_pre_auth
+        and bool(conn.get("allow_pre_auth_history", False))
+    )
+
+    effective_start = requested_start
+    if not pre_auth_allowed and conn.get("linked_at"):
+        try:
+            linked_at = _to_utc_datetime(datetime.fromisoformat(conn["linked_at"]), requested_start)
+            if effective_start < linked_at:
+                effective_start = linked_at
+        except ValueError:
+            pass
+
+    if effective_start >= effective_end:
+        return HistoryBackfillResponse(
+            provider=provider_name,
+            patient_id=request.patient_id,
+            status="skipped",
+            start_time=effective_start,
+            end_time=effective_end,
+            pre_auth_applied=pre_auth_allowed,
+            skipped={
+                "window": "Requested range precedes account link time and pre-auth history is not enabled"
+            },
+        )
+
+    max_attempts = runtime_settings.garmin_sync_max_attempts
+    chunk_days = (
+        runtime_settings.garmin_backfill_chunk_days
+        if provider.backfill_mode == "webhook"
+        else provider.backfill_chunk_days
+    )
+
+    async def _publish_one(payload) -> bool:
+        return await _publish_or_enqueue_payload(payload, publisher, outbox)
+
+    async def _run_backfill(token: str) -> Dict[str, Any]:
+        return await provider.request_backfill(
+            patient_id=request.patient_id,
+            access_token=token,
+            start_time=effective_start,
+            end_time=effective_end,
+            data_types=request.data_types,
+            chunk_days=chunk_days,
+            delay_seconds=runtime_settings.garmin_backfill_delay_seconds,
+            max_attempts=max_attempts,
+            should_skip_window=lambda k: store.should_skip_sync_window(k, max_attempts=max_attempts),
+            record_window=store.record_sync_window,
+            publish_payload=_publish_one,
+        )
+
+    result = await _run_backfill(conn["access_token"])
+
+    if result.get("auth_failed") and conn.get("refresh_token"):
+        refreshed_conn = await _ensure_fresh_connection(
+            provider, store, provider_name, request.patient_id, conn, force_refresh=True
+        )
+        if refreshed_conn.get("access_token") != conn.get("access_token"):
+            result = await _run_backfill(refreshed_conn["access_token"])
+
+    if result.get("status") in ("synced", "triggered"):
+        store.update_last_synced_at(provider_name, request.patient_id, effective_end)
+
+    return HistoryBackfillResponse(
+        provider=provider_name,
+        patient_id=request.patient_id,
+        status=result["status"],
+        start_time=effective_start,
+        end_time=effective_end,
+        pre_auth_applied=pre_auth_allowed,
+        triggered=result.get("triggered", []),
+        already_requested=result.get("already_requested", []),
+        skipped=result.get("skipped", {}),
+        failed=result.get("failed", {}),
+    )
+
+
+def _publish_fast_path_sync(publisher: CloudKafkaPublisher, payload_dicts: list[dict], timeout: float) -> int:
+    if hasattr(publisher, "publish_batch"):
+        try:
+            return publisher.publish_batch(
+                payload_dicts, flush_timeout=timeout, max_connect_retries=1
+            )
+        except TypeError:
+            return publisher.publish_batch(payload_dicts, flush_timeout=timeout)
+    published = 0
+    for payload_dict in payload_dicts:
+        if publisher.publish_payload(payload_dict, flush_timeout=timeout):
+            published += 1
+        else:
+            break
+    return published
+
+
+@app.post("/webhooks/{provider_name}")
+async def provider_webhook(
+    provider_name: str,
+    request: Request,
+    data: Optional[Dict[str, Any]] = Body(default=None),
+    default_patient_id: Optional[str] = Query(
+        None, description="Optional fallback patient_id if webhook items omit a linked userId"
+    ),
+    publisher: CloudKafkaPublisher = Depends(get_publisher),
+    outbox: OutboxQueue = Depends(get_outbox),
+    store: ConnectionStore = Depends(get_store),
+):
+    """Receives PUSH webhooks: sends straight to Kafka when healthy, falls back to disk outbox on errors"""
+    try:
+        provider = get_provider(provider_name)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    try:
+        provider.verify_webhook_headers(request.headers)
+    except PermissionError as exc:
+        raise HTTPException(status_code=401, detail=str(exc))
+
+    payload_body = data or {}
+
     # 1. Handle deregistration notifications
-    deregistrations = data.get("deregistrations", [])
+    deregistrations = payload_body.get("deregistrations", [])
     deregistered_count = 0
     if isinstance(deregistrations, list):
         for item in deregistrations:
@@ -487,7 +955,7 @@ async def provider_webhook(
                 logger.info("Processed deregistration webhook for %s userId='%s'", provider_name, uid)
 
     # 2. Handle user permission change notifications
-    perm_changes = data.get("userPermissionsChange", [])
+    perm_changes = payload_body.get("userPermissionsChange", [])
     permission_updates = 0
     if isinstance(perm_changes, list):
         for item in perm_changes:
@@ -498,37 +966,57 @@ async def provider_webhook(
                     permission_updates += 1
                     logger.info("Updated permissions for %s userId='%s': %s", provider_name, uid, perms)
 
-    # 3. Parse health & activity push summaries and publish to Kafka
+    # 3. Parse health & activity push summaries and persist before returning 200 OK
     payloads = provider.parse_webhook_payload(
-        data=data,
+        data=payload_body,
         resolve_patient_id=lambda uid: store.resolve_patient_id(provider_name, uid),
         default_patient_id=default_patient_id,
     )
 
+    payload_dicts = [payload.model_dump(mode="json") for payload in payloads]
+    total_measurements = sum(
+        len(payload.measurements.instantaneous)
+        + len(payload.measurements.cumulative)
+        + len(payload.measurements.duration)
+        + len(payload.measurements.waveforms)
+        for payload in payloads
+    )
+
     published_batches = 0
-    total_measurements = 0
-    for payload in payloads:
-        payload_dict = payload.model_dump(mode="json")
-        if publisher.publish_payload(payload_dict):
-            published_batches += 1
-        total_measurements += (
-            len(payload.measurements.instantaneous)
-            + len(payload.measurements.cumulative)
-            + len(payload.measurements.duration)
-            + len(payload.measurements.waveforms)
-        )
+    queued_batches = 0
+    if payload_dicts:
+        pending = payload_dicts
+        if not await asyncio.to_thread(outbox.has_pending):
+            fast_timeout = get_settings().kafka_webhook_fast_timeout
+            published_batches = await asyncio.to_thread(
+                _publish_fast_path_sync, publisher, payload_dicts, fast_timeout
+            )
+            pending = payload_dicts[published_batches:]
+
+        if pending:
+            try:
+                queued_batches = await asyncio.to_thread(outbox.enqueue, pending)
+            except (OutboxFullError, OSError) as exc:
+                logger.error("Webhook outbox enqueue failed for '%s': %s", provider_name, exc)
+                raise HTTPException(
+                    status_code=503,
+                    detail="Webhook outbox storage unavailable; retry later",
+                )
+            outbox_worker.notify()
 
     logger.info(
-        "Processed Push webhook from '%s' (keys=%s): %d batches (%d measurements) published to Kafka",
+        "Processed Push webhook from '%s' (keys=%s): %d published directly, %d queued in outbox (%d measurements)",
         provider_name,
-        list(data.keys()),
+        list(payload_body.keys()),
         published_batches,
+        queued_batches,
         total_measurements,
     )
     return {
         "status": "accepted",
         "provider": provider_name,
         "published_batches": published_batches,
+        "queued_batches": queued_batches,
         "total_measurements": total_measurements,
         "deregistered_users": deregistered_count,
         "permission_updates": permission_updates,

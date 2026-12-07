@@ -26,7 +26,7 @@ For local development without Kubernetes: yes.
 
 ## Where to change what
 
-- Bootstrap admin emails: `gitops/apps/services/wearables-bff/values.yaml` -> `env.ADMIN_EMAILS`
+- Bootstrap admin emails: key `ADMIN_EMAILS` in the Runtime Secret `wearables-bff/wearables-bff-secrets` (`./gitops/secrets/seal.sh set wearables-bff/wearables-bff-secrets ADMIN_EMAILS`); db_lord must also allow them in `CONTROL_BOOTSTRAP_ADMIN_EMAILS` of `db-lord/db-lord-secrets`
 - BFF frontend CORS origins: `gitops/apps/services/wearables-bff/values.yaml` -> `env.FRONTEND_ORIGINS`
 - BFF frontend redirect base URL: `gitops/apps/services/wearables-bff/values.yaml` -> `env.FRONTEND_REDIRECT_URL`
 - BFF backend public URL (magic-link verification links): `gitops/apps/services/wearables-bff/values.yaml` -> `env.BACKEND_URL`

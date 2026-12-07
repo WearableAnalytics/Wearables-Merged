@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -26,6 +28,7 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
   bool _showCode = false;
   String? _awaitingAuthProvider;
   String _version = '';
+  Timer? _cloudRefreshTimer;
 
   AppState get state => widget.state;
 
@@ -34,6 +37,21 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     state.oauthCallbackCount.addListener(_onAuthReturned);
+    if (state.isLinked && !state.isCodeUnusable) {
+      state.refreshCloudCapabilities();
+      state.refreshCloudStatusesQuietly();
+    }
+    _cloudRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!mounted ||
+          !state.isLinked ||
+          state.isCodeUnusable ||
+          _awaitingAuthProvider != null) {
+        return;
+      }
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        state.refreshCloudStatusesQuietly();
+      }
+    });
     PackageInfo.fromPlatform().then((info) {
       if (mounted) {
         setState(() => _version = '${info.version} (${info.buildNumber})');
@@ -52,6 +70,7 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _cloudRefreshTimer?.cancel();
     state.oauthCallbackCount.removeListener(_onAuthReturned);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -60,7 +79,11 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState lifecycleState) {
     if (lifecycleState == AppLifecycleState.resumed) {
-      _onAuthReturned();
+      if (_awaitingAuthProvider != null) {
+        _onAuthReturned();
+      } else if (state.isLinked && !state.isCodeUnusable) {
+        state.refreshCloudStatusesQuietly(force: true);
+      }
     }
   }
 
@@ -160,18 +183,21 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
     }
   }
 
+  Future<bool> _ensureUsableCode(String actionSuffix) async {
+    if (!state.isCodeUnusable) return true;
+    await _promptRescanCode(
+      'Your personal code expired or was rejected by the server. '
+      'Please scan a new QR code $actionSuffix.',
+    );
+    return !state.isCodeUnusable;
+  }
+
   Future<void> _connectCloud(CloudProvider provider) async {
     if (!state.isLinked) {
       _toast('Please link your personal QR code first.');
       return;
     }
-    if (state.isCodeUnusable) {
-      await _promptRescanCode(
-        'Your personal code expired or was rejected by the server. '
-        'Please scan a new QR code before connecting ${provider.name}.',
-      );
-      return;
-    }
+    if (!await _ensureUsableCode('before connecting ${provider.name}')) return;
     _awaitingAuthProvider = provider.id;
     try {
       final launched = await state.startCloudConnect(provider.id);
@@ -302,6 +328,119 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _openHistoricalSyncDialog(CloudProvider provider) async {
+    if (!await _ensureUsableCode('before requesting historical data') ||
+        !mounted) {
+      return;
+    }
+    final remaining = state.cloudHistoryCooldownRemaining(provider.id);
+    if (remaining > Duration.zero) {
+      final secs = (remaining.inMilliseconds / 1000).ceil();
+      _toast(
+        'Please wait ${secs}s before requesting historical ${provider.name} data again.',
+      );
+      return;
+    }
+    final allowPreAuthSupported = state.isCloudPreAuthAllowed(provider.id);
+    final requiresHistoricalPerm =
+        state.cloudRequiresHistoricalPermission(provider.id);
+    final hasHistoricalPerm = state.cloudHasHistoricalPermission(provider.id);
+    final dayOptions = state.cloudBackfillDayOptions(provider.id);
+    var selectedDays = dayOptions.contains(30) ? 30 : dayOptions.last;
+    var allowPreAuth = state.cloudAllowPreAuthHistory(provider.id);
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('Send historical ${provider.name} data'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Choose how many past days of ${provider.name} data to request from the server:',
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final days in dayOptions)
+                    ChoiceChip(
+                      label: Text('$days days'),
+                      selected: selectedDays == days,
+                      onSelected: (_) =>
+                          setDialogState(() => selectedDays = days),
+                    ),
+                ],
+              ),
+              if (allowPreAuthSupported) ...[
+                const SizedBox(height: 12),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Include pre-link history'),
+                  subtitle: const Text(
+                    'Allow requesting data recorded before connecting.',
+                  ),
+                  value: allowPreAuth,
+                  onChanged: (v) => setDialogState(() => allowPreAuth = v),
+                ),
+              ],
+              if (requiresHistoricalPerm && !hasHistoricalPerm) ...[
+                const SizedBox(height: 12),
+                const Text(
+                  'Note: Your connection does not currently list HISTORICAL_DATA_EXPORT permission. Re linking with historical export consent may be required.',
+                  style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Start sync'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    try {
+      if (allowPreAuthSupported &&
+          allowPreAuth != state.cloudAllowPreAuthHistory(provider.id)) {
+        await state.setCloudPreAuthHistory(provider.id, allowPreAuth);
+      }
+      final result = await state.triggerCloudHistorySync(
+        provider.id,
+        days: selectedDays,
+        allowPreAuth: allowPreAuthSupported && allowPreAuth,
+      );
+      if (!mounted) return;
+      if (result.triggered.isNotEmpty) {
+        _toast(
+          'Historical ${provider.name} sync started (${result.triggered.join(', ')}).',
+        );
+      } else if (result.alreadyRequested.isNotEmpty) {
+        _toast(
+          'Historical ${provider.name} data was already requested for this period.',
+        );
+      } else {
+        _toast('Historical ${provider.name} sync status: ${result.status}.');
+      }
+    } catch (e) {
+      await _handleCloudActionError(
+        e,
+        'Could not start historical ${provider.name} sync: $e',
+      );
+    }
+  }
+
   Future<void> _confirmDisconnectCloud(CloudProvider provider) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -427,16 +566,16 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
   Future<void> _toggleLocalSync(bool enabled) async {
     await state.setLocalHealthSyncEnabled(enabled);
     if (!mounted) return;
-    final cloudName = state.primaryCloudProvider?.name ?? 'Cloud';
+    final cloudLabel = state.cloudTileLabel;
     if (!enabled && state.hasAnyCloudConnection) {
-      _toast('$cloudName Cloud-only mode active. Local phone uploads paused.');
+      _toast('$cloudLabel-only mode active. Local phone uploads paused.');
     } else if (!enabled && !state.hasAnyCloudConnection) {
       _toast(
         'Local ${AppConfig.healthStore} uploads paused. Connect a Cloud wearable below for cloud sync.',
       );
     } else if (enabled && state.hasAnyCloudConnection) {
       _toast(
-        'Parallel sync active (${AppConfig.healthStore} + $cloudName Cloud).',
+        'Parallel sync active (${AppConfig.healthStore} + $cloudLabel).',
       );
     } else {
       _toast('${AppConfig.healthStore} synchronization enabled.');
@@ -444,6 +583,7 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
   }
 
   Future<void> _changeCode({required bool scan}) async {
+    final rootContext = Navigator.of(context, rootNavigator: true).context;
     final code = scan
         ? await scanStudyCode(context)
         : await enterStudyCodeManually(context);
@@ -451,10 +591,15 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
     if (state.isCodeUnusable) {
       // Replacing an expired or rejected code: continue where sharing stopped.
       await state.linkStudyCode(code, resetLastSync: false);
-      await state.restoreCloudConnections();
+      final restored = await state.restoreCloudConnections();
       if (!mounted) return;
       _toast('Personal code linked. Sharing continues.');
-      await state.syncNow();
+      if (restored.isNotEmpty && rootContext.mounted) {
+        await promptSyncModeAfterRestore(rootContext, state, restored);
+      }
+      if (state.localHealthSyncEnabled) {
+        await state.syncNow();
+      }
       return;
     }
     if (code == state.deviceId) {
@@ -484,9 +629,13 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
     );
     if (reset == null) return;
     await state.linkStudyCode(code, resetLastSync: reset);
-    await state.restoreCloudConnections();
+    final restored = await state.restoreCloudConnections();
     if (!mounted) return;
-    _toast('New personal code linked.');
+    if (restored.isNotEmpty && rootContext.mounted) {
+      await promptSyncModeAfterRestore(rootContext, state, restored);
+    } else {
+      _toast('New personal code linked.');
+    }
   }
 
   Future<void> _confirmReset() async {
@@ -534,9 +683,9 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
 
   void _toast(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   String _masked(String code) {
@@ -550,8 +699,11 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
       appBar: AppBar(title: const Text('Account')),
       body: ListenableBuilder(
         listenable: state,
-        builder: (context, _) => ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+        builder: (context, _) => RefreshIndicator(
+          onRefresh: () => state.refreshCloudStatusesQuietly(force: true),
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
           children: [
             _SectionLabel('Personal code'),
             Card(
@@ -674,11 +826,11 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
                         subtitle: Text(
                           state.localHealthSyncEnabled &&
                                   state.hasAnyCloudConnection
-                              ? 'Syncing local phone data in parallel with ${state.primaryCloudProvider?.name ?? "Cloud"} Cloud.'
+                              ? 'Syncing local phone data in parallel with ${state.cloudTileLabel}.'
                               : state.localHealthSyncEnabled
                               ? 'Syncs health data stored on this ${AppConfig.deviceName}.'
                               : state.hasAnyCloudConnection
-                              ? 'Paused - using ${state.primaryCloudProvider?.name ?? "Cloud"} Cloud only (no phone upload needed).'
+                              ? 'Paused - using ${state.cloudTileLabel} only (no phone upload needed).'
                               : 'Paused - enable or connect a Cloud wearable below.',
                         ),
                         value: state.localHealthSyncEnabled,
@@ -711,17 +863,37 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
                             childrenPadding: const EdgeInsets.only(bottom: 8),
                             iconColor: AppColors.blue,
                             children: [
-                              for (final provider in activeCloud)
+                              for (var i = 0; i < activeCloud.length; i++) ...[
+                                if (i > 0)
+                                  const Divider(
+                                    indent: 20,
+                                    endIndent: 20,
+                                    height: 8,
+                                  ),
                                 _CloudProviderTile(
-                                  provider: provider,
+                                  provider: activeCloud[i],
                                   connected: true,
-                                  busy: state.isCloudBusy(provider.id),
+                                  busy: state.isCloudBusy(activeCloud[i].id),
+                                  supportsHistoricalBackfill:
+                                      state.isCloudHistorySupported(
+                                        activeCloud[i].id,
+                                      ),
+                                  backfillEnabled: state.isCloudBackfillEnabled(
+                                    activeCloud[i].id,
+                                  ),
+                                  hasHistoricalPermission:
+                                      state.cloudHasHistoricalPermission(
+                                        activeCloud[i].id,
+                                      ),
                                   onRefresh: () =>
-                                      _refreshCloudStatus(provider),
-                                  onConnect: () => _connectCloud(provider),
+                                      _refreshCloudStatus(activeCloud[i]),
+                                  onConnect: () => _connectCloud(activeCloud[i]),
+                                  onHistoricalSync: () =>
+                                      _openHistoricalSyncDialog(activeCloud[i]),
                                   onDisconnect: () =>
-                                      _confirmDisconnectCloud(provider),
+                                      _confirmDisconnectCloud(activeCloud[i]),
                                 ),
+                              ],
                               if (activeCloud.length > 1) ...[
                                 const Divider(indent: 20, endIndent: 20),
                                 ListTile(
@@ -834,6 +1006,7 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
               ),
             ),
           ],
+          ),
         ),
       ),
     );
@@ -890,16 +1063,24 @@ class _CloudProviderTile extends StatelessWidget {
     required this.provider,
     required this.connected,
     required this.busy,
+    this.supportsHistoricalBackfill = false,
+    this.backfillEnabled = false,
+    this.hasHistoricalPermission = false,
     required this.onRefresh,
     required this.onConnect,
+    this.onHistoricalSync,
     required this.onDisconnect,
   });
 
   final CloudProvider provider;
   final bool connected;
   final bool busy;
+  final bool supportsHistoricalBackfill;
+  final bool backfillEnabled;
+  final bool hasHistoricalPermission;
   final VoidCallback onRefresh;
   final VoidCallback onConnect;
+  final VoidCallback? onHistoricalSync;
   final VoidCallback onDisconnect;
 
   @override
@@ -924,37 +1105,120 @@ class _CloudProviderTile extends StatelessWidget {
       );
     }
 
-    return ListTile(
-      leading: Icon(
-        provider.icon ?? Symbols.watch_sharp,
-        color: AppColors.success,
-      ),
-      title: Text(provider.displayName),
-      subtitle: const Text('Direct cloud sync active'),
-      trailing: busy
-          ? const SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  tooltip: 'Check ${provider.name} connection status',
-                  icon: const Icon(Symbols.refresh_sharp),
-                  onPressed: onRefresh,
+    final trailingWidget = busy
+        ? const SizedBox(
+            width: 20,
+            height: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                tooltip: 'Check ${provider.name} connection status',
+                icon: const Icon(Symbols.refresh_sharp),
+                onPressed: onRefresh,
+              ),
+              IconButton(
+                tooltip: 'Remove ${provider.name} Cloud connection',
+                icon: const Icon(
+                  Symbols.link_off_sharp,
+                  color: AppColors.coral,
                 ),
-                IconButton(
-                  tooltip: 'Remove ${provider.name} Cloud connection',
-                  icon: const Icon(
-                    Symbols.link_off_sharp,
-                    color: AppColors.coral,
-                  ),
-                  onPressed: onDisconnect,
+                onPressed: onDisconnect,
+              ),
+            ],
+          );
+
+    if (!supportsHistoricalBackfill) {
+      return ListTile(
+        leading: Icon(
+          provider.icon ?? Symbols.watch_sharp,
+          color: AppColors.success,
+        ),
+        title: Text(provider.displayName),
+        subtitle: const Text('Direct cloud sync active'),
+        trailing: trailingWidget,
+      );
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListTile(
+          contentPadding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+          minVerticalPadding: 2,
+          leading: Icon(
+            provider.icon ?? Symbols.watch_sharp,
+            color: AppColors.success,
+          ),
+          title: Text(provider.displayName),
+          subtitle: const Text('Direct cloud sync active'),
+          trailing: trailingWidget,
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(60, 2, 20, 10),
+          child: Material(
+            color: backfillEnabled ? AppColors.blueSoft : AppColors.background,
+            borderRadius: BorderRadius.circular(12),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: backfillEnabled && !busy ? onHistoricalSync : null,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
                 ),
-              ],
+                child: Row(
+                  children: [
+                    Icon(
+                      Symbols.history_sharp,
+                      size: 18,
+                      color: backfillEnabled
+                          ? AppColors.blue
+                          : AppColors.textMuted,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Send historical data',
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: backfillEnabled
+                                      ? AppColors.text
+                                      : AppColors.textMuted,
+                                ),
+                          ),
+                          Text(
+                            !backfillEnabled
+                                ? 'Disabled, requires other server tier'
+                                : hasHistoricalPermission
+                                ? 'Request past ${provider.name} data'
+                                : 'Requires historical export permission',
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: AppColors.textMuted),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (backfillEnabled)
+                      const Icon(
+                        Symbols.chevron_right_sharp,
+                        size: 18,
+                        color: AppColors.blue,
+                      ),
+                  ],
+                ),
+              ),
             ),
+          ),
+        ),
+      ],
     );
   }
 }

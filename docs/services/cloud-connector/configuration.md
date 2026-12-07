@@ -7,6 +7,9 @@ All environment variables are listed in `services/backend/cloud-connector/.env.e
 - `PUBLIC_BASE_URL` and `OAUTH_REDIRECT_URI`: Base URL and OAuth callback (for example `http://localhost/cloud/callback` locally or `https://wearables.charite.de/cloud/callback` in the cluster)
 - `JWT_SECRET` and `JWT_ISSUER`: Must match `wearables-bff` for JWT-protected routes
 - `CLOUD_CONNECTOR_STORAGE_PATH`: Path to persistent JSON connection store (default `/data/connections.json`)
+- `CLOUD_CONNECTOR_OUTBOX_DIR`: Persistent disk outbox directory used when Kafka is unreachable
+- `CLOUD_CONNECTOR_PERIODIC_SYNC_ENABLED` and `CLOUD_CONNECTOR_PERIODIC_SYNC_INTERVAL_SECONDS`: Periodic REST sync and downtime catch-up for pull providers (default enabled, every 15 min)
+- `GARMIN_BACKFILL_ENABLED` and `GARMIN_ALLOW_PRE_AUTH_HISTORY`: Enable Garmin webhook backfill and optional pre link history (requires higher Garmin tier)
 - `KAFKA_BOOTSTRAP_SERVERS` and `KAFKA_TOPIC`: Target Kafka broker and raw topic (`wearables-raw`)
 
 ## Garmin Webhook Setup

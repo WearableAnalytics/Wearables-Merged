@@ -12,6 +12,30 @@ deleteResources: false
 production: true
 
 apps:
+  # Argo CD tooling
+  - name: argocd-image-updater
+    path: gitops/apps/platform/argocd-image-updater
+    namespace: argocd
+    productionOnly: true
+  - name: sealed-secrets
+    path: gitops/apps/platform/sealed-secrets
+    namespace: kube-system
+    prune: false
+    productionOnly: true
+  - name: secrets
+    path: gitops/secrets
+    namespace: default
+    prune: false
+    syncOptions:
+      - SkipDryRunOnMissingResource=true
+
+  # Ingress (prune: false protects the OpenStack LoadBalancer)
+  - name: traefik
+    path: gitops/network/ingresscontroller
+    namespace: ingress
+    prune: false
+    productionOnly: true
+
   # Platform & Data Stores (prune: false protects persistent volumes & state)
   - name: prod-postgres
     path: gitops/apps/platform/prod-postgres
@@ -57,14 +81,3 @@ apps:
   - name: grafana-proxy
     path: gitops/apps/monitoring/grafana-proxy
     namespace: monitoring
-
-  # Argo CD tooling
-  - name: argocd-image-updater
-    path: gitops/apps/platform/argocd-image-updater
-    namespace: argocd
-    productionOnly: true
-  - name: sealed-secrets
-    path: gitops/apps/platform/sealed-secrets
-    namespace: kube-system
-    prune: false
-    productionOnly: true
