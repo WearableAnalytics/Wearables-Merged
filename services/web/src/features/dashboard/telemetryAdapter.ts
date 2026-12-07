@@ -92,7 +92,7 @@ function formatSourceLabel(sourceId: string): string {
 }
 
 function canonicalSourceId(raw: string): string {
-  const normalized = raw.toLowerCase().replace(/[^a-z0-9_-]+/g, '_');
+  const normalized = raw.toLowerCase().replace(/[^a-z0-9]+/g, '_');
   if (normalized.includes('garmin')) return 'garmin';
   if (normalized.includes('oura')) return 'oura';
   if (normalized.includes('withings')) return 'withings';
@@ -103,8 +103,7 @@ function canonicalSourceId(raw: string): string {
   if (
     normalized.includes('health_connect') ||
     normalized.includes('healthconnect') ||
-    normalized.includes('google_health') ||
-    normalized.includes('google-health')
+    normalized.includes('google_health')
   ) {
     return 'health_connect';
   }
