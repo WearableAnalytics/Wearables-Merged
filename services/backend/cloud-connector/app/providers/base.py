@@ -325,3 +325,11 @@ class BaseCloudProvider(ABC):
     ) -> List[IngestPayload]:
         """Parses an incoming webhook push payload into one or more normalized IngestPayloads"""
         return []
+
+    def is_connection_available(self, settings: Any) -> bool:
+        """Whether this provider has the credentials/config required for cloud linking."""
+        return True
+
+    def split_ingest_batches(self, payload: IngestPayload) -> List[Dict[str, Any]]:
+        """Splits a normalized IngestPayload into Kafka-ready JSON batch dicts."""
+        return [payload.model_dump(mode="json")]

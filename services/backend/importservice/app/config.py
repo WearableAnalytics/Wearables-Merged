@@ -22,6 +22,7 @@ class Settings:
     kafka_security_json: str = env("KAFKA_SECURITY_JSON", "{}")
     jwt_secret: str = env("JWT_SECRET")
     registration_issuer: str = env("JWT_ISSUER", "registration-service")
+    polar_source_url: str = env("POLAR_SOURCE_URL", "http://cloud-connector:8000/polar/source")
     database_url: str = env("INGEST_DATABASE_URL")
     archive_key_b64: str = env("INGEST_ARCHIVE_KEY")
     signing_key_b64: str = env("INGEST_SIGNING_KEY")

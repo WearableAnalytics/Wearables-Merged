@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../storage_service.dart';
@@ -18,6 +19,7 @@ class CloudProvider {
     this.icon,
     this.enabled = true,
     this.supportsHistoricalBackfill = false,
+    this.supportsDateBackfill = false,
   });
 
   /// Unique provider key matching the backend route (e.g. garmin)
@@ -40,6 +42,20 @@ class CloudProvider {
 
   /// Whether this provider supports server-side historical backfill in principle
   final bool supportsHistoricalBackfill;
+
+  /// Whether historical backfill targets a single calendar date
+  final bool supportsDateBackfill;
+
+  /// Label used in the "Connect ..." button/tile
+  String get connectLabel {
+    if (name.endsWith('Health') || name.endsWith('Cloud')) {
+      return 'Connect $name';
+    }
+    if (displayName == 'Polar Flow') {
+      return 'Connect $displayName';
+    }
+    return 'Connect $name Cloud';
+  }
 
   static const garmin = CloudProvider(
     id: 'garmin',
@@ -94,6 +110,7 @@ class CloudProvider {
     description: 'Cloud sync for Polar watches and sensors.',
     icon: Symbols.cardiology_sharp,
     enabled: true,
+    supportsDateBackfill: true,
   );
 
   /// Active providers currently enabled in the mobile app UI
@@ -131,6 +148,7 @@ class CloudProvider {
 
 class CloudProviderCapabilities {
   const CloudProviderCapabilities({
+    this.connectionEnabled = true,
     this.supportsHistoricalBackfill = false,
     this.backfillEnabled = false,
     this.preAuthHistoryAllowed = false,
@@ -150,7 +168,7 @@ class CloudProviderCapabilities {
     return presets;
   }
 
-  factory CloudProviderCapabilities.fromJson(Map<String, dynamic> json) {
+  factory CloudProviderCapabilities.fromJson(Map<String, dynamic> json, {bool defaultConnectionEnabled = true}) {
     final rawMax = json['max_backfill_days'];
     final maxDays = rawMax is num && rawMax.toInt() > 0 ? rawMax.toInt() : 90;
     final rawOptions = json['backfill_day_options'];
@@ -164,6 +182,7 @@ class CloudProviderCapabilities {
         : <int>[];
     parsedOptions.sort();
     return CloudProviderCapabilities(
+      connectionEnabled: json['connection_enabled'] as bool? ?? defaultConnectionEnabled,
       supportsHistoricalBackfill: json['supports_historical_backfill'] == true,
       backfillEnabled: json['backfill_enabled'] == true,
       preAuthHistoryAllowed: json['pre_auth_history_allowed'] == true,
@@ -177,6 +196,7 @@ class CloudProviderCapabilities {
     );
   }
 
+  final bool connectionEnabled;
   final bool supportsHistoricalBackfill;
   final bool backfillEnabled;
   final bool preAuthHistoryAllowed;
@@ -193,6 +213,7 @@ class HistoricalBackfillResult {
     required this.status,
     required this.preAuthApplied,
     this.triggered = const [],
+    this.recordsAccepted,
     this.alreadyRequested = const [],
     this.skipped = const {},
     this.failed = const {},
@@ -204,6 +225,7 @@ class HistoricalBackfillResult {
       patientId: (json['patient_id'] as String?) ?? '',
       status: (json['status'] as String?) ?? 'unknown',
       preAuthApplied: json['pre_auth_applied'] == true,
+      recordsAccepted: (json['records_accepted'] as num?)?.toInt(),
       triggered:
           (json['triggered'] as List?)?.whereType<String>().toList() ?? const [],
       alreadyRequested:
@@ -224,6 +246,7 @@ class HistoricalBackfillResult {
   final String patientId;
   final String status;
   final bool preAuthApplied;
+  final int? recordsAccepted;
   final List<String> triggered;
   final List<String> alreadyRequested;
   final Map<String, String> skipped;
@@ -252,6 +275,10 @@ class CloudConnectionStatus {
   bool get hasHistoricalPermission =>
       permissions.contains('HISTORICAL_DATA_EXPORT');
 }
+
+enum PolarMode { none, bluetooth, pending, flow, disconnecting }
+
+typedef PolarSource = ({PolarMode mode, String? id});
 
 class CloudConnectorException implements Exception {
   const CloudConnectorException(this.message, {this.statusCode});
@@ -343,6 +370,7 @@ class CloudConnectorService {
     Map<String, dynamic>? body,
     Set<int> acceptedStatusCodes = const {200},
     String errorMessage = 'Cloud connector request failed',
+    Duration? responseTimeout,
   }) async {
     final uri = _endpointUri(
       deviceId,
@@ -363,7 +391,7 @@ class CloudConnectorService {
         request.headers.contentType = ContentType.json;
         request.write(jsonEncode(body));
       }
-      final response = await request.close().timeout(timeout);
+      final response = await request.close().timeout(responseTimeout ?? timeout);
       final rawBody = await response
           .transform(utf8.decoder)
           .join()
@@ -414,6 +442,7 @@ class CloudConnectorService {
       body: {
         if (returnUrl != null && returnUrl.isNotEmpty) 'return_url': returnUrl,
         if (allowPreAuth) 'allow_pre_auth': true,
+        if (provider == 'polar') 'device_timezone': (await FlutterTimezone.getLocalTimezone()).identifier,
       },
       acceptedStatusCodes: const {200, 201},
       errorMessage: 'Failed to initiate $provider OAuth login',
@@ -518,6 +547,44 @@ class CloudConnectorService {
     return result;
   }
 
+  Future<PolarSource> polarSource(String token, {String method = 'GET', String? releaseId}) async {
+    final base = baseUriFor(token);
+    final uri = base.replace(
+      path: '${base.path.replaceFirst(RegExp(r'/$'), '')}/polar/source',
+      queryParameters: releaseId == null ? null : {'selection_id': releaseId},
+    );
+    final client = _clientFactory()..connectionTimeout = timeout;
+    try {
+      final request = await client.openUrl(method, uri).timeout(timeout);
+      request.followRedirects = false;
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      final response = await request.close().timeout(timeout);
+      final body = await response.transform(utf8.decoder).join().timeout(timeout);
+      if (response.statusCode != 200) {
+        throw CloudConnectorException(
+          response.statusCode == 409 ? 'The Polar source changed. Refresh before switching.' : 'Could not verify the Polar source.',
+          statusCode: response.statusCode,
+        );
+      }
+      final data = jsonDecode(body) as Map<String, dynamic>;
+      final mode = PolarMode.values.byName(data['mode'] as String);
+      final id = data['id'] as String?;
+      if ((mode == PolarMode.bluetooth || mode == PolarMode.pending) && (id == null || id.isEmpty)) {
+        throw const FormatException('Missing Polar selection ID');
+      }
+      return (mode: mode, id: id);
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<void> requirePolarBluetooth(String token, String selectionId) async {
+    final current = await polarSource(token);
+    if (current.mode != PolarMode.bluetooth || current.id != selectionId) {
+      throw const CloudConnectorException('Direct Bluetooth is no longer selected.', statusCode: 409);
+    }
+  }
+
   /// Syncs the local Health Connect/Apple Health toggle to the server
   Future<bool?> updateLocalHealthSyncPreference(
     String deviceId,
@@ -603,6 +670,7 @@ class CloudConnectorService {
     String deviceId, {
     String provider = 'garmin',
     int days = 30,
+    DateTime? targetDate,
     bool allowPreAuth = false,
   }) async {
     final patientId = patientIdFor(deviceId);
@@ -613,9 +681,11 @@ class CloudConnectorService {
       body: {
         'patient_id': patientId,
         'days': days,
+        if (targetDate != null) 'target_date': targetDate.toIso8601String().split('T').first,
         'allow_pre_auth': allowPreAuth,
       },
       errorMessage: 'Could not start historical $provider sync',
+      responseTimeout: const Duration(minutes: 5),
     );
     if (decoded is! Map<String, dynamic>) {
       throw const FormatException('Unexpected historical backfill payload');

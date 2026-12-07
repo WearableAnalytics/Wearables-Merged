@@ -19,7 +19,7 @@ Served on port 8000 locally and routed under `/cloud/*` in Kubernetes:
 | DELETE | <code>/connections/{provider_name}<br>/{patient_id}</code> | JWT | Deregister at provider and delete local link |
 | POST | `/sync/{provider_name}` | JWT | Fetch provider data and publish to Kafka |
 | POST | `/sync/{provider_name}/history` | JWT | Trigger historical backfill (chunked REST pull or webhook backfill) |
-| POST | `/webhooks/{provider_name}` | None | Receive provider PUSH notifications (Kafka fast path with disk outbox fallback) |
+| POST | `/webhooks/{provider_name}` | Provider-specific | Verify & ingest provider push notifications (Kafka fast path with disk outbox fallback) |
 
 ## Cluster-Internal Admin Endpoints
 

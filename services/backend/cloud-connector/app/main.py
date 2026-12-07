@@ -2,10 +2,12 @@ import asyncio
 import logging
 import os
 import secrets
-from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+from contextlib import asynccontextmanager, suppress
+from datetime import datetime, time, timedelta, timezone
 from typing import Any, Dict, Optional
-from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request
+import httpx
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from fastapi import Response, Body, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse, HTMLResponse
 
 from .models import (
@@ -17,6 +19,7 @@ from .models import (
     SyncRequest,
     SyncResponse,
 )
+from .polar_events import accept_notification, publish_readings, run_polar_worker
 from .providers import get_provider, list_available_providers
 from .kafka_publisher import get_publisher, CloudKafkaPublisher
 from .outbox import OutboxFullError, OutboxQueue, OutboxWorker, get_outbox
@@ -70,16 +73,21 @@ async def _publish_or_enqueue_payload(
     outbox: OutboxQueue,
 ) -> bool:
     """Publishes single normalized IngestPayload on Kafka, falling back to disk outbox"""
-    payload_dict = payload.model_dump(mode="json")
+    batches: list[dict[str, Any]]
+    provider_key = (payload.sourcePlatform or payload.deviceInfo.platform or "").lower()
+    if "polar" in provider_key:
+        batches = get_provider("polar").split_ingest_batches(payload)
+    else:
+        batches = [payload.model_dump(mode="json")]
     published = 0
     if not await asyncio.to_thread(outbox.has_pending):
         fast_timeout = get_settings().kafka_webhook_fast_timeout
         published = await asyncio.to_thread(
-            _publish_fast_path_sync, publisher, [payload_dict], fast_timeout
+            _publish_fast_path_sync, publisher, batches, fast_timeout
         )
-    if published > 0:
+    if published == len(batches):
         return True
-    await asyncio.to_thread(outbox.enqueue, [payload_dict])
+    await asyncio.to_thread(outbox.enqueue, batches[published:])
     outbox_worker.notify()
     return True
 
@@ -115,6 +123,15 @@ async def run_periodic_sync_once(
             skipped += 1
             continue
 
+        if provider_name == "polar":
+            if not runtime_settings.polar_cloud_available:
+                skipped += 1
+                continue
+            conn = active_store.get_connection("polar", patient_id)
+            if not conn or conn.get("disconnecting") or conn["expires_at"] <= effective_now.timestamp():
+                skipped += 1
+                continue
+            provider.set_device_timezone(conn.get("device_timezone"))
         if not provider.supports_periodic_sync:
             skipped += 1
             continue
@@ -130,6 +147,8 @@ async def run_periodic_sync_once(
 
         min_allowed = effective_now - timedelta(days=max(1, int(provider.max_backfill_days)))
         effective_start = max(since_dt - overlap, min_allowed)
+        if provider_name == "polar":
+            effective_start = max(effective_start, datetime.fromisoformat(conn["linked_at"]))
         if effective_start >= effective_now:
             skipped += 1
             continue
@@ -140,6 +159,8 @@ async def run_periodic_sync_once(
             )
 
             async def _publish_one(payload) -> bool:
+                if provider_name == "polar":
+                    _check_polar_link(active_store, patient_id, conn)
                 return await _publish_or_enqueue_payload(payload, active_publisher, active_outbox)
 
             result = await provider.request_backfill(
@@ -170,6 +191,8 @@ async def run_periodic_sync_once(
                     )
 
             if result.get("status") in ("synced", "triggered"):
+                if provider_name == "polar":
+                    _check_polar_link(active_store, patient_id, conn)
                 active_store.update_last_synced_at(provider_name, patient_id, effective_now)
                 synced += 1
             elif result.get("status") == "skipped":
@@ -242,9 +265,13 @@ async def _lifespan(_app: FastAPI):
     start_internal_server()
     outbox_worker.start()
     periodic_sync_worker.start()
+    polar_worker = asyncio.create_task(run_polar_worker())
     try:
         yield
     finally:
+        polar_worker.cancel()
+        with suppress(asyncio.CancelledError):
+            await polar_worker
         await periodic_sync_worker.stop()
         await outbox_worker.stop()
 
@@ -272,10 +299,12 @@ async def health():
 @app.get("/providers")
 async def get_providers():
     providers = list_available_providers()
+    settings = get_settings()
     capabilities = {}
     for name in providers:
         provider = get_provider(name)
-        backfill_enabled = provider.is_backfill_enabled()
+        connection_enabled = provider.is_connection_available(settings)
+        backfill_enabled = connection_enabled and provider.is_backfill_enabled()
         capabilities[name] = {
             "supports_historical_backfill": provider.supports_historical_backfill,
             "backfill_enabled": backfill_enabled,
@@ -284,11 +313,21 @@ async def get_providers():
             "backfill_day_options": provider.get_backfill_day_options(),
             "pre_auth_history_allowed": provider.is_pre_auth_history_allowed(),
             "requires_historical_permission": provider.requires_historical_permission,
+            "connection_enabled": connection_enabled,
         }
     return {
         "available_providers": providers,
         "capabilities": capabilities,
     }
+
+
+def _require_cloud_connection(provider_name: str) -> None:
+    provider = get_provider(provider_name)
+    if not provider.is_connection_available(get_settings()):
+        raise HTTPException(
+            503,
+            f"{provider_name.capitalize()} cloud sync is unavailable until its credentials are configured.",
+        )
 
 
 def _create_oauth_session(
@@ -299,6 +338,7 @@ def _create_oauth_session(
     return_url: Optional[str],
     allow_pre_auth: bool = False,
     store: ConnectionStore,
+    device_timezone: Optional[str] = None,
 ) -> dict:
     """Generates PKCE pair, stores pending state, and builds the provider authorization URL"""
     try:
@@ -306,6 +346,18 @@ def _create_oauth_session(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+    provider_name = provider_name.lower()
+    _require_cloud_connection(provider_name)
+    if provider_name == "polar":
+        device_timezone = device_timezone or get_settings().polar_device_timezone
+        try:
+            ZoneInfo(device_timezone)
+        except (ValueError, ZoneInfoNotFoundError):
+            raise HTTPException(422, "Invalid Polar device time zone")
+        if redirect_uri and redirect_uri != get_settings().oauth_redirect_uri:
+            raise HTTPException(400, "Use the registered Polar callback")
+        if return_url not in (None, "wearables://oauth-callback"):
+            raise HTTPException(400, "Unknown app return URL")
     try:
         code_verifier, code_challenge = provider.generate_pkce_pair()
         state = secrets.token_urlsafe(32)
@@ -316,19 +368,23 @@ def _create_oauth_session(
             redirect_uri=effective_redirect,
         )
     except ValueError as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=503 if provider_name == "polar" else 500, detail=str(e))
     except NotImplementedError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-    store.save_pending_state(
-        state=state,
-        provider=provider_name,
-        patient_id=patient_id,
-        code_verifier=code_verifier,
-        redirect_uri=effective_redirect,
-        return_url=return_url,
-        allow_pre_auth=allow_pre_auth,
-    )
+    try:
+        store.save_pending_state(
+            state=state,
+            provider=provider_name,
+            patient_id=patient_id,
+            code_verifier=code_verifier,
+            redirect_uri=effective_redirect,
+            return_url=return_url,
+            device_timezone=device_timezone,
+            allow_pre_auth=allow_pre_auth,
+        )
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
     return {
         "provider": provider_name,
@@ -352,6 +408,7 @@ async def init_oauth_login(
         patient_id=patient_id,
         redirect_uri=request.redirect_uri if request else None,
         return_url=request.return_url if request else None,
+        device_timezone=request.device_timezone if request else None,
         allow_pre_auth=request.allow_pre_auth if request else False,
         store=store,
     )
@@ -396,6 +453,7 @@ async def start_oauth_login(
 
 def _render_connected_html(provider_name: str, permissions: list[str]) -> str:
     provider_label = provider_name.capitalize()
+    sharing = "Health and activity data will now synchronize automatically."
     perms_badges = "".join(
         f'<span style="display:inline-block;background:#e0f2fe;color:#0369a1;padding:4px 10px;'
         f'border-radius:999px;font-size:12px;font-weight:600;margin:2px;">{p}</span>'
@@ -413,7 +471,7 @@ def _render_connected_html(provider_name: str, permissions: list[str]) -> str:
     <div style="width:56px;height:56px;border-radius:50%;background:#dcfce7;color:#15803d;display:inline-flex;align-items:center;justify-content:center;font-size:28px;margin-bottom:16px;">&#10003;</div>
     <h1 style="font-size:22px;margin:0 0 8px;">{provider_label} Account Connected</h1>
     <p style="font-size:14px;color:#475569;line-height:1.5;margin:0 0 20px;">
-      Your {provider_label} account has been linked to the <strong>Wearables</strong> platform. Health and activity data will now synchronize automatically.
+      Your {provider_label} account has been linked to the <strong>Wearables</strong> platform. {sharing}
     </p>
     <div style="margin-bottom:24px;">
       <div style="font-size:12px;color:#64748b;margin-bottom:6px;text-transform:uppercase;letter-spacing:0.05em;">Active Permissions</div>
@@ -441,46 +499,69 @@ async def _handle_oauth_callback(
     if not pending:
         raise HTTPException(status_code=400, detail="Invalid or expired OAuth state parameter")
 
-    provider_name = provider_override or pending["provider"]
+    provider_name = pending["provider"].lower()
+    _require_cloud_connection(provider_name)
+    if provider_override and provider_override.lower() != provider_name:
+        raise HTTPException(400, "OAuth provider mismatch")
+    if provider_name == "polar" and (datetime.now(timezone.utc) - datetime.fromisoformat(pending["created_at"])).total_seconds() > 600:
+        raise HTTPException(400, "Polar login expired")
     patient_id = pending["patient_id"]
     code_verifier = pending["code_verifier"]
     redirect_uri = pending.get("redirect_uri")
     return_url = pending.get("return_url")
 
+    if provider_name == "polar":
+        try:
+            store.begin_polar_exchange(patient_id, pending.get("source_selection"))
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
     try:
-        provider = get_provider(provider_name)
-        token_data = await provider.exchange_code_for_token(
-            code=code,
-            code_verifier=code_verifier,
-            redirect_uri=redirect_uri,
-        )
-    except Exception as e:
-        logger.error("OAuth token exchange failed for %s: %s", provider_name, e, exc_info=True)
-        raise HTTPException(status_code=502, detail=f"OAuth token exchange failed: {e}")
+        try:
+            provider = get_provider(provider_name)
+            token_data = await provider.exchange_code_for_token(
+                code=code,
+                code_verifier=code_verifier,
+                redirect_uri=redirect_uri,
+            )
+        except Exception as e:
+            logger.error("OAuth token exchange failed for %s: %s", provider_name, e, exc_info=True)
+            raise HTTPException(status_code=502, detail=f"OAuth token exchange failed: {e}")
 
-    access_token = token_data.get("access_token", "")
-    refresh_token = token_data.get("refresh_token")
-    expires_in = token_data.get("expires_in")
-    refresh_expires_in = token_data.get("refresh_token_expires_in")
-    scope = token_data.get("scope", "")
+        access_token = token_data.get("access_token", "")
+        refresh_token = token_data.get("refresh_token")
+        expires_in = token_data.get("expires_in")
+        refresh_expires_in = token_data.get("refresh_token_expires_in")
+        scope = token_data.get("scope", "")
 
-    user_info = await provider.fetch_user_info(access_token)
-    provider_user_id = user_info.get("provider_user_id") or token_data.get("userId") or patient_id
-    permissions = user_info.get("permissions", [])
+        if provider_name == "polar":
+            provider_user_id = str(token_data["x_user_id"])
+            permissions = ["accesslink.read_all"]
+        else:
+            user_info = await provider.fetch_user_info(access_token)
+            provider_user_id = user_info.get("provider_user_id") or token_data.get("userId") or patient_id
+            permissions = user_info.get("permissions", [])
 
-    allow_pre_auth = bool(pending.get("allow_pre_auth", False))
-    conn = store.save_connection(
-        provider=provider_name,
-        patient_id=patient_id,
-        provider_user_id=provider_user_id,
-        access_token=access_token,
-        refresh_token=refresh_token,
-        expires_in=expires_in,
-        refresh_token_expires_in=refresh_expires_in,
-        scope=scope,
-        permissions=permissions,
-        allow_pre_auth_history=allow_pre_auth,
-    )
+        try:
+            conn = store.save_connection(
+                provider=provider_name,
+                patient_id=patient_id,
+                provider_user_id=provider_user_id,
+                device_timezone=pending.get("device_timezone"),
+                oauth_selection=pending.get("source_selection"),
+                access_token=access_token,
+                refresh_token=refresh_token,
+                expires_in=expires_in,
+                refresh_token_expires_in=refresh_expires_in,
+                scope=scope,
+                permissions=permissions,
+                allow_pre_auth_history=bool(pending.get("allow_pre_auth", False)),
+            )
+
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+    finally:
+        if provider_name == "polar":
+            store.end_polar_exchange(patient_id)
 
     logger.info(
         "Linked patient_id='%s' to %s userId='%s' (permissions=%s)",
@@ -539,6 +620,26 @@ async def oauth_callback_provider(
     )
 
 
+@app.get("/polar/source")
+@app.put("/polar/source")
+@app.delete("/polar/source")
+async def polar_source(request: Request, response: Response, selection_id: Optional[str] = Query(None),
+                       store: ConnectionStore = Depends(get_store),
+                       claims: dict = Depends(verify_case_verification_token)):
+    patient_id = extract_patient_id(claims)
+    response.headers["Cache-Control"] = "no-store"
+    if request.method == "GET":
+        return store.polar_source(patient_id)
+    if request.method == "DELETE" and not selection_id:
+        raise HTTPException(422, "The current selection ID is required")
+    try:
+        return store.change_polar_bluetooth(
+            patient_id, release_id=selection_id if request.method == "DELETE" else None,
+        )
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 @app.get("/connections")
 async def list_connections(
     provider: Optional[str] = Query(None),
@@ -578,6 +679,7 @@ async def refresh_connection_token(
 ):
     """Refreshes an OAuth 2.0 access token using the stored refresh_token"""
     assert_patient_matches(claims, patient_id)
+    _require_cloud_connection(provider_name)
     conn = store.get_connection(provider_name, patient_id)
     if not conn or not conn.get("refresh_token"):
         raise HTTPException(
@@ -639,6 +741,11 @@ async def _ensure_fresh_connection(
     return conn
 
 
+def _check_polar_link(store, patient_id, connection):
+    if connection.get("disconnecting") or store.get_connection("polar", patient_id) is not connection:
+        raise HTTPException(409, "Polar account changed during sync")
+
+
 def _to_utc_datetime(value: Optional[datetime], default: datetime) -> datetime:
     dt = value or default
     if dt.tzinfo is None:
@@ -680,6 +787,17 @@ async def delete_connection(
     if not conn:
         raise HTTPException(status_code=404, detail="Connection not found")
 
+    if provider_name.lower() == "polar":
+        store.pause_polar_link(patient_id)
+        try:
+            if str(conn["provider_user_id"]).isdecimal():
+                await get_provider("polar").deregister_link(conn)
+        except Exception as exc:
+            raise HTTPException(502, "Local Polar sharing stopped. Retry disconnect to remove the Polar registration.") from exc
+        if store.get_connection("polar", patient_id) is conn:
+            store.delete_connection("polar", patient_id)
+        return {"status": "disconnected", "provider": "polar", "patient_id": patient_id}
+
     try:
         provider = get_provider(provider_name)
         conn = await _ensure_fresh_connection(provider, store, provider_name, patient_id, conn)
@@ -705,12 +823,24 @@ async def sync_provider(
     claims: dict = Depends(verify_case_verification_token),
 ):
     assert_patient_matches(claims, request.patient_id)
+    _require_cloud_connection(provider_name)
     try:
         provider = get_provider(provider_name)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
     credentials = dict(request.credentials or {})
+    polar_connection = None
+    if provider_name.lower() == "polar":
+        if credentials:
+            raise HTTPException(400, "Polar sync uses the linked account")
+        polar_connection = store.get_connection("polar", request.patient_id)
+        if not polar_connection or polar_connection.get("disconnecting"):
+            raise HTTPException(404, "Connect Polar Flow first")
+        if polar_connection["expires_at"] <= datetime.now(timezone.utc).timestamp():
+            raise HTTPException(409, "Reconnect the expired Polar account")
+        credentials["token"] = polar_connection["access_token"]
+        provider.set_device_timezone(polar_connection.get("device_timezone"))
 
     # If no explicit token was passed in the request, look up patient's linked OAuth account (maybe remove)
     if not credentials.get("token") and not credentials.get("personal_token") and not credentials.get("mock_data"):
@@ -729,20 +859,42 @@ async def sync_provider(
         )
 
     try:
-        payload = await provider.fetch_telemetry(
-            patient_id=request.patient_id,
-            credentials=credentials,
-            start_time=request.start_time,
-            end_time=request.end_time,
-        )
+        requested_date = request.requested_date
+        if requested_date is not None:
+            if not polar_connection or request.start_time or request.end_time:
+                raise ValueError("A calendar day sync requires a linked account and no separate time range")
+            payload = await provider.fetch_day(polar_connection, requested_date)
+        else:
+            payload = await provider.fetch_telemetry(
+                patient_id=request.patient_id,
+                credentials=credentials,
+                start_time=request.start_time,
+                end_time=request.end_time,
+            )
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        if polar_connection and status in (401, 403):
+            raise HTTPException(409, "Check Polar Flow authorization and reconnect the account") from exc
+        if status == 429:
+            raise HTTPException(429, "Provider request limit reached. Retry later.") from exc
+        raise HTTPException(502, "Provider could not supply the requested readings") from exc
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid sync interval or provider measurement") from exc
     except Exception as e:
         logger.error("Error fetching telemetry from %s: %s", provider_name, e, exc_info=True)
         raise HTTPException(status_code=502, detail=f"Failed to fetch data from {provider_name}: {e}")
 
-    payload_dict = payload.model_dump(mode="json")
-    published = publisher.publish_payload(payload_dict)
-    now_synced = _to_utc_datetime(request.end_time, datetime.now(timezone.utc))
-    store.update_last_synced_at(provider_name, request.patient_id, now_synced)
+    if polar_connection is not None:
+        _check_polar_link(store, request.patient_id, polar_connection)
+        empty = not any((payload.measurements.instantaneous, payload.measurements.cumulative, payload.measurements.duration))
+        published = False if empty else publish_readings(payload, publisher)
+        if not empty and not published:
+            raise HTTPException(503, "Kafka did not confirm delivery")
+    else:
+        published = publisher.publish_payload(payload.model_dump(mode="json"))
+    if published and polar_connection is None:
+        now_synced = _to_utc_datetime(request.end_time, datetime.now(timezone.utc))
+        store.update_last_synced_at(provider_name, request.patient_id, now_synced)
 
     return SyncResponse(
         provider=provider_name,
@@ -768,6 +920,7 @@ async def sync_provider_history(
 ):
     """Triggers historical backfill (webhook or REST pull) with provider limits, pre-auth & loop guards"""
     assert_patient_matches(claims, request.patient_id)
+    _require_cloud_connection(provider_name)
     try:
         provider = get_provider(provider_name)
     except ValueError as e:
@@ -797,6 +950,13 @@ async def sync_provider_history(
         provider, store, provider_name, request.patient_id, conn
     )
 
+    is_polar = provider_name.lower() == "polar"
+    if is_polar:
+        _check_polar_link(store, request.patient_id, conn)
+        if conn["expires_at"] <= datetime.now(timezone.utc).timestamp():
+            raise HTTPException(409, "Reconnect the expired Polar account")
+        provider.set_device_timezone(conn.get("device_timezone"))
+
     permissions = list(conn.get("permissions", []))
     if not provider.has_historical_permission(permissions):
         try:
@@ -819,6 +979,16 @@ async def sync_provider_history(
     max_days = max(1, int(provider.max_backfill_days))
     capped_days = min(request.days, max_days)
     requested_start = _to_utc_datetime(request.start_time, effective_end - timedelta(days=capped_days))
+    requested_date = request.requested_date
+    if requested_date is not None:
+        if not is_polar or request.start_time or request.end_time:
+            raise HTTPException(422, "A calendar day import cannot be combined with a time range")
+        today = now.astimezone(provider.zone).date()
+        if not today - timedelta(days=max_days - 1) <= requested_date <= today:
+            raise HTTPException(422, "Selected date is outside the supported history window")
+        requested_start = datetime.combine(requested_date, time.min, provider.zone).astimezone(timezone.utc)
+        next_day = datetime.combine(requested_date + timedelta(days=1), time.min, provider.zone)
+        effective_end = min(now, next_day.astimezone(timezone.utc))
     earliest_allowed = effective_end - timedelta(days=max_days)
     if requested_start < earliest_allowed:
         requested_start = earliest_allowed
@@ -859,6 +1029,8 @@ async def sync_provider_history(
     )
 
     async def _publish_one(payload) -> bool:
+        if is_polar:
+            _check_polar_link(store, request.patient_id, conn)
         return await _publish_or_enqueue_payload(payload, publisher, outbox)
 
     async def _run_backfill(token: str) -> Dict[str, Any]:
@@ -885,7 +1057,9 @@ async def sync_provider_history(
         if refreshed_conn.get("access_token") != conn.get("access_token"):
             result = await _run_backfill(refreshed_conn["access_token"])
 
-    if result.get("status") in ("synced", "triggered"):
+    if is_polar:
+        _check_polar_link(store, request.patient_id, conn)
+    elif result.get("status") in ("synced", "triggered"):
         store.update_last_synced_at(provider_name, request.patient_id, effective_end)
 
     return HistoryBackfillResponse(
@@ -899,6 +1073,7 @@ async def sync_provider_history(
         already_requested=result.get("already_requested", []),
         skipped=result.get("skipped", {}),
         failed=result.get("failed", {}),
+        records_accepted=result.get("records_published"),
     )
 
 
@@ -943,6 +1118,8 @@ async def provider_webhook(
         raise HTTPException(status_code=401, detail=str(exc))
 
     payload_body = data or {}
+    if provider_name.lower() == "polar":
+        return accept_notification(await request.body(), request.headers, payload_body, store)
 
     # 1. Handle deregistration notifications
     deregistrations = payload_body.get("deregistrations", [])

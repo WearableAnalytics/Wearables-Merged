@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:crypto/crypto.dart';
 import 'package:health/health.dart';
 import 'package:charite_wearables/services/health_upload.dart';
 import 'package:charite_wearables/storage_service.dart';
@@ -235,6 +236,37 @@ void main() {
   );
 
   test(
+    'receipt history preserves legacy entries across concurrent saves and refreshes',
+    () async {
+      final key = 'upload_receipts_${sha256.convert(utf8.encode('old-link'))}';
+      SharedPreferences.setMockInitialValues({
+        key: jsonEncode({
+          'first': {'acceptanceId': 'first', 'readingCount': 10},
+        }),
+      });
+      await Future.wait([
+        StorageService.saveUploadReceipt('old-link', {
+          'acceptanceId': 'first',
+          'readingCount': 10,
+          'storedConfirmedCount': 10,
+        }),
+        StorageService.saveUploadReceipt('old-link', {
+          'acceptanceId': 'second',
+          'readingCount': 2,
+        }),
+      ]);
+      final receipts = await StorageService.getUploadReceipts('old-link');
+      expect(receipts, hasLength(2));
+      expect(
+        receipts.singleWhere(
+          (r) => r['acceptanceId'] == 'first',
+        )['storedConfirmedCount'],
+        10,
+      );
+      expect(await StorageService.getUploadReceipts('different-link'), isEmpty);
+    },
+  );
+  test(
     'saves receipts before checkpoint, scoped away from another study',
     () async {
       SharedPreferences.setMockInitialValues({});
@@ -392,6 +424,34 @@ void main() {
           uploader.send(prepare([point()]).single, 'token'),
           throwsA(isA<UploadHttpException>()),
         );
+      },
+    );
+
+    test(
+      'revoking automatic sharing during backoff prevents the next upload',
+      () async {
+        var allowed = true, received = 0;
+        subscription = server.listen((request) async {
+          received++;
+          await request.drain<void>();
+          request.response.statusCode = 503;
+          await request.response.close();
+        });
+        final guarded = HealthUploader(
+          client: client,
+          endpoint: uploader.endpoint,
+          beforeSend: () async {
+            if (!allowed) throw StateError('Sharing ended');
+          },
+          delay: (_) async {
+            allowed = false;
+          },
+        );
+        await expectLater(
+          guarded.send(prepare([point()]).single, 'token'),
+          throwsStateError,
+        );
+        expect(received, 1);
       },
     );
 

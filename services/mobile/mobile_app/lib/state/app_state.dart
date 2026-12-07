@@ -91,6 +91,9 @@ class AppState extends ChangeNotifier {
   bool isCloudHistorySupported(String provider) =>
       cloudCapabilitiesFor(provider).supportsHistoricalBackfill ||
       CloudProvider.find(provider).supportsHistoricalBackfill;
+  bool isCloudConnectionEnabled(String provider) =>
+      cloudCapabilities[provider.toLowerCase()]?.connectionEnabled ?? true;
+
   bool isCloudBackfillEnabled(String provider) =>
       cloudCapabilitiesFor(provider).backfillEnabled ||
       (_manualHistoryMode && isCloudHistorySupported(provider));
@@ -322,7 +325,7 @@ class AppState extends ChangeNotifier {
       provider: provider,
       patientId: _cloudService.patientIdFor(deviceId),
     );
-    if (!localHealthSyncEnabled && !hasAnyCloudConnection) {
+    if (key != 'polar' && !localHealthSyncEnabled && !hasAnyCloudConnection) {
       await StorageService.setLocalHealthSyncEnabled(true);
       localHealthSyncEnabled = true;
     }
@@ -366,6 +369,9 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  Future<PolarSource> polarSource({String method = 'GET', String? releaseId}) =>
+      _cloudService.polarSource(deviceId, method: method, releaseId: releaseId);
+
   /// Queries the Cloud Connector server for a specific provider
   Future<CloudConnectionStatus> refreshCloudStatus(String provider) async {
     final key = provider.toLowerCase();
@@ -384,7 +390,7 @@ class AppState extends ChangeNotifier {
         providerUserId: status.providerUserId,
         linkedAt: status.linkedAt,
       );
-      if (!status.connected && !localHealthSyncEnabled && !hasAnyCloudConnection) {
+      if (key != 'polar' && !status.connected && !localHealthSyncEnabled && !hasAnyCloudConnection) {
         await StorageService.setLocalHealthSyncEnabled(true);
         localHealthSyncEnabled = true;
       }
@@ -536,6 +542,7 @@ class AppState extends ChangeNotifier {
   Future<HistoricalBackfillResult> triggerCloudHistorySync(
     String provider, {
     int days = 30,
+    DateTime? targetDate,
     bool allowPreAuth = false,
   }) async {
     final key = provider.toLowerCase();
@@ -553,6 +560,7 @@ class AppState extends ChangeNotifier {
         deviceId,
         provider: provider,
         days: days,
+        targetDate: targetDate,
         allowPreAuth: allowPreAuth,
       );
       _lastHistorySyncAt[key] = _clock();
