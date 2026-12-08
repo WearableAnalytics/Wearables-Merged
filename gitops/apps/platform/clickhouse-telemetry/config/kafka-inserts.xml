@@ -1,0 +1,10 @@
+<!-- The Kafka engine inserts with the default profile. A block whose readings span more
+     than max_partitions_per_insert_block (100) months would fail and be retried without
+     end, stopping ingestion for every patient; this logs a warning instead. -->
+<clickhouse>
+    <profiles>
+        <default>
+            <throw_on_max_partitions_per_insert_block>0</throw_on_max_partitions_per_insert_block>
+        </default>
+    </profiles>
+</clickhouse>

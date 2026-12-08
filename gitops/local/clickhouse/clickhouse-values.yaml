@@ -1,0 +1,14 @@
+storage:
+  className: standard
+  size: 2Gi
+resources:
+  requests: {cpu: 100m, memory: 512Mi}
+  limits: {cpu: "1", memory: 2Gi}
+grafanaCatalog:
+  postgresHost: postgres.telemetry-local.svc.cluster.local
+adapter:
+  image:
+    repository: wearables-local/importservice
+    tag: clickhouse-test
+  imagePullPolicy: Never
+  postgresHost: postgres.telemetry-local.svc.cluster.local

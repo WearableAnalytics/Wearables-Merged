@@ -1,0 +1,4 @@
+image:
+  repository: wearables-local/mapper-validator
+  tag: clickhouse-test
+  imagePullPolicy: Never

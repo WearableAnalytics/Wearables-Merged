@@ -1,3 +1,16 @@
+{{- if hasKey .Values.env "TELEMETRY_STORAGE_BACKEND" }}
+{{- fail "Set telemetryBackend instead of env.TELEMETRY_STORAGE_BACKEND" }}
+{{- end }}
+{{- $clickhouse := eq .Values.telemetryBackend "clickhouse" }}
+{{- $env := dict "TELEMETRY_STORAGE_BACKEND" .Values.telemetryBackend }}
+{{- if $clickhouse }}
+{{- $_ := set $env "TELEMETRY_SCOPE_ID" (required "clickhouse.scopeId is required" .Values.clickhouse.scopeId) }}
+{{- $_ := set $env "CLICKHOUSE_URL" .Values.clickhouse.url }}
+{{- $_ := set $env "CLICKHOUSE_USER" .Values.clickhouse.user }}
+{{- $_ := set $env "SSL_CERT_FILE" "/etc/clickhouse-ca/ca.crt" }}
+{{- else if ne .Values.telemetryBackend "influxdb" }}
+{{- fail "telemetryBackend must be influxdb or clickhouse" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -14,6 +27,7 @@ spec:
       labels:
         app: {{ .Release.Name }}
     spec:
+      enableServiceLinks: false
       containers:
         - name: {{ .Release.Name }}
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -25,6 +39,19 @@ spec:
           envFrom:
             - secretRef:
                 name: {{ .Values.secretRef }}
+            {{- range .Values.extraSecretRefs }}
+            - secretRef:
+                name: {{ . | quote }}
+            {{- end }}
+            {{- if $clickhouse }}
+            - secretRef:
+                name: {{ required "clickhouse.secretName is required" .Values.clickhouse.secretName | quote }}
+            {{- end }}
+          env:
+            {{- range $name, $value := mergeOverwrite $env .Values.env }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
           readinessProbe:
             httpGet: { path: /readyz, port: http }
             periodSeconds: 10
@@ -32,3 +59,25 @@ spec:
             httpGet: { path: /livez, port: http }
             initialDelaySeconds: 20
             periodSeconds: 20
+          {{- if or $clickhouse .Values.extraVolumeMounts }}
+          volumeMounts:
+            {{- if $clickhouse }}
+            - name: telemetry-clickhouse-ca
+              mountPath: /etc/clickhouse-ca
+              readOnly: true
+            {{- end }}
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- end }}
+      {{- if or $clickhouse .Values.extraVolumes }}
+      volumes:
+        {{- if $clickhouse }}
+        - name: telemetry-clickhouse-ca
+          configMap:
+            name: {{ required "clickhouse.caConfigMap is required" .Values.clickhouse.caConfigMap }}
+        {{- end }}
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- end }}

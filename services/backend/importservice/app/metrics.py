@@ -34,6 +34,11 @@ LATENCY = Histogram(
     buckets=(0.05, 0.1, 0.25, 0.5, 1, 2.5, 5),
 )
 
+STORAGE_UNVERIFIED = Counter(
+    "importservice_storage_unverified_total",
+    "Normalized records whose storage was not observed before the give-up age.",
+)
+
 
 def _route_template(request: Request) -> str:
     # Use the matched route path, not the raw URL, so scanners hitting random

@@ -1,0 +1,5 @@
+apiVersion: v2
+name: clickhouse-telemetry
+description: ClickHouse landing store and Kafka adapter for wearable telemetry
+version: 0.1.0
+type: application

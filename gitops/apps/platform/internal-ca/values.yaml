@@ -1,0 +1,21 @@
+# Production only (productionOnly in gitops/setup/argocd/apps/values.yaml).
+# Requires cert-manager, which gitops/setup/setup-script.sh installs into the
+# cert-manager namespace. The CA Secret must live in that namespace: it is the
+# ClusterIssuer's resource namespace and trust-manager's trust namespace.
+
+# Name of the CA ClusterIssuer, its Secret and the trust bundle. Every namespace
+# gets a ConfigMap of this name with the CA certificate under ca.crt.
+name: wearables-internal-ca
+duration: 87600h # 10 years
+
+trust-manager:
+  app:
+    trust:
+      namespace: cert-manager
+    webhook:
+      tls:
+        helmCert:
+          enabled: true
+  # Only the private CA is distributed; the public CA package is not needed.
+  defaultPackage:
+    enabled: false
