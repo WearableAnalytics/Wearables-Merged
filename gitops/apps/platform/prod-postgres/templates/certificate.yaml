@@ -1,0 +1,27 @@
+{{- $tls := .Values.tls | default dict }}
+{{- if and $tls.secretName $tls.certificateIssuer }}
+{{- $host := printf "%s.%s" .Release.Name .Release.Namespace }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $tls.secretName }}
+spec:
+  secretName: {{ $tls.secretName }}
+  # Postgres reads the copied certificate at start only, so a renewal needs a
+  # restart; a long lifetime keeps that rare.
+  duration: 43800h
+  renewBefore: 2160h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  dnsNames:
+    - {{ .Release.Name }}
+    - {{ $host }}
+    - {{ $host }}.svc
+    - {{ $host }}.svc.cluster.local
+  usages: [server auth]
+  issuerRef:
+    name: {{ $tls.certificateIssuer }}
+    kind: ClusterIssuer
+    group: cert-manager.io
+{{- end }}

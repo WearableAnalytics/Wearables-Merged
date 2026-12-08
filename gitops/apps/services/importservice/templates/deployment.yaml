@@ -1,3 +1,4 @@
+{{- $clickhouse := eq .Values.telemetryBackend "clickhouse" }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -29,6 +30,10 @@ spec:
           envFrom:
             - configMapRef:
                 name: "{{ .Release.Name }}-config"
+            {{- if $clickhouse }}
+            - secretRef:
+                name: {{ required "clickhouse.secretName is required" .Values.clickhouse.secretName }}
+            {{- end }}
           env:
             - name: JWT_SECRET
               valueFrom:
@@ -73,9 +78,16 @@ spec:
             {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-          {{- with .Values.extraVolumeMounts }}
+          {{- if or $clickhouse .Values.extraVolumeMounts }}
           volumeMounts:
+            {{- if $clickhouse }}
+            - name: telemetry-clickhouse-ca
+              mountPath: /etc/clickhouse-ca
+              readOnly: true
+            {{- end }}
+            {{- with .Values.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
+            {{- end }}
           {{- end }}
           {{- if .Values.livenessProbe.enabled }}
           livenessProbe:
@@ -93,7 +105,14 @@ spec:
             initialDelaySeconds: {{ .Values.readinessProbe.initialDelaySeconds }}
             periodSeconds: {{ .Values.readinessProbe.periodSeconds }}
           {{- end }}
-      {{- with .Values.extraVolumes }}
+      {{- if or $clickhouse .Values.extraVolumes }}
       volumes:
+        {{- if $clickhouse }}
+        - name: telemetry-clickhouse-ca
+          configMap:
+            name: {{ required "clickhouse.caConfigMap is required" .Values.clickhouse.caConfigMap }}
+        {{- end }}
+        {{- with .Values.extraVolumes }}
         {{- toYaml . | nindent 8 }}
+        {{- end }}
       {{- end }}

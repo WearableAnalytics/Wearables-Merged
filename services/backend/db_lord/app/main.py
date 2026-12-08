@@ -1,7 +1,7 @@
 import asyncio
 import logging
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 import httpx
 from fastapi import FastAPI, Request
@@ -38,6 +38,7 @@ from app.api.routers import (
 from app.core.config import settings
 from app.core.exceptions import BadRequestError, ConflictError, DuplicateEntityError, EntityNotFoundError
 from app.core.json_types import JsonObject
+from app.db.clickhouse.telemetry import ClickHouseTelemetryRepo
 from app.db.influx.client import create_influx_client
 from app.db.influx.telemetry import TelemetryRepo
 from app.db.postgres.engine import engine as pg_engine
@@ -63,6 +64,22 @@ async def _probe_influx_http() -> bool:
         return False
 
 
+async def _wait_for_clickhouse(repo: ClickHouseTelemetryRepo, interval_seconds: float = 2.0) -> bool:
+    """Poll until ClickHouse answers or the startup wait expires.
+
+    ClickHouse may still be running its init scripts when db_lord starts.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + settings.CLICKHOUSE_STARTUP_WAIT_SECONDS
+    while True:
+        if await repo.ready():
+            return True
+        if loop.time() + interval_seconds > deadline:
+            return False
+        logger.warning("ClickHouse is not ready yet; retrying in %ss.", interval_seconds)
+        await asyncio.sleep(interval_seconds)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     max_conn_per_pod = settings.WEB_CONCURRENCY * (settings.DB_POOL_SIZE + settings.DB_MAX_OVERFLOW)
@@ -77,37 +94,53 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             settings.DB_POOL_WARN_THRESHOLD,
         )
 
-    influx_client = getattr(app.state, "influx_client", None)
-    owns_influx = influx_client is None
-    if owns_influx:
-        async with pg_engine.begin() as conn:
-            await conn.exec_driver_sql("SELECT 1")
-
-        influx_client = create_influx_client()
-        if not await _probe_influx_http():
-            await influx_client.close()
-            raise ConnectionError("Failed to ping to InfluxDB during startup.")
-        app.state.influx_client = influx_client
-
     owns_telemetry_service = not hasattr(app.state, "telemetry_service")
-    if owns_telemetry_service:
-        app.state.telemetry_service = TelemetryService(TelemetryRepo(app.state.influx_client))
+    async with AsyncExitStack() as resources:
+        if settings.TELEMETRY_STORAGE_BACKEND == "clickhouse":
+            if not settings.TELEMETRY_SCOPE_ID or not all(
+                (
+                    settings.CLICKHOUSE_URL,
+                    settings.CLICKHOUSE_USER,
+                    settings.CLICKHOUSE_PASSWORD,
+                )
+            ):
+                raise ValueError("ClickHouse telemetry requires a scope and storage credentials")
+            async with pg_engine.begin() as conn:
+                await conn.exec_driver_sql("SELECT 1")
+            client = await resources.enter_async_context(
+                httpx.AsyncClient(
+                    base_url=settings.CLICKHOUSE_URL,
+                    auth=(settings.CLICKHOUSE_USER, settings.CLICKHOUSE_PASSWORD),
+                    timeout=(settings.INFLUX_TIMEOUT_MS or 60_000) / 1_000,
+                )
+            )
+            repo = ClickHouseTelemetryRepo(client, settings.TELEMETRY_SCOPE_ID)
+            if not await _wait_for_clickhouse(repo):
+                raise ConnectionError("Failed to query ClickHouse during startup.")
+        else:
+            influx_client = getattr(app.state, "influx_client", None)
+            if influx_client is None:
+                async with pg_engine.begin() as conn:
+                    await conn.exec_driver_sql("SELECT 1")
+                influx_client = create_influx_client()
+                resources.push_async_callback(influx_client.close)
+                if not await _probe_influx_http():
+                    raise ConnectionError("Failed to ping to InfluxDB during startup.")
+                app.state.influx_client = influx_client
+                resources.callback(delattr, app.state, "influx_client")
+            if owns_telemetry_service:
+                repo = TelemetryRepo(influx_client)
 
-    app.state.graphql_db_semaphore = asyncio.Semaphore(_max_graphql_db_concurrency())
-
-    try:
-        yield
-    finally:
-        if hasattr(app.state, "graphql_db_semaphore"):
-            del app.state.graphql_db_semaphore
-        # TelemetryService is special cause both rest and graphql use it and influx client isn't created per request
         if owns_telemetry_service:
-            del app.state.telemetry_service
-
-        if owns_influx:
-            await app.state.influx_client.close()
-
-        await pg_engine.dispose()
+            app.state.telemetry_service = TelemetryService(repo)
+        app.state.graphql_db_semaphore = asyncio.Semaphore(_max_graphql_db_concurrency())
+        try:
+            yield
+        finally:
+            del app.state.graphql_db_semaphore
+            if owns_telemetry_service:
+                del app.state.telemetry_service
+            await pg_engine.dispose()
 
 
 async def _check_postgres_readiness() -> bool:
@@ -121,6 +154,13 @@ async def _check_postgres_readiness() -> bool:
 
 
 async def _check_influx_readiness(request: Request) -> bool:
+    if settings.TELEMETRY_STORAGE_BACKEND == "clickhouse":
+        repo = request.app.state.telemetry_service.repo
+        try:
+            async with asyncio.timeout(settings.HEALTHCHECK_INFLUX_TIMEOUT_MS / 1000):
+                return await repo.ready()
+        except TimeoutError:
+            return False
     client = getattr(request.app.state, "influx_client", None)
     if client is None:
         return False

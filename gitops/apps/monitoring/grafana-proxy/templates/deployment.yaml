@@ -13,6 +13,10 @@ spec:
       app: {{ .Release.Name }}
   template:
     metadata:
+      {{- if .Values.configMap.create }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+      {{- end }}
       labels:
         app: {{ .Release.Name }}
     spec:
