@@ -74,6 +74,12 @@ spec:
                   name: {{ .Values.secrets.secretName }}
                   key: {{ .Values.secrets.googleHealthClientSecretKey }}
                   optional: true
+            - name: GOOGLE_HEALTH_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.secretName }}
+                  key: {{ .Values.secrets.googleHealthWebhookSecretKey }}
+                  optional: true
             - name: OURA_CLIENT_ID
               valueFrom:
                 secretKeyRef:

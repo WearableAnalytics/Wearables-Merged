@@ -1,13 +1,14 @@
 import asyncio
+import json
 import logging
 import os
 import secrets
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, time, timedelta, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 import httpx
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from fastapi import Response, Body, Depends, FastAPI, HTTPException, Query, Request
+from fastapi import BackgroundTasks, Response, Body, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse, HTMLResponse
 
 from .models import (
@@ -20,7 +21,8 @@ from .models import (
     SyncResponse,
 )
 from .polar_events import accept_notification, publish_readings, run_polar_worker
-from .providers import get_provider, list_available_providers
+from .providers import get_provider, get_provider_aliases, list_available_providers
+from .providers.base import WebhookPullTarget, _payload_measurement_count
 from .kafka_publisher import get_publisher, CloudKafkaPublisher
 from .outbox import OutboxFullError, OutboxQueue, OutboxWorker, get_outbox
 from .storage import get_store, ConnectionStore
@@ -1094,11 +1096,161 @@ def _publish_fast_path_sync(publisher: CloudKafkaPublisher, payload_dicts: list[
     return published
 
 
+def _parse_webhook_body(raw_body: bytes) -> Any:
+    """Parses JSON webhook request body (dict, list, or {} if empty)"""
+    if not raw_body or not raw_body.strip():
+        return {}
+    try:
+        parsed = json.loads(raw_body)
+    except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid webhook JSON payload: {exc}") from exc
+    if not isinstance(parsed, (dict, list)):
+        raise HTTPException(status_code=400, detail="Webhook payload must be a JSON object or array")
+    return parsed
+
+
+def _resolve_connection_across_aliases(
+    store: ConnectionStore,
+    provider_name: str,
+    provider_user_id: str,
+) -> Optional[Dict[str, Any]]:
+    for alias in get_provider_aliases(provider_name):
+        conn = store.get_connection_by_provider_user_id(alias, provider_user_id)
+        if conn:
+            return conn
+    return None
+
+
+def _resolve_patient_across_aliases(
+    store: ConnectionStore,
+    provider_name: str,
+    provider_user_id: str,
+) -> Optional[str]:
+    conn = _resolve_connection_across_aliases(store, provider_name, provider_user_id)
+    return conn.get("patient_id") if conn else None
+
+
+async def _process_webhook_pull_targets(
+    *,
+    provider_name: str,
+    provider,
+    targets: List[WebhookPullTarget],
+    publisher: CloudKafkaPublisher,
+    outbox: OutboxQueue,
+    store: ConnectionStore,
+) -> None:
+    """Executes targeted REST pulls triggered by notify-only webhook pings."""
+    now = datetime.now(timezone.utc)
+    for target in targets:
+        if target.operation.upper() == "DELETE":
+            continue
+        conn = _resolve_connection_across_aliases(store, provider_name, target.provider_user_id)
+        if not conn or not conn.get("access_token"):
+            logger.warning(
+                "Skipping notify-only webhook for %s userId='%s': no linked connection",
+                provider_name,
+                target.provider_user_id,
+            )
+            continue
+
+        stored_provider = (conn.get("provider") or provider_name).lower()
+        patient_id = conn["patient_id"]
+        effective_end = _to_utc_datetime(target.end_time, now) if target.end_time else now
+        effective_start = (
+            _to_utc_datetime(target.start_time, effective_end - timedelta(hours=1))
+            if target.start_time
+            else effective_end - timedelta(hours=1)
+        )
+        if effective_start >= effective_end:
+            effective_start = effective_end - timedelta(minutes=15)
+
+        scoped_target = WebhookPullTarget(
+            provider_user_id=target.provider_user_id,
+            start_time=effective_start,
+            end_time=effective_end,
+            data_types=target.data_types,
+            operation=target.operation,
+        )
+
+        try:
+            fresh_conn = await _ensure_fresh_connection(
+                provider, store, stored_provider, patient_id, conn
+            )
+            credentials = {
+                "token": fresh_conn["access_token"],
+                "access_token": fresh_conn["access_token"],
+            }
+            try:
+                payload = await provider.fetch_webhook_telemetry(
+                    patient_id=patient_id,
+                    credentials=credentials,
+                    target=scoped_target,
+                )
+            except httpx.HTTPStatusError as exc:
+                status_code = exc.response.status_code if exc.response is not None else 0
+                if status_code not in (401, 403) or not fresh_conn.get("refresh_token"):
+                    raise
+                refreshed = await _ensure_fresh_connection(
+                    provider, store, stored_provider, patient_id, fresh_conn, force_refresh=True
+                )
+                if refreshed.get("access_token") == fresh_conn.get("access_token"):
+                    raise
+                payload = await provider.fetch_webhook_telemetry(
+                    patient_id=patient_id,
+                    credentials={
+                        "token": refreshed["access_token"],
+                        "access_token": refreshed["access_token"],
+                    },
+                    target=scoped_target,
+                )
+
+            count = _payload_measurement_count(payload)
+            if count > 0:
+                await _publish_or_enqueue_payload(payload, publisher, outbox)
+            store.update_last_synced_at(stored_provider, patient_id, effective_end)
+            logger.info(
+                "Processed notify-only webhook pull for %s patient='%s' dataTypes=%s (%d measurements)",
+                provider_name,
+                patient_id,
+                scoped_target.data_types,
+                count,
+            )
+        except Exception as exc:
+            logger.warning(
+                "Notify-only webhook pull failed for %s/%s: %s",
+                provider_name,
+                patient_id,
+                exc,
+            )
+
+
+@app.get("/webhooks/{provider_name}")
+async def provider_webhook_verify(
+    provider_name: str,
+    request: Request,
+):
+    """Handles GET endpoint verification challenges for webhook providers (if supported)"""
+    try:
+        provider = get_provider(provider_name)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    try:
+        provider.verify_webhook_request(request.headers, b"")
+    except PermissionError as exc:
+        raise HTTPException(status_code=401, detail=str(exc))
+
+    handshake = provider.handle_webhook_handshake(None, request.headers, request.query_params)
+    if handshake is not None:
+        return handshake
+    raise HTTPException(status_code=400, detail=f"No GET webhook verification handler for '{provider_name}'")
+
+
 @app.post("/webhooks/{provider_name}")
 async def provider_webhook(
     provider_name: str,
     request: Request,
-    data: Optional[Dict[str, Any]] = Body(default=None),
+    background_tasks: BackgroundTasks,
     default_patient_id: Optional[str] = Query(
         None, description="Optional fallback patient_id if webhook items omit a linked userId"
     ),
@@ -1106,47 +1258,57 @@ async def provider_webhook(
     outbox: OutboxQueue = Depends(get_outbox),
     store: ConnectionStore = Depends(get_store),
 ):
-    """Receives PUSH webhooks: sends straight to Kafka when healthy, falls back to disk outbox on errors"""
+    """Receives PUSH & notify-only webhooks: verifies signatures, handles verification handshakes, publishes pushes or queues REST pulls"""
     try:
         provider = get_provider(provider_name)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+    raw_body = await request.body()
     try:
-        provider.verify_webhook_headers(request.headers)
+        provider.verify_webhook_request(request.headers, raw_body)
     except PermissionError as exc:
         raise HTTPException(status_code=401, detail=str(exc))
 
-    payload_body = data or {}
+    payload_body = _parse_webhook_body(raw_body)
     if provider_name.lower() == "polar":
-        return accept_notification(await request.body(), request.headers, payload_body, store)
+        polar_dict = payload_body if isinstance(payload_body, dict) else {}
+        return accept_notification(raw_body, request.headers, polar_dict, store)
 
-    # 1. Handle deregistration notifications
-    deregistrations = payload_body.get("deregistrations", [])
+    handshake = provider.handle_webhook_handshake(payload_body, request.headers, request.query_params)
+    if handshake is not None:
+        return handshake
+
+    #Handle deregistration notifications
     deregistered_count = 0
-    if isinstance(deregistrations, list):
-        for item in deregistrations:
-            uid = item.get("userId") if isinstance(item, dict) else None
-            if uid and store.delete_connection_by_provider_user_id(provider_name, uid):
-                deregistered_count += 1
-                logger.info("Processed deregistration webhook for %s userId='%s'", provider_name, uid)
-
-    # 2. Handle user permission change notifications
-    perm_changes = payload_body.get("userPermissionsChange", [])
     permission_updates = 0
-    if isinstance(perm_changes, list):
-        for item in perm_changes:
-            if isinstance(item, dict) and item.get("userId"):
-                uid = item["userId"]
-                perms = item.get("permissions", [])
-                if store.update_permissions(provider_name, uid, perms):
-                    permission_updates += 1
-                    logger.info("Updated permissions for %s userId='%s': %s", provider_name, uid, perms)
+    if isinstance(payload_body, dict):
+        deregistrations = payload_body.get("deregistrations", [])
+        if isinstance(deregistrations, list):
+            for item in deregistrations:
+                uid = item.get("userId") if isinstance(item, dict) else None
+                if uid:
+                    for alias in get_provider_aliases(provider_name):
+                        if store.delete_connection_by_provider_user_id(alias, uid):
+                            deregistered_count += 1
+                            logger.info("Processed deregistration webhook for %s userId='%s'", alias, uid)
 
-    # 3. Parse health & activity push summaries and persist before returning 200 OK
+        #  Handle user permission change notifications
+        perm_changes = payload_body.get("userPermissionsChange", [])
+        if isinstance(perm_changes, list):
+            for item in perm_changes:
+                if isinstance(item, dict) and item.get("userId"):
+                    uid = item["userId"]
+                    perms = item.get("permissions", [])
+                    for alias in get_provider_aliases(provider_name):
+                        if store.update_permissions(alias, uid, perms):
+                            permission_updates += 1
+                            logger.info("Updated permissions for %s userId='%s': %s", alias, uid, perms)
+
+    # Parse health & activity push summaries and persist before returning 200 OK
     payloads = provider.parse_webhook_payload(
         data=payload_body,
-        resolve_patient_id=lambda uid: store.resolve_patient_id(provider_name, uid),
+        resolve_patient_id=lambda uid: _resolve_patient_across_aliases(store, provider_name, uid),
         default_patient_id=default_patient_id,
     )
 
@@ -1181,13 +1343,28 @@ async def provider_webhook(
                 )
             outbox_worker.notify()
 
+    # Schedule REST pulls for notify-only webhook pings
+    pull_targets = provider.extract_webhook_pull_targets(payload_body)
+    if pull_targets:
+        background_tasks.add_task(
+            _process_webhook_pull_targets,
+            provider_name=provider_name,
+            provider=provider,
+            targets=pull_targets,
+            publisher=publisher,
+            outbox=outbox,
+            store=store,
+        )
+
+    payload_keys = list(payload_body.keys()) if isinstance(payload_body, dict) else f"list[{len(payload_body)}]"
     logger.info(
-        "Processed Push webhook from '%s' (keys=%s): %d published directly, %d queued in outbox (%d measurements)",
+        "Processed webhook from '%s' (keys=%s): %d published directly, %d queued in outbox (%d measurements), %d notify-only pulls queued",
         provider_name,
-        list(payload_body.keys()),
+        payload_keys,
         published_batches,
         queued_batches,
         total_measurements,
+        len(pull_targets),
     )
     return {
         "status": "accepted",
@@ -1195,6 +1372,7 @@ async def provider_webhook(
         "published_batches": published_batches,
         "queued_batches": queued_batches,
         "total_measurements": total_measurements,
+        "queued_pull_targets": len(pull_targets),
         "deregistered_users": deregistered_count,
         "permission_updates": permission_updates,
         "received_at": datetime.now(timezone.utc).isoformat(),
