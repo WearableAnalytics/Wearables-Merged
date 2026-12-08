@@ -9,8 +9,8 @@ spec:
   secretName: {{ $tls.secretName }}
   # Postgres reads the copied certificate at start only, so a renewal needs a
   # restart; a long lifetime keeps that rare.
-  duration: 43800h
-  renewBefore: 2160h
+  duration: 43800h0m0s
+  renewBefore: 2160h0m0s
   privateKey:
     algorithm: ECDSA
     size: 256

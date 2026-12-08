@@ -6,7 +6,7 @@
 # Name of the CA ClusterIssuer, its Secret and the trust bundle. Every namespace
 # gets a ConfigMap of this name with the CA certificate under ca.crt.
 name: wearables-internal-ca
-duration: 87600h # 10 years
+duration: 87600h0m0s # 10 years
 
 trust-manager:
   app:
