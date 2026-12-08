@@ -53,7 +53,7 @@ def secret_value(name, key):
 
 def dev_secret(path, **overrides):
     manifest = json.loads(subprocess.check_output(
-        ("kubectl", "--kubeconfig", "/dev/null", "patch", "--local", "-f", str(DEV_SECRETS / path),
+        ("kubectl", "--kubeconfig", os.devnull, "patch", "--local", "-f", str(DEV_SECRETS / path),
          "--type", "merge", "-p", "{}", "-o", "json")
     ))
     manifest["metadata"]["namespace"] = NAMESPACE
@@ -63,7 +63,7 @@ def dev_secret(path, **overrides):
 
 def private_directory(path):
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if path.stat().st_mode & 0o077:
+    if os.name != "nt" and path.stat().st_mode & 0o077:
         raise ValueError("Credential directory must be private")
 
 
