@@ -114,6 +114,53 @@ function asNonEmptyString(val: unknown): string | undefined {
   return typeof val === 'string' && val.trim() ? val.trim() : undefined;
 }
 
+const GENERIC_PLATFORM_TOKENS = new Set([
+  'health_connect',
+  'healthconnect',
+  'google_health',
+  'google-health',
+  'apple_health',
+  'applehealth',
+  'healthkit',
+  'wearable',
+  'legacy',
+  'phone',
+  'mobile',
+  'unknown',
+]);
+
+function isPackageName(val: string): boolean {
+  return /^[a-z0-9_]+(\.[a-z0-9_]+)+$/i.test(val.trim()) && !/^\d+(\.\d+)+$/.test(val.trim());
+}
+
+function formatAppOrVendorLabel(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  const lower = trimmed.toLowerCase();
+  if (!trimmed || looksLikeOpaqueId(trimmed)) return undefined;
+  if (GENERIC_PLATFORM_TOKENS.has(lower.replace(/[^a-z0-9]+/g, '_'))) return undefined;
+  if (lower.startsWith('cloud-connector:')) return undefined;
+
+  if (lower.includes('garmin')) return 'Garmin';
+  if (lower.includes('polar')) return 'Polar';
+  if (lower.includes('ouraring') || lower.includes('.oura')) return 'Oura';
+  if (lower.includes('withings')) return 'Withings';
+  if (lower.includes('fitbit')) return 'Fitbit';
+  if (lower.includes('whoop')) return 'Whoop';
+  if (lower.includes('shealth') || lower.includes('samsung')) return 'Samsung Health';
+  if (lower.includes('apps.fitness') || lower.includes('googlefit')) return 'Google Fit';
+  if (lower.includes('strava')) return 'Strava';
+  if (lower.includes('huawei')) return 'Huawei Health';
+  if (lower.includes('xiaomi') || lower.includes('huami') || lower.includes('zepp')) return 'Xiaomi / Zepp';
+  if (lower.includes('suunto')) return 'Suunto';
+  if (lower.includes('coros')) return 'Coros';
+  if (lower.includes('peloton')) return 'Peloton';
+  if (lower.includes('komoot')) return 'Komoot';
+  if (lower.includes('myfitnesspal')) return 'MyFitnessPal';
+
+  if (isPackageName(trimmed)) return trimmed;
+  return undefined;
+}
+
 function extractSource(
   tags: Record<string, string> | undefined,
   fields: Record<string, unknown> | undefined,
@@ -146,7 +193,62 @@ function extractSource(
   const rawId = readablePlatform || 'wearable';
   const id = canonicalSourceId(rawId);
 
-  // Pick most informative device/model hint
+  if (id === 'health_connect' || id === 'apple_health') {
+    const rawHints = [
+      fieldSourceName,
+      asNonEmptyString(tags?.['source-name']),
+      asNonEmptyString(tags?.['device-model']),
+      asNonEmptyString(tags?.device_model),
+      asNonEmptyString(tags?.device),
+      fieldDeviceId,
+      tagDeviceId,
+    ].filter((v): v is string => Boolean(v && !looksLikeOpaqueId(v) && !v.toLowerCase().startsWith('cloud-connector:')));
+
+    const phoneHint = rawHints.find((v) =>
+      /^via\s+/i.test(v) || /\((android|ios)/i.test(v),
+    );
+
+    const wearableModel = rawHints.find(
+      (v) =>
+        v !== phoneHint &&
+        !isPackageName(v) &&
+        !GENERIC_PLATFORM_TOKENS.has(v.toLowerCase().replace(/[^a-z0-9]+/g, '_')) &&
+        v.toLowerCase() !== formatSourceLabel(id).toLowerCase(),
+    );
+
+    const vendorCandidates = [
+      asNonEmptyString(tags?.['source-app']),
+      asNonEmptyString(tags?.['source-key']),
+      asNonEmptyString(tags?.source_key),
+      fieldDeviceId,
+      tagDeviceId,
+      asNonEmptyString(tags?.source),
+      asNonEmptyString(tags?.provider),
+      fieldSourceName,
+      asNonEmptyString(tags?.['source-name']),
+    ].filter((v): v is string => Boolean(v));
+
+    let vendorLabel: string | undefined;
+    for (const candidate of vendorCandidates) {
+      vendorLabel = formatAppOrVendorLabel(candidate);
+      if (vendorLabel) break;
+    }
+
+    let originPart = wearableModel;
+    if (vendorLabel) {
+      if (!originPart) {
+        originPart = vendorLabel;
+      } else if (!originPart.toLowerCase().includes(vendorLabel.toLowerCase()) && !isPackageName(vendorLabel)) {
+        originPart = `${vendorLabel} ${originPart}`;
+      }
+    }
+
+    const parts = [originPart, phoneHint].filter((v): v is string => Boolean(v));
+    const combinedHint = parts.length > 0 ? parts.join('\n') : undefined;
+    return { id, deviceHint: combinedHint };
+  }
+
+  // Pick most informative device/model hint for providers
   const hintCandidates = [
     asNonEmptyString(tags?.['device-model']),
     asNonEmptyString(tags?.device_model),
@@ -266,7 +368,10 @@ export async function fetchCaseTelemetry(
       }
       if (
         deviceHint &&
-        (!existingSource.deviceHint || existingSource.deviceHint === 'Cloud Connector') &&
+        (!existingSource.deviceHint ||
+          existingSource.deviceHint === 'Cloud Connector' ||
+          (deviceHint.length > existingSource.deviceHint.length &&
+            deviceHint.includes(existingSource.deviceHint))) &&
         deviceHint !== 'Cloud Connector'
       ) {
         existingSource.deviceHint = deviceHint;
