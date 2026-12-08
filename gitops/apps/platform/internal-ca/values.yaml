@@ -12,6 +12,10 @@ trust-manager:
   app:
     trust:
       namespace: cert-manager
+    webhook:
+      tls:
+        helmCert:
+          enabled: true
   # Only the private CA is distributed; the public CA package is not needed.
   defaultPackage:
     enabled: false
