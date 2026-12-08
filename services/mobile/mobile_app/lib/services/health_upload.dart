@@ -116,6 +116,7 @@ List<HealthUpload> prepareHealthUploads({
   required DateTime to,
   required DateTime? lastSendTime,
   required int? stepsToday,
+  String? fallbackDeviceModel,
   int maxReadings = const int.fromEnvironment(
     'INGEST_MAX_READINGS',
     defaultValue: 1000,
@@ -185,8 +186,12 @@ List<HealthUpload> prepareHealthUploads({
     if (readings.isEmpty) continue;
     final reading = readings.single as Map<String, dynamic>;
     if (point.uuid.isNotEmpty) reading['sourceRecordId'] = point.uuid;
-    if (point.sourceDeviceId.isNotEmpty) {
-      reading['sourceDeviceId'] = point.sourceDeviceId;
+    final rawDeviceId = point.sourceDeviceId.trim();
+    if (rawDeviceId.isNotEmpty && rawDeviceId.toLowerCase() != 'unknown') {
+      reading['sourceDeviceId'] = rawDeviceId;
+    } else if (fallbackDeviceModel != null &&
+        fallbackDeviceModel.trim().isNotEmpty) {
+      reading['sourceDeviceId'] = 'via ${fallbackDeviceModel.trim()}';
     }
     final pointSource = _sourceOf(point);
     final identified = point.uuid.isNotEmpty && point.sourceId.isNotEmpty;

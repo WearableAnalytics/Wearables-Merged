@@ -9,7 +9,7 @@ from typing import Dict, Any, Optional, List
 from urllib.parse import urlencode
 import httpx
 
-from .base import BaseCloudProvider
+from .base import BaseCloudProvider, attach_source_device_id, extract_device_model
 from ..models import (
     IngestPayload,
     DeviceInfo,
@@ -279,9 +279,10 @@ class PolarProvider(BaseCloudProvider):
     def _payload(self, patient_id, bundle, start, end):
         now = datetime.now(timezone.utc)
         instantaneous_list, cumulative_list, duration_list, waveform_list = self._parse_polar_bundle(bundle)
+        fallback_device = extract_device_model(bundle)
         for row in [*instantaneous_list, *cumulative_list, *duration_list]:
             meta = row.metadata or {}
-            row.sourceDeviceId = meta.get("device_id")
+            row.sourceDeviceId = meta.get("device_id") or fallback_device
             identity = [
                 row.type,
                 row.sourceDeviceId,

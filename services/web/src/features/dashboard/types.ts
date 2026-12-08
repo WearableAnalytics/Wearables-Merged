@@ -1,0 +1,45 @@
+export type MetricCategory = 'vitals' | 'sleep' | 'activity' | 'body' | 'other';
+
+export type ChartKind = 'line' | 'bar' | 'hypnogram' | 'blood_pressure';
+
+export type SleepStage = 'awake' | 'rem' | 'light' | 'deep';
+
+export type SourceInfo = {
+  id: string;
+  label: string;
+  color?: string;
+  lastSyncedAt: string;
+  deviceHint?: string;
+};
+
+export type DataPoint = {
+  ts: string; // UTC timestamp
+  value: number;
+  /** Optional secondary value*/
+  valueSecondary?: number;
+  /** Optional sleep stage */
+  stage?: SleepStage;
+  /** Optional explicit duration in minutes for sleep stage segments */
+  durationMinutes?: number;
+};
+
+export type MetricSeries = {
+  metric: string;
+  /** Optional display label */
+  label?: string;
+  /** Unit string */
+  unit?: string;
+  sourceId: string;
+  points: DataPoint[];
+  /** Optional personal 14 day baseline mean */
+  baselineMean?: number;
+};
+
+export type DashboardPayload = {
+  patientId: string;
+  patientLabel?: string;
+  rangeDays: number;
+  sources: SourceInfo[];
+  series: MetricSeries[];
+  generatedAt: string;
+};
