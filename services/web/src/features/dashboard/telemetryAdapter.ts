@@ -366,13 +366,21 @@ export async function fetchCaseTelemetry(
       if (new Date(item.timestamp).getTime() > new Date(existingSource.lastSyncedAt).getTime()) {
         existingSource.lastSyncedAt = item.timestamp;
       }
+      const existingIsGeneric =
+        !existingSource.deviceHint ||
+        existingSource.deviceHint === 'Cloud Connector' ||
+        /\bcloud\b/i.test(existingSource.deviceHint);
+      const nextIsGeneric =
+        !deviceHint ||
+        deviceHint === 'Cloud Connector' ||
+        /\bcloud\b/i.test(deviceHint);
+
       if (
         deviceHint &&
-        (!existingSource.deviceHint ||
-          existingSource.deviceHint === 'Cloud Connector' ||
-          (deviceHint.length > existingSource.deviceHint.length &&
-            deviceHint.includes(existingSource.deviceHint))) &&
-        deviceHint !== 'Cloud Connector'
+        !nextIsGeneric &&
+        (existingIsGeneric ||
+          (deviceHint.length > existingSource.deviceHint!.length &&
+            deviceHint.includes(existingSource.deviceHint!)))
       ) {
         existingSource.deviceHint = deviceHint;
       }
