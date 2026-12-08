@@ -417,6 +417,8 @@ def test_google_health_notify_webhook_triggers_scoped_pull_via_fitbit_alias(monk
             published_batches.append(payload)
             return True
 
+    original_fetch = GoogleHealthProvider.fetch_telemetry
+
     async def _fake_fetch_telemetry(self, patient_id, credentials, start_time=None, end_time=None, data_types=None):
         captured_calls.append(
             {
@@ -427,7 +429,7 @@ def test_google_health_notify_webhook_triggers_scoped_pull_via_fitbit_alias(monk
                 "data_types": data_types,
             }
         )
-        return await GoogleHealthProvider.fetch_telemetry(
+        return await original_fetch(
             self,
             patient_id=patient_id,
             credentials={
