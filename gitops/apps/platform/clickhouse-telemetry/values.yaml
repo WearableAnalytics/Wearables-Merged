@@ -1,0 +1,57 @@
+image: clickhouse/clickhouse-server:26.3.74.3
+storage:
+  size: 10Gi
+  className: ""
+backup:
+  enabled: false
+  size: 2Gi
+resources:
+  requests: {cpu: 500m, memory: 2Gi}
+  limits: {cpu: "4", memory: 8Gi}
+tlsSecretName: clickhouse-telemetry-tls
+# cert-manager ClusterIssuer that issues tlsSecretName. Empty: provide the Secret.
+certificateIssuer: ""
+credentialsSecretName: clickhouse-telemetry-users
+kafkaPasswordSecretName: clickhouse-telemetry-kafka
+kafkaCAConfigMapName: telemetry-kafka-ca
+kafkaBroker: kafka-kafka-bootstrap.kafka.svc.cluster.local:9095
+kafkaUser: telemetry-sink
+scopeId: ""
+datasetId: ""
+setupCAConfigMapName: telemetry-clickhouse-ca
+adapter:
+  enabled: false
+  # The importservice image; argocd-image-updater sets the tag in production.
+  image:
+    repository: ghcr.io/wearableanalytics/wearables-importservice
+    tag: latest
+  imagePullPolicy: IfNotPresent
+  # Secret with KAFKA_PASSWORD and the prod-postgres CATALOG_PASSWORD.
+  credentialsSecretName: ""
+  kafkaUser: telemetry-adapter
+  postgresHost: ""             # host[:port]
+  catalog: {database: "", user: telemetry_catalog}
+  bucketAlias: measurements
+  # A new group starts at the end of the source topic; earlier uploads stay in InfluxDB only.
+  group: ""
+  sourceGeneration: ""
+  replicas: 1
+  postgresCAConfigMapName: ""
+
+# PostgreSQL catalog of the patient dashboards (analytics.grafana_*). Empty
+# secretName: off. The Secret holds postgres-password (PostgreSQL login
+# postgresUser) and grafana-password (ClickHouse login telemetry_grafana).
+grafanaCatalog:
+  secretName: ""
+  postgresCAConfigMapName: ""
+  postgresHost: ""
+  postgresPort: 5432
+  database: ""
+  postgresUser: telemetry_grafana_pg
+  installerUser: telemetry_admin
+
+# Ingress restriction for the ClickHouse pod. Takes effect only where the
+# cluster's network plugin enforces NetworkPolicy.
+networkPolicy:
+  enabled: false
+  allowedNamespaces: []

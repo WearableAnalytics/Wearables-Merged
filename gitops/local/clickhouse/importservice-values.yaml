@@ -1,0 +1,20 @@
+image:
+  repository: wearables-local/importservice
+  tag: clickhouse-test
+  pullPolicy: Never
+ingress:
+  enabled: false
+telemetryBackend: clickhouse
+clickhouse:
+  receiptUrl: https://clickhouse-telemetry.telemetry-local.svc.cluster.local:8443
+  caConfigMap: wearables-internal-ca
+env:
+  UVICORN_WORKERS: "1"
+extraVolumes: &postgresVolumes
+  - name: postgres-ca
+    configMap: {name: wearables-internal-ca}
+extraVolumeMounts: &postgresMounts
+  - {name: postgres-ca, mountPath: /etc/postgres-ca, readOnly: true}
+migration:
+  extraVolumes: *postgresVolumes
+  extraVolumeMounts: *postgresMounts

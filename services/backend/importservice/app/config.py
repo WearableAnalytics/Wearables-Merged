@@ -33,12 +33,27 @@ class Settings:
     max_inflight: int = field(default_factory=lambda: int(os.getenv("INGEST_MAX_INFLIGHT", "16")))
     delivery_timeout_ms: int = field(default_factory=lambda: int(os.getenv("KAFKA_DELIVERY_TIMEOUT_MS", "10000")))
     lease_seconds: int = 60
+    observation_batch_size: int = field(default_factory=lambda: int(os.getenv("INGEST_OBSERVATION_BATCH", "500")))
+    observation_poll_seconds: float = field(default_factory=lambda: float(os.getenv("INGEST_OBSERVATION_POLL", "1")))
+    observation_retry_seconds: float = field(default_factory=lambda: float(os.getenv("INGEST_OBSERVATION_RETRY", "1")))
+    observation_retry_max_seconds: float = field(
+        default_factory=lambda: float(os.getenv("INGEST_OBSERVATION_RETRY_MAX", "30"))
+    )
+    # Stop checking a record this long after it was normalized. Must stay below the
+    # 30-day retention of analytics.receipt_index.
+    observation_give_up_seconds: float = field(
+        default_factory=lambda: float(os.getenv("INGEST_OBSERVATION_GIVE_UP", str(7 * 86400)))
+    )
     replay_seconds: int = 300
     max_attempts: int = 12
     influxdb_url: str = env("INFLUXDB_URL", "http://localhost:8086")
     influxdb_token: str = env("INFLUXDB_TOKEN")
     influxdb_org: str = env("INFLUXDB_ORG", "test")
     influxdb_bucket: str = env("INFLUXDB_BUCKET", "gmstest")
+    telemetry_storage_backend: str = env("TELEMETRY_STORAGE_BACKEND", "influxdb")
+    clickhouse_receipt_url: str = env("CLICKHOUSE_RECEIPT_URL")
+    clickhouse_receipt_user: str = env("CLICKHOUSE_RECEIPT_USER")
+    clickhouse_receipt_password: str = env("CLICKHOUSE_RECEIPT_PASSWORD")
 
     @staticmethod
     def decode_key(value):
@@ -65,6 +80,22 @@ class Settings:
         return True
 
     def validate(self):
+        if self.telemetry_storage_backend not in ("influxdb", "clickhouse"):
+            raise ValueError("Invalid telemetry storage backend")
+        if self.telemetry_storage_backend == "clickhouse" and not all(
+            (
+                self.clickhouse_receipt_url,
+                self.clickhouse_receipt_user,
+                self.clickhouse_receipt_password,
+            )
+        ):
+            raise ValueError("ClickHouse receipt URL and credentials are required")
+        if not 1 <= self.observation_batch_size <= 5000 or not 0.1 <= self.observation_poll_seconds <= 60:
+            raise ValueError("Invalid storage observation batch or poll interval")
+        if not 0.5 <= self.observation_retry_seconds <= self.observation_retry_max_seconds <= 3600:
+            raise ValueError("Invalid storage observation retry interval")
+        if not 3600 <= self.observation_give_up_seconds <= 20 * 86400:
+            raise ValueError("Invalid storage observation give-up age")
         if self.is_reliable_configured:
             if not 1 <= self.max_body_bytes <= 700_000 or not 1 <= self.max_readings <= 10_000:
                 raise ValueError("Invalid ingestion body or reading limit")
