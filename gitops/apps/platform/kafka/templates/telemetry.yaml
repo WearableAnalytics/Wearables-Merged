@@ -9,8 +9,8 @@ metadata:
   name: {{ $.Release.Name }}-telemetry-tls
 spec:
   secretName: {{ $.Release.Name }}-telemetry-tls
-  duration: 2160h
-  renewBefore: 720h
+  duration: 2160h0m0s
+  renewBefore: 720h0m0s
   privateKey:
     algorithm: ECDSA
     size: 256
