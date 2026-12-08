@@ -9,7 +9,10 @@ PLUGIN = "grafana-clickhouse-datasource"
 DATASOURCE = {"type": PLUGIN, "uid": "${DS_CLICKHOUSE}"}
 DASHBOARDS = ("standard-dash-2026-04-11.json", "6mgt-dash-2026-04-11.json")
 MEASUREMENTS = re.compile(
-    r' FROM "(?P<measurement>[a-z_-]+)" | FROM /\^sleep-\(light\|asleep-core\)\$/ '
+    r' FROM "(?P<measurement>[a-z_-]+)" '
+    r'| FROM (?P<sleep_light>/\^sleep-\(light\|asleep-core\)\$/) '
+    r'| FROM (?P<sleep_deep>/\^sleep-\(asleep-\)\?deep\$/) '
+    r'| FROM (?P<sleep_rem>/\^sleep-\(asleep-\)\?rem\$/) '
 )
 AGGREGATE = re.compile(r'^SELECT (mean|sum|last)\("value"\)(?: / (60|1000))? FROM ')
 CONSTANT = re.compile(r'^SELECT "value" \*0\+([1-4]) +AS "([^"]+)" FROM ')
@@ -32,8 +35,16 @@ WORKOUTS = f"""
 SELECT event_time AS time, source_key AS source, measurement, value_number AS value, workout_type AS type,
     input_unit AS unit, source_name AS device, period_start, period_end, duration, distance, calories
 FROM {TABLE}
-WHERE {TIME} AND {SOURCE} AND measurement IN ('workout', 'workout-elapsed-time')
+WHERE {TIME} AND {SOURCE} AND measurement IN ('workout', 'workout-elapsed-time', 'polar-workout-energy')
 ORDER BY time DESC LIMIT 20
+""".strip()
+
+STORED_READINGS = f"""
+SELECT event_time AS time, measurement AS Measurement, value_number AS Value,
+    input_unit AS Unit, source_name AS Source
+FROM {TABLE}
+WHERE {TIME} AND {SOURCE}
+ORDER BY time DESC LIMIT 250
 """.strip()
 
 
@@ -47,8 +58,10 @@ def target_query(target):
     }
     if target.get("hide"):
         result["hide"] = True
-    if query.startswith('SELECT * FROM "workout" '):
+    if query.startswith('SELECT * FROM "workout" ') or query.startswith('SELECT * FROM /^(workout|'):
         return {**result, "format": 1, "rawSql": WORKOUTS}
+    if query.startswith('SELECT "codeCodingDisplayZero" ') and ' FROM /.*/ ' in query:
+        return {**result, "format": 1, "rawSql": STORED_READINGS}
     measurement = MEASUREMENTS.search(query)
     aggregate = AGGREGATE.match(query)
     constant = CONSTANT.match(query)
@@ -56,7 +69,14 @@ def target_query(target):
         raise ValueError(f"Unsupported patient panel query: {query}")
 
     name = measurement["measurement"]
-    names = f"'{name}'" if name else "'sleep-light', 'sleep-asleep-core'"
+    if name:
+        names = f"'{name}'"
+    elif measurement["sleep_deep"]:
+        names = "'sleep-deep', 'sleep-asleep-deep'"
+    elif measurement["sleep_rem"]:
+        names = "'sleep-rem', 'sleep-asleep-rem'"
+    else:
+        names = "'sleep-light', 'sleep-asleep-core'"
     label = target.get("alias") or (constant[2] if constant else None)
     # Labels come from the checked-in dashboard JSON, not browser input.
     series = ""
