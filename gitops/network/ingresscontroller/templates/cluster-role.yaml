@@ -4,7 +4,7 @@ metadata:
   name: {{ .Release.Name }}
 rules:
   - apiGroups: [""]
-    resources: ["services", "endpoints", "secrets"]
+    resources: ["services", "endpoints", "secrets", "configmaps", "nodes"]
     verbs: ["get", "list", "watch"]
 
   - apiGroups: ["networking.k8s.io"]

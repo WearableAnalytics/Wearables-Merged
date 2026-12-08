@@ -55,7 +55,7 @@ class CloudKafkaPublisher:
             return [CloudKafkaPublisher._normalize_for_fhir_mapper(value) for value in obj]
         return obj
 
-    def _produce_one(self, payload: Dict[str, Any]) -> str:
+    def _produce_one(self, payload: Dict[str, Any], on_delivery) -> None:
         normalized = self._normalize_for_fhir_mapper(payload)
         # Send JSON object for fhir-mapper-validator
         payload_bytes = json.dumps(normalized, default=str).encode("utf-8")
@@ -67,8 +67,8 @@ class CloudKafkaPublisher:
             topic=self.topic,
             key=patient_id.encode("utf-8"),
             value=payload_bytes,
+            on_delivery=on_delivery,
         )
-        return patient_id
 
     def publish_payload(
         self,
@@ -97,24 +97,15 @@ class CloudKafkaPublisher:
             return 0
 
         try:
-            patient_ids = [self._produce_one(payload) for payload in payloads]
+            acknowledged = [False] * len(payloads)
+            for index, payload in enumerate(payloads):
+                def on_delivery(error, message, position=index):
+                    acknowledged[position] = error is None
+                self._produce_one(payload, on_delivery)
             self.producer.poll(0)
-            remaining = self.producer.flush(timeout=flush_timeout)
-            if isinstance(remaining, int) and remaining > 0:
-                delivered = max(0, len(payloads) - remaining)
-                logger.error(
-                    "Kafka flush timed out (%d/%d message(s) still queued)",
-                    remaining,
-                    len(payloads),
-                )
-                return delivered
-            logger.info(
-                "Successfully produced %d cloud telemetry batch(es) (%s) to %s",
-                len(payloads),
-                ", ".join(set(patient_ids)),
-                self.topic,
-            )
-            return len(payloads)
+            self.producer.flush(timeout=flush_timeout)
+            # Callers queue the remaining suffix. Never skip an unconfirmed message.
+            return next((i for i, ok in enumerate(acknowledged) if not ok), len(payloads))
         except Exception as e:
             logger.error("Failed to publish batch to Kafka: %s", e)
             return 0

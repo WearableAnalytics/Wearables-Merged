@@ -239,6 +239,8 @@ class HealthUploader {
     required this.endpoint,
     this.timeout = const Duration(seconds: 30),
     this.allowLegacy200 = true,
+    this.beforeSend,
+    this.polarSelection,
     Future<void> Function(Duration)? delay,
   }) : delay = delay ?? Future<void>.delayed;
 
@@ -246,6 +248,8 @@ class HealthUploader {
   final Uri endpoint;
   final Duration timeout;
   final bool allowLegacy200;
+  final Future<void> Function()? beforeSend;
+  final String? polarSelection;
   final Future<void> Function(Duration) delay;
 
   Future<UploadReceipt> send(HealthUpload upload, String token) async {
@@ -284,10 +288,13 @@ class HealthUploader {
   Future<UploadReceipt> _sendOnce(HealthUpload upload, String token) async {
     HttpClientRequest? request;
     try {
+      await beforeSend?.call();
       request = await client.postUrl(endpoint).timeout(timeout);
+      request.followRedirects = false;
       request.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       request.headers.set('Idempotency-Key', upload.key);
+      if (polarSelection != null) request.headers.set('X-Polar-Selection', polarSelection!);
       request.contentLength = upload.bytes.length;
       request.add(upload.bytes);
       final response = await request.close().timeout(timeout);

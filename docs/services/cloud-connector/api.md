@@ -7,15 +7,18 @@ Served on port 8000 locally and routed under `/cloud/*` in Kubernetes:
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
 | GET | `/health` | None | Service health check |
-| GET | `/providers` | None | List registered provider keys |
-| GET | `/auth/{provider_name}/login` | None | Start OAuth 2.0 PKCE (`patient_id`, optional `redirect`, `redirect_uri`, `return_url`) |
+| GET | `/providers` | None | List registered providers and backfill capabilities (`max_backfill_days`, `backfill_day_options`, pre-auth) |
+| POST | `/auth/{provider_name}/login` | JWT | Start OAuth 2.0 PKCE and return `authorization_url` (optional `redirect_uri`, `return_url`, `allow_pre_auth`) |
 | GET | `/callback` | None | OAuth callback (exchanges code, links patient, returns redirect/HTML or `?format=json`) |
 | GET | `/auth/{provider_name}/callback` | None | Provider-scoped OAuth callback alias |
-| GET | `/connections` | JWT | List linked accounts for the authenticated patient (optional `?provider=...`, tokens omitted) |
+| GET | `/connections` | JWT | List linked accounts and sync preferences for the authenticated patient (optional `?provider=...`, tokens omitted) |
+| PUT | `/connections/preferences` | JWT | Save patient sync mode preference (`local_health_sync_enabled`) |
 | POST | <code>/connections/{provider_name}<br>/{patient_id}/refresh</code> | JWT | Refresh stored OAuth access token |
+| PUT | <code>/connections/{provider_name}<br>/{patient_id}/pre-auth</code> | JWT | Toggle pre-link historical data consent |
 | DELETE | <code>/connections/{provider_name}<br>/{patient_id}</code> | JWT | Deregister at provider and delete local link |
 | POST | `/sync/{provider_name}` | JWT | Fetch provider data and publish to Kafka |
-| POST | `/webhooks/{provider_name}` | None | Receive provider PUSH notifications |
+| POST | `/sync/{provider_name}/history` | JWT | Trigger historical backfill (chunked REST pull or webhook backfill) |
+| POST | `/webhooks/{provider_name}` | Provider-specific | Verify & ingest provider push notifications (Kafka fast path with disk outbox fallback) |
 
 ## Cluster-Internal Admin Endpoints
 
@@ -23,6 +26,8 @@ Served on `INTERNAL_PORT` (8001), not exposed via Traefik:
 
 - `GET /health`: Internal health probe
 - `GET /connections` or `GET /internal/connections` (optional `?provider=...`): Read-only list of all patient links without tokens (via `kubectl port-forward`)
+- `GET /outbox` or `GET /internal/outbox`: Disk outbox queue stats
+- `GET /garmin/readiness` or `GET /internal/garmin/readiness`: Garmin config flags and outbox status
 
 ## Example Sync Request
 

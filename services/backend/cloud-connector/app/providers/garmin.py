@@ -411,9 +411,16 @@ class GarminProvider(BaseCloudProvider):
         )
 
     supports_historical_backfill: bool = True
+    backfill_mode: str = "webhook"
+    supports_periodic_sync: bool = False
+    max_backfill_days: int = 90
+    requires_historical_permission: bool = True
 
     def is_backfill_enabled(self) -> bool:
         return get_settings().garmin_backfill_enabled
+
+    def is_pre_auth_history_allowed(self) -> bool:
+        return self.is_backfill_enabled() and get_settings().garmin_allow_pre_auth_history
 
     def verify_webhook_headers(self, headers: Mapping[str, str]) -> None:
         settings = get_settings()
@@ -545,6 +552,7 @@ class GarminProvider(BaseCloudProvider):
         max_attempts: int = 3,
         should_skip_window: Optional[Callable[[str], tuple[bool, Optional[str]]]] = None,
         record_window: Optional[Callable[..., Any]] = None,
+        publish_payload: Optional[Callable[..., Any]] = None,
     ) -> Dict[str, Any]:
         """Requests asynchronous Garmin historical backfill (pushed back to /webhooks/garmin)"""
         selected_types = data_types or list(DEFAULT_GARMIN_BACKFILL_TYPES)

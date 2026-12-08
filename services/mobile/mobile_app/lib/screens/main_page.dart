@@ -8,7 +8,7 @@ import 'home_page.dart';
 import 'study_page.dart';
 
 /// Root screen. Shows only the welcome flow until a study code is linked,
-/// then a tab bar with Home, My data and Study.
+/// then a tab bar with Home, My data and Account.
 class MainPage extends StatefulWidget {
   const MainPage({super.key, this.state});
 
@@ -86,7 +86,12 @@ class _MainPageState extends State<MainPage> {
                   ),
                   child: NavigationBar(
                     selectedIndex: _tab,
-                    onDestinationSelected: (i) => setState(() => _tab = i),
+                    onDestinationSelected: (i) {
+                      setState(() => _tab = i);
+                      if (i == 0 || i == 2) {
+                        _state.refreshCloudStatusesQuietly();
+                      }
+                    },
                     destinations: const [
                       NavigationDestination(
                         icon: Icon(Symbols.home_sharp),

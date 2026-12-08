@@ -1,6 +1,4 @@
 <p align="center">
-
-This feature branch keeps the existing registration, approval and email-link login flow and adds persistent staff authority. See [accounts and permissions](docs/accounts-and-permissions.md) for setup, scope and checks.
   <img src=".github/assets/wearables-logo-horizontal.png" alt="Wearables logo" width="720" />
 </p>
 <h1 align="center">Cloud-Native Wearable Analytics Framework</h1>
@@ -8,6 +6,7 @@ This feature branch keeps the existing registration, approval and email-link log
   Clinical wearable data platform: ingestion, mapping, storage, extraction, and web/mobile experience.
 </p>
 <p align="center">
+  <a href="https://wearableanalytics.github.io/Wearables-Merged/"><img src="https://img.shields.io/badge/Docs-GitHub%20Pages-0F766E?style=for-the-badge" alt="Documentation badge" /></a>
   <img src="https://img.shields.io/badge/Repository-Monorepo-0A4C9A?style=for-the-badge" alt="Repository badge" />
   <img src="https://img.shields.io/badge/Web-React%20%2B%20Vite-2A9D8F?style=for-the-badge" alt="Web badge" />
   <img src="https://img.shields.io/badge/Mobile-Flutter-18A0FB?style=for-the-badge" alt="Mobile badge" />
@@ -19,7 +18,9 @@ This repository is part of a research project at Charité – Universitätsmediz
 
 The platform is designed to support clinical research workflows in which wearable sensor data (e.g., heart rate variability and related metrics) is collected, processed, and made available for analysis alongside clinical outcome measures, in compliance with applicable data protection requirements.
 
-**Preprint:** [here on arXiv](https://arxiv.org/abs/2608.11402) (accepted for IEEE BigData 2026
+**Documentation:** [Wearables Docs](https://wearableanalytics.github.io/Wearables-Merged/)
+
+**Preprint:** [here on arXiv](https://arxiv.org/abs/2608.11402) (accepted for IEEE BigData 2026)
 
 **Contact:** Dr.-Ing. Elias Grünewald — elias.gruenewald@charite.de
 </p>
@@ -62,6 +63,7 @@ Notes:
 | `services/backend/wearables-bff` | Main BFF/API layer for web clients |
 | `services/backend/grafana-proxy` | Grafana reverse proxy with JWT/session validation |
 | `services/backend/importservice` | FastAPI ingestion endpoint to Kafka |
+| `services/backend/cloud-connector` | Multi provider wearable cloud OAuth, webhooks and REST sync to Kafka |
 | `services/backend/fhir-mapper-validator` | Kafka Streams mapper/validator to FHIR + line protocol |
 | `services/backend/db_lord` | Data management service for storage/query workflows |
 | `services/backend/extraction-service` | Researcher-facing extraction API (JSON + CSV export) |
@@ -73,7 +75,7 @@ Notes:
 | `ci-cd` | GitHub Actions workflow definitions and CI/CD helper assets |
 | `observability` | Dashboard JSON and monitoring artifacts |
 | `benchmarks` | Benchmark runner, jobs, measurements, and evaluation |
-| `docs` | Architecture docs, migration notes, and presentations |
+| `docs` | [GitHub Pages documentation](https://wearableanalytics.github.io/Wearables-Merged/), architecture, docs and notes |
 ## Quick Start (Web + BFF)
 1. Install dependencies:
 ```bash

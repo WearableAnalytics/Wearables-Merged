@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 import 'package:charite_wearables/main.dart' as app_main;
 import 'package:charite_wearables/screens/main_page.dart';
@@ -25,6 +27,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(() {
+    SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
     PackageInfo.setMockInitialValues(
       appName: 'Wearables',
       packageName: 'de.charite.wearables.app',
@@ -132,6 +135,37 @@ void main() {
 
       final after = await service.fetchConnectionStatus(_studyCodeWithPatient);
       expect(after.connected, isFalse);
+    });
+
+    test('imports the selected Polar calendar day for the linked patient', () async {
+      subscription = server.listen((request) async {
+        expect(request.method, 'POST');
+        expect(request.uri.path, '/cloud/sync/polar/history');
+        expect(request.headers.value(HttpHeaders.authorizationHeader), 'Bearer $_studyCodeWithPatient');
+        final body = jsonDecode(await utf8.decoder.bind(request).join());
+        expect(body, {'patient_id': 'patient-42', 'target_date': '2026-11-27', 'days': 1, 'allow_pre_auth': false});
+        request.response.write(jsonEncode({
+          'provider': 'polar', 'patient_id': 'patient-42', 'status': 'synced', 'records_accepted': 10,
+        }));
+        await request.response.close();
+      });
+      final result = await service.triggerHistoricalBackfill(_studyCodeWithPatient,
+          provider: 'polar', days: 1, targetDate: DateTime(2026, 11, 27));
+      expect(result.recordsAccepted, 10);
+    });
+
+    test('source checks require the current Bluetooth selection for this study', () async {
+      var mode = 'bluetooth';
+      subscription = server.listen((request) async {
+        expect(request.uri.path, '/cloud/polar/source');
+        expect(request.headers.value(HttpHeaders.authorizationHeader), 'Bearer $_studyCodeWithPatient');
+        request.response.write(jsonEncode({'mode': mode, if (mode == 'bluetooth') 'id': 'current'}));
+        await request.response.close();
+      });
+      await service.requirePolarBluetooth(_studyCodeWithPatient, 'current');
+      await expectLater(service.requirePolarBluetooth(_studyCodeWithPatient, 'old'), throwsA(isA<CloudConnectorException>()));
+      mode = 'flow';
+      await expectLater(service.requirePolarBluetooth(_studyCodeWithPatient, 'current'), throwsA(isA<CloudConnectorException>()));
     });
 
     test('initiates OAuth login via authenticated POST and rejects 401', () async {
@@ -831,10 +865,75 @@ void main() {
       );
     },
   );
+
+  test(
+    'CloudProviderCapabilities parses dynamic max_backfill_days and options for any provider',
+    () {
+      final polar = CloudProviderCapabilities.fromJson({
+        'supports_historical_backfill': true,
+        'backfill_enabled': true,
+        'backfill_mode': 'pull',
+        'max_backfill_days': 30,
+        'backfill_day_options': [7, 30],
+        'pre_auth_history_allowed': false,
+        'requires_historical_permission': false,
+      });
+      expect(polar.supportsHistoricalBackfill, isTrue);
+      expect(polar.backfillEnabled, isTrue);
+      expect(polar.maxBackfillDays, 30);
+      expect(polar.backfillDayOptions, [7, 30]);
+      expect(polar.requiresHistoricalPermission, isFalse);
+
+      // Future provider only max_backfill_days=14 gets automatic presets
+      final futureProvider = CloudProviderCapabilities.fromJson({
+        'supports_historical_backfill': true,
+        'backfill_enabled': true,
+        'max_backfill_days': 14,
+      });
+      expect(futureProvider.maxBackfillDays, 14);
+      expect(futureProvider.backfillDayOptions, [7, 14]);
+      expect(futureProvider.requiresHistoricalPermission, isFalse);
+    },
+  );
+
+  test(
+    'AppState syncs cloud connections and localHealthSyncEnabled preference across devices',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final fakeCloud = _FakeCloudConnectorService()
+        ..connectedProviders.addAll(['garmin', 'oura'])
+        ..lastFetchedLocalHealthSyncEnabled = false;
+      final state = AppState(cloudService: fakeCloud);
+      await state.linkStudyCode(_studyCodeWithPatient, resetLastSync: true);
+      expect(state.localHealthSyncEnabled, isTrue);
+
+      // Second device refreshing from server
+      await state.refreshCloudStatusesQuietly(force: true);
+      expect(state.isCloudConnected('garmin'), isTrue);
+      expect(state.isCloudConnected('oura'), isTrue);
+      expect(state.localHealthSyncEnabled, isFalse);
+
+      // Toggling back on pushes preference to server
+      await state.setLocalHealthSyncEnabled(true);
+      expect(fakeCloud.preferenceUpdates, [true]);
+      expect(state.localHealthSyncEnabled, isTrue);
+    },
+  );
 }
 
 class _FakeCloudConnectorService extends CloudConnectorService {
   final Set<String> connectedProviders = {};
+  final List<bool> preferenceUpdates = [];
+
+  @override
+  Future<bool?> updateLocalHealthSyncPreference(
+    String deviceId,
+    bool enabled,
+  ) async {
+    preferenceUpdates.add(enabled);
+    lastFetchedLocalHealthSyncEnabled = enabled;
+    return enabled;
+  }
   bool rejectAuth = false;
   int disconnectCalls = 0;
   int fetchAllCalls = 0;
@@ -844,6 +943,7 @@ class _FakeCloudConnectorService extends CloudConnectorService {
     supportsHistoricalBackfill: true,
     backfillEnabled: false,
     preAuthHistoryAllowed: false,
+    requiresHistoricalPermission: true,
   );
   int preAuthCalls = 0;
   int backfillCalls = 0;
@@ -944,6 +1044,7 @@ class _FakeCloudConnectorService extends CloudConnectorService {
     String deviceId, {
     String provider = 'garmin',
     int days = 30,
+    DateTime? targetDate,
     bool allowPreAuth = false,
   }) async {
     if (rejectAuth) {

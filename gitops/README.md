@@ -26,6 +26,8 @@ For the GitOps approach I also suggest prohibiting pushes to main and working wi
 
 All helm commands below assume you are running them from the gitops base directory.
 
+**Secrets:** in production, the runtime secrets are SealedSecrets in `secrets/prod/`, deployed by Argo CD. Do not create them by hand with `kubectl create secret` or `bootstrap-runtime-secrets.sh` as some steps below still say. To add a secret, change a value or replace the Sealing Key, see [`secrets/README.md`](secrets/README.md).
+
 ### Apps
 
 Before being able to deploy anything Kafka related, the strimzi operator needs to be deployed

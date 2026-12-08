@@ -13,6 +13,7 @@ service:
   port: 8000
 
 env:
+  POLAR_SOURCE_URL: "http://cloud-connector.cloud-connector.svc.cluster.local:8000/polar/source"
   KAFKA_BOOTSTRAP_SERVERS: "kafka-kafka-bootstrap.kafka.svc.cluster.local:9092"
   KAFKA_TOPIC: "wearables-raw"
   KAFKA_RESULTS_TOPIC: "wearables-ingestion-results"
