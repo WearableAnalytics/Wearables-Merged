@@ -8,7 +8,7 @@ Registered in `services/backend/cloud-connector/app/providers/__init__.py`.
 |---|---|---|---|
 | `garmin` | [Garmin Connect](https://developer.garmin.com/gc-developer-program/overview/) | OAuth 2.0 PKCE | PUSH webhooks (primary) + REST backfill or `mock_data` (HR, HRV, sleep, SpO2, stress, ECG, activities) |
 | `polar` | [Polar AccessLink v3](https://www.polar.com/accesslink-api/#polar-accesslink-api) | OAuth 2.0 + user registration | Signed notifications and shared history imports for heart rate, sleep, activity, workouts and nightly recovery |
-| `google_health` | [Google Health](https://developers.google.com/health) (Fitbit, Pixel Watch & Health Connect) | OAuth 2.0 PKCE | REST sync (sleep stages, 24/7 & resting HR, activities, SpO2, respiration; Pub/Sub pings currently logged only) |
+| `google_health` | [Google Health](https://developers.google.com/health) (Fitbit, Pixel Watch & Health Connect) | OAuth 2.0 PKCE | Google Health API v4 REST sync + notify-only webhooks (steps, distance, calories, 24/7 & resting HR, HRV, SpO2, respiration, sleep stages, workouts; app alias `fitbit`) |
 | `oura` | [Oura Ring Cloud v2](https://cloud.ouraring.com/v2/docs/) | OAuth 2.0 PKCE | REST sync (sleep stages, readiness, resting HR, HRV, continuous HR, workouts, SpO2; webhooks currently logged only) |
 | `whoop` | [WHOOP v2](https://developer.whoop.com/api) | OAuth 2.0 PKCE | REST sync (recovery, HRV, skin temp, sleep stages, workouts, cycles) + v2 webhook parsing |
 | `withings` | [Withings Health](https://developer.withings.com/) | OAuth 2.0 PKCE | REST sync (body weight, body fat, blood pressure, resting HR, SpO2, temperature, sleep, workouts; webhooks currently logged only) |
@@ -29,6 +29,7 @@ Most provider APIs have rate limits alongside different testing limits and produ
 | [Withings](https://developer.withings.com/developer-guide/v3/withings-solutions/withings-api-plans) | Scales, Blood Pressure, Watches | Sandbox Limit *(check Withings console)* | Unlimited (Review) |
 
 For detailed Polar Flow webhook registration, coverage, and cluster verification steps, see the [Polar Flow runbook](../../runbooks/polar-flow.md).
+For Google Health API v4 setup, OAuth scopes, and optional webhook subscriber registration, see the [Google Health runbook](../../runbooks/google-health.md).
 
 ## Historical Backfill & Downtime Recovery
 
