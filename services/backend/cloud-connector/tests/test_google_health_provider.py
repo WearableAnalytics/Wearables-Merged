@@ -1,5 +1,9 @@
-from app.config import get_settings
+from datetime import datetime, timezone
+import httpx
 import pytest
+
+from app.config import get_settings
+from app.providers import get_provider_aliases
 from app.providers.google_health import GoogleHealthProvider
 
 
@@ -18,6 +22,7 @@ def test_google_health_authorization_url_generation(monkeypatch):
     get_settings.cache_clear()
 
     provider = GoogleHealthProvider()
+    assert provider.base_url == "https://health.googleapis.com"
     url = provider.build_authorization_url(
         state="st_google_7491",
         code_challenge="pkce_code_challenge_xyz",
@@ -26,9 +31,9 @@ def test_google_health_authorization_url_generation(monkeypatch):
 
     assert "accounts.google.com/o/oauth2/v2/auth" in url
     assert "client_id=4820194820-apps.googleusercontent.com" in url
-    assert "scope=" in url
-    assert "fitness.heart_rate.read" in url
-    assert "fitness.sleep.read" in url
+    assert "googlehealth.activity_and_fitness.readonly" in url
+    assert "googlehealth.health_metrics_and_measurements.readonly" in url
+    assert "googlehealth.sleep.readonly" in url
     assert "state=st_google_7491" in url
     assert "code_challenge=pkce_code_challenge_xyz" in url
     assert "code_challenge_method=S256" in url
@@ -38,22 +43,29 @@ def test_google_health_authorization_url_generation(monkeypatch):
 async def test_google_health_provider_parses_sleep_and_stages():
     provider = GoogleHealthProvider()
 
-
-    # Sleep test: 4: Light (13860s), 5: Deep (4920s), 6: REM (6840s), 1: Awake (2663s)
     mock_bundle = {
         "sleep": {
-            "session": [
+            "dataPoints": [
                 {
-                    "id": "sleep_session_748291",
-                    "startTimeMillis": 1730843239000,  # 2024-11-05 21:47:19 
-                    "endTimeMillis": 1730871522000,    # 2024-11-06 05:38:42  (duration 28283s)
-                    "sleepScore": 84.0,
-                    "stages": [
-                        {"stage": 4, "durationSeconds": 13860.0},
-                        {"stage": 5, "durationSeconds": 4920.0},
-                        {"stage": 6, "durationSeconds": 6840.0},
-                        {"stage": 1, "durationSeconds": 2663.0},
-                    ],
+                    "name": "users/me/dataTypes/sleep/dataPoints/sleep_748291",
+                    "dataSource": {
+                        "platform": "FITBIT",
+                        "device": {"displayName": "Pixel Watch 3"},
+                    },
+                    "sleep": {
+                        "interval": {
+                            "startTime": "2026-12-07T22:00:00Z",
+                            "endTime": "2026-12-08T06:00:00Z",
+                        },
+                        "summary": {"minutesAsleep": 440},
+                        "metadata": {"efficiency": 88},
+                        "stages": [
+                            {"type": "LIGHT", "startTime": "2026-12-07T22:00:00Z", "endTime": "2026-12-08T02:00:00Z"},
+                            {"type": "DEEP", "startTime": "2026-12-08T02:00:00Z", "endTime": "2026-12-08T03:30:00Z"},
+                            {"type": "REM", "startTime": "2026-12-08T03:30:00Z", "endTime": "2026-12-08T05:20:00Z"},
+                            {"type": "AWAKE", "startTime": "2026-12-08T05:20:00Z", "endTime": "2026-12-08T06:00:00Z"},
+                        ],
+                    },
                 }
             ]
         }
@@ -65,61 +77,85 @@ async def test_google_health_provider_parses_sleep_and_stages():
     )
 
     assert payload.participantId == "pat-gh-charite-831"
-    assert payload.deviceInfo.platform == "Fitbit"
+    assert payload.deviceInfo.platform == "GoogleHealth"
     assert payload.sourcePlatform == "google-health"
 
-    # Sleep total duration
     sleep_durations = [m for m in payload.measurements.duration if m.type == "SLEEP"]
     assert len(sleep_durations) == 1
-    assert sleep_durations[0].durationMinutes == pytest.approx(471.38, abs=0.01)
+    assert sleep_durations[0].durationMinutes == 440.0
+    assert sleep_durations[0].sourceDeviceId == "Pixel Watch 3"
 
-    # Sleep score
     sleep_scores = [m for m in payload.measurements.instantaneous if m.type == "SLEEP_SCORE"]
     assert len(sleep_scores) == 1
-    assert sleep_scores[0].value == 84.0
-    assert sleep_scores[0].unit == "SCORE"
+    assert sleep_scores[0].value == 88.0
 
-    # Sleep stages
-    light = [m for m in payload.measurements.duration if m.type == "SLEEP_LIGHT"]
-    assert len(light) == 1
-    assert light[0].durationMinutes == pytest.approx(231.0, abs=0.01)
-
-    deep = [m for m in payload.measurements.duration if m.type == "SLEEP_DEEP"]
-    assert len(deep) == 1
-    assert deep[0].durationMinutes == pytest.approx(82.0, abs=0.01)
-
-    rem = [m for m in payload.measurements.duration if m.type == "SLEEP_REM"]
-    assert len(rem) == 1
-    assert rem[0].durationMinutes == pytest.approx(114.0, abs=0.01)
-
-    awake = [m for m in payload.measurements.duration if m.type == "SLEEP_AWAKE"]
-    assert len(awake) == 1
-    assert awake[0].durationMinutes == pytest.approx(44.38, abs=0.01)
+    assert [m.durationMinutes for m in payload.measurements.duration if m.type == "SLEEP_LIGHT"] == [240.0]
+    assert [m.durationMinutes for m in payload.measurements.duration if m.type == "SLEEP_DEEP"] == [90.0]
+    assert [m.durationMinutes for m in payload.measurements.duration if m.type == "SLEEP_REM"] == [110.0]
+    assert [m.durationMinutes for m in payload.measurements.duration if m.type == "SLEEP_AWAKE"] == [40.0]
 
 
 @pytest.mark.asyncio
-async def test_google_health_provider_parses_heart_rate_and_workouts():
+async def test_google_health_provider_parses_v4_247_and_exercise():
     provider = GoogleHealthProvider()
 
     mock_bundle = {
-        "heart_rate": {
-            "point": [
-                {"endTimeNanos": 1730880855000000000, "value": [{"fpVal": 63.4}]},
-                {"endTimeNanos": 1730881155000000000, "value": [{"fpVal": 68.1}]},
-                {"endTimeNanos": 1730881455000000000, "value": [{"fpVal": 72.8}]},
+        "steps": {
+            "dataPoints": [
+                {
+                    "steps": {
+                        "count": 1250,
+                        "interval": {
+                            "startTime": "2026-12-08T10:00:00Z",
+                            "endTime": "2026-12-08T10:15:00Z",
+                        },
+                    }
+                }
             ]
         },
-        "activities": [
-            {
-                "id": "act_fitbit_charge6_bike_891",
-                "name": "Outdoor Cycling",
-                "startTimeMillis": 1730913164000,
-                "endTimeMillis": 1730915762000,  # 2598s
-                "calories": 387.0,
-                "distanceMeters": 5420.8,
-                "averageHeartRate": 151.0,
-            }
-        ],
+        "distance": {
+            "dataPoints": [
+                {
+                    "distance": {
+                        "millimeters": 950000,
+                        "interval": {
+                            "startTime": "2026-12-08T10:00:00Z",
+                            "endTime": "2026-12-08T10:15:00Z",
+                        },
+                    }
+                }
+            ]
+        },
+        "heart_rate": {
+            "dataPoints": [
+                {
+                    "dataSource": {"device": {"displayName": "Fitbit Charge 6"}},
+                    "heartRate": {"beatsPerMinute": 64, "sampleTime": {"physicalTime": "2026-12-08T10:05:00Z"}},
+                },
+                {
+                    "heartRate": {"beatsPerMinute": 71, "sampleTime": {"physicalTime": "2026-12-08T10:10:00Z"}},
+                },
+            ]
+        },
+        "exercise": {
+            "dataPoints": [
+                {
+                    "dataSource": {"device": {"displayName": "Fitbit Charge 6"}},
+                    "exercise": {
+                        "exerciseType": "BIKING",
+                        "interval": {
+                            "startTime": "2026-12-08T12:00:00Z",
+                            "endTime": "2026-12-08T12:45:00Z",
+                        },
+                        "metricsSummary": {
+                            "caloriesKcal": 387.0,
+                            "distanceMillimeters": 5420800,
+                            "averageHeartRateBeatsPerMinute": 151,
+                        },
+                    },
+                }
+            ]
+        },
     }
 
     payload = await provider.fetch_telemetry(
@@ -129,26 +165,440 @@ async def test_google_health_provider_parses_heart_rate_and_workouts():
 
     assert payload.participantId == "pat-gh-charite-832"
 
-    # HR points
-    hrs = [m for m in payload.measurements.instantaneous if m.type == "HEART_RATE"]
-    assert len(hrs) == 4  # 3 continuous + 1 workout avg
-    continuous_hrs = [m for m in hrs if m.metadata.get("source") == "fitbit-pixelwatch"]
-    assert len(continuous_hrs) == 3
-    assert [m.value for m in continuous_hrs] == [63.4, 68.1, 72.8]
+    steps = [m for m in payload.measurements.cumulative if m.type == "STEPS"]
+    assert len(steps) == 1
+    assert steps[0].value == 1250.0
 
-    # Workout duration
+    hrs = [m for m in payload.measurements.instantaneous if m.type == "HEART_RATE"]
+    assert [m.value for m in hrs] == [64.0, 71.0, 151.0]
+    assert hrs[0].sourceDeviceId == "Fitbit Charge 6"
+
     work_dur = [m for m in payload.measurements.duration if m.type == "EXERCISE_TIME"]
     assert len(work_dur) == 1
-    assert work_dur[0].durationMinutes == pytest.approx(43.3, abs=0.01)
-    assert work_dur[0].metadata.get("sport") == "OUTDOOR CYCLING"
+    assert work_dur[0].durationMinutes == 45.0
+    assert work_dur[0].metadata.get("sport") == "BIKING"
 
-    # Workout distance & calories
     dist = [m for m in payload.measurements.cumulative if m.type == "DISTANCE_WALKING_RUNNING"]
-    assert len(dist) == 1
-    assert dist[0].value == 5420.8
-    assert dist[0].unit == "m"
+    assert [m.value for m in dist] == [950.0, 5420.8]
 
     cal = [m for m in payload.measurements.cumulative if m.type == "ACTIVE_ENERGY_BURNED"]
-    assert len(cal) == 1
-    assert cal[0].value == 387.0
-    assert cal[0].unit == "kcal"
+    assert [m.value for m in cal] == [387.0]
+
+
+def test_google_health_webhook_extracts_and_merges_notify_targets():
+    provider = GoogleHealthProvider()
+    payload = [
+        {
+            "data": {
+                "healthUserId": "gh-user-1",
+                "operation": "UPSERT",
+                "dataType": "steps",
+                "intervals": [
+                    {
+                        "physicalTimeInterval": {
+                            "startTime": "2026-12-08T10:00:00Z",
+                            "endTime": "2026-12-08T10:15:00Z",
+                        }
+                    }
+                ],
+            }
+        },
+        {
+            "data": {
+                "healthUserId": "gh-user-1",
+                "operation": "UPSERT",
+                "dataType": "heart-rate",
+                "intervals": [
+                    {
+                        "physicalTimeInterval": {
+                            "startTime": "2026-12-08T09:50:00Z",
+                            "endTime": "2026-12-08T10:30:00Z",
+                        }
+                    }
+                ],
+            }
+        },
+        {
+            "data": {
+                "healthUserId": "gh-user-2",
+                "operation": "DELETE",
+                "dataType": "sleep",
+                "intervals": [],
+            }
+        },
+    ]
+
+    targets = provider.extract_webhook_pull_targets(payload)
+    assert len(targets) == 1
+    assert targets[0].provider_user_id == "gh-user-1"
+    assert targets[0].data_types == ["steps", "heart-rate"]
+    assert targets[0].start_time == datetime(2026, 12, 8, 9, 50, 0, tzinfo=timezone.utc)
+    assert targets[0].end_time == datetime(2026, 12, 8, 10, 30, 1, tzinfo=timezone.utc)
+
+
+def test_google_health_webhook_verification_handshake(monkeypatch, tmp_path):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.outbox import OutboxQueue, get_outbox
+    from app.storage import ConnectionStore, get_store
+
+    monkeypatch.setenv("INTERNAL_PORT", "0")
+    monkeypatch.setenv("JWT_SECRET", "test-secret")
+    monkeypatch.delenv("GOOGLE_HEALTH_WEBHOOK_SECRET", raising=False)
+    monkeypatch.delenv("GOOGLE_WEBHOOK_SECRET", raising=False)
+    get_settings.cache_clear()
+
+    store = ConnectionStore(storage_path=str(tmp_path / "connections.json"))
+    outbox = OutboxQueue(outbox_dir=str(tmp_path / "outbox"))
+    app.dependency_overrides[get_store] = lambda: store
+    app.dependency_overrides[get_outbox] = lambda: outbox
+    try:
+        with TestClient(app) as client:
+            unconfigured = client.post("/webhooks/google_health", json={"type": "verification"})
+            assert unconfigured.status_code == 401
+
+            monkeypatch.setenv("GOOGLE_HEALTH_WEBHOOK_SECRET", "gh-webhook-secret-99")
+            get_settings.cache_clear()
+
+            no_auth = client.post("/webhooks/google_health", json={"type": "verification"})
+            assert no_auth.status_code == 401
+
+            wrong_auth = client.post(
+                "/webhooks/google_health",
+                headers={"Authorization": "Bearer wrong-secret"},
+                json={"type": "verification"},
+            )
+            assert wrong_auth.status_code == 401
+
+            valid = client.post(
+                "/webhooks/google_health",
+                headers={"Authorization": "Bearer gh-webhook-secret-99"},
+                json={"type": "verification"},
+            )
+            assert valid.status_code == 200
+            assert valid.json() == {"status": "verified"}
+    finally:
+        app.dependency_overrides.clear()
+        get_settings.cache_clear()
+
+
+def test_google_health_webhook_unit_headers_handshake_and_aliases(monkeypatch):
+    assert set(get_provider_aliases("google_health")) == {"google_health", "fitbit"}
+    assert set(get_provider_aliases("fitbit")) == {"google_health", "fitbit"}
+
+    provider = GoogleHealthProvider()
+    monkeypatch.delenv("GOOGLE_HEALTH_WEBHOOK_SECRET", raising=False)
+    monkeypatch.delenv("GOOGLE_WEBHOOK_SECRET", raising=False)
+    get_settings.cache_clear()
+
+    with pytest.raises(PermissionError):
+        provider.verify_webhook_headers({"Authorization": "Bearer anything"})
+
+    monkeypatch.setenv("GOOGLE_HEALTH_WEBHOOK_SECRET", "unit-secret-123")
+    get_settings.cache_clear()
+
+    provider.verify_webhook_headers({"Authorization": "Bearer unit-secret-123"})
+    with pytest.raises(PermissionError):
+        provider.verify_webhook_headers({"Authorization": "Bearer wrong"})
+
+    assert provider.handle_webhook_handshake({"type": "verification"}, {}, {}) == {"status": "verified"}
+    assert provider.handle_webhook_handshake({"type": "other"}, {}, {}) is None
+
+
+@pytest.mark.asyncio
+async def test_google_health_fetch_webhook_telemetry_filters_data_types(monkeypatch):
+    provider = GoogleHealthProvider()
+    requested_paths = []
+
+    class _FakeResponse:
+        def __init__(self, status_code, body):
+            self.status_code = status_code
+            self._body = body
+            self.text = ""
+
+        def json(self):
+            return self._body
+
+        def raise_for_status(self):
+            req = httpx.Request("GET", "https://health.googleapis.com/v4/test")
+            raise httpx.HTTPStatusError("err", request=req, response=httpx.Response(self.status_code, request=req))
+
+    class _FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, headers=None, params=None):
+            requested_paths.append(url)
+            if "/dataTypes/steps/" in url:
+                return _FakeResponse(
+                    200,
+                    {
+                        "dataPoints": [
+                            {
+                                "steps": {
+                                    "count": 310,
+                                    "interval": {
+                                        "startTime": "2026-12-08T10:00:00Z",
+                                        "endTime": "2026-12-08T10:05:00Z",
+                                    },
+                                }
+                            }
+                        ]
+                    },
+                )
+            return _FakeResponse(200, {"dataPoints": []})
+
+    monkeypatch.setattr(httpx, "AsyncClient", _FakeAsyncClient)
+    targets = provider.extract_webhook_pull_targets(
+        [
+            {
+                "data": {
+                    "healthUserId": "u-1",
+                    "operation": "UPSERT",
+                    "dataType": "steps",
+                    "intervals": [
+                        {
+                            "physicalTimeInterval": {
+                                "startTime": "2026-12-08T10:00:00Z",
+                                "endTime": "2026-12-08T10:05:00Z",
+                            }
+                        }
+                    ],
+                }
+            }
+        ]
+    )
+    payload = await provider.fetch_webhook_telemetry(
+        patient_id="pat-scoped-1",
+        credentials={"access_token": "tok-1"},
+        target=targets[0],
+    )
+    assert len(requested_paths) == 1
+    assert "/dataTypes/steps/dataPoints" in requested_paths[0]
+    assert [m.value for m in payload.measurements.cumulative if m.type == "STEPS"] == [310.0]
+
+
+def test_google_health_notify_webhook_triggers_scoped_pull_via_fitbit_alias(monkeypatch, tmp_path):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+    from app.kafka_publisher import get_publisher
+    from app.main import app
+    from app.outbox import OutboxQueue, get_outbox
+    from app.storage import ConnectionStore, get_store
+
+    monkeypatch.setenv("INTERNAL_PORT", "0")
+    monkeypatch.setenv("JWT_SECRET", "test-secret")
+    monkeypatch.setenv("GOOGLE_HEALTH_WEBHOOK_SECRET", "gh-webhook-secret-99")
+    get_settings.cache_clear()
+
+    store = ConnectionStore(storage_path=str(tmp_path / "connections.json"))
+    outbox = OutboxQueue(outbox_dir=str(tmp_path / "outbox"))
+    store.save_connection(
+        provider="fitbit",
+        patient_id="pat-gh-webhook-1",
+        provider_user_id="gh-user-777",
+        access_token="access-gh-valid",
+        refresh_token="refresh-gh-valid",
+        expires_in=7200,
+    )
+
+    published_batches = []
+    captured_calls = []
+
+    class _RecordingPublisher:
+        def publish_payload(self, payload, flush_timeout=5.0):
+            published_batches.append(payload)
+            return True
+
+    async def _fake_fetch_telemetry(self, patient_id, credentials, start_time=None, end_time=None, data_types=None):
+        captured_calls.append(
+            {
+                "patient_id": patient_id,
+                "token": credentials.get("access_token"),
+                "start_time": start_time,
+                "end_time": end_time,
+                "data_types": data_types,
+            }
+        )
+        return await GoogleHealthProvider.fetch_telemetry(
+            self,
+            patient_id=patient_id,
+            credentials={
+                "mock_data": {
+                    "steps": {
+                        "dataPoints": [
+                            {
+                                "steps": {
+                                    "count": 420,
+                                    "interval": {
+                                        "startTime": "2026-12-08T10:00:00Z",
+                                        "endTime": "2026-12-08T10:10:00Z",
+                                    },
+                                }
+                            }
+                        ]
+                    }
+                }
+            },
+            start_time=start_time,
+            end_time=end_time,
+            data_types=data_types,
+        )
+
+    monkeypatch.setattr(GoogleHealthProvider, "fetch_telemetry", _fake_fetch_telemetry)
+    app.dependency_overrides[get_store] = lambda: store
+    app.dependency_overrides[get_outbox] = lambda: outbox
+    app.dependency_overrides[get_publisher] = lambda: _RecordingPublisher()
+    try:
+        with TestClient(app) as client:
+            resp = client.post(
+                "/webhooks/google_health",
+                headers={"Authorization": "Bearer gh-webhook-secret-99"},
+                json=[
+                    {
+                        "data": {
+                            "healthUserId": "gh-user-777",
+                            "operation": "UPSERT",
+                            "dataType": "steps",
+                            "intervals": [
+                                {
+                                    "physicalTimeInterval": {
+                                        "startTime": "2026-12-08T10:00:00Z",
+                                        "endTime": "2026-12-08T10:10:00Z",
+                                    }
+                                }
+                            ],
+                        }
+                    }
+                ],
+            )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["status"] == "accepted"
+        assert body["queued_pull_targets"] == 1
+
+        assert len(captured_calls) == 1
+        assert captured_calls[0]["patient_id"] == "pat-gh-webhook-1"
+        assert captured_calls[0]["token"] == "access-gh-valid"
+        assert captured_calls[0]["data_types"] == ["steps"]
+        assert captured_calls[0]["start_time"] == datetime(2026, 12, 8, 10, 0, 0, tzinfo=timezone.utc)
+        assert captured_calls[0]["end_time"] == datetime(2026, 12, 8, 10, 10, 1, tzinfo=timezone.utc)
+
+        assert len(published_batches) == 1
+        assert published_batches[0]["participantId"] == "pat-gh-webhook-1"
+        steps = published_batches[0]["measurements"]["cumulative"]
+        assert len(steps) == 1
+        assert steps[0]["type"] == "STEPS"
+        assert steps[0]["value"] == 420.0
+    finally:
+        app.dependency_overrides.clear()
+        get_settings.cache_clear()
+
+
+def test_google_health_webhook_unit_headers_handshake_and_aliases(monkeypatch):
+    assert set(get_provider_aliases("google_health")) == {"google_health", "fitbit"}
+    assert set(get_provider_aliases("fitbit")) == {"google_health", "fitbit"}
+
+    provider = GoogleHealthProvider()
+    monkeypatch.delenv("GOOGLE_HEALTH_WEBHOOK_SECRET", raising=False)
+    monkeypatch.delenv("GOOGLE_WEBHOOK_SECRET", raising=False)
+    get_settings.cache_clear()
+
+    with pytest.raises(PermissionError):
+        provider.verify_webhook_headers({"Authorization": "Bearer anything"})
+
+    monkeypatch.setenv("GOOGLE_HEALTH_WEBHOOK_SECRET", "unit-secret-123")
+    get_settings.cache_clear()
+
+    provider.verify_webhook_headers({"Authorization": "Bearer unit-secret-123"})
+    with pytest.raises(PermissionError):
+        provider.verify_webhook_headers({"Authorization": "Bearer wrong"})
+
+    assert provider.handle_webhook_handshake({"type": "verification"}, {}, {}) == {"status": "verified"}
+    assert provider.handle_webhook_handshake({"type": "other"}, {}, {}) is None
+
+
+@pytest.mark.asyncio
+async def test_google_health_fetch_webhook_telemetry_filters_data_types(monkeypatch):
+    provider = GoogleHealthProvider()
+    requested_paths = []
+
+    class _FakeResponse:
+        def __init__(self, status_code, body):
+            self.status_code = status_code
+            self._body = body
+            self.text = ""
+
+        def json(self):
+            return self._body
+
+        def raise_for_status(self):
+            req = httpx.Request("GET", "https://health.googleapis.com/v4/test")
+            raise httpx.HTTPStatusError("err", request=req, response=httpx.Response(self.status_code, request=req))
+
+    class _FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, headers=None, params=None):
+            requested_paths.append(url)
+            if "/dataTypes/steps/" in url:
+                return _FakeResponse(
+                    200,
+                    {
+                        "dataPoints": [
+                            {
+                                "steps": {
+                                    "count": 310,
+                                    "interval": {
+                                        "startTime": "2026-12-08T10:00:00Z",
+                                        "endTime": "2026-12-08T10:05:00Z",
+                                    },
+                                }
+                            }
+                        ]
+                    },
+                )
+            return _FakeResponse(200, {"dataPoints": []})
+
+    monkeypatch.setattr(httpx, "AsyncClient", _FakeAsyncClient)
+    targets = provider.extract_webhook_pull_targets(
+        [
+            {
+                "data": {
+                    "healthUserId": "u-1",
+                    "operation": "UPSERT",
+                    "dataType": "steps",
+                    "intervals": [
+                        {
+                            "physicalTimeInterval": {
+                                "startTime": "2026-12-08T10:00:00Z",
+                                "endTime": "2026-12-08T10:05:00Z",
+                            }
+                        }
+                    ],
+                }
+            }
+        ]
+    )
+    payload = await provider.fetch_webhook_telemetry(
+        patient_id="pat-scoped-1",
+        credentials={"access_token": "tok-1"},
+        target=targets[0],
+    )
+    assert len(requested_paths) == 1
+    assert "/dataTypes/steps/dataPoints" in requested_paths[0]
+    assert [m.value for m in payload.measurements.cumulative if m.type == "STEPS"] == [310.0]

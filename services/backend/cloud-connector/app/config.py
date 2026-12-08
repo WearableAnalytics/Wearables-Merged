@@ -178,7 +178,7 @@ class Settings:
         )
     )
 
-    # Google Health (Fitbit, Pixel Watch etc.) OAuth 2.0 PKCE & API settings
+    # Google Health API v4 (Fitbit, Pixel Watch, Health Connect etc.) OAuth 2.0 & API settings
     google_health_client_id: str = field(
         default_factory=lambda: os.getenv("GOOGLE_HEALTH_CLIENT_ID") or os.getenv("FITBIT_CLIENT_ID", "")
     )
@@ -197,7 +197,15 @@ class Settings:
     )
     google_health_api_base_url: str = field(
         default_factory=lambda: os.getenv(
-            "GOOGLE_HEALTH_API_BASE_URL", "https://fitness.googleapis.com/fitness/v1"
+            "GOOGLE_HEALTH_API_BASE_URL", "https://health.googleapis.com"
+        )
+    )
+    google_health_use_reconcile: bool = field(
+        default_factory=lambda: _env_bool("GOOGLE_HEALTH_USE_RECONCILE", True)
+    )
+    google_health_webhook_secret: str = field(
+        default_factory=lambda: (
+            os.getenv("GOOGLE_HEALTH_WEBHOOK_SECRET") or os.getenv("GOOGLE_WEBHOOK_SECRET", "")
         )
     )
 

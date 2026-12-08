@@ -25,5 +25,18 @@ def get_provider(name: str) -> BaseCloudProvider:
     return provider_cls()
 
 
+def get_provider_aliases(name: str) -> List[str]:
+    """Returns all registered provider names sharing the same provider class (with requested name first)."""
+    requested = name.lower()
+    provider_cls = _PROVIDERS.get(requested)
+    if not provider_cls:
+        return [requested]
+    aliases = [requested]
+    for key, cls in _PROVIDERS.items():
+        if cls is provider_cls and key != requested:
+            aliases.append(key)
+    return aliases
+
+
 def list_available_providers() -> List[str]:
     return list(_PROVIDERS.keys())
