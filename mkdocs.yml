@@ -64,5 +64,10 @@ nav:
           - Providers & Limits: services/cloud-connector/providers.md
           - API Endpoints: services/cloud-connector/api.md
           - Configuration & Dev: services/cloud-connector/configuration.md
+  - Benchmarking:
+      - benchmarking/index.md
+      - Data sets:
+          - benchmarking/datasets/index.md
+          - OpenMHC-XS: benchmarking/datasets/openmhc-xs.md
   # Reenable after secret management refactor:
   # - Deployment & Runtime Config: deploy-runtime-config.md
