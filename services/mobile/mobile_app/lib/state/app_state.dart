@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -50,6 +52,8 @@ class AppState extends ChangeNotifier {
   final DateTime Function() _clock;
   final bool? _enableHistoryModeOverride;
   final Map<String, DateTime> _lastHistorySyncAt = {};
+  DateTime? _lastCloudRefreshAt;
+  static const Duration cloudRefreshMinInterval = Duration(seconds: 10);
 
   bool loaded = false;
   String deviceId = '';
@@ -87,6 +91,9 @@ class AppState extends ChangeNotifier {
   bool isCloudHistorySupported(String provider) =>
       cloudCapabilitiesFor(provider).supportsHistoricalBackfill ||
       CloudProvider.find(provider).supportsHistoricalBackfill;
+  bool isCloudConnectionEnabled(String provider) =>
+      cloudCapabilities[provider.toLowerCase()]?.connectionEnabled ?? true;
+
   bool isCloudBackfillEnabled(String provider) =>
       cloudCapabilitiesFor(provider).backfillEnabled ||
       (_manualHistoryMode && isCloudHistorySupported(provider));
@@ -94,10 +101,19 @@ class AppState extends ChangeNotifier {
       isCloudBackfillEnabled(provider) &&
       (cloudCapabilitiesFor(provider).preAuthHistoryAllowed ||
           AppConfig.enableCloudPreAuthHistory);
+  int cloudMaxBackfillDays(String provider) =>
+      cloudCapabilitiesFor(provider).maxBackfillDays;
+  List<int> cloudBackfillDayOptions(String provider) =>
+      cloudCapabilitiesFor(provider).backfillDayOptions;
+  bool cloudRequiresHistoricalPermission(String provider) =>
+      cloudCapabilitiesFor(provider).requiresHistoricalPermission;
   bool cloudAllowPreAuthHistory(String provider) =>
       cloudConnections[provider.toLowerCase()]?.allowPreAuthHistory ?? false;
-  bool cloudHasHistoricalPermission(String provider) =>
-      cloudConnections[provider.toLowerCase()]?.hasHistoricalPermission ?? false;
+  bool cloudHasHistoricalPermission(String provider) {
+    if (!cloudRequiresHistoricalPermission(provider)) return true;
+    return cloudConnections[provider.toLowerCase()]?.hasHistoricalPermission ??
+        false;
+  }
   Duration cloudHistoryCooldownRemaining(String provider) {
     final last = _lastHistorySyncAt[provider.toLowerCase()];
     if (last == null) return Duration.zero;
@@ -188,7 +204,7 @@ class AppState extends ChangeNotifier {
       DateTime.now().difference(lastSendTime!) > const Duration(days: 1);
   SyncOutcome? get lastOutcome => SyncActivityNotifier.lastResult.value;
 
-  Future<void> load() async {
+  Future<void> load({bool refreshCloud = true}) async {
     try {
       deviceId = await StorageService.getOrCreateDeviceId();
       lastSendTime = await StorageService.getLastDataSendTime();
@@ -228,6 +244,9 @@ class AppState extends ChangeNotifier {
       loaded = true;
       notifyListeners();
     }
+    if (refreshCloud && isLinked && !isCodeUnusable) {
+      unawaited(refreshCloudStatusesQuietly(force: true));
+    }
   }
 
   /// Stores a new study code. [resetLastSync] makes the next upload start
@@ -246,7 +265,7 @@ class AppState extends ChangeNotifier {
     if (resetLastSync) {
       await StorageService.clearLastDataSendTime();
     }
-    await load();
+    await load(refreshCloud: false);
   }
 
   Future<void> resetLastSync() async {
@@ -260,10 +279,18 @@ class AppState extends ChangeNotifier {
   }
 
   /// Enables or disables local phone health sync (Apple Health or Health Connect)
-  Future<void> setLocalHealthSyncEnabled(bool enabled) async {
+  Future<void> setLocalHealthSyncEnabled(
+    bool enabled, {
+    bool syncToServer = true,
+  }) async {
     await StorageService.setLocalHealthSyncEnabled(enabled);
     localHealthSyncEnabled = enabled;
     notifyListeners();
+    if (syncToServer && isLinked && !isCodeUnusable) {
+      try {
+        await _cloudService.updateLocalHealthSyncPreference(deviceId, enabled);
+      } catch (_) {}
+    }
   }
 
   /// Builds the OAuth 2.0 PKCE login URL for any cloud provider
@@ -298,7 +325,7 @@ class AppState extends ChangeNotifier {
       provider: provider,
       patientId: _cloudService.patientIdFor(deviceId),
     );
-    if (!localHealthSyncEnabled && !hasAnyCloudConnection) {
+    if (key != 'polar' && !localHealthSyncEnabled && !hasAnyCloudConnection) {
       await StorageService.setLocalHealthSyncEnabled(true);
       localHealthSyncEnabled = true;
     }
@@ -342,6 +369,9 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  Future<PolarSource> polarSource({String method = 'GET', String? releaseId}) =>
+      _cloudService.polarSource(deviceId, method: method, releaseId: releaseId);
+
   /// Queries the Cloud Connector server for a specific provider
   Future<CloudConnectionStatus> refreshCloudStatus(String provider) async {
     final key = provider.toLowerCase();
@@ -360,7 +390,7 @@ class AppState extends ChangeNotifier {
         providerUserId: status.providerUserId,
         linkedAt: status.linkedAt,
       );
-      if (!status.connected && !localHealthSyncEnabled && !hasAnyCloudConnection) {
+      if (key != 'polar' && !status.connected && !localHealthSyncEnabled && !hasAnyCloudConnection) {
         await StorageService.setLocalHealthSyncEnabled(true);
         localHealthSyncEnabled = true;
       }
@@ -410,15 +440,36 @@ class AppState extends ChangeNotifier {
       }
     }
 
+    final remoteLocalSync = _cloudService.lastFetchedLocalHealthSyncEnabled;
+    if (remoteLocalSync != null &&
+        (hasAnyCloudConnection || remoteLocalSync) &&
+        remoteLocalSync != localHealthSyncEnabled) {
+      await StorageService.setLocalHealthSyncEnabled(remoteLocalSync);
+      localHealthSyncEnabled = remoteLocalSync;
+      changed = true;
+    }
+
     if (!localHealthSyncEnabled && !hasAnyCloudConnection) {
       await StorageService.setLocalHealthSyncEnabled(true);
       localHealthSyncEnabled = true;
       changed = true;
     }
+    _lastCloudRefreshAt = _clock();
     if (changed || activeProviders.isNotEmpty || cloudCapabilities.isNotEmpty) {
       notifyListeners();
     }
     return activeProviders;
+  }
+
+  /// Refreshes cloud connections & sync preferences from the server
+  Future<void> refreshCloudStatusesQuietly({bool force = false}) async {
+    if (!isLinked || isCodeUnusable) return;
+    if (!force &&
+        _lastCloudRefreshAt != null &&
+        _clock().difference(_lastCloudRefreshAt!) < cloudRefreshMinInterval) {
+      return;
+    }
+    await restoreCloudConnections();
   }
 
   /// Refreshes all cloud provider connections in one server request
@@ -491,6 +542,7 @@ class AppState extends ChangeNotifier {
   Future<HistoricalBackfillResult> triggerCloudHistorySync(
     String provider, {
     int days = 30,
+    DateTime? targetDate,
     bool allowPreAuth = false,
   }) async {
     final key = provider.toLowerCase();
@@ -508,6 +560,7 @@ class AppState extends ChangeNotifier {
         deviceId,
         provider: provider,
         days: days,
+        targetDate: targetDate,
         allowPreAuth: allowPreAuth,
       );
       _lastHistorySyncAt[key] = _clock();

@@ -20,6 +20,6 @@ spec:
           imageName: {{ .image | quote }}
           manifestTargets:
             helm:
-              name: image.repository
-              tag: image.tag
+              name: {{ (.helm).name | default "image.repository" }}
+              tag: {{ (.helm).tag | default "image.tag" }}
     {{- end }}

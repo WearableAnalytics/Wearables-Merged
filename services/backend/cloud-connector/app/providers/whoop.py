@@ -8,7 +8,7 @@ from typing import Dict, Any, Optional, List, Callable
 from urllib.parse import urlencode
 import httpx
 
-from .base import BaseCloudProvider
+from .base import BaseCloudProvider, attach_source_device_id, extract_device_model
 from ..models import (
     IngestPayload,
     DeviceInfo,
@@ -300,10 +300,15 @@ class WhoopProvider(BaseCloudProvider):
                         params=params,
                     )
                     if workout_resp.status_code == 200:
-                        inst, cum, dur = self._parse_workouts(workout_resp.json())
+                        workout_json = workout_resp.json()
+                        inst, cum, dur = self._parse_workouts(workout_json)
                         instantaneous_list.extend(inst)
                         cumulative_list.extend(cum)
                         duration_list.extend(dur)
+                        attach_source_device_id(
+                            (instantaneous_list, cumulative_list, duration_list),
+                            extract_device_model(workout_json),
+                        )
                 except Exception as e:
                     logger.warning("Failed to fetch Whoop workouts: %s", e)
 

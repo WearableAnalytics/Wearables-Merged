@@ -89,7 +89,9 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_NUM_PARTITIONS: 8
-    # No volume: Kafka is only a buffer here, measurements persist in InfluxDB.
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka_data:/var/lib/kafka/data
     ports:
       - "127.0.0.1:29092:29092" # for kafka clients on the host
     healthcheck:
@@ -108,13 +110,32 @@ services:
     command:
       - |
         set -eu
-        for t in wearables-raw wearables-ingestion-results wearables-lp dlq; do
+        for t in wearables-raw wearables-ingestion-results wearables-lp dlq wearables-telemetry-v1 wearables-telemetry-rejected-v1; do
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 \
             --create --if-not-exists --topic "$$t" --partitions 8 --replication-factor 1
         done
     restart: "no"
 
   # ---------------------------------------------------------------- ingestion
+  telemetry-adapter:
+    profiles: [clickhouse-ingestion]
+    image: ${COMPOSE_PROJECT_NAME:-wearables}-importservice:local
+    build: ../../services/backend/importservice
+    command: ["python", "-m", "app.telemetry_adapter"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      TELEMETRY_SCOPE_ID: ${TELEMETRY_SCOPE_ID:-}
+      TELEMETRY_SOURCE_GENERATION: ${TELEMETRY_SOURCE_GENERATION:-}
+      TELEMETRY_ADAPTER_GROUP: ${TELEMETRY_ADAPTER_GROUP:-wearables-telemetry-adapter-v1}
+      TELEMETRY_CATALOG_DSN: ${TELEMETRY_CATALOG_DSN:-}
+      TELEMETRY_BUCKET_ALIAS: ${INFLUX_BUCKET:-measurements}
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    restart: on-failure
+
   ingestion-db-setup:
     image: postgres:18
     environment:
@@ -156,6 +177,10 @@ services:
       INGEST_DATABASE_URL: ${INGEST_DATABASE_URL:?Run python3 init_env.py first}
       INGEST_ARCHIVE_KEY: ${INGEST_ARCHIVE_KEY:?Run python3 init_env.py first}
       INGEST_SIGNING_KEY: ${INGEST_SIGNING_KEY:?Run python3 init_env.py first}
+      TELEMETRY_STORAGE_BACKEND: ${TELEMETRY_STORAGE_BACKEND:-influxdb}
+      CLICKHOUSE_RECEIPT_URL: ${CLICKHOUSE_RECEIPT_URL:-http://clickhouse:8123}
+      CLICKHOUSE_RECEIPT_USER: ${CLICKHOUSE_RECEIPT_USER:-telemetry_verifier}
+      CLICKHOUSE_RECEIPT_PASSWORD: ${CLICKHOUSE_RECEIPT_PASSWORD:-}
       INFLUXDB_URL: http://influxdb:8086
       INFLUXDB_ORG: ${INFLUX_ORG:-wearables-project}
       INFLUXDB_BUCKET: ${INFLUX_BUCKET:-measurements}
@@ -181,6 +206,8 @@ services:
       GARMIN_CLIENT_ID: ${GARMIN_CLIENT_ID:-}
       GARMIN_CLIENT_SECRET: ${GARMIN_CLIENT_SECRET:-}
       POLAR_CLIENT_ID: ${POLAR_CLIENT_ID:-}
+      POLAR_WEBHOOK_SECRET: ${POLAR_WEBHOOK_SECRET:-}
+      POLAR_DEVICE_TIMEZONE: ${POLAR_DEVICE_TIMEZONE:-Europe/Berlin}
       POLAR_CLIENT_SECRET: ${POLAR_CLIENT_SECRET:-}
       GOOGLE_HEALTH_CLIENT_ID: ${GOOGLE_HEALTH_CLIENT_ID:-${FITBIT_CLIENT_ID:-}}
       GOOGLE_HEALTH_CLIENT_SECRET: ${GOOGLE_HEALTH_CLIENT_SECRET:-${FITBIT_CLIENT_SECRET:-}}
@@ -230,6 +257,32 @@ services:
     restart: unless-stopped
 
   # ---------------------------------------------------------------- storage
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.3.74.3
+    profiles: [clickhouse]
+    environment:
+      CLICKHOUSE_USER: telemetry_admin
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    entrypoint:
+      - /bin/bash
+      - -ec
+      - ': "$${CLICKHOUSE_PASSWORD:?Run python3 init_env.py first}"; exec /entrypoint.sh'
+    ports:
+      - "127.0.0.1:8123:8123"
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+      - ../../gitops/apps/platform/clickhouse-telemetry/sql/init:/docker-entrypoint-initdb.d:ro
+      - ../../gitops/apps/platform/clickhouse-telemetry/config/logs.xml:/etc/clickhouse-server/config.d/logs.xml:ro
+      - ../../gitops/apps/platform/clickhouse-telemetry/config/kafka-inserts.xml:/etc/clickhouse-server/users.d/kafka-inserts.xml:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'clickhouse-client --user "$$CLICKHOUSE_USER" --password "$$CLICKHOUSE_PASSWORD" --query "EXISTS TABLE analytics.receipt_index" | grep -qx 1'
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
   influxdb:
     image: influxdb:2.7
     environment:
@@ -272,6 +325,11 @@ services:
     build: ../../services/backend/db_lord
     environment:
       <<: *influx-env
+      TELEMETRY_STORAGE_BACKEND: ${TELEMETRY_STORAGE_BACKEND:-influxdb}
+      TELEMETRY_SCOPE_ID: ${TELEMETRY_SCOPE_ID:-}
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_USER: ${CLICKHOUSE_DB_LORD_USER:-telemetry_reader}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_DB_LORD_PASSWORD:-}
       POSTGRES_SERVER: postgres
       POSTGRES_PORT: 5432
       POSTGRES_DB: db_lord
@@ -647,6 +705,8 @@ services:
     restart: on-failure
 
 volumes:
+  kafka_data:
+  clickhouse_data:
   influxdb_data:
   postgres_data:
   grafana_data:

@@ -1,0 +1,2785 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": 1,
+  "links": [],
+  "panels": [
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 100,
+      "panels": [],
+      "title": "Cardiovascular Health",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "BPM",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 20,
+            "gradientMode": "scheme",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineStyle": {
+              "fill": "solid"
+            },
+            "lineWidth": 0.8,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "always",
+            "showValues": false,
+            "spanNulls": 3600000,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "area"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": 0
+              },
+              {
+                "color": "green",
+                "value": 55
+              },
+              {
+                "color": "#EAB839",
+                "value": 70
+              },
+              {
+                "color": "red",
+                "value": 100
+              }
+            ]
+          },
+          "displayName": "${__field.labels.series}"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 1
+      },
+      "id": 1,
+      "options": {
+        "legend": {
+          "calcs": [
+            "mean",
+            "lastNotNull",
+            "max",
+            "min"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "sortBy": "Last *",
+          "sortDesc": false
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "12.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, 'Heart Rate' AS series, source_key AS source, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('heart-rate')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, source"
+        }
+      ],
+      "title": "Heart Rate",
+      "transparent": true,
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": 0
+              },
+              {
+                "color": "green",
+                "value": 55
+              },
+              {
+                "color": "yellow",
+                "value": 70
+              },
+              {
+                "color": "red",
+                "value": 100
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 1
+      },
+      "id": 2,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "text": {},
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT max(event_time) AS time, source_key AS source, argMax(value_number, tuple(event_time, point_id)) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('heart-rate')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, source"
+        }
+      ],
+      "title": "Current Heart Rate",
+      "transparent": true,
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": 0
+              },
+              {
+                "color": "green",
+                "value": 55
+              },
+              {
+                "color": "orange",
+                "value": 70
+              },
+              {
+                "color": "red",
+                "value": 100
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 1
+      },
+      "id": 3,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "text": {},
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT max(event_time) AS time, source_key AS source, argMax(value_number, tuple(event_time, point_id)) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('resting-heart-rate')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, source"
+        }
+      ],
+      "title": "Resting Heart Rate",
+      "transparent": true,
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "ms",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "always",
+            "showValues": false,
+            "spanNulls": 3600000,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "short",
+          "displayName": "${__field.labels.series}"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 5
+      },
+      "id": 4,
+      "options": {
+        "legend": {
+          "calcs": [
+            "mean"
+          ],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "12.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, 'HRV' AS series, source_key AS source, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('heart-rate-variability')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, source"
+        },
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "B",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, 'Polar nightly mean RMSSD (ms)' AS series, source_key AS source, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('polar-nightly-mean-rmssd')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, source"
+        }
+      ],
+      "title": "Heart Rate Variability",
+      "transparent": true,
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "%",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "showValues": false,
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "max": 100,
+          "min": 90,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "percent",
+          "displayName": "${__field.labels.series}"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 5
+      },
+      "id": 5,
+      "options": {
+        "legend": {
+          "calcs": [
+            "mean",
+            "lastNotNull"
+          ],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "12.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, 'SpO2' AS series, source_key AS source, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('blood-oxygen')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, source"
+        }
+      ],
+      "title": "Blood Oxygen Saturation",
+      "transparent": true,
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "breaths/min",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "always",
+            "showValues": false,
+            "spanNulls": 3600000,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "short",
+          "displayName": "${__field.labels.series}"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 9
+      },
+      "id": 6,
+      "options": {
+        "legend": {
+          "calcs": [
+            "mean",
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "12.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, 'Respiratory Rate' AS series, source_key AS source, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('respiratory-rate')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, source"
+        }
+      ],
+      "title": "Respiratory Rate",
+      "transparent": true,
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "BPM",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "showValues": false,
+            "spanNulls": 3600000,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "short",
+          "displayName": "${__field.labels.series}"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 9
+      },
+      "id": 7,
+      "options": {
+        "legend": {
+          "calcs": [
+            "mean"
+          ],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "12.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, 'Walking Heart Rate' AS series, source_key AS source, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('walking-heart-rate')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, source"
+        }
+      ],
+      "title": "Walking Heart Rate Average",
+      "transparent": true,
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "description": "Temperature at the wrist in \u00b0C. Points show stored measurements for the selected source.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "celsius",
+          "custom": {
+            "drawStyle": "points",
+            "showPoints": "always",
+            "pointSize": 5
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 17
+      },
+      "id": 107,
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, source_key AS source, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('skin-temperature')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, source"
+        }
+      ],
+      "title": "Skin Temperature",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "description": "Optical interval between detected pulses in milliseconds. Invalid live intervals are excluded.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "custom": {
+            "drawStyle": "points",
+            "showPoints": "always",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 17
+      },
+      "id": 108,
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, source_key AS source, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('pulse-to-pulse-interval')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, source"
+        }
+      ],
+      "title": "Pulse-to-Pulse Interval",
+      "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 25
+      },
+      "id": 101,
+      "panels": [],
+      "title": "Activity & Exercise",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "text",
+            "mode": "fixed"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "Steps",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "bars",
+            "fillOpacity": 100,
+            "gradientMode": "opacity",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "showValues": false,
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "area"
+            }
+          },
+          "fieldMinMax": false,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": 0
+              },
+              {
+                "color": "yellow",
+                "value": 5000
+              },
+              {
+                "color": "green",
+                "value": 10000
+              }
+            ]
+          },
+          "displayName": "${__field.labels.series}"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 26
+      },
+      "id": 8,
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum",
+            "mean"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "12.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT time, series, source, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, 'Daily Steps' AS series, source_key AS source, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('steps')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, source, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, source"
+        }
+      ],
+      "title": "Daily Steps",
+      "transparent": true,
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "fieldMinMax": false,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": 0
+              },
+              {
+                "color": "yellow",
+                "value": 5000
+              },
+              {
+                "color": "green",
+                "value": 10000
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 12,
+        "y": 26
+      },
+      "id": 9,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "sum"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "text": {},
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT max(event_time) AS time, source_key AS source, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano(now64() - INTERVAL 1 DAY) AND storage_time_ns < toUnixTimestamp64Nano(now64()) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('steps')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, source"
+        }
+      ],
+      "title": "Time period steps",
+      "transparent": true,
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "yellow",
+                "value": 30
+              },
+              {
+                "color": "orange",
+                "value": 60
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 18,
+        "y": 26
+      },
+      "id": 10,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "sum"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "text": {},
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT max(event_time) AS time, source_key AS source, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano(now64() - INTERVAL 1 DAY) AND storage_time_ns < toUnixTimestamp64Nano(now64()) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('flights-climbed')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, source"
+        }
+      ],
+      "title": "Flights Climbed Today",
+      "transparent": true,
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "m",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "bars",
+            "fillOpacity": 100,
+            "gradientMode": "opacity",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "showValues": false,
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "lengthm",
+          "displayName": "${__field.labels.series}"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 0,
+        "y": 34
+      },
+      "id": 11,
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "12.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT time, series, source, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, 'Walking/Running' AS series, source_key AS source, sum(value_number) / 1000 AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('distance-walking-running')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, source, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, source"
+        },
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "B",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT time, series, source, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, 'Cycling' AS series, source_key AS source, sum(value_number) / 1000 AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('distance-cycling')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, source, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, source"
+        },
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "C",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT time, series, source, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, 'Activity distance (unspecified activity)' AS series, source_key AS source, sum(value_number) / 1000 AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('distance-delta')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, source, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, source"
+        }
+      ],
+      "title": "Distance by Activity Type (Daily)",
+      "transparent": true,
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "minutes",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 20,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "showValues": false,
+            "spanNulls": 3600000,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "m",
+          "displayName": "${__field.labels.series}"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 34
+      },
+      "id": 12,
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum",
+            "mean"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "12.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT time, series, source, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, 'Exercise Time' AS series, source_key AS source, sum(value_number) / 60 AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('exercise-time')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, source, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, source"
+        }
+      ],
+      "title": "Daily Exercise Time",
+      "transparent": true,
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "description": "Band-reported metabolic equivalents (MET) during each activity interval.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: MET",
+          "custom": {
+            "drawStyle": "points",
+            "showPoints": "always",
+            "pointSize": 5
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 34
+      },
+      "id": 109,
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, source_key AS source, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('polar-activity-met')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, source"
+        }
+      ],
+      "title": "Activity Intensity",
+      "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 43
+      },
+      "id": 102,
+      "panels": [],
+      "title": "Energy & Calories",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "kcal",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "showValues": false,
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "short",
+          "displayName": "${__field.labels.series}"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Active Energy"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "green",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Basal Energy"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "blue",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 16,
+        "x": 0,
+        "y": 44
+      },
+      "id": 13,
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum",
+            "mean"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "12.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "B",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT time, series, source, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, 'Basal Energy' AS series, source_key AS source, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('basal-energy-burned')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, source, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, source"
+        },
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT time, series, source, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, 'Active Energy' AS series, source_key AS source, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('active-energy-burned')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, source, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, source"
+        }
+      ],
+      "title": "Energy Burned (Active + Basal)",
+      "transparent": true,
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "yellow",
+                "value": 2000
+              },
+              {
+                "color": "orange",
+                "value": 2500
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 3,
+        "w": 8,
+        "x": 16,
+        "y": 44
+      },
+      "id": 14,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "sum"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "text": {},
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT max(event_time) AS time, source_key AS source, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano(now64() - INTERVAL 1 DAY) AND storage_time_ns < toUnixTimestamp64Nano(now64()) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('active-energy-burned')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, source"
+        }
+      ],
+      "title": "Active Energy Today",
+      "transparent": true,
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 8,
+        "x": 16,
+        "y": 47
+      },
+      "id": 15,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "sum"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "text": {},
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT max(event_time) AS time, source_key AS source, sum(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano(now64() - INTERVAL 1 DAY) AND storage_time_ns < toUnixTimestamp64Nano(now64()) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('basal-energy-burned')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, source"
+        }
+      ],
+      "title": "Basal Energy Today",
+      "transparent": true,
+      "type": "stat"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 53
+      },
+      "id": 103,
+      "panels": [],
+      "title": "Sleep Analysis",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "hours",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "showValues": false,
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "short",
+          "displayName": "${__field.labels.series}"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Deep Sleep"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "dark-blue",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "REM Sleep"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "purple",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Core Sleep"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "light-blue",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Awake"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "orange",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 16,
+        "x": 0,
+        "y": 54
+      },
+      "id": 16,
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum",
+            "mean"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "12.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT time, series, source, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, 'Deep Sleep' AS series, source_key AS source, sum(value_number) / 60 AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('sleep-deep', 'sleep-asleep-deep')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, source, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, source"
+        },
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "B",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT time, series, source, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, 'REM Sleep' AS series, source_key AS source, sum(value_number) / 60 AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('sleep-rem', 'sleep-asleep-rem')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, source, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, source"
+        },
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "C",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT time, series, source, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, 'Core Sleep' AS series, source_key AS source, sum(value_number) / 60 AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('sleep-light', 'sleep-asleep-core')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, source, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, source"
+        },
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "D",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT time, series, source, coalesce(value, 0) AS value FROM (\nSELECT toStartOfDay(event_time) AS time, 'Awake' AS series, source_key AS source, sum(value_number) / 60 AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('sleep-awake')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, source, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, source"
+        }
+      ],
+      "title": "Sleep Breakdown by Stage",
+      "transparent": true,
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": 0
+              },
+              {
+                "color": "yellow",
+                "value": 6
+              },
+              {
+                "color": "green",
+                "value": 7
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 16,
+        "y": 54
+      },
+      "id": 17,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "sum"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "text": {},
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT max(event_time) AS time, source_key AS source, sum(value_number) / 60 AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano(now64() - INTERVAL 1 DAY) AND storage_time_ns < toUnixTimestamp64Nano(now64()) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('sleep-asleep')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, source"
+        }
+      ],
+      "title": "Total Sleep Last Night (hours)",
+      "transparent": true,
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 8,
+        "x": 16,
+        "y": 58
+      },
+      "id": 18,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "sum"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "text": {},
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT max(event_time) AS time, source_key AS source, sum(value_number) / 60 AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano(now64() - INTERVAL 1 DAY) AND storage_time_ns < toUnixTimestamp64Nano(now64()) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('sleep-in-bed')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, source"
+        }
+      ],
+      "title": "Time in Bed Last Night (hours)",
+      "transparent": true,
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "hidden",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 100,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": 14400000,
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 0,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "showValues": false,
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "fieldMinMax": true,
+          "mappings": [
+            {
+              "options": {
+                "1": {
+                  "index": 3,
+                  "text": "Deep Sleep"
+                },
+                "2": {
+                  "index": 2,
+                  "text": "Core Sleep"
+                },
+                "3": {
+                  "index": 1,
+                  "text": "REM Sleep"
+                },
+                "4": {
+                  "index": 0,
+                  "text": "Awake"
+                }
+              },
+              "type": "value"
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "dark-blue",
+                "value": 0
+              }
+            ]
+          },
+          "displayName": "${__field.labels.series}"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Core Sleep"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "light-blue",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Awake"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "light-red",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "REM Sleep"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "purple",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Deep Sleep"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "dark-blue",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 16,
+        "x": 0,
+        "y": 63
+      },
+      "id": 105,
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "12.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "D",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT event_time AS time, 'Awake' AS series, source_key AS source, toFloat64(4) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('sleep-awake')\n    AND isFinite(value_number)\nORDER BY time, source"
+        },
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "C",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT event_time AS time, 'REM Sleep' AS series, source_key AS source, toFloat64(3) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('sleep-rem', 'sleep-asleep-rem')\n    AND isFinite(value_number)\nORDER BY time, source"
+        },
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "B",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT event_time AS time, 'Core Sleep' AS series, source_key AS source, toFloat64(2) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('sleep-light', 'sleep-asleep-core')\n    AND isFinite(value_number)\nORDER BY time, source"
+        },
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT event_time AS time, 'Deep Sleep' AS series, source_key AS source, toFloat64(1) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('sleep-deep', 'sleep-asleep-deep')\n    AND isFinite(value_number)\nORDER BY time, source"
+        }
+      ],
+      "timeFrom": "24h",
+      "title": "Sleep Stages (One Night)",
+      "transparent": true,
+      "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 71
+      },
+      "id": 104,
+      "panels": [],
+      "title": "Body Metrics",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "kg",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "showValues": false,
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "short",
+          "displayName": "${__field.labels.series}"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 72
+      },
+      "id": 19,
+      "options": {
+        "legend": {
+          "calcs": [
+            "mean",
+            "lastNotNull",
+            "max",
+            "min"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "12.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT time, series, source, value AS value FROM (\nSELECT toStartOfDay(event_time) AS time, 'Weight' AS series, source_key AS source, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('weight')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, source, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, source"
+        }
+      ],
+      "title": "Weight Trend",
+      "transparent": true,
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 12,
+        "y": 72
+      },
+      "id": 20,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "text": {},
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT max(event_time) AS time, source_key AS source, argMax(value_number, tuple(event_time, point_id)) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('weight')\n    AND isFinite(value_number)\nGROUP BY source_key\nORDER BY time, source"
+        }
+      ],
+      "title": "Current Weight (kg)",
+      "transparent": true,
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "showValues": false,
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "short",
+          "displayName": "${__field.labels.series}"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 18,
+        "y": 72
+      },
+      "id": 21,
+      "options": {
+        "legend": {
+          "calcs": [
+            "mean",
+            "lastNotNull"
+          ],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "12.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT time, series, source, value AS value FROM (\nSELECT toStartOfDay(event_time) AS time, 'BMI' AS series, source_key AS source, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('body-mass-index')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, source, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, source"
+        }
+      ],
+      "title": "Body Mass Index",
+      "transparent": true,
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "%",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "showValues": false,
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "percent",
+          "displayName": "${__field.labels.series}"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 80
+      },
+      "id": 22,
+      "options": {
+        "legend": {
+          "calcs": [
+            "mean",
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "12.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 0,
+          "rawSql": "SELECT time, series, source, value AS value FROM (\nSELECT toStartOfDay(event_time) AS time, 'Body Fat %' AS series, source_key AS source, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('body-fat-percentage')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY series, source, time WITH FILL FROM toStartOfDay($__fromTime_ms)\n    TO addDays(toStartOfDay(subtractMilliseconds($__toTime_ms, 1)), 1) STEP INTERVAL 1 DAY\n)\nWHERE series != ''\nORDER BY time, source"
+        }
+      ],
+      "title": "Body Fat Percentage",
+      "transparent": true,
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "footer": {
+              "reducers": []
+            },
+            "inspect": false
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 80
+      },
+      "id": 23,
+      "options": {
+        "cellHeight": "sm",
+        "frameIndex": 0,
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "time"
+          }
+        ]
+      },
+      "pluginVersion": "12.3.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 1,
+          "rawSql": "SELECT event_time AS time, source_key AS source, measurement, value_number AS value, workout_type AS type,\n    input_unit AS unit, source_name AS device, period_start, period_end, duration, distance, calories\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('workout', 'workout-elapsed-time', 'polar-workout-energy')\nORDER BY time DESC LIMIT 20"
+        }
+      ],
+      "title": "Recent Workouts",
+      "transparent": true,
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${DS_CLICKHOUSE}"
+      },
+      "description": "Individual stored observations for the selected participant, source and time range. Up to 250 recent points per series. Select a series below the table when several are present.",
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 88
+      },
+      "id": 106,
+      "options": {
+        "showHeader": true,
+        "frameIndex": 0
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${DS_CLICKHOUSE}"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "pluginVersion": "4.24.0",
+          "format": 1,
+          "rawSql": "SELECT event_time AS time, measurement AS Measurement, value_number AS Value,\n    input_unit AS Unit, source_name AS Source\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring}))\nORDER BY time DESC LIMIT 250"
+        }
+      ],
+      "title": "Stored readings",
+      "type": "table"
+    }
+  ],
+  "preload": false,
+  "schemaVersion": 42,
+  "tags": [
+    "health",
+    "wearables",
+    "fitness"
+  ],
+  "templating": {
+    "list": [
+      {
+        "current": {
+          "text": "Wearables Telemetry",
+          "value": "wearables-telemetry"
+        },
+        "includeAll": false,
+        "label": "Data Source",
+        "name": "DS_CLICKHOUSE",
+        "options": [],
+        "query": "grafana-clickhouse-datasource",
+        "refresh": 1,
+        "regex": "",
+        "type": "datasource"
+      },
+      {
+        "current": {},
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "${DS_CLICKHOUSE}"
+        },
+        "definition": "SELECT patient_id FROM analytics.grafana_viewable_patients ORDER BY patient_id",
+        "includeAll": false,
+        "label": "Participant ID",
+        "multi": false,
+        "name": "deviceId",
+        "options": [],
+        "query": "SELECT patient_id FROM analytics.grafana_viewable_patients ORDER BY patient_id",
+        "refresh": 2,
+        "regex": "",
+        "sort": 1,
+        "type": "query",
+        "description": "Participant identifier. The pipeline retains device-id as a compatibility alias for Patient/<id>; source-device-id identifies the uploader, not the participant."
+      },
+      {
+        "name": "sourceKey",
+        "label": "Source",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "${DS_CLICKHOUSE}"
+        },
+        "query": "SELECT DISTINCT source_key FROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring}) WHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND source_key != '' ORDER BY source_key",
+        "definition": "SELECT DISTINCT source_key FROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring}) WHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND source_key != '' ORDER BY source_key",
+        "refresh": 2,
+        "sort": 1,
+        "multi": false,
+        "includeAll": true,
+        "allValue": "''",
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": [],
+        "description": "Compare separate source series, or choose one source key. Legacy points have no verified source."
+      }
+    ]
+  },
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Wearables Dashboard Real",
+  "uid": "wearables-health-real",
+  "version": 29,
+  "refresh": "1m"
+}

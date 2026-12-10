@@ -1,4 +1,10 @@
-{{- range .Values.topics }}
+{{- $topics := .Values.topics }}
+{{- with .Values.telemetry }}
+{{- if .enabled }}
+{{- $topics = concat $topics .topics }}
+{{- end }}
+{{- end }}
+{{- range $topics }}
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
 metadata:

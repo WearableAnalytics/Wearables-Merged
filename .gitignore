@@ -135,6 +135,14 @@ infra/ansible/inventory/hosts.yml
 infra/kubeconfig.yaml
 .kotlin/
 
+# OpenMHC (scripts/openmhc_replay.py): the dataset is licensed for single-person
+# use and must never be committed. Keep data, plans and state outside the repo.
+*.arrow
+dataverse_files*.zip
+*openmhc*.tar.gz
+*_xs.tar.gz
+replay-state.json
+
 # Helm chart dependencies of the ML pipeline charts: downloaded by `helm dependency build` (deploy.sh,
 # gitops/local/setup-ml-local.sh), not committed
 gitops/apps/ml-pipeline/*/charts/

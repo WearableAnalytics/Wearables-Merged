@@ -23,6 +23,45 @@ kafka:
             advertisedHost: localhost
             advertisedPort: 19092
 
+# SCRAM/TLS listener and topics for the ClickHouse telemetry route. Adding the
+# listener restarts the brokers one at a time.
+telemetry:
+  enabled: true
+  # cert-manager ClusterIssuer for the listener certificate (platform/internal-ca).
+  # Empty uses Strimzi's cluster CA, which only the kafka namespace can read.
+  certificateIssuer: wearables-internal-ca
+  listener:
+    name: telemetry
+    port: 9095
+    type: internal
+    tls: true
+    authentication: {type: scram-sha-512}
+  topics:
+    - {name: wearables-telemetry-v1, partitions: 9, replicas: 3, retentionMs: 604800000, segmentBytes: 1073741824}
+    - {name: wearables-telemetry-rejected-v1, partitions: 3, replicas: 3, retentionMs: 604800000, segmentBytes: 1073741824}
+  # SCRAM users. ACLs are applied only when kafka.authorization is set, which
+  # also restricts every existing client. passwordSecret names a Secret in this
+  # namespace with the password under "password"; without it Strimzi generates one.
+  users:
+    - name: telemetry-sink
+      passwordSecret: telemetry-sink-password
+      acls:
+        - resource: {type: topic, name: wearables-telemetry-v1}
+          operations: [Read]
+        - resource: {type: group, name: clickhouse-telemetry-v1}
+          operations: [Read]
+    - name: telemetry-adapter
+      passwordSecret: telemetry-adapter-password
+      acls:
+        - resource: {type: topic, name: wearables-lp}
+          operations: [Read]
+        - resource: {type: group, name: wearables-telemetry-adapter-v1}
+          operations: [Read]
+        - resource: {type: topic, name: wearables-telemetry-v1}
+          operations: [Write]
+        - resource: {type: topic, name: wearables-telemetry-rejected-v1}
+          operations: [Write]
+
 kafkaNodePools:
   replicas: 3
   volume:

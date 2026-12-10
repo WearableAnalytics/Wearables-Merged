@@ -116,6 +116,7 @@ List<HealthUpload> prepareHealthUploads({
   required DateTime to,
   required DateTime? lastSendTime,
   required int? stepsToday,
+  String? fallbackDeviceModel,
   int maxReadings = const int.fromEnvironment(
     'INGEST_MAX_READINGS',
     defaultValue: 1000,
@@ -185,8 +186,12 @@ List<HealthUpload> prepareHealthUploads({
     if (readings.isEmpty) continue;
     final reading = readings.single as Map<String, dynamic>;
     if (point.uuid.isNotEmpty) reading['sourceRecordId'] = point.uuid;
-    if (point.sourceDeviceId.isNotEmpty) {
-      reading['sourceDeviceId'] = point.sourceDeviceId;
+    final rawDeviceId = point.sourceDeviceId.trim();
+    if (rawDeviceId.isNotEmpty && rawDeviceId.toLowerCase() != 'unknown') {
+      reading['sourceDeviceId'] = rawDeviceId;
+    } else if (fallbackDeviceModel != null &&
+        fallbackDeviceModel.trim().isNotEmpty) {
+      reading['sourceDeviceId'] = 'via ${fallbackDeviceModel.trim()}';
     }
     final pointSource = _sourceOf(point);
     final identified = point.uuid.isNotEmpty && point.sourceId.isNotEmpty;
@@ -239,6 +244,8 @@ class HealthUploader {
     required this.endpoint,
     this.timeout = const Duration(seconds: 30),
     this.allowLegacy200 = true,
+    this.beforeSend,
+    this.polarSelection,
     Future<void> Function(Duration)? delay,
   }) : delay = delay ?? Future<void>.delayed;
 
@@ -246,6 +253,8 @@ class HealthUploader {
   final Uri endpoint;
   final Duration timeout;
   final bool allowLegacy200;
+  final Future<void> Function()? beforeSend;
+  final String? polarSelection;
   final Future<void> Function(Duration) delay;
 
   Future<UploadReceipt> send(HealthUpload upload, String token) async {
@@ -284,10 +293,13 @@ class HealthUploader {
   Future<UploadReceipt> _sendOnce(HealthUpload upload, String token) async {
     HttpClientRequest? request;
     try {
+      await beforeSend?.call();
       request = await client.postUrl(endpoint).timeout(timeout);
+      request.followRedirects = false;
       request.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       request.headers.set('Idempotency-Key', upload.key);
+      if (polarSelection != null) request.headers.set('X-Polar-Selection', polarSelection!);
       request.contentLength = upload.bytes.length;
       request.add(upload.bytes);
       final response = await request.close().timeout(timeout);

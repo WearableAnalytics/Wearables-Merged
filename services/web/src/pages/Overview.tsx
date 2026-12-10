@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown } from 'lucide-react';
+import { Activity, ArrowDown, ArrowRight, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { PageHeader } from '@/components/custom/PageHeader';
 import { API_BASE_PATH, defaultApi } from '@/api/defaultApi';
 import type { Case, Patient } from '@/api/openapi-client';
@@ -354,19 +354,36 @@ export function OverviewPage() {
                       </span>
                     </td>
                     <td className="px-3 py-3 text-right">
-                      <Button
-                        size="icon"
-                        variant="search"
-                        press
-                        className="rounded-full"
-                        aria-label={`Open case ${caseItem.caseId}`}
-                        onClick={() => {
-                          void navigate(`/cases/${caseItem.caseId}`);
-                        }}
-                      >
-                        <ArrowRight aria-hidden className="h-4 w-4" />
-                        <span className="sr-only">Open case {caseItem.caseId}</span>
-                      </Button>
+                      <div className="inline-flex items-center justify-end gap-2">
+                        <Button
+                          size="icon"
+                          variant="outline"
+                          press
+                          className="rounded-full"
+                          title="Open new dashboard"
+                          aria-label={`Open new dashboard for case ${caseItem.caseId}`}
+                          onClick={() => {
+                            void navigate(`/cases/${caseItem.caseId}/dashboard`);
+                          }}
+                        >
+                          <Activity aria-hidden className="h-4 w-4" />
+                          <span className="sr-only">Open new dashboard for case {caseItem.caseId}</span>
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="search"
+                          press
+                          className="rounded-full"
+                          title="Open classic case view"
+                          aria-label={`Open case ${caseItem.caseId}`}
+                          onClick={() => {
+                            void navigate(`/cases/${caseItem.caseId}`);
+                          }}
+                        >
+                          <ArrowRight aria-hidden className="h-4 w-4" />
+                          <span className="sr-only">Open case {caseItem.caseId}</span>
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 ))}

@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 from functools import lru_cache
 from dataclasses import dataclass, field
 
@@ -8,6 +9,16 @@ def _env_bool(name: str, default: bool = False) -> bool:
     if raw is None:
         return default
     return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _read_secret_or_env(secret_dir: str, name: str) -> str:
+    """Reads a secret from a mounted Kubernetes secret directory, falling back to env vars."""
+    if not secret_dir:
+        return os.getenv(name, "").strip()
+    try:
+        return (Path(secret_dir) / name).read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return ""
 
 
 @dataclass
@@ -45,6 +56,24 @@ class Settings:
     )
     outbox_max_backoff: float = field(
         default_factory=lambda: max(1.0, float(os.getenv("CLOUD_CONNECTOR_OUTBOX_MAX_BACKOFF", "30.0")))
+    )
+    periodic_sync_enabled: bool = field(
+        default_factory=lambda: _env_bool("CLOUD_CONNECTOR_PERIODIC_SYNC_ENABLED", True)
+    )
+    periodic_sync_interval_seconds: float = field(
+        default_factory=lambda: max(
+            30.0, float(os.getenv("CLOUD_CONNECTOR_PERIODIC_SYNC_INTERVAL_SECONDS", "900"))
+        )
+    )
+    periodic_sync_startup_delay_seconds: float = field(
+        default_factory=lambda: max(
+            0.0, float(os.getenv("CLOUD_CONNECTOR_PERIODIC_SYNC_STARTUP_DELAY_SECONDS", "15"))
+        )
+    )
+    periodic_sync_overlap_minutes: int = field(
+        default_factory=lambda: max(
+            0, int(os.getenv("CLOUD_CONNECTOR_PERIODIC_SYNC_OVERLAP_MINUTES", "15"))
+        )
     )
 
     # Central public base URL for all OAuth callbacks
@@ -108,11 +137,31 @@ class Settings:
         default_factory=lambda: max(1, int(os.getenv("GARMIN_SYNC_MAX_ATTEMPTS", "3")))
     )
 
-    # Polar AccesLink OAuth 2.0 & API settings
-    polar_client_id: str = field(default_factory=lambda: os.getenv("POLAR_CLIENT_ID", ""))
-    polar_client_secret: str = field(
-        default_factory=lambda: os.getenv("POLAR_CLIENT_SECRET", "")
-    )
+    # Kubernetes projects the team's SealedSecret here. Compose uses environment variables.
+    polar_secret_dir: str = field(default_factory=lambda: os.getenv("POLAR_SECRET_DIR", ""))
+    polar_require_webhook: bool = field(default_factory=lambda: _env_bool("POLAR_REQUIRE_WEBHOOK", False))
+
+    def _polar_secret(self, name: str) -> str:
+        return _read_secret_or_env(self.polar_secret_dir, name)
+
+    @property
+    def polar_client_id(self) -> str:
+        return self._polar_secret("POLAR_CLIENT_ID")
+
+    @property
+    def polar_client_secret(self) -> str:
+        return self._polar_secret("POLAR_CLIENT_SECRET")
+
+    @property
+    def polar_webhook_secret(self) -> str:
+        return self._polar_secret("POLAR_WEBHOOK_SECRET")
+
+    @property
+    def polar_cloud_available(self) -> bool:
+        return bool(self.polar_client_id and self.polar_client_secret
+                    and (not self.polar_require_webhook or self.polar_webhook_secret))
+
+    polar_device_timezone: str = field(default_factory=lambda: os.getenv("POLAR_DEVICE_TIMEZONE", "Europe/Berlin"))
     polar_auth_url: str = field(
         default_factory=lambda: os.getenv(
             "POLAR_AUTH_URL", "https://flow.polar.com/oauth2/authorization"
@@ -129,7 +178,7 @@ class Settings:
         )
     )
 
-    # Google Health (Fitbit, Pixel Watch etc.) OAuth 2.0 PKCE & API settings
+    # Google Health API v4 (Fitbit, Pixel Watch, Health Connect etc.) OAuth 2.0 & API settings
     google_health_client_id: str = field(
         default_factory=lambda: os.getenv("GOOGLE_HEALTH_CLIENT_ID") or os.getenv("FITBIT_CLIENT_ID", "")
     )
@@ -148,7 +197,15 @@ class Settings:
     )
     google_health_api_base_url: str = field(
         default_factory=lambda: os.getenv(
-            "GOOGLE_HEALTH_API_BASE_URL", "https://fitness.googleapis.com/fitness/v1"
+            "GOOGLE_HEALTH_API_BASE_URL", "https://health.googleapis.com"
+        )
+    )
+    google_health_use_reconcile: bool = field(
+        default_factory=lambda: _env_bool("GOOGLE_HEALTH_USE_RECONCILE", True)
+    )
+    google_health_webhook_secret: str = field(
+        default_factory=lambda: (
+            os.getenv("GOOGLE_HEALTH_WEBHOOK_SECRET") or os.getenv("GOOGLE_WEBHOOK_SECRET", "")
         )
     )
 

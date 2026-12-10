@@ -9,7 +9,14 @@ valueFiles:
 deleteResources: false
 
 # Apps with productionOnly: true are only rendered when this is true.
+# Apps with enabled: false are not rendered.
 production: true
+
+# Telemetry store that db-lord, importservice and grafana-proxy read: influxdb or
+# clickhouse. Telegraf and the telemetry adapter write to both stores, so switching
+# back is a rollback. Passed as helm.valuesObject to apps with telemetryBackend: true,
+# because the root app ignores helm.parameters (written by the image updater).
+telemetryBackend: influxdb
 
 apps:
   # Argo CD tooling
@@ -45,15 +52,31 @@ apps:
     path: gitops/apps/monitoring/influxdb
     namespace: influx
     prune: false
+  # Private CA for in-cluster TLS and its trust bundle. Requires cert-manager.
+  - name: internal-ca
+    path: gitops/apps/platform/internal-ca
+    namespace: cert-manager
+    prune: false
+    productionOnly: true
+    syncOptions:
+      - SkipDryRunOnMissingResource=true
   - name: kafka
     path: gitops/apps/platform/kafka
     namespace: kafka
     prune: false
+  # Telemetry store, written alongside InfluxDB; read once telemetryBackend is clickhouse.
+  - name: clickhouse-telemetry
+    path: gitops/apps/platform/clickhouse-telemetry
+    namespace: clickhouse
+    prune: false
+    productionOnly: true
+    valueFiles: [values.yaml, values-server.yaml]
 
   # Application Services
   - name: db-lord
     path: gitops/apps/services/db-lord
     namespace: db-lord
+    telemetryBackend: true
   - name: extraction-service
     path: gitops/apps/services/extraction-service
     namespace: extraction-service
@@ -63,6 +86,7 @@ apps:
   - name: importservice
     path: gitops/apps/services/importservice
     namespace: importservice
+    telemetryBackend: true
   - name: mapper-validator
     path: gitops/apps/services/mapper-validator
     namespace: kafka
@@ -81,3 +105,12 @@ apps:
   - name: grafana-proxy
     path: gitops/apps/monitoring/grafana-proxy
     namespace: monitoring
+    telemetryBackend: true
+  # Patient dashboards on ClickHouse, embedded through grafana-proxy
+  # (gitops/setup/clickhouse-rollout/README.md).
+  - name: grafana-telemetry
+    path: gitops/apps/monitoring/grafana
+    namespace: grafana-telemetry
+    releaseName: grafana
+    productionOnly: true
+    valueFiles: [values.yaml, values-telemetry.yaml]

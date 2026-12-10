@@ -18,6 +18,6 @@ flowchart LR
 
 ## Sections
 
-- **[Providers & Limits](providers.md):** Supported cloud providers, docs, testing limits and production requirements
+- **[Providers & Limits](providers.md):** Supported cloud providers, limits, historical backfill and production requirements
 - **[API Endpoints](api.md):** Public endpoints, cluster-internal admin routes and example sync request
 - **[Configuration & Dev](configuration.md):** Environment variables, local development and webhook testing

@@ -1,0 +1,17 @@
+telemetryBackend: clickhouse
+clickhouse:
+  url: https://clickhouse-telemetry.telemetry-local.svc.cluster.local:8443
+image:
+  repository: wearables-local/db-lord
+  tag: clickhouse-test
+  pullPolicy: Never
+extraVolumes: &postgresVolumes
+  - name: postgres-ca
+    configMap: {name: wearables-internal-ca}
+extraVolumeMounts: &postgresMounts
+  - {name: postgres-ca, mountPath: /etc/postgres-ca, readOnly: true}
+migration:
+  extraVolumes: *postgresVolumes
+  extraVolumeMounts: *postgresMounts
+env:
+  CLICKHOUSE_STARTUP_WAIT_SECONDS: "60"

@@ -1,9 +1,11 @@
 import asyncio
 import copy
 import json
+import os
 from uuid import uuid4
 
 import pytest
+from psycopg import AsyncConnection
 
 from app.contracts import INPUT_KIND, Conflict, parse_upload
 from app.crypto import verify
@@ -18,7 +20,13 @@ async def accept(repo, batch, claims, key=None):
 
 async def result_for(repo, record_id, line=None, error=None):
     async with repo.pool.connection() as conn:
-        row = await (await conn.execute("SELECT * FROM ingestion.records WHERE id=%s", (record_id,))).fetchone()
+        row = await (
+            await conn.execute(
+                "SELECT r.*,u.participant_id FROM ingestion.records r "
+                "JOIN ingestion.uploads u ON u.id=r.first_upload_id WHERE r.id=%s",
+                (record_id,),
+            )
+        ).fetchone()
     body = {
         "recordId": str(record_id),
         "generation": row["generation"],
@@ -30,7 +38,9 @@ async def result_for(repo, record_id, line=None, error=None):
         body["errorCode"] = error
     else:
         body["lineProtocol"] = (
-            line or "heart-rate,device-id-reference=Patient/test value=72.12345678901234 1793355300000000000"
+            line
+            or f"heart-rate,device-id-reference=Patient/{row['participant_id']} "
+            "value=72.12345678901234 1793355300000000000"
         )
     return body
 
@@ -151,7 +161,7 @@ async def test_results_are_idempotent_and_publication_is_not_storage_proof(repos
     receipt = await repository.receipt(upload_id, claims)
     assert receipt["normalizedCount"] == 1 and receipt["storedConfirmedCount"] == 0
     row = (await repository.unconfirmed())[0]
-    await repository.confirm_storage(row)
+    assert await repository.confirm_storage_batch([row]) == 1
     assert (await repository.receipt(upload_id, claims))["storedConfirmedCount"] == 1
 
 
@@ -215,6 +225,19 @@ async def test_conflicting_processor_version_is_visible_without_overwriting_a_re
         assert row["mapper_version"] == "a" * 64
 
 
+async def test_normalized_projection_requires_the_accepted_patient(repository, batch, claims):
+    upload_id, _ = await accept(repository, batch, claims)
+    job = await repository.claim()
+    result = await result_for(
+        repository,
+        job["record_id"],
+        line=f"heart-rate,device-id-reference=Patient/{uuid4()} value=72 1793355300000000000",
+    )
+    await repository.apply_result(result)
+    assert (await repository.receipt(upload_id, claims))["rejectedCount"] == 1
+    assert await repository.claim() is None
+
+
 async def test_missing_old_points_do_not_starve_new_storage_observations(repository, batch, claims):
     point = batch["measurements"]["instantaneous"][0]
     batch["measurements"]["instantaneous"] = [{**point, "sourceRecordId": f"reading-{i}"} for i in range(17)]
@@ -222,7 +245,11 @@ async def test_missing_old_points_do_not_starve_new_storage_observations(reposit
     jobs = [await repository.claim() for _ in range(17)]
     for index, job in enumerate(jobs):
         await repository.apply_result(
-            await result_for(repository, job["record_id"], line=f"heart-rate value=72 {1793355300000000000 + index}")
+            await result_for(
+                repository,
+                job["record_id"],
+                line=f"heart-rate,device-id-reference=Patient/{claims['patientId']} value=72 {1793355300000000000 + index}",
+            )
         )
     for _ in range(17):
         await repository.finish(await repository.claim(), (0, 42))
@@ -230,3 +257,110 @@ async def test_missing_old_points_do_not_starve_new_storage_observations(reposit
     second = await repository.unconfirmed()
     assert len(first) == 16 and len(second) == 1
     assert {r["id"] for r in first}.isdisjoint({r["id"] for r in second})
+
+
+async def _normalized_records(repository, batch, claims, count):
+    point = batch["measurements"]["instantaneous"][0]
+    batch["measurements"]["instantaneous"] = [{**point, "sourceRecordId": f"reading-{i}"} for i in range(count)]
+    upload_id, _ = await accept(repository, batch, claims)
+    jobs = [await repository.claim() for _ in range(count)]
+    for index, job in enumerate(jobs):
+        await repository.apply_result(
+            await result_for(
+                repository,
+                job["record_id"],
+                line=f"heart-rate,device-id-reference=Patient/{claims['patientId']} value=72 {1793355300000000000 + index}",
+            )
+        )
+    for _ in range(count):
+        await repository.finish(await repository.claim(), (0, 42))
+    return upload_id
+
+
+async def test_batch_confirmation_marks_every_observed_record_with_one_event_each(repository, batch, claims):
+    upload_id = await _normalized_records(repository, batch, claims, 40)
+    rows = await repository.unconfirmed(100, 60)
+    assert len(rows) == 40
+    assert await repository.confirm_storage_batch(rows) == 40
+    assert await repository.confirm_storage_batch(rows) == 0
+    assert (await repository.receipt(upload_id, claims))["storedConfirmedCount"] == 40
+    # The runtime role cannot read the event log, so count with the migration login.
+    async with await AsyncConnection.connect(os.environ["INGEST_TEST_DATABASE_URL"]) as conn:
+        events = await (
+            await conn.execute("SELECT count(*) FROM ingestion.events WHERE code='storage_observed'")
+        ).fetchone()
+    assert events[0] == 40
+
+
+async def test_batch_confirmation_ignores_a_row_whose_hash_changed_and_an_empty_batch(repository, batch, claims):
+    upload_id = await _normalized_records(repository, batch, claims, 3)
+    rows = await repository.unconfirmed(10, 60)
+    stale = {**rows[0], "output_sha256": "0" * 64}
+    assert await repository.confirm_storage_batch([stale, *rows[1:]]) == 2
+    assert await repository.confirm_storage_batch([]) == 0
+    assert (await repository.receipt(upload_id, claims))["storedConfirmedCount"] == 2
+
+
+async def test_unconfirmed_defers_rows_for_the_requested_interval_and_honours_the_limit(repository, batch, claims):
+    await _normalized_records(repository, batch, claims, 5)
+    assert len(await repository.unconfirmed(3, 60)) == 3
+    assert len(await repository.unconfirmed(10, 60)) == 2
+    assert await repository.unconfirmed(10, 60) == []
+    async with repository.pool.connection() as conn:
+        await conn.execute("UPDATE ingestion.records SET next_observation_at=clock_timestamp()-interval '1 second'")
+    assert len(await repository.unconfirmed(10, 0.5)) == 5
+
+
+async def test_older_records_wait_longer_between_checks_up_to_the_maximum(repository, batch, claims):
+    await _normalized_records(repository, batch, claims, 3)
+    async with repository.pool.connection() as conn:
+        ages = {"1 second": 0, "40 seconds": 1, "1 hour": 2}
+        ids = [r["id"] for r in await (await conn.execute("SELECT id FROM ingestion.records ORDER BY id")).fetchall()]
+        for age, index in ages.items():
+            await conn.execute(
+                "UPDATE ingestion.records SET updated_at=clock_timestamp()-%s::interval WHERE id=%s", (age, ids[index])
+            )
+    assert len(await repository.unconfirmed(10, 1, 30)) == 3
+    async with repository.pool.connection() as conn:
+        rows = await (
+            await conn.execute(
+                "SELECT round(extract(epoch FROM next_observation_at - clock_timestamp())) AS wait "
+                "FROM ingestion.records ORDER BY updated_at DESC"
+            )
+        ).fetchall()
+    # Youngest waits the minimum, the 40 second record about a quarter of its age, the oldest the maximum.
+    assert [row["wait"] for row in rows] == [1, 10, 30]
+
+
+async def test_parallel_importers_never_claim_the_same_record(repository, batch, claims):
+    await _normalized_records(repository, batch, claims, 60)
+    second = Repository(repository.settings, repository.cipher)
+    await second.open()
+    try:
+        claimed = []
+        while True:
+            pages = await asyncio.gather(*(repo.unconfirmed(7, 60) for repo in (repository, second) * 2))
+            if not any(pages):
+                break
+            claimed.extend(row["id"] for page in pages for row in page)
+    finally:
+        await second.close()
+    assert len(claimed) == 60
+    assert len(set(claimed)) == 60, "a record was claimed by two importers"
+
+
+async def test_records_past_the_give_up_age_are_no_longer_checked(repository, batch, claims):
+    await _normalized_records(repository, batch, claims, 3)
+    async with repository.pool.connection() as conn:
+        ids = [r["id"] for r in await (await conn.execute("SELECT id FROM ingestion.records ORDER BY id")).fetchall()]
+        await conn.execute(
+            "UPDATE ingestion.records SET updated_at=clock_timestamp()-interval '8 days' WHERE id=ANY(%s)", (ids[:2],)
+        )
+    assert await repository.give_up_unverified(7 * 86400) == 2
+    assert await repository.give_up_unverified(7 * 86400) == 0
+    assert [r["id"] for r in await repository.unconfirmed(10, 60)] == [ids[2]]
+    async with await AsyncConnection.connect(os.environ["INGEST_TEST_DATABASE_URL"]) as conn:
+        events = await (
+            await conn.execute("SELECT count(*) FROM ingestion.events WHERE code='storage_unverified'")
+        ).fetchone()
+    assert events[0] == 2

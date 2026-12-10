@@ -1,0 +1,77 @@
+{{- $grafana := .Values.grafanaCatalog.secretName }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-setup
+data:
+  users.sql: |
+    {{- .Files.Get "sql/users.sql" | nindent 4 }}
+  {{- if $grafana }}
+  {{- $scope := required "set scopeId for Grafana" .Values.scopeId }}
+  {{- $dataset := required "set datasetId for Grafana" .Values.datasetId }}
+  grafana.sql: |
+    {{- .Files.Get "sql/grafana.sql" | replace "__SCOPE_UUID__" $scope | replace "__DATASET_UUID__" $dataset | nindent 4 }}
+  {{- end }}
+  client.xml: |
+    <clickhouse>
+      <openSSL>
+        <client>
+          <caConfig>/etc/clickhouse-ca/ca.crt</caConfig>
+          <verificationMode>strict</verificationMode>
+        </client>
+      </openSSL>
+    </clickhouse>
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-setup
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: setup
+          image: {{ .Values.image | quote }}
+          command: [/bin/bash, -ec]
+          args:
+            - |
+              exec clickhouse-client --config-file /setup/client.xml --secure \
+                --host "{{ .Release.Name }}.{{ .Release.Namespace }}.svc.cluster.local" --port 9440 \
+                --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" \
+                --param_reader="$TELEMETRY_READER_PASSWORD" --param_receipt="$TELEMETRY_RECEIPT_PASSWORD" \
+                {{- if $grafana }}
+                --param_grafana="$TELEMETRY_GRAFANA_PASSWORD" \
+                {{- end }}
+                --multiquery --queries-file /setup/users.sql{{ if $grafana }} /setup/grafana.sql{{ end }}
+          envFrom:
+            - secretRef: {name: {{ .Values.credentialsSecretName }}}
+          {{- if $grafana }}
+          env:
+            - name: TELEMETRY_GRAFANA_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: {{ $grafana }}, key: grafana-password}
+          {{- end }}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: setup, mountPath: /setup, readOnly: true}
+            - {name: ca, mountPath: /etc/clickhouse-ca, readOnly: true}
+      volumes:
+        - name: setup
+          configMap: {name: {{ .Release.Name }}-setup}
+        - name: ca
+          configMap: {name: {{ .Values.setupCAConfigMapName }}}
