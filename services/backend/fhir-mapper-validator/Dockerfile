@@ -19,8 +19,8 @@ COPY --from=build  /app/target/mapper-validator-1.0-SNAPSHOT-shaded.jar /app/app
 # Ensure the log directory exists for Logback FileAppender
 RUN mkdir -p /app/logs
 
-# Optional: provide a default external YAML; can be overridden by a mounted file at runtime
-COPY src/main/resources/mapping-2026-01-28.yaml /config/mapping.yaml
+# Bundle the single canonical mapping YAML with the matching binary; can be overridden via extraVolumes if needed
+COPY config/mapping.yaml /config/mapping.yaml
 
 # Allow configurable log level at build time; defaults to INFO
 ARG LOG_LEVEL=INFO

@@ -27,7 +27,7 @@ public class ReliableProcessorTest {
     @BeforeClass
     public static void initialize() {
         Validator.initiliazeFhirValidator(0);
-        MappingYaml mapping = ConfigLoader.loadConfig("config/mapping-2026-01-28.yaml", MappingYaml.class);
+        MappingYaml mapping = ConfigLoader.loadConfig("config/mapping.yaml", MappingYaml.class);
         mapper = new Mapper(mapping, 100);
         DependencyGraph graph = new DependencyGraph(mapping);
         graph.createGraphBase();
@@ -120,7 +120,7 @@ public class ReliableProcessorTest {
 
     @Test
     public void versionIncludesTheMappingBytes() throws Exception {
-        String current = ReliableProcessor.artifactVersion(Path.of("config/mapping-2026-01-28.yaml"));
+        String current = ReliableProcessor.artifactVersion(Path.of("config/mapping.yaml"));
         Path other = java.nio.file.Files.createTempFile("mapping-version", ".yaml");
         try {
             java.nio.file.Files.writeString(other, "different configuration");

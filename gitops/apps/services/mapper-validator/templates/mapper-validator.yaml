@@ -11,7 +11,6 @@ spec:
     metadata:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/env-vars.yaml") . | sha256sum }}
-        checksum/mapping: {{ include (print $.Template.BasePath "/mappings-config-map.yaml") . | sha256sum }}
       labels:
         app: {{ .Release.Name }}
     spec:
@@ -20,6 +19,9 @@ spec:
         - name: {{ .Release.Name }}
           image: {{ include "mapper-validator.image" . | quote }}
           imagePullPolicy: {{ .Values.image.imagePullPolicy}}
+          ports:
+            - name: admin
+              containerPort: {{ .Values.admin.port }}
           {{- with .Values.resources }}
           resources:
             {{- toYaml . | nindent 12 }}
@@ -40,19 +42,11 @@ spec:
                   name: {{ .Values.kafkaSecuritySecret.name }}
                   key: {{ .Values.kafkaSecuritySecret.key }}
             {{- end }}
-          resources:
-            {{- toYaml .Values.resources | nindent 12 }}
+          {{- with .Values.extraVolumeMounts }}
           volumeMounts:
-            - name: {{ .Values.mappingConfigVol}}
-              mountPath: /config
-              readOnly: true
-            {{- with .Values.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
-            {{- end }}
+          {{- end }}
+      {{- with .Values.extraVolumes }}
       volumes:
-        - name: {{ .Values.mappingConfigVol }}
-          configMap:
-            name: {{ .Values.mappingConfig }}
-        {{- with .Values.extraVolumes }}
         {{- toYaml . | nindent 8 }}
-        {{- end }}
+      {{- end }}
