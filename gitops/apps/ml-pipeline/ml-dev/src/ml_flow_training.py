@@ -9,7 +9,7 @@ from mlflow.client import MlflowClient
 
 # --- 0. CONFIGURATION ---
 # Credentials come from the ml-dev-secrets / spark-pipeline-secrets Secret,
-# which is kept in sync with Infisical (ml-pipeline project, prod environment).
+# which are Runtime Secrets (SealedSecrets in gitops/secrets/prod).
 # No credentials are hardcoded here.
 MLFLOW_TRACKING_URI = os.environ.get(
     "MLFLOW_TRACKING_URI",

@@ -4,14 +4,15 @@ set -e
 # ============================================================================
 # ML Pipeline Deployment Script
 # ============================================================================
-# Deploys the ML pipeline stack (everything EXCEPT Infisical).
-# Infisical must be deployed and seeded with secrets first.
+# Deploys the ML pipeline stack.
+# The Runtime Secrets are SealedSecrets in gitops/secrets/prod, deployed by the
+# Argo CD application "secrets" (see gitops/secrets/README.md). This script
+# creates the namespaces and then checks that those Secrets exist.
 #
 # Full deployment order:
 #   1. ./build.sh                     Build custom container images
-#   2. ./deploy-infisical.sh          Deploy Infisical server + operator
-#   3. ./infisical/bootstrap.sh       Populate secrets into Infisical
-#   4. ./deploy.sh                    Deploy the rest of the ML pipeline  <-- this script
+#   2. ./deploy.sh                    Deploy the ML pipeline  <-- this script
+#      (creates the namespaces, waits for the Secrets of the "secrets" app)
 #
 # Usage:
 #   ./deploy.sh                     # Deploy everything
@@ -164,13 +165,35 @@ create_all_namespaces() {
     done
 }
 
-sync_infisical_secrets() {
-    should_run_step "infisical-secrets" || return 0
+# The Runtime Secrets the manifests of this stack read (namespace/name). They are
+# SealedSecrets in gitops/secrets/prod, created by the Argo CD application
+# "secrets" once the namespaces exist. MLflow, Feast and KServe are not deployed
+# yet and have no Secrets: add them to gitops/secrets and here before deploying one.
+REQUIRED_SECRETS=(
+    prod-postgres/postgres-setup-secrets
+    ml-pipeline-seaweedfs/seaweedfs-s3-secret
+    ml-pipeline-lakefs/lakefs-secrets
+    ml-pipeline-spark-jobs/spark-pipeline-secrets
+)
 
-    log_step "Create Infisical secrets from local file"
+check_secrets() {
+    should_run_step "secrets" || return 0
 
-    run_command "Sync secrets" \
-        kubectl apply -f ./infisical/secrets
+    log_step "Checking the Runtime Secrets"
+
+    local missing=() entry
+    for entry in "${REQUIRED_SECRETS[@]}"; do
+        if [ "$DRY_RUN" = true ]; then
+            echo "[DRY-RUN] check secret $entry" >&2
+        elif ! kubectl get secret -n "${entry%/*}" "${entry#*/}" >/dev/null 2>&1; then
+            missing+=("$entry")
+        fi
+    done
+
+    if [ ${#missing[@]} -gt 0 ]; then
+        log_error "Missing Secrets: ${missing[*]}"
+        die "Sync the Argo CD application 'secrets' (SealedSecrets from gitops/secrets/prod) and run again."
+    fi
 }
 
 deploy_argo() {
@@ -506,14 +529,13 @@ show_help() {
     cat << EOF
 Usage: $0 [OPTIONS]
 
-Deploys the ML pipeline stack to Kubernetes (everything except Infisical).
-Infisical must already be deployed and seeded with secrets before running this.
+Deploys the ML pipeline stack to Kubernetes.
+The Runtime Secrets are SealedSecrets (gitops/secrets/prod) deployed by the
+Argo CD application "secrets"; the "secrets" step checks that they exist.
 
 Full deployment order:
   1. ./build.sh                     Build custom container images
-  2. ./deploy-infisical.sh          Deploy Infisical server + operator
-  3. ./infisical/bootstrap.sh       Populate secrets into Infisical
-  4. ./deploy.sh                    Deploy the rest of the ML pipeline  <-- this script
+  2. ./deploy.sh                    Deploy the ML pipeline  <-- this script
 
 Options:
   --dry-run              Show what would be deployed without making changes
@@ -522,6 +544,7 @@ Options:
   -h, --help             Show this help message
 
 Steps (in order):
+  secrets                Check the Runtime Secrets (SealedSecrets) exist
   postgres               PostgreSQL database setup
   seaweedfs              SeaweedFS S3-compatible storage
   seaweedfs-setup        SeaweedFS bucket and credential setup
@@ -540,8 +563,6 @@ Environment Variables:
 Examples:
   # Full first-time setup
   ./build.sh
-  ./deploy-infisical.sh
-  export INFISICAL_TOKEN=<token> && ./infisical/bootstrap.sh
   ./deploy.sh
 
   # Dry run
@@ -599,7 +620,7 @@ main() {
     check_prerequisites
     create_all_namespaces
     deploy_argo
-    sync_infisical_secrets
+    check_secrets
     deploy_postgres
     deploy_seaweedfs
     setup_seaweedfs

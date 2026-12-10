@@ -142,3 +142,8 @@ dataverse_files*.zip
 *openmhc*.tar.gz
 *_xs.tar.gz
 replay-state.json
+
+# Helm chart dependencies of the ML pipeline charts: downloaded by `helm dependency build` (deploy.sh,
+# gitops/local/setup-ml-local.sh), not committed
+gitops/apps/ml-pipeline/*/charts/
+gitops/apps/ml-pipeline/*/Chart.lock
