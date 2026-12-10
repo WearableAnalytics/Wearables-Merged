@@ -28,8 +28,6 @@ STREAMING_JOBS = {
 
 
 def test_production_deploys_only_the_streaming_jobs():
-    # silver-to-prediction needs MLflow and Feast, which are not deployed yet: its manifest stays in the repository
-    # but is not listed in the kustomization
     assert set(render(".")) == STREAMING_JOBS
 
 

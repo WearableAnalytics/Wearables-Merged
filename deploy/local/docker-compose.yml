@@ -3,7 +3,7 @@
 #   cd deploy/local
 #   python3 init_env.py             # private keys and credentials, retained across restarts
 #   docker compose up -d --build              # core platform
-#   docker compose --profile ml up -d --build # + Spark / LakeFS / SeaweedFS / MLflow / Feast
+#   docker compose --profile ml up -d --build # + Spark / LakeFS / SeaweedFS
 #
 # Everything public goes through Traefik on http://localhost (same paths as production):
 #   /           clinician frontend      /api      wearables-bff (+ /api/extraction)
@@ -39,22 +39,6 @@ x-ml-env: &ml-env
   LAKEFS_SECRET_KEY: ${LAKEFS_SECRET_KEY:-wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY}
   SILVER_LAKEFS_REPO: lake-silver
   SILVER_LAKEFS_BRANCH: processed
-  INFLUX_CHECKPOINT_BRANCH: influx-checkpoint-branch
-  INFLUX_URL: http://influxdb:8086
-  INFLUX_TOKEN: ${INFLUX_TOKEN:-dev-influx-token}
-  INFLUX_ORG: ${INFLUX_ORG:-wearables-project}
-  INFLUX_BUCKET: ml_predictions
-  MLFLOW_TRACKING_URI: http://mlflow:5000
-  MLFLOW_S3_ENDPOINT_URL: http://seaweedfs:8333
-  AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:-wearables}
-  AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:-wearables-secret}
-  MODEL_NAME: heart_rate_model
-  MODEL_ALIAS: Production
-  FEAST_DB_HOST: postgres
-  FEAST_DB_PORT: "5432"
-  FEAST_DB_NAME: feast
-  FEAST_DB_USER: feast_user
-  FEAST_DB_PASSWORD: feast
 
 services:
   # ---------------------------------------------------------------- ingress
@@ -302,7 +286,7 @@ services:
       timeout: 5s
       retries: 30
 
-  # Shared Postgres: db_lord (user/domain DB) + mlflow / feast / lakefs databases.
+  # Shared Postgres: db_lord (user/domain DB) + lakefs database.
   postgres:
     image: postgres:18
     environment:
@@ -514,7 +498,7 @@ services:
     command:
       - |
         until aws --endpoint-url http://seaweedfs:8333 s3 ls >/dev/null 2>&1; do sleep 2; done
-        for b in lake-bronze lake-silver lake-gold models; do
+        for b in lake-bronze lake-silver lake-gold; do
           aws --endpoint-url http://seaweedfs:8333 s3 mb "s3://$$b" 2>/dev/null || true
         done
         aws --endpoint-url http://seaweedfs:8333 s3 ls
@@ -563,94 +547,9 @@ services:
         until lakectl repo list >/dev/null 2>&1; do sleep 2; done
         lakectl repo create lakefs://lake-silver s3://lake-silver/ --default-branch main || true
         lakectl branch create lakefs://lake-silver/processed --source lakefs://lake-silver/main || true
-        lakectl branch create lakefs://lake-silver/influx-checkpoint-branch --source lakefs://lake-silver/main || true
         lakectl branch list lakefs://lake-silver
     depends_on:
       - lakefs
-    restart: "no"
-
-  influxdb-ml-init:
-    profiles: [ml]
-    image: influxdb:2.7
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - >
-        influx bucket create --host http://influxdb:8086 -t "${INFLUX_TOKEN:-dev-influx-token}"
-        -o "${INFLUX_ORG:-wearables-project}" -n ml_predictions || true
-    depends_on:
-      influxdb:
-        condition: service_healthy
-    restart: "no"
-
-  mlflow:
-    profiles: [ml]
-    build:
-      context: ../../gitops/apps/ml-pipeline
-      dockerfile: mlflow/Dockerfile
-    environment:
-      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:-wearables}
-      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:-wearables-secret}
-      MLFLOW_S3_ENDPOINT_URL: http://seaweedfs:8333
-    command:
-      - mlflow
-      - server
-      - --host=0.0.0.0
-      - --port=5000
-      - --allowed-hosts=*
-      - --backend-store-uri=postgresql://mlflow:mlflow@postgres:5432/mlflow
-      - --default-artifact-root=s3://models/
-      - --no-serve-artifacts
-    ports:
-      - "127.0.0.1:5001:5000" # MLflow UI + model registry (5000 is taken by AirPlay on macOS)
-    depends_on:
-      postgres:
-        condition: service_healthy
-      seaweedfs-init:
-        condition: service_completed_successfully
-
-  feast:
-    profiles: [ml]
-    build:
-      context: ../../gitops/apps/ml-pipeline
-      dockerfile: feast/Dockerfile
-    environment:
-      FEAST_DB_HOST: postgres
-      FEAST_DB_PORT: "5432"
-      FEAST_DB_NAME: feast
-      FEAST_DB_USER: feast_user
-      FEAST_DB_PASSWORD: feast
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - |
-        envsubst < /config/feature_store.yaml > feature_store.yaml
-        feast apply && exec feast serve --host 0.0.0.0 --port 6566
-    ports:
-      - "127.0.0.1:6566:6566"
-    volumes:
-      - ./ml/feature_store.yaml:/config/feature_store.yaml:ro
-    depends_on:
-      postgres:
-        condition: service_healthy
-
-  # One-shot: trains and registers heart_rate_model@Production (ml-dev/src/ml_flow_training.py).
-  ml-train:
-    profiles: [ml]
-    image: wearables-local/streaming-ml-pipeline
-    build: *spark-build
-    environment:
-      <<: *ml-env
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - |
-        until python3 -c "import urllib.request; urllib.request.urlopen('http://mlflow:5000/health')" 2>/dev/null; do sleep 3; done
-        exec python3 /opt/ml-dev/ml_flow_training.py
-    volumes:
-      - ../../gitops/apps/ml-pipeline/ml-dev/src:/opt/ml-dev:ro
-    depends_on:
-      mlflow:
-        condition: service_started
-      seaweedfs-init:
-        condition: service_completed_successfully
     restart: "no"
 
   spark-raw-to-bronze:
@@ -682,26 +581,6 @@ services:
       lakefs-init:
         condition: service_completed_successfully
     # Fails until the bronze Delta table exists (first data arrived), then settles.
-    restart: on-failure
-
-  spark-silver-to-prediction:
-    profiles: [ml]
-    image: wearables-local/streaming-ml-pipeline
-    build: *spark-build
-    environment:
-      <<: *ml-env
-    command: ["/opt/spark/bin/spark-submit", "--master", "local[2]", "--driver-memory", "1g",
-              "/opt/spark/work-dir/jobs/silver_to_prediction.py"]
-    depends_on:
-      spark-bronze-to-silver:
-        condition: service_started
-      influxdb-ml-init:
-        condition: service_completed_successfully
-      feast:
-        condition: service_started
-      ml-train:
-        condition: service_completed_successfully
-    # Fails until the silver table exists, then settles.
     restart: on-failure
 
 volumes:

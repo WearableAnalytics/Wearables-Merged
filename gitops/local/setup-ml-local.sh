@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Installs a subset of the ML pipeline on the local minikube cluster (gitops/local/README.md, "ML pipeline subset"):
+# Installs the ML pipeline on the local minikube cluster (gitops/local/README.md, "ML pipeline"):
 #   Argo Workflows -> Postgres setup -> SeaweedFS + buckets -> lakeFS + repo / branches + commit cron
 #   -> Spark operator -> Spark image -> raw->bronze, bronze->silver (streaming).
-# MLflow, Feast, KServe, the notebook and silver_to_prediction are left out. It uses the same charts,
-# manifests and workflows as gitops/apps/ml-pipeline/deploy.sh and changes none of them: the local differences are
-# --set flags here, the overlay gitops/local/ml-spark-jobs and the Dev Secrets in gitops/secrets/local.
+# It uses the same charts, manifests and workflows as gitops/apps/ml-pipeline/deploy.sh and changes none of them: the
+# local differences are --set flags here, the overlay gitops/local/ml-spark-jobs and the Dev Secrets in
+# gitops/secrets/local.
 #
 # Run after ./gitops/local/setup-local.sh (Postgres, Kafka and the Dev Secrets must exist). Safe to run again.
 

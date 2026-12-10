@@ -1,5 +1,5 @@
 """The Postgres setup workflow creates only the databases of the components that are deployed: lakefs and seaweedfs.
-MLflow and Feast are not deployed yet (see test_secret_refs.py), so neither their users and databases nor their
+MLflow and Feast were removed (see test_removed_components.py), so neither their users and databases nor their
 passwords exist; the teardown workflow drops only what the setup creates.
 
 Run: uv run --no-project --with pytest --with pyyaml pytest gitops/apps/ml-pipeline/tests
@@ -16,7 +16,7 @@ SETUP = ML / "SCRIPTS" / "postgres_setup"
 TEARDOWN = ML / "SCRIPTS" / "teardown" / "teardown-postgres_setup-workflow.yaml"
 
 PASSWORD_KEYS = {"LAKEFS_PASS", "SEAWEEDFS_PASS"}
-NOT_DEPLOYED = ("mlflow", "feast")
+REMOVED = ("mlflow", "feast")
 
 
 def _load(path: Path) -> dict:
@@ -44,8 +44,8 @@ def test_setup_sql_creates_lakefs_and_seaweedfs():
         assert f"CREATE DATABASE {name}" in sql
 
 
-@pytest.mark.parametrize("name", NOT_DEPLOYED)
-def test_setup_sql_does_not_create_not_deployed_databases(name):
+@pytest.mark.parametrize("name", REMOVED)
+def test_setup_sql_does_not_create_removed_databases(name):
     assert name not in _setup_sql().lower()
 
 
@@ -58,7 +58,7 @@ def test_setup_workflow_reads_only_the_deployed_passwords():
     }
     assert keys == PASSWORD_KEYS
     script = _script(container)
-    for name in NOT_DEPLOYED:
+    for name in REMOVED:
         assert name.upper() not in script
 
 
@@ -69,7 +69,7 @@ def test_setup_secret_has_only_the_deployed_passwords(environment):
     assert keys == PASSWORD_KEYS
 
 
-@pytest.mark.parametrize("name", NOT_DEPLOYED)
+@pytest.mark.parametrize("name", REMOVED)
 def test_teardown_drops_only_what_setup_creates(name):
     script = _script(_container(TEARDOWN)).lower()
     assert "lakefs" in script and "seaweedfs" in script

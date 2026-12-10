@@ -21,11 +21,8 @@ cd "$SCRIPT_DIR"
 DRY_RUN=false
 
 NAMESPACES=(
-    ml-pipeline-kserve-models
     ml-pipeline-spark-jobs
     ml-pipeline-spark-operator
-    ml-pipeline-feast
-    ml-pipeline-mlflow
     ml-pipeline-lakefs
     ml-pipeline-seaweedfs
 )
@@ -79,13 +76,6 @@ teardown_prod_postgres_setup() {
 
     run "Delete prod-postgres-setup Argo Workflow artifacts" \
        kubectl create -f SCRIPTS/teardown/teardown-postgres_setup-workflow.yaml
-}
-
-teardown_kserve() {
-    log_step "Removing KServe Resources"
-
-    run "Delete ClusterStorageContainer mlflow-registry" \
-        kubectl delete clusterstoragecontainer mlflow-registry --ignore-not-found
 }
 
 teardown_helm_releases() {
@@ -146,7 +136,6 @@ main() {
     fi
 
     teardown_prod_postgres_setup
-    teardown_kserve
     teardown_helm_releases
     teardown_namespaces
 
