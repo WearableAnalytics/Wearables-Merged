@@ -19,6 +19,8 @@ import org.apache.kafka.streams.kstream.Branched;
 import org.apache.kafka.streams.kstream.KStream;
 import org.apache.kafka.streams.kstream.Named;
 import org.apache.kafka.streams.kstream.Repartitioned;
+import org.example.admin.AdminHttpServer;
+import org.example.admin.MapperMetrics;
 import org.example.config.Environment;
 import org.example.config.KafkaConfig;
 import org.example.dependencies.DependencyGraph;
@@ -42,7 +44,8 @@ public class Main {
         log.debug("Using slf4j for logging");
 
         Validator.initiliazeFhirValidator(Environment.VALIDATION_FREQUENCY);
-        Mapper mapper = new Mapper(Environment.TEMPLATE, Environment.VALIDATION_FREQUENCY);
+        MapperMetrics metrics = new MapperMetrics();
+        Mapper mapper = new Mapper(Environment.TEMPLATE, Environment.VALIDATION_FREQUENCY, metrics);
 
         DependencyGraph dependencyGraph = new DependencyGraph(Environment.TEMPLATE);
 
@@ -70,11 +73,31 @@ public class Main {
             throw new IllegalStateException("INGEST_SIGNING_KEY is required for the receipt-backed topology");
         }
         final ReliableProcessor reliable;
+        final String artifactVersion;
         try {
-            reliable = new ReliableProcessor(mapper, categoryGraphs, Base64.getDecoder().decode(signingKey),
-                    ReliableProcessor.artifactVersion(java.nio.file.Path.of(Environment.MAPPING_YAML_PATH)));
+            artifactVersion = ReliableProcessor.artifactVersion(java.nio.file.Path.of(Environment.MAPPING_YAML_PATH));
+            reliable = new ReliableProcessor(mapper, categoryGraphs, Base64.getDecoder().decode(signingKey), artifactVersion);
         } catch (Exception ex) {
             throw new IllegalStateException("Invalid reliable-ingestion configuration");
+        }
+
+        AdminHttpServer adminServer = null;
+        if (Environment.ADMIN_PORT > 0) {
+            try {
+                adminServer = new AdminHttpServer(
+                        Environment.ADMIN_PORT,
+                        Environment.MAPPING_YAML_PATH,
+                        artifactVersion,
+                        Environment.TEMPLATE,
+                        Environment.VALIDATION_FREQUENCY,
+                        mapper,
+                        categoryGraphs,
+                        metrics
+                );
+                adminServer.start();
+            } catch (Exception ex) {
+                log.warn("Could not start admin HTTP server on port {}: {}", Environment.ADMIN_PORT, ex.getMessage());
+            }
         }
         rawJson.filter((key, value) -> ReliableProcessor.isEnvelope(value))
                 .mapValues(reliable::process).filter((key, value) -> value != null)
@@ -105,11 +128,11 @@ public class Main {
         fhirDLQ.to(Environment.DLQ_TOPIC);
         lp.to(Environment.OUTPUT_TOPIC);
 
-        runStreamsInstance(builder);
+        runStreamsInstance(builder, adminServer);
     }
 
 
-    private static void runStreamsInstance(StreamsBuilder builder) throws InterruptedException {
+    private static void runStreamsInstance(StreamsBuilder builder, AdminHttpServer adminServer) throws InterruptedException {
         Topology topology = builder.build();
         KafkaStreams streamsApp = new KafkaStreams(topology, KafkaConfig.getKafkaStreamsConfig());
         streamsApp.start();
@@ -117,6 +140,9 @@ public class Main {
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             log.info("Shutdown signal received. Closing Kafka Streams application '{}'...", Environment.APP_ID);
+            if (adminServer != null) {
+                adminServer.stop();
+            }
             streamsApp.close();
             log.info("Kafka Streams application '{}' closed.", Environment.APP_ID);
         }));
