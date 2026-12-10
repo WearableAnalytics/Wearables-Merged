@@ -23,6 +23,8 @@ export function getDocumentTitle(pathname: string): string {
     ? 'Patient case'
     : pathname === '/dev/dashboard'
       ? 'Patient dashboard preview'
-      : PAGE_TITLES[pathname] ?? 'Page not found';
+      : pathname === '/dev/fhir-mappings'
+        ? 'FHIR mappings preview'
+        : PAGE_TITLES[pathname] ?? 'Page not found';
   return `${page} | ${PLATFORM_NAME}`;
 }

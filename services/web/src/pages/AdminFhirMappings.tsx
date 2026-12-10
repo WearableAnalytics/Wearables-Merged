@@ -84,8 +84,8 @@ function buildYamlPatchSnippet(drafts: DraftMetric[]): string {
   }
 
   const lines: string[] = [
-    '# GitOps patch for services/backend/fhir-mapper-validator/config/mapping.yaml',
-    '# Add these entries under the matching measurement path and open a Pull Request.',
+    '# Patch for services/backend/fhir-mapper-validator/config/mapping.yaml',
+    '# Add these entries under the matching measurement path and commit.',
     '',
   ];
 
@@ -336,7 +336,7 @@ export function AdminFhirMappingsPage() {
       return [...prev, entry];
     });
     setDraftForm({ ...EMPTY_DRAFT, category: draftForm.category });
-    toast.success(`Added ${entry.rawType} to GitOps export draft.`);
+    toast.success(`Added ${entry.rawType} to YAML draft.`);
   };
 
   const handleCopySnippet = async () => {
@@ -375,7 +375,7 @@ export function AdminFhirMappingsPage() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <PageHeader
           title="FHIR Mappings & Diagnostics"
-          description="Read-only live view of services/backend/fhir-mapper-validator/config/mapping.yaml, DLQ errors, dry-run validation, and GitOps YAML export."
+          description="Active metrics from config/mapping.yaml, DLQ errors, payload testing and YAML export."
         />
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => void loadStatus()} disabled={loading}>
@@ -398,7 +398,7 @@ export function AdminFhirMappingsPage() {
           tone="warning"
           message={
             data.error ??
-            'Mapper service is offline or MAPPER_ADMIN_URL is not configured. You can still draft new metrics and export YAML snippets for Git.'
+            'Mapper service is offline or MAPPER_ADMIN_URL is not configured. You can still draft metrics and export YAML below.'
           }
         />
       ) : null}
@@ -421,7 +421,7 @@ export function AdminFhirMappingsPage() {
             )}
           </div>
           <div className="mt-1 truncate text-xs text-muted-foreground">
-            {data?.mapping?.numericContract || '—'}
+            {data?.mapping?.numericContract || '-'}
           </div>
         </div>
 
@@ -436,17 +436,17 @@ export function AdminFhirMappingsPage() {
         <div className="rounded-xl border border-border bg-card p-4">
           <div className="text-xs text-muted-foreground">Mapped (since pod start)</div>
           <div className="mt-1 text-2xl font-semibold tabular-nums">
-            {data?.stats?.mappedCount ?? '—'}
+            {data?.stats?.mappedCount ?? '-'}
           </div>
           <div className="mt-1 truncate text-xs font-mono text-muted-foreground">
-            {data?.mapping?.artifactVersion ? `sha256:${data.mapping.artifactVersion.slice(0, 12)}` : '—'}
+            {data?.mapping?.artifactVersion ? `sha256:${data.mapping.artifactVersion.slice(0, 12)}` : '-'}
           </div>
         </div>
 
         <div className="rounded-xl border border-border bg-card p-4">
           <div className="text-xs text-muted-foreground">DLQ Errors (since pod start)</div>
           <div className="mt-1 text-2xl font-semibold tabular-nums text-rose-500">
-            {data?.stats?.dlqCount ?? '—'}
+            {data?.stats?.dlqCount ?? '-'}
           </div>
           <div className="mt-1 text-xs text-muted-foreground">
             Validation fails: {data?.stats?.validationFailedCount ?? 0}
@@ -458,9 +458,9 @@ export function AdminFhirMappingsPage() {
       <section className="rounded-xl border border-border bg-card p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold">Active Mappings (Single Source of Truth)</h2>
+            <h2 className="text-base font-semibold">Active Mappings</h2>
             <p className="text-xs text-muted-foreground">
-              Click any metric to load it into the GitOps Draft Builder below.
+              Click a metric to copy it into the draft form below.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -528,11 +528,11 @@ export function AdminFhirMappingsPage() {
           <div>
             <h2 className="flex items-center gap-2 text-base font-semibold">
               <FileCode2 className="h-4 w-4" />
-              GitOps Metric Draft &amp; YAML Export
+              Metric Draft &amp; YAML Export
             </h2>
             <p className="text-xs text-muted-foreground">
-              Changes are never written to a database — draft additions/edits here and update{' '}
-              <code className="rounded bg-muted px-1 py-0.5">{REPO_MAPPING_PATH}</code> via Pull Request.
+              Draft new or updated metrics here and export the YAML for{' '}
+              <code className="rounded bg-muted px-1 py-0.5">{REPO_MAPPING_PATH}</code> (stored in Git, not in a database).
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -545,7 +545,7 @@ export function AdminFhirMappingsPage() {
               }}
             >
               <Copy className="mr-1.5 h-3.5 w-3.5" />
-              Copy Repo Path
+              Copy Path to mapping.yaml
             </Button>
             <Button size="sm" variant="outline" asChild>
               <a href={GITHUB_EDIT_URL} target="_blank" rel="noreferrer">
@@ -625,37 +625,40 @@ export function AdminFhirMappingsPage() {
             <Plus className="mr-1.5 h-4 w-4" />
             Add / Update Draft
           </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void handleCopySnippet()}
+            disabled={drafts.length === 0}
+          >
+            <Copy className="mr-1.5 h-4 w-4" />
+            Copy YAML Snippet
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => downloadTextFile('mapping-patch.yaml', yamlSnippet)}
+            disabled={drafts.length === 0}
+          >
+            <Download className="mr-1.5 h-4 w-4" />
+            Export YAML Snippet
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              downloadTextFile('mapping.yaml', applyDraftsToRawYaml(data!.mapping!.rawYaml, drafts))
+            }
+            disabled={drafts.length === 0 || !data?.mapping?.rawYaml}
+          >
+            <Download className="mr-1.5 h-4 w-4" />
+            Export Full mapping.yaml
+          </Button>
           {drafts.length > 0 ? (
-            <>
-              <Button size="sm" variant="outline" onClick={() => void handleCopySnippet()}>
-                <Copy className="mr-1.5 h-4 w-4" />
-                Copy YAML Snippet
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => downloadTextFile('mapping-patch.yaml', yamlSnippet)}
-              >
-                <Download className="mr-1.5 h-4 w-4" />
-                Export YAML Snippet
-              </Button>
-              {data?.mapping?.rawYaml ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    downloadTextFile('mapping.yaml', applyDraftsToRawYaml(data.mapping!.rawYaml, drafts))
-                  }
-                >
-                  <Download className="mr-1.5 h-4 w-4" />
-                  Export Full Updated mapping.yaml
-                </Button>
-              ) : null}
-              <Button size="sm" variant="ghost" onClick={() => setDrafts([])}>
-                <Trash2 className="mr-1.5 h-4 w-4" />
-                Clear Drafts ({drafts.length})
-              </Button>
-            </>
+            <Button size="sm" variant="ghost" onClick={() => setDrafts([])}>
+              <Trash2 className="mr-1.5 h-4 w-4" />
+              Clear Drafts ({drafts.length})
+            </Button>
           ) : null}
         </div>
 
@@ -695,14 +698,14 @@ export function AdminFhirMappingsPage() {
       <section className="rounded-xl border border-border bg-card p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-base font-semibold">Live Mapper Dry-Run</h2>
+            <h2 className="text-base font-semibold">Payload Tester</h2>
             <p className="text-xs text-muted-foreground">
-              Tests a raw JSON payload against the live mapper with strict FHIR validation without publishing to Kafka.
+              Test a raw JSON payload against the mapper without publishing to Kafka.
             </p>
           </div>
           <Button size="sm" onClick={() => void handleRunDryRun()} disabled={dryRunLoading || !data?.online}>
             <Play className="mr-1.5 h-4 w-4" />
-            {dryRunLoading ? 'Running...' : 'Run Dry-Run'}
+            {dryRunLoading ? 'Testing...' : 'Test Payload'}
           </Button>
         </div>
 
@@ -713,7 +716,7 @@ export function AdminFhirMappingsPage() {
           className="w-full rounded-lg border border-input bg-background p-3 font-mono text-xs"
         />
 
-        {dryRunError ? <StatusCallout tone="error" message={`Dry-run error: ${dryRunError}`} /> : null}
+        {dryRunError ? <StatusCallout tone="error" message={`Payload test error: ${dryRunError}`} /> : null}
         {dryRunResult ? (
           <div
             className={`rounded-lg border p-3 text-xs ${
@@ -723,7 +726,7 @@ export function AdminFhirMappingsPage() {
             }`}
           >
             <div className="font-semibold">
-              {dryRunResult.ok ? 'Valid — Line Protocol Output' : 'Rejected (DLQ Output)'}
+              {dryRunResult.ok ? 'Valid (Line Protocol Output)' : 'Rejected (DLQ Output)'}
             </div>
             <pre className="mt-1.5 max-h-56 overflow-auto font-mono whitespace-pre-wrap">{dryRunResult.result}</pre>
           </div>

@@ -96,7 +96,10 @@ export function Routing() {
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/error-magic_link" element={<ErrorMagicLinkPage />} />
       {import.meta.env.DEV ? (
-        <Route path="/dev/dashboard" element={<DashboardPreviewPage />} />
+        <>
+          <Route path="/dev/dashboard" element={<DashboardPreviewPage />} />
+          <Route path="/dev/fhir-mappings" element={<AdminFhirMappingsPage />} />
+        </>
       ) : null}
       <Route
         path="*"
