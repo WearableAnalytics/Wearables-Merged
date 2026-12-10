@@ -1,0 +1,14 @@
+# IfNotPresent: the image is built into minikube under the published name; Always would pull the published one.
+- op: replace
+  path: /spec/imagePullPolicy
+  value: IfNotPresent
+# 512m: the driver was OOM-killed at the first Delta commit
+- op: replace
+  path: /spec/driver/memory
+  value: 768m
+- op: replace
+  path: /spec/executor/memory
+  value: 512m
+- op: replace
+  path: /spec/executor/instances
+  value: 1

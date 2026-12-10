@@ -134,3 +134,8 @@ app.*.map.json
 infra/ansible/inventory/hosts.yml
 infra/kubeconfig.yaml
 .kotlin/
+
+# Helm chart dependencies of the ML pipeline charts: downloaded by `helm dependency build` (deploy.sh,
+# gitops/local/setup-ml-local.sh), not committed
+gitops/apps/ml-pipeline/*/charts/
+gitops/apps/ml-pipeline/*/Chart.lock
