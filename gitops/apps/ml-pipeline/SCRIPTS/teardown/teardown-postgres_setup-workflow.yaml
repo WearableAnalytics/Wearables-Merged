@@ -11,11 +11,11 @@ spec:
       image: postgres:alpine
       command: [sh]
       env:
-      - name: PGPASSWORD
+      - name: PGPASSWORD  # the superuser password, from the Secret prod-postgres itself starts with
         valueFrom:
           secretKeyRef:
-            name: postgres-setup-secrets
-            key: PGPASSWORD
+            name: prod-postgres-secret
+            key: POSTGRES_PASSWORD
       - name: PGHOST
         value: "prod-postgres" 
       - name: PGUSER

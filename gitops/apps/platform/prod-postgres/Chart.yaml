@@ -1,6 +1,6 @@
 apiVersion: v2
 name: prod-postgres
-description: Production PostgreSQL for all services (Infisical, etc.)
+description: Production PostgreSQL shared by the platform services
 
 type: application
 version: 0.3.0
