@@ -31,22 +31,18 @@ spec:
 
         SELECT pg_terminate_backend(pid) 
         FROM pg_stat_activity 
-        WHERE datname IN ('lakefs', 'seaweedfs', 'feast', 'mlflow') 
+        WHERE datname IN ('lakefs', 'seaweedfs') 
           AND pid <> pg_backend_pid();
 
         -- Drop Databases
         -- Note: Dropping the database automatically drops the schemas, tables, and grants.
         DROP DATABASE IF EXISTS lakefs;
         DROP DATABASE IF EXISTS seaweedfs;
-        DROP DATABASE IF EXISTS feast;
-        DROP DATABASE IF EXISTS mlflow;
 
         -- Drop Users
         -- Note: Users cannot be dropped if they still own objects or have privileges.
         DROP USER IF EXISTS lakefs_user;
         DROP USER IF EXISTS seaweedfs_user;
-        DROP USER IF EXISTS feast_user;
-        DROP USER IF EXISTS mlflow_user;
         EOF
 
         # Actually execute the SQL file we just created against the database

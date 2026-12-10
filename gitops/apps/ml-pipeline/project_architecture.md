@@ -38,7 +38,7 @@
 
 | Namespace | Component |
 |-----------|-----------|
-| `ml-pipeline-spark-jobs` | Raw-to-Bronze, Bronze-to-Silver, Silver-to-Prediction streaming jobs |
+| `ml-pipeline-spark-jobs` | Raw-to-Bronze, Bronze-to-Silver streaming jobs (Silver-to-Prediction is not deployed yet: it needs MLflow and Feast) |
 | `ml-pipeline-ml-dev` | Jupyter notebook (`:8888`) + MLflow training SparkApplication |
 | `ml-pipeline-mlflow` | MLflow Tracking Server (`:5000`) |
 | `ml-pipeline-feast` | Feast Feature Server (`:6566`) |

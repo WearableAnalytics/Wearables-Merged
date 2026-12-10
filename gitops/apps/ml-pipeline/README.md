@@ -38,6 +38,8 @@ The Secrets of this stack are SealedSecrets in [`gitops/secrets/prod`](../../sec
 
 Deploys in order: Argo Workflows → SeaweedFS → LakeFS → PostgreSQL → MLflow → Feast → Spark Operator → Spark Jobs → KServe → Spark Notebook.
 
+MLflow, Feast and KServe are not deployed yet: they have no Secrets in `gitops/secrets` and no Postgres database. Before deploying one, add its Secret (prod and local), list it in `REQUIRED_SECRETS` of `deploy.sh`, and add its user and database to `SCRIPTS/postgres_setup` (and the teardown). The silver-to-prediction job needs MLflow and Feast, so it is not listed in `spark_jobs/kustomization.yaml` either.
+
 ```bash
 ./deploy.sh --help          # Show options
 ./deploy.sh --dry-run       # Print what would be applied
