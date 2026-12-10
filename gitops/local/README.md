@@ -2,9 +2,9 @@
 
 Runs the platform's Helm charts on a single-node Minikube cluster on a developer machine. Each chart keeps its production defaults in `values.yaml`; a `values-local.yaml` next to it holds only the local differences (fewer replicas, smaller resources, Minikube storage).
 
-Everything the production setup script installs runs locally, except cert-manager (no TLS locally) and the ML pipeline (a subset is optional, see below). Locally it needs about 2 CPUs and 3.5 GiB of the cluster's memory.
+Everything the production setup script installs runs locally, except cert-manager (no TLS locally) and the ML pipeline (optional, see below). Locally it needs about 2 CPUs and 3.5 GiB of the cluster's memory.
 
-A subset of the ML pipeline (step 17) is a separate, optional layer with its own script. Read [How local development works](#how-local-development-works) once: it explains which layer you need for what, how the local setup differs from production and why, and what you have to do by hand locally.
+The ML pipeline (step 17) is a separate, optional layer with its own script. Read [How local development works](#how-local-development-works) once: it explains which layer you need for what, how the local setup differs from production and why, and what you have to do by hand locally.
 
 ## Quick start
 
@@ -27,7 +27,7 @@ With `--argocd`, Argo CD deploys the applications from GitHub instead of Helm, a
 | Layer | Script | Contains | You need it for |
 |---|---|---|---|
 | 1. Platform | `setup-local.sh` | Kafka, mapper, InfluxDB, Postgres + db_lord, Traefik, importservice, BFF, web, Grafana, extraction-service, Prometheus, cloud-connector | any work on the app, ingestion or the platform services |
-| 2. ML pipeline subset | `setup-ml-local.sh` (step 17) | Argo Workflows, SeaweedFS, lakeFS, Spark operator, streaming jobs raw → bronze → silver | real (generated) data in bronze and silver |
+| 2. ML pipeline | `setup-ml-local.sh` (step 17) | Argo Workflows, SeaweedFS, lakeFS, Spark operator, streaming jobs raw → bronze → silver | real (generated) data in bronze and silver |
 
 Layer 2 builds on layer 1 and needs a bigger cluster (step 17).
 
@@ -42,7 +42,6 @@ Layer 2 builds on layer 1 and needs a bigger cluster (step 17).
 
 | Locally | Why | What you give up | Production |
 |---|---|---|---|
-| Only the ML subset up to silver | MLflow, Feast, KServe, the notebook and silver-to-prediction are heavy and not needed to work on ingestion into the lakehouse | The Grafana ML dashboard stays empty; model training and prediction are not testable locally | full ML pipeline |
 | SeaweedFS: two volume servers on one node (anti-affinity and the amd64 node selector cleared) | One node; the image is multi-arch | Replication runs, but gives no real fault tolerance | spread over nodes |
 | Spark jobs resolve `spark.jars.packages` at submit time, as in production; the operator's `/tmp` is raised to 4Gi | The same Hadoop / AWS SDK versions as production (the image's own newer jars are not the ones production runs) | Each submission downloads the packages again; the first start of a job takes a few minutes | same packages |
 | Smaller Spark pods: 768m drivers, one 512m executor | Fits a single node | Throughput says little about production | production sizes |
@@ -625,11 +624,11 @@ The script switches in both directions:
 
 Both cause a downtime of the whole platform, and the volumes are created anew: the data of Postgres, InfluxDB, Kafka and Grafana and the cloud-connector volume (`connections.json`) are lost. Argo CD itself stays installed in Helm mode, without applications.
 
-## 17. ML pipeline subset (optional)
+## 17. ML pipeline (optional)
 
 Brings real (generated) readings into the lakehouse: `wearables-lp` → Spark raw → bronze → silver (streaming, lakeFS branch `processed`) → the Argo cron merges `processed` into `main` every 30 minutes.
 
-Only this subset of `gitops/apps/ml-pipeline` is installed, with the same charts, manifests and workflows as its `deploy.sh`, which stays unchanged: Argo Workflows, the Postgres setup workflow, SeaweedFS, lakeFS, the Spark operator and the jobs raw-to-bronze and bronze-to-silver. MLflow, Feast, KServe, the notebook and silver-to-prediction are left out; MLflow, Feast, KServe and silver-to-prediction are not deployed in production yet either, so they have no Secrets, no Postgres databases and no SparkApplication. The Secrets are the Dev Secrets in `gitops/secrets/local/ml-pipeline-*` and `prod-postgres/postgres-setup-secrets.yaml`, with the names and keys of the SealedSecrets in `gitops/secrets/prod`. The local differences to production are flags in the script and the overlay `gitops/local/ml-spark-jobs`, which only changes the image pull policy and the pod sizes of the production jobs (see [Trade-offs](#trade-offs)).
+It installs what `gitops/apps/ml-pipeline/deploy.sh` deploys, with the same charts, manifests and workflows: Argo Workflows, the Postgres setup workflow, SeaweedFS, lakeFS, the Spark operator and the jobs raw-to-bronze and bronze-to-silver. The Secrets are the Dev Secrets in `gitops/secrets/local/ml-pipeline-*` and `prod-postgres/postgres-setup-secrets.yaml`, with the names and keys of the SealedSecrets in `gitops/secrets/prod`. The local differences to production are flags in the script and the overlay `gitops/local/ml-spark-jobs`, which only changes the image pull policy and the pod sizes of the production jobs (see [Trade-offs](#trade-offs)).
 
 This layer needs a bigger cluster than the platform: start minikube with `--memory=10g` (the Docker engine needs a bit more than that). Stop the `deploy/local` compose Spark containers first, and scale Grafana or the web frontend to 0 if memory is short. Signs that the cluster is too small: drivers killed with OOM (`minikube ssh -- sudo dmesg | grep -i 'killed process'`), or `kubectl` timing out.
 

@@ -54,8 +54,7 @@ Historical pre-foundation test on 2026-10-23 (Apple Silicon Mac, Docker Desktop 
 | Telegraf → InfluxDB (`measurements` bucket) | ✅ | 10 measurement types written, tagged with `device-id=<patientId>` |
 | Extraction API (`/api/extraction/v1/...`) | ✅ | readings returned for the patient |
 | Grafana embed through grafana-proxy (case page) | ✅ | "General data" tab shows the patient's heart rate |
-| Spark raw → bronze → silver (Delta on SeaweedFS / lakeFS) | ✅ | all three streaming jobs run |
-| MLflow model → predictions → `ml_predictions` bucket | ⚠️ | predictions are written, but without a patient tag (see [Known gaps](#known-gaps)) |
+| Spark raw → bronze → silver (Delta on SeaweedFS / lakeFS) | ✅ | both streaming jobs run |
 
 Not verified yet:
 
@@ -73,7 +72,7 @@ Not verified yet:
 |---|---|---|
 | Docker memory | 4 GB | 8 GB (measured: ~6.9 GB in use) |
 | Free Docker disk | ~15 GB | ~25 GB |
-| Free host ports | 80, 3003, 5432, 8000, 8086, 8088, 29092 | + 5001, 6566, 8001, 8333 |
+| Free host ports | 80, 3003, 5432, 8000, 8086, 8088, 29092 | + 8001, 8333 |
 
 Docker Desktop: *Settings → Resources* sets memory and the disk limit. The disk is shared with every other project on the machine; `docker system df` shows what is using it.
 
@@ -83,8 +82,8 @@ Docker Desktop: *Settings → Resources* sets memory and the disk limit. The dis
 cd deploy/local
 python3 init_env.py                        # generate private local inputs, retain them with volumes
 docker compose up -d --build               # core platform (first build: ~5-10 min)
-docker compose --profile ml up -d --build  # optional: Spark / lakeFS / SeaweedFS / MLflow / Feast
-docker compose ps                          # one-shot *-init / keygen / ml-train services exit with 0
+docker compose --profile ml up -d --build  # optional: Spark / lakeFS / SeaweedFS
+docker compose ps                          # one-shot *-init / keygen services exit with 0
 ```
 
 The generated `.env` is required. Existing nonempty credentials and archive keys
@@ -139,10 +138,8 @@ A shared, always-on environment (for example a team test server) should be deplo
 | http://localhost:8086 | InfluxDB UI (admin / admin-password) |
 | localhost:29092 | Kafka for host clients |
 | localhost:5432 | Postgres (postgres / postgres) |
-| http://localhost:5001 | MLflow tracking + model registry (`ml` profile) |
 | http://localhost:8001 | lakeFS UI (`ml` profile, keys in `.env.example`) |
 | localhost:8333 | SeaweedFS S3 (`ml` profile) |
-| localhost:6566 | Feast feature server (`ml` profile) |
 
 ### Logging in
 
@@ -184,7 +181,7 @@ Then create a case in the web UI and scan its QR code with the app.
 
 App or generator → importservice → Kafka `wearables-raw` → fhir-mapper-validator → Kafka `wearables-lp` → Telegraf → InfluxDB → db_lord → BFF / extraction / Grafana.
 
-With the `ml` profile, Spark also reads `wearables-lp`: bronze (Delta on SeaweedFS) → silver (Delta on lakeFS branch `processed`) → Feast → MLflow model → InfluxDB bucket `ml_predictions`. `ml-train` registers a demo model (`heart_rate_model@Production`) trained on synthetic data. The silver and prediction jobs restart until their upstream Delta tables exist.
+With the `ml` profile, Spark also reads `wearables-lp`: bronze (Delta on SeaweedFS) → silver (Delta on lakeFS branch `processed`). The silver job restarts until the bronze table exists.
 
 ## Troubleshooting
 
@@ -202,8 +199,7 @@ With the `ml` profile, Spark also reads `wearables-lp`: bronze (Delta on Seaweed
 
 Found while testing this stack; these need development work rather than local configuration:
 
-1. **Patient id lost in the ML pipeline.** The mapper writes only `device-id-reference=Patient/<id>` to `wearables-lp`; Telegraf patches in `device-id`, but `bronze_to_silver.py` parses `device-id=` and gets an empty string. Predictions have no patient and Feast entities collapse into one.
+1. **Patient id lost in the ML pipeline.** The mapper writes only `device-id-reference=Patient/<id>` to `wearables-lp`; Telegraf patches in `device-id`, but `bronze_to_silver.py` parses `device-id=` and gets an empty string.
 2. **Hospital cases are mocked.** `findHospitalCase` always reads `mockData.ts`, even with `USE_MOCK_DATA=false`.
 3. **No persistent user database.** BFF users, roles, approvals, sessions and API tokens are in-memory maps.
 4. **Inconsistent Influx tags.** db_lord's `patient_id` / `case_id` filters find nothing because the data carries only `device-id`. extraction-service works around it. Case-to-device assignments in db_lord are not used by the pipeline.
-5. **Demo ML model.** `ml_flow_training.py` trains on random data.

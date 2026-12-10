@@ -1,8 +1,7 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
-# The Spark jobs deploy.sh applies (kubectl apply -k spark_jobs/). silver-to-prediction-app.yaml is not listed: it
-# needs MLflow and Feast, which are not deployed yet. Add it back here once they are (see ../README.md).
+# The Spark jobs deploy.sh applies (kubectl apply -k spark_jobs/).
 resources:
   - raw-to-bronze-app.yaml
   - bronze-to-silver-app.yaml

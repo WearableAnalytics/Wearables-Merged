@@ -63,6 +63,8 @@ jobs:
               - 'gitops/local/ml-spark-jobs/**'
               - 'gitops/local/setup-ml-local.sh'
               - 'gitops/secrets/**'
+              - 'deploy/local/docker-compose.yml'
+              - 'deploy/local/postgres/init.sql'
 
   ml-pipeline:
     name: ML pipeline secrets and local overlay

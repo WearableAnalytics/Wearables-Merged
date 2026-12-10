@@ -20,11 +20,7 @@ The following should be deployed first from the main platrofm:
 ./build.sh
 ```
 
-Builds and pushes images to the `wearables42` registry:
-- `wearables42/streaming-ml-pipeline:latest` (Spark jobs)
-- `wearables42/mlflow-server:latest`
-- `wearables42/feast-server:latest`
-- `wearables42/spark-notebook:latest` (Jupyter)
+Builds and pushes the Spark jobs image `wearables42/streaming-ml-pipeline:latest`.
 
 ### 2. Runtime Secrets
 
@@ -36,9 +32,9 @@ The Secrets of this stack are SealedSecrets in [`gitops/secrets/prod`](../../sec
 ./deploy.sh
 ```
 
-Deploys in order: Argo Workflows → SeaweedFS → LakeFS → PostgreSQL → MLflow → Feast → Spark Operator → Spark Jobs → KServe → Spark Notebook.
+Deploys in order: Argo Workflows → PostgreSQL setup → SeaweedFS → LakeFS → Spark Operator → Spark Jobs (raw → bronze → silver).
 
-MLflow, Feast and KServe are not deployed yet: they have no Secrets in `gitops/secrets` and no Postgres database. Before deploying one, add its Secret (prod and local), list it in `REQUIRED_SECRETS` of `deploy.sh`, and add its user and database to `SCRIPTS/postgres_setup` (and the teardown). The silver-to-prediction job needs MLflow and Feast, so it is not listed in `spark_jobs/kustomization.yaml` either.
+MLflow, Feast, KServe, the notebook and the silver-to-prediction job were removed: nothing used them yet. They can be restored from the git history.
 
 ```bash
 ./deploy.sh --help          # Show options

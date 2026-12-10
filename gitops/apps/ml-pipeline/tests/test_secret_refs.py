@@ -2,10 +2,6 @@
 production SealedSecret (prod/) and as the minikube Dev Secret (local/). A missing key only shows up at deploy time
 as CreateContainerConfigError, so it is checked here instead.
 
-MLflow, Feast and KServe are not deployed in any environment yet: their manifests stay in the repository, but their
-Secrets do not exist and deploy.sh does not require them. Deploying one of them later starts with adding its
-Secrets (and its Postgres database, see test_postgres_setup.py).
-
 Run: uv run --no-project --with pytest --with pyyaml pytest gitops/apps/ml-pipeline/tests
 """
 
@@ -17,13 +13,6 @@ import yaml
 
 ML = Path(__file__).resolve().parents[1]
 SECRETS = ML.parents[1] / "secrets"
-
-# component directory -> its Secret (namespace/name)
-NOT_DEPLOYED = {
-    "mlflow": "ml-pipeline-mlflow/mlflow-secrets",
-    "feast": "ml-pipeline-feast/feast-secrets",
-    "kserve": "ml-pipeline-kserve-models/kserve-s3-secret",
-}
 
 
 def _documents(path: Path):
@@ -52,8 +41,6 @@ def secret_key_refs() -> list[tuple[str, str, str, str]]:
     refs = set()
     for path in sorted(ML.rglob("*.yaml")):
         if "charts" in path.parts or "tests" in path.parts:
-            continue
-        if path.relative_to(ML).parts[0] in NOT_DEPLOYED:
             continue
         for doc in _documents(path):
             namespace = (doc.get("metadata") or {}).get("namespace")
@@ -84,20 +71,6 @@ def test_referenced_secret_key_exists(environment, manifest, namespace, secret, 
     assert key in _keys(path), f"{manifest}: key {key} is missing in {environment}/{namespace}/{secret}.yaml"
 
 
-@pytest.mark.parametrize("environment", ["prod", "local"])
-@pytest.mark.parametrize("secret", sorted(NOT_DEPLOYED.values()))
-def test_not_deployed_component_has_no_secret(environment, secret):
-    namespace = secret.split("/")[0]
-    assert not (SECRETS / environment / namespace).exists(), f"{environment}/{namespace}/ should not exist"
-
-
-def test_shared_values_do_not_target_not_deployed_components():
-    namespaces = {secret.split("/")[0] for secret in NOT_DEPLOYED.values()}
-    shared = yaml.safe_load((SECRETS / "shared-values.yaml").read_text(encoding="utf-8"))["shared"]
-    targets = [target for values in shared.values() for target in values]
-    assert [t for t in targets if t.split("/")[0] in namespaces] == []
-
-
 def _required_secrets() -> list[str]:
     text = (ML / "deploy.sh").read_text(encoding="utf-8")
     block = re.search(r"^REQUIRED_SECRETS=\((.*?)^\)", text, re.S | re.M)
@@ -107,6 +80,5 @@ def _required_secrets() -> list[str]:
 
 def test_deploy_requires_exactly_the_existing_secrets():
     required = set(_required_secrets())
-    assert required.isdisjoint(NOT_DEPLOYED.values())
     for secret in required:
         assert (SECRETS / "prod" / f"{secret}.yaml").exists(), f"deploy.sh requires {secret}, prod/ has none"
