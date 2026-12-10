@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  ExternalLink,
   FileCode2,
   Play,
   Plus,
@@ -26,6 +27,10 @@ type CategoryName = 'instantaneous' | 'cumulative' | 'duration';
 interface DraftMetric extends FhirMetricEntry {
   category: CategoryName;
 }
+
+const REPO_MAPPING_PATH = 'services/backend/fhir-mapper-validator/config/mapping.yaml';
+const GITHUB_EDIT_URL =
+  'https://github.com/WearableAnalytics/Wearables-Merged/edit/main/services/backend/fhir-mapper-validator/config/mapping.yaml';
 
 const EMPTY_DRAFT: DraftMetric = {
   category: 'instantaneous',
@@ -134,6 +139,116 @@ function downloadTextFile(filename: string, content: string) {
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+}
+
+function applyDraftsToRawYaml(rawYaml: string, drafts: DraftMetric[]): string {
+  if (!rawYaml || drafts.length === 0) return rawYaml;
+  const byCategory = new Map<CategoryName, DraftMetric[]>();
+  for (const d of drafts) {
+    const list = byCategory.get(d.category) ?? [];
+    list.push(d);
+    byCategory.set(d.category, list);
+  }
+
+  const lines = rawYaml.split(/\r?\n/);
+  let currentCategory: CategoryName | null = null;
+  let currentField: string | null = null;
+  let inMap = false;
+  let mapIndent = -1;
+  const existingKeys = new Set<string>();
+  const out: string[] = [];
+
+  const flushMapAdditions = () => {
+    if (!inMap || !currentCategory || !currentField) return;
+    const items = byCategory.get(currentCategory) ?? [];
+    if (items.length === 0) return;
+
+    const keyIndent = ' '.repeat(Math.max(0, mapIndent));
+    const valIndent = ' '.repeat(Math.max(0, mapIndent + 2));
+    for (const m of items) {
+      let k = '';
+      let v = '';
+      if (currentField === 'codeCodingCodeZero') {
+        k = m.key;
+        v = m.code;
+      } else if (currentField === 'codeCodingSystemZero') {
+        k = m.code;
+        v = m.system;
+      } else if (currentField === 'codeCodingDisplayZero') {
+        k = m.code;
+        v = m.display;
+      } else if (currentField === 'codeText') {
+        k = m.code;
+        v = m.text || m.display;
+      } else if (currentField === 'valueUnit') {
+        k = m.code;
+        v = m.canonicalUnit;
+      } else if (currentField === 'valueSystem') {
+        k = m.canonicalUnit;
+        v = m.valueSystem || 'http://unitsofmeasure.org';
+      } else {
+        continue;
+      }
+      if (!k || existingKeys.has(k)) continue;
+      existingKeys.add(k);
+      out.push(`${keyIndent}- key: ${JSON.stringify(k)}`);
+      out.push(`${valIndent}value: ${JSON.stringify(v)}`);
+    }
+  };
+
+  for (const line of lines) {
+    const pathMatch = line.match(/^\s*-\s*path:\s*measurements\.(instantaneous|cumulative|duration)\s*$/);
+    if (pathMatch) {
+      flushMapAdditions();
+      inMap = false;
+      currentField = null;
+      currentCategory = pathMatch[1] as CategoryName;
+      out.push(line);
+      continue;
+    }
+
+    const fieldMatch = line.match(/^\s*-\s*fieldName:\s*([A-Za-z0-9_]+)\s*$/);
+    if (fieldMatch) {
+      flushMapAdditions();
+      inMap = false;
+      currentField = fieldMatch[1];
+      existingKeys.clear();
+      out.push(line);
+      continue;
+    }
+
+    if (currentField && /^\s*map:\s*$/.test(line)) {
+      inMap = true;
+      mapIndent = -1;
+      existingKeys.clear();
+      out.push(line);
+      continue;
+    }
+
+    if (inMap) {
+      const trimmed = line.trim();
+      if (trimmed !== '' && !trimmed.startsWith('#')) {
+        const indent = line.search(/\S/);
+        if (mapIndent === -1 && trimmed.startsWith('- key:')) {
+          mapIndent = indent;
+        }
+        if (mapIndent !== -1 && indent < mapIndent) {
+          flushMapAdditions();
+          inMap = false;
+          currentField = null;
+        } else {
+          const keyMatch = trimmed.match(/^-\s*key:\s*["']?([^"']+)["']?\s*$/);
+          if (keyMatch) {
+            existingKeys.add(keyMatch[1].trim());
+          }
+        }
+      }
+    }
+
+    out.push(line);
+  }
+  flushMapAdditions();
+  return out.join('\n');
 }
 
 export function AdminFhirMappingsPage() {
@@ -409,15 +524,36 @@ export function AdminFhirMappingsPage() {
 
       {/* GitOps Draft Builder & YAML Export */}
       <section className="rounded-xl border border-border bg-card p-5 space-y-4">
-        <div>
-          <h2 className="flex items-center gap-2 text-base font-semibold">
-            <FileCode2 className="h-4 w-4" />
-            GitOps Metric Draft &amp; YAML Export
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            Changes are never written to a database — draft additions/edits here and export YAML to commit into{' '}
-            <code className="rounded bg-muted px-1 py-0.5">services/backend/fhir-mapper-validator/config/mapping.yaml</code>.
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-semibold">
+              <FileCode2 className="h-4 w-4" />
+              GitOps Metric Draft &amp; YAML Export
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Changes are never written to a database — draft additions/edits here and update{' '}
+              <code className="rounded bg-muted px-1 py-0.5">{REPO_MAPPING_PATH}</code> via Pull Request.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                void navigator.clipboard.writeText(REPO_MAPPING_PATH);
+                toast.success('Repository path copied.');
+              }}
+            >
+              <Copy className="mr-1.5 h-3.5 w-3.5" />
+              Copy Repo Path
+            </Button>
+            <Button size="sm" variant="outline" asChild>
+              <a href={GITHUB_EDIT_URL} target="_blank" rel="noreferrer">
+                <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
+                Edit on GitHub
+              </a>
+            </Button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
@@ -503,6 +639,18 @@ export function AdminFhirMappingsPage() {
                 <Download className="mr-1.5 h-4 w-4" />
                 Export YAML Snippet
               </Button>
+              {data?.mapping?.rawYaml ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    downloadTextFile('mapping.yaml', applyDraftsToRawYaml(data.mapping!.rawYaml, drafts))
+                  }
+                >
+                  <Download className="mr-1.5 h-4 w-4" />
+                  Export Full Updated mapping.yaml
+                </Button>
+              ) : null}
               <Button size="sm" variant="ghost" onClick={() => setDrafts([])}>
                 <Trash2 className="mr-1.5 h-4 w-4" />
                 Clear Drafts ({drafts.length})
