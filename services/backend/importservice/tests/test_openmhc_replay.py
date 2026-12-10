@@ -115,7 +115,7 @@ def test_body_size_limit_splits_batches(participant):
 
 
 def test_types_are_known_to_the_mapper(participant):
-    mapping = (ROOT / "services/backend/fhir-mapper-validator/config/mapping-2026-01-28.yaml").read_text()
+    mapping = (ROOT / "services/backend/fhir-mapper-validator/config/mapping.yaml").read_text()
     keys = set(re.findall(r"- key: ([a-z-]+)$", mapping, re.M))
     readings = replay.convert(participant, UTC)
     types = {r["type"] for items in readings.values() for r in items}

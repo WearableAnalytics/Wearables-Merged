@@ -46,7 +46,7 @@ rewritten or deleted. Other members' unmerged feature branches are not included.
   separate migration/runtime database roles, migrates before startup and waits
   for account readiness. The setup retains existing archive keys. Local sign-in
   uses an approved account's one-use proof, not a service-log token or password.
-  See [local setup](../deploy/local/README.md).
+  See [local setup](https://github.com/WearableAnalytics/Wearables-Merged/blob/main/deploy/local/README.md).
 - Local Docker HTTP proxy authority uses explicit development mode. Production
   uses the restricted service-DNS exception above. Compose publishes only on
   host loopback. Secure browser cookies and authority checks remain required.
