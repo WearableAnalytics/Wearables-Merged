@@ -8,6 +8,7 @@ import { PrivateRoute } from './components/PrivateRoute';
 import { LandingPage } from './pages/Landing';
 import { ErrorMagicLinkPage } from './pages/ErrorMagicLink';
 import { AdminApprovalsPage } from './pages/AdminApprovals';
+import { AdminFhirMappingsPage } from './pages/AdminFhirMappings';
 import { AccountPage } from './pages/Account';
 import { AuthRequestSentPage } from './pages/AuthRequestSent';
 import { AccessPage } from './pages/Access';
@@ -70,6 +71,14 @@ export function Routing() {
         element={
           <PrivateRoute requireAdmin>
             <AdminApprovalsPage />
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path="/admin/fhir-mappings"
+        element={
+          <PrivateRoute requireAdmin>
+            <AdminFhirMappingsPage />
           </PrivateRoute>
         }
       />

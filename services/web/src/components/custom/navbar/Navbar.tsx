@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
-import { Menu, Shield, User } from 'lucide-react';
+import { FileCode2, Menu, Shield, User } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useActiveCase } from '@/lib/activeCase';
 import { defaultApi } from '@/api/defaultApi';
@@ -170,22 +170,33 @@ export const Navbar: React.FC<NavbarProps> = ({
             {isAuthenticated ? (
               <>
                 {isAdmin ? (
-                  <NavButton
-                    path="/admin/approvals"
-                    invertedColors={true}
-                    iconOnly
-                    className="ui-control-square relative p-0 flex items-center justify-center"
-                  >
-                    <Shield className="h-5 w-5" aria-hidden />
-                    {openApprovalsCount > 0 ? (
-                      <span className="pointer-events-none absolute -right-1 -top-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-background bg-primary px-1 text-[10px] font-semibold leading-none text-primary-foreground tabular-nums">
-                        {openApprovalsCount > 99 ? '99+' : openApprovalsCount}
+                  <>
+                    <NavButton
+                      path="/admin/fhir-mappings"
+                      invertedColors={true}
+                      iconOnly
+                      className="ui-control-square p-0 flex items-center justify-center"
+                    >
+                      <FileCode2 className="h-5 w-5" aria-hidden />
+                      <span className="sr-only">FHIR mappings</span>
+                    </NavButton>
+                    <NavButton
+                      path="/admin/approvals"
+                      invertedColors={true}
+                      iconOnly
+                      className="ui-control-square relative p-0 flex items-center justify-center"
+                    >
+                      <Shield className="h-5 w-5" aria-hidden />
+                      {openApprovalsCount > 0 ? (
+                        <span className="pointer-events-none absolute -right-1 -top-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-background bg-primary px-1 text-[10px] font-semibold leading-none text-primary-foreground tabular-nums">
+                          {openApprovalsCount > 99 ? '99+' : openApprovalsCount}
+                        </span>
+                      ) : null}
+                      <span className="sr-only">
+                        Admin approvals{openApprovalsCount > 0 ? `, ${openApprovalsCount} open requests` : ''}
                       </span>
-                    ) : null}
-                    <span className="sr-only">
-                      Admin approvals{openApprovalsCount > 0 ? `, ${openApprovalsCount} open requests` : ''}
-                    </span>
-                  </NavButton>
+                    </NavButton>
+                  </>
                 ) : null}
                 <NavButton
                   path="/account"
@@ -257,20 +268,29 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </NavButtonMobile>
                   ) : null}
                   {isAdmin ? (
-                    <NavButtonMobile
-                      path="/admin/approvals"
-                      className="w-full justify-start text-left"
-                      onClick={handleMobileLinkClick}
-                    >
-                      <span className="inline-flex items-center gap-2">
-                        <span>Admin</span>
-                        {openApprovalsCount > 0 ? (
-                          <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-background bg-primary px-1 text-[10px] font-semibold leading-none text-primary-foreground tabular-nums">
-                            {openApprovalsCount > 99 ? '99+' : openApprovalsCount}
-                          </span>
-                        ) : null}
-                      </span>
-                    </NavButtonMobile>
+                    <>
+                      <NavButtonMobile
+                        path="/admin/approvals"
+                        className="w-full justify-start text-left"
+                        onClick={handleMobileLinkClick}
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <span>Admin</span>
+                          {openApprovalsCount > 0 ? (
+                            <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-background bg-primary px-1 text-[10px] font-semibold leading-none text-primary-foreground tabular-nums">
+                              {openApprovalsCount > 99 ? '99+' : openApprovalsCount}
+                            </span>
+                          ) : null}
+                        </span>
+                      </NavButtonMobile>
+                      <NavButtonMobile
+                        path="/admin/fhir-mappings"
+                        className="w-full justify-start text-left"
+                        onClick={handleMobileLinkClick}
+                      >
+                        FHIR Mappings
+                      </NavButtonMobile>
+                    </>
                   ) : null}
                   {hasPractitionerAccess && isCasePage && activeCase && activePatientName ? (
                     <NavButtonMobile
