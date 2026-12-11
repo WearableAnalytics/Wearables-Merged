@@ -5,6 +5,13 @@ from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def _default_fhir_mapping_path() -> Path:
+    repo_canonical = Path(__file__).resolve().parents[3] / "fhir-mapper-validator/config/mapping.yaml"
+    if repo_canonical.is_file():
+        return repo_canonical
+    return Path(__file__).parent / "default_fhir_mapping.yaml"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="", case_sensitive=False)
 
@@ -22,8 +29,8 @@ class Settings(BaseSettings):
     patient_window: timedelta = timedelta(days=30)
 
     # Mapping used for the FHIR export when a telemetry point carries no mapping_id tag
-    # (true for all data ingested so far). Copy of the mapper-validator mapping.
-    fhir_default_mapping_path: Path = Path(__file__).parent / "default_fhir_mapping.yaml"
+    # (true for all data ingested so far). Uses the mapping in the monorepo and falls back to the copied file inside the container image
+    fhir_default_mapping_path: Path = _default_fhir_mapping_path()
 
     # Path prefix under which a reverse proxy (the BFF) serves this API, e.g. /api/extraction.
     # Makes the Swagger UI load the OpenAPI document through the proxy.

@@ -155,18 +155,22 @@ jobs:
         id: version
         run: |
           # Check if service or workflow file changed in the current push
+          EXTRA_PATH=""
+          if [ "${{ matrix.image }}" = "wearables-extraction-service" ]; then
+            EXTRA_PATH="services/backend/fhir-mapper-validator/config/mapping.yaml"
+          fi
           BEFORE="${{ github.event.before }}"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             CHANGED=true
           elif [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE" 2>/dev/null; then
-            DIFF=$(git diff --name-only "$BEFORE" HEAD -- "${{ matrix.context }}" ".github/workflows/publish-images.yml" 2>/dev/null || true)
+            DIFF=$(git diff --name-only "$BEFORE" HEAD -- "${{ matrix.context }}" ".github/workflows/publish-images.yml" $EXTRA_PATH 2>/dev/null || true)
             if [ -n "$DIFF" ]; then
               CHANGED=true
             else
               CHANGED=false
             fi
           else
-            DIFF=$(git diff --name-only HEAD~1 HEAD -- "${{ matrix.context }}" ".github/workflows/publish-images.yml" 2>/dev/null || true)
+            DIFF=$(git diff --name-only HEAD~1 HEAD -- "${{ matrix.context }}" ".github/workflows/publish-images.yml" $EXTRA_PATH 2>/dev/null || true)
             if [ -n "$DIFF" ]; then
               CHANGED=true
             else
@@ -214,6 +218,10 @@ jobs:
             type=raw,value=${{ steps.version.outputs.service_tag }},enable=${{ steps.version.outputs.has_version == 'true' }}
             type=sha,format=long,prefix=
             type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Sync canonical FHIR mapping for extraction-service
+        if: steps.version.outputs.changed == 'true' && matrix.image == 'wearables-extraction-service'
+        run: python3 scripts/sync-measurement-mapping.py
 
       # The images are public, so refuse to publish one that contains a secret.
       # (Vulnerability scanning stays in trivy-security-scan.yml.)

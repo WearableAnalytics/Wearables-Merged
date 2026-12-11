@@ -72,15 +72,17 @@ function extractMissingMetricFromDlqError(
 
 const UNIT_PRESETS = [
   { label: '/min (beats or count per min)', value: '/min' },
-  { label: '1 (count / score / boolean)', value: '1' },
+  { label: '1 (count/score/boolean)', value: '1' },
   { label: 'ms (milliseconds)', value: 'ms' },
   { label: 's (seconds)', value: 's' },
   { label: 'min (minutes)', value: 'min' },
   { label: 'm (meters)', value: 'm' },
   { label: 'km (kilometers)', value: 'km' },
   { label: 'kcal (kilocalories)', value: 'kcal' },
+  { label: 'kcal/d (kilocalories per day)', value: 'kcal/d' },
   { label: 'Cel (degrees Celsius)', value: 'Cel' },
   { label: '% (percent)', value: '%' },
+  { label: 'mL/kg/min (VO2 max)', value: 'mL/kg/min' },
 ] as const;
 
 const EMPTY_DRAFT: DraftMetric = {
@@ -750,7 +752,7 @@ export function AdminFhirMappingsPage() {
             />
           </label>
           <label className="space-y-1 text-xs">
-            <span className="text-muted-foreground">FHIR / LOINC Code</span>
+            <span className="text-muted-foreground">FHIR/LOINC Code</span>
             <input
               type="text"
               value={draftForm.code}
@@ -888,12 +890,10 @@ export function AdminFhirMappingsPage() {
                       system: 'http://loinc.org/',
                       code: item.code,
                       display: item.display || item.component,
-                      key:
-                        f.key.trim() ||
-                        (item.component || item.display)
-                          .toLowerCase()
-                          .replace(/[^a-z0-9]+/g, '-')
-                          .replace(/^-|-$/g, ''),
+                      key: (item.component || item.display)
+                        .toLowerCase()
+                        .replace(/[^a-z0-9]+/g, '-')
+                        .replace(/^-|-$/g, ''),
                     }));
                     setLoincResults([]);
                   }}
@@ -912,7 +912,7 @@ export function AdminFhirMappingsPage() {
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" onClick={handleAddDraft}>
             <Plus className="mr-1.5 h-4 w-4" />
-            Add / Update Draft
+            Add/Update Draft
           </Button>
           <Button
             size="sm"
@@ -923,7 +923,7 @@ export function AdminFhirMappingsPage() {
               setCustomUnitMode(false);
             }}
           >
-            New / Clear Form
+            New/Clear Form
           </Button>
           <Button
             size="sm"
