@@ -64,6 +64,9 @@ nav:
           - Providers & Limits: services/cloud-connector/providers.md
           - API Endpoints: services/cloud-connector/api.md
           - Configuration & Dev: services/cloud-connector/configuration.md
+      - FHIR Mapper + Validator:
+          - services/fhir-mapper-validator/index.md
+          - Active Mappings: services/fhir-mapper-validator/mappings.md
   - Benchmarking:
       - benchmarking/index.md
       - Data sets:

@@ -159,7 +159,8 @@ final class NumericMeasurementNormalizer {
         if (input.equals(target)) return value;
         return switch (target) {
             case "/min" -> switch (unit) {
-                case "BEATS_PER_MINUTE", "COUNT_PER_MINUTE", "BREATHS_PER_MINUTE", "RESPIRATIONS_PER_MINUTE", "BPM", "BREATHS/MIN" -> value;
+                case "BEATS_PER_MINUTE", "COUNT_PER_MINUTE", "COUNT/MIN", "BEATS/MIN", "1/MIN",
+                        "BREATHS_PER_MINUTE", "RESPIRATIONS_PER_MINUTE", "BPM", "BREATHS/MIN" -> value;
                 default -> incompatible(input, target);
             };
             case "1" -> switch (unit) {
@@ -192,6 +193,10 @@ final class NumericMeasurementNormalizer {
             case "kcal/d" -> switch (unit) {
                 case "KILOCALORIE_PER_DAY", "KCAL/DAY" -> value;
                 case "WATT", "W" -> value * 86400 / 4184;
+                default -> incompatible(input, target);
+            };
+            case "Cel" -> switch (unit) {
+                case "CELSIUS", "DEGREE_CELSIUS", "°C", "C" -> value;
                 default -> incompatible(input, target);
             };
             default -> incompatible(input, target);

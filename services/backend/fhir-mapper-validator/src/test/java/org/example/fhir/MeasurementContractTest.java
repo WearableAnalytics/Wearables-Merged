@@ -14,7 +14,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MeasurementContractTest {
-    private final MappingYaml config = ConfigLoader.loadConfig("config/mapping-2026-01-28.yaml", MappingYaml.class);
+    private final MappingYaml config = ConfigLoader.loadConfig("config/mapping.yaml", MappingYaml.class);
     private final Mapper mapper = new Mapper(config, 100);
 
     private JsonObject input(String category, String type, double value, String unit) {
@@ -179,5 +179,22 @@ class MeasurementContractTest {
         assertNotEquals(one.group(1), two.group(1));
         Files.createDirectories(Path.of("target/contract"));
         Files.writeString(Path.of("target/contract/source.lp"), line);
+    }
+
+    @Test void acceptsCloudConnectorHeartRateAndTemperatureUnits() {
+        var hr = mapper.mapFhir(input("instantaneous", "HEART_RATE", 68, "count/min").toString()).getValue1();
+        assertEquals(68.0, hr.getAsJsonObject("valueQuantity").get("value").getAsDouble());
+        assertEquals("/min", hr.getAsJsonObject("valueQuantity").get("unit").getAsString());
+
+        var temp = mapper.mapFhir(input("instantaneous", "SKIN_TEMPERATURE", 36.8, "°C").toString()).getValue1();
+        assertEquals(36.8, temp.getAsJsonObject("valueQuantity").get("value").getAsDouble());
+        assertEquals("Cel", temp.getAsJsonObject("valueQuantity").get("unit").getAsString());
+    }
+
+    @Test void buildsAdminMappingSummaryFromSingleSourceOfTruth() {
+        var summary = org.example.admin.AdminHttpServer.buildMappingSummary("config/mapping.yaml", "abc123", config, 100);
+        assertEquals("wearables-numeric/2", summary.get("numericContract").getAsString());
+        assertEquals(3, summary.getAsJsonArray("categories").size());
+        assertTrue(summary.get("rawYaml").getAsString().contains("numericContract:"));
     }
 }

@@ -71,15 +71,9 @@ def test_legacy_points_keep_legacy_mapping():
 def test_all_mapping_copies_match():
     root = Path(__file__).resolve().parents[4]
     canonical = yaml.safe_load(
-        (root / "services/backend/fhir-mapper-validator/config/mapping-2026-01-28.yaml").read_text()
+        (root / "services/backend/fhir-mapper-validator/config/mapping.yaml").read_text()
     )
-    for path in [
-        "services/backend/fhir-mapper-validator/src/main/resources/mapping-2026-01-28.yaml",
-        "services/backend/extraction-service/src/app/default_fhir_mapping.yaml",
-    ]:
-        assert yaml.safe_load((root / path).read_text()) == canonical
-    helm = (root / "gitops/apps/services/mapper-validator/templates/mappings-config-map.yaml").read_text()
     assert (
-        yaml.safe_load("\n".join(line[4:] for line in helm.split("  mapping.yaml: |\n", 1)[1].splitlines()))
+        yaml.safe_load((root / "services/backend/extraction-service/src/app/default_fhir_mapping.yaml").read_text())
         == canonical
     )

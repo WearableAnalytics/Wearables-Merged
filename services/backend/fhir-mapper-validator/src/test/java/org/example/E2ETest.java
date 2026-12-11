@@ -50,7 +50,7 @@ public class E2ETest {
     @Before
     public void setup(){
 
-        MappingYaml yaml = ConfigLoader.loadConfig("./config/mapping-2026-01-28.yaml", MappingYaml.class);
+        MappingYaml yaml = ConfigLoader.loadConfig("./config/mapping.yaml", MappingYaml.class);
         yaml.validate();
 
         Topology topology = new Topology();

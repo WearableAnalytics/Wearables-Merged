@@ -5,6 +5,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/add-case': 'Add case',
   '/account': 'Account',
   '/admin/approvals': 'Admin approvals',
+  '/admin/fhir-mappings': 'FHIR mappings',
   '/researcher/api-access': 'API access',
   '/login': 'Login',
   '/register': 'Register',
@@ -22,6 +23,8 @@ export function getDocumentTitle(pathname: string): string {
     ? 'Patient case'
     : pathname === '/dev/dashboard'
       ? 'Patient dashboard preview'
-      : PAGE_TITLES[pathname] ?? 'Page not found';
+      : pathname === '/dev/fhir-mappings'
+        ? 'FHIR mappings preview'
+        : PAGE_TITLES[pathname] ?? 'Page not found';
   return `${page} | ${PLATFORM_NAME}`;
 }

@@ -21,8 +21,9 @@ public class Environment {
     public static final String NUM_STREAM_THREADS = setEnvWithDefault("NUM_STREAM_THREADS", "1");
     public static final int PARTITIONS = parseInt(setEnvWithDefault("PARTITIONS", "8"));
     public static final String APP_ID = setEnvWithDefault("APP_ID", "mapper-validator");
-    public static final String MAPPING_YAML_PATH = setEnvWithDefault("MAPPING_YAML_PATH", "config/json-to-fhir-new.yaml");
+    public static final String MAPPING_YAML_PATH = setEnvWithDefault("MAPPING_YAML_PATH", "config/mapping.yaml");
     public static final int VALIDATION_FREQUENCY = parseInt(setEnvWithDefault("VALIDATION_FREQUENCY", "100"));
+    public static final int ADMIN_PORT = parseInt(setEnvWithDefault("ADMIN_PORT", "8081"));
 
     public static final MappingYaml TEMPLATE = ConfigLoader.loadConfig(MAPPING_YAML_PATH, MappingYaml.class);
 

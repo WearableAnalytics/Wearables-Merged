@@ -30,7 +30,7 @@ Disconnect the selected source before choosing the other. Disconnecting Flow cal
 
 The connector stores the selection alongside the participant’s cloud connection in its existing persistent single-process store. The authenticated endpoint uses GET /polar/source to return the selected mode, PUT to select Bluetooth, and DELETE with the current selection ID to release Bluetooth or cancel a pending login. Returning to Bluetooth issues a new ID. The importer checks this ID for both live and historical Bluetooth uploads before accepting them. An upload already admitted can finish. An unavailable source service leaves the upload unconfirmed and retryable. The choice applies to the participant’s direct Polar routes. Phone health-store imports have separate consent and can include overlapping third-party readings.
 
-For local testing, use the [Compose setup](../deploy/local/README.md), a local study token and a trusted HTTPS gateway reachable from the phone for both the importer and the cloud connector. The connector is required for Bluetooth selection even without Polar cloud credentials. For Flow credentials, callback and optional public webhook, see the [connector setup](services/cloud-connector/configuration.md).
+For local testing, use the [Compose setup](https://github.com/WearableAnalytics/Wearables-Merged/blob/main/deploy/local/README.md), a local study token and a trusted HTTPS gateway reachable from the phone for both the importer and the cloud connector. The connector is required for Bluetooth selection even without Polar cloud credentials. For Flow credentials, callback and optional public webhook, see the [connector setup](services/cloud-connector/configuration.md).
 
 ## Physical demonstration
 

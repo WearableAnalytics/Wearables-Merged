@@ -49,7 +49,7 @@ public class MalformedRawMessageTest {
     @Before
     public void setup() {
         Validator.initiliazeFhirValidator(0);
-        MappingYaml mapping = ConfigLoader.loadConfig("config/mapping-2026-01-28.yaml", MappingYaml.class);
+        MappingYaml mapping = ConfigLoader.loadConfig("config/mapping.yaml", MappingYaml.class);
         Mapper mapper = new Mapper(mapping, 100);
         DependencyGraph graph = new DependencyGraph(mapping);
         graph.createGraphBase();

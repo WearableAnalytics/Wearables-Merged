@@ -4,6 +4,7 @@ import com.google.gson.*;
 import lombok.Data;
 import net.sourceforge.plantuml.Run;
 import org.example.JsonUtils;
+import org.example.admin.MapperMetrics;
 import org.example.config.Environment;
 import org.example.dependencies.Node;
 import org.example.fhir.model.*;
@@ -33,11 +34,17 @@ public class Mapper {
     private final MappingYaml yaml;
     private final int validationFrq;
     private int validationCounter;
+    private final MapperMetrics metrics;
 
     public Mapper(MappingYaml yaml, int validationFrq) {
+        this(yaml, validationFrq, null);
+    }
+
+    public Mapper(MappingYaml yaml, int validationFrq, MapperMetrics metrics) {
         this.yaml = yaml;
         this.validationFrq = validationFrq;
         this.validationCounter = 0;
+        this.metrics = metrics;
     }
 
     public String mapAndValidate(String value, Map<String, Set<Node>> categoryGraphs) {
@@ -57,10 +64,12 @@ public class Mapper {
             try {
                 categoryFhirTuple = mapFhir(value);
             } catch (IllegalArgumentException e) {
-                log.error("FHIR mapping failed");
+                log.error("FHIR mapping failed: {}", e.getMessage());
+                if (metrics != null) metrics.recordDlq("mapping", e.getMessage(), value);
                 return dlq(e.toString(), value);
             } catch (RuntimeException e) {
-                log.warn("FHIR mapping failed");
+                log.warn("FHIR mapping failed: {}", e.getMessage());
+                if (metrics != null) metrics.recordDlq("mapping", e.getMessage(), value);
                 return dlq(e.toString(), value);
             }
 
@@ -84,7 +93,8 @@ public class Mapper {
                 if (strictValidation) Validator.validateAlways(fhir);
                 else validationCounter = Validator.validateFhir(fhir, validationCounter);
             }catch(IllegalArgumentException iae){
-                log.warn("FHIR validation failed");
+                log.warn("FHIR validation failed: {}", iae.getMessage());
+                if (metrics != null) metrics.recordDlq("validation", iae.getMessage(), fhir.toString());
                 return dlq("Mapped fhir is not valid", fhir.toString());
             }
 
@@ -92,15 +102,19 @@ public class Mapper {
 
             try {
                 Set<Node> fittingBase = categoryGraphs.get(category);
-                return lpParser.parse(category, fhir, fittingBase);
+                String lp = lpParser.parse(category, fhir, fittingBase);
+                if (metrics != null) metrics.recordMapped();
+                return lp;
 
             } catch (IllegalArgumentException iae) {
                 log.error("Line Protocol transformation failed", iae);
+                if (metrics != null) metrics.recordDlq("line-protocol", iae.getMessage(), fhir.toString());
 
                 // wrap failed LP conversion into DLQ JSON
                 return dlq("Line Protocol transformation failed: " + iae.getMessage(), fhir.toString());
             } catch (Exception ex) {
                 log.error("Unexpected error during Line Protocol transformation", ex);
+                if (metrics != null) metrics.recordDlq("line-protocol", ex.getMessage(), fhir.toString());
 
                 // catch-all DLQ wrapper
                 return dlq("Unexpected LP transformation error: " + ex.getMessage(), fhir.toString());

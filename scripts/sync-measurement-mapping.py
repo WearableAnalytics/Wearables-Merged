@@ -10,23 +10,18 @@ def main():
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
-    canonical = root / "services/backend/fhir-mapper-validator/config/mapping-2026-01-28.yaml"
-    content = canonical.read_text()
+    canonical = root / "services/backend/fhir-mapper-validator/config/mapping.yaml"
+    content = canonical.read_text(encoding="utf-8")
     outputs = {
-        "services/backend/fhir-mapper-validator/src/main/resources/mapping-2026-01-28.yaml": content,
         "services/backend/extraction-service/src/app/default_fhir_mapping.yaml": content,
-        "gitops/apps/services/mapper-validator/templates/mappings-config-map.yaml": (
-            "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: {{ .Values.mappingConfig }}\n"
-            "data:\n  mapping.yaml: |\n" + "".join("    " + line + "\n" for line in content.splitlines())
-        ),
     }
     stale = []
     for name, expected in outputs.items():
         path = root / name
-        if path.read_text() != expected:
+        if path.read_text(encoding="utf-8") != expected:
             stale.append(name)
             if not args.check:
-                path.write_text(expected)
+                path.write_text(expected, encoding="utf-8")
     if args.check and stale:
         parser.exit(1, "Run scripts/sync-measurement-mapping.py to update:\n" + "\n".join(stale) + "\n")
 
