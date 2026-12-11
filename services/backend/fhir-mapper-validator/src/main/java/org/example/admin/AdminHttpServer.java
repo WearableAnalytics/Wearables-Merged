@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.example.dependencies.Node;
@@ -73,6 +74,7 @@ public final class AdminHttpServer {
             response.addProperty("mappedCount", metrics.getMappedCount());
             response.addProperty("dlqCount", metrics.getDlqCount());
             response.addProperty("validationFailedCount", metrics.getValidationFailedCount());
+            response.addProperty("warningCount", metrics.getWarningCount());
             JsonArray errs = new JsonArray();
             for (MapperMetrics.DlqRecord rec : metrics.getRecentErrors()) {
                 JsonObject item = new JsonObject();
@@ -83,7 +85,39 @@ public final class AdminHttpServer {
                 errs.add(item);
             }
             response.add("recentErrors", errs);
+            JsonArray warns = new JsonArray();
+            for (MapperMetrics.WarningRecord rec : metrics.getRecentWarnings()) {
+                JsonObject item = new JsonObject();
+                item.addProperty("timestamp", rec.timestamp());
+                item.addProperty("logger", rec.logger());
+                item.addProperty("message", rec.message());
+                warns.add(item);
+            }
+            response.add("recentWarnings", warns);
             sendJson(exchange, 200, GSON.toJson(response));
+        });
+
+        this.server.createContext("/internal/stats/clear", exchange -> {
+            if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+                sendJson(exchange, 405, "{\"error\":\"Method not allowed\"}");
+                return;
+            }
+            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            String kind = "all";
+            if (!body.isBlank()) {
+                try {
+                    JsonObject parsed = JsonParser.parseString(body).getAsJsonObject();
+                    if (parsed.has("kind") && !parsed.get("kind").isJsonNull()) {
+                        kind = parsed.get("kind").getAsString();
+                    }
+                } catch (Exception ignored) {
+                    // Default to clearing all when body is not JSON
+                }
+            }
+            boolean clearErrors = "all".equals(kind) || "error".equals(kind);
+            boolean clearWarnings = "all".equals(kind) || "warning".equals(kind);
+            metrics.clearDiagnostics(clearErrors, clearWarnings);
+            sendJson(exchange, 200, "{\"ok\":true}");
         });
 
         this.server.createContext("/internal/dry-run", exchange -> {

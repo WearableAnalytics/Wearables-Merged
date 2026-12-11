@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   Copy,
   Download,
@@ -369,6 +370,53 @@ export function AdminFhirMappingsPage() {
   };
 
   const recentErrors = data?.stats?.recentErrors ?? [];
+  const recentWarnings = data?.stats?.recentWarnings ?? [];
+
+  const handleDismissDiagnostic = async (kind: 'error' | 'warning', id?: string) => {
+    if (!id) return;
+    try {
+      await defaultApi.dismissFhirDiagnostic(kind, id);
+      setData((prev) => {
+        if (!prev?.stats) return prev;
+        return {
+          ...prev,
+          stats: {
+            ...prev.stats,
+            recentErrors:
+              kind === 'error'
+                ? prev.stats.recentErrors.filter((item) => item.id !== id)
+                : prev.stats.recentErrors,
+            recentWarnings:
+              kind === 'warning'
+                ? (prev.stats.recentWarnings ?? []).filter((item) => item.id !== id)
+                : prev.stats.recentWarnings,
+          },
+        };
+      });
+    } catch {
+      toast.error('Failed to dismiss entry.');
+    }
+  };
+
+  const handleClearDiagnostics = async (kind: 'error' | 'warning') => {
+    try {
+      await defaultApi.clearFhirDiagnostics(kind);
+      setData((prev) => {
+        if (!prev?.stats) return prev;
+        return {
+          ...prev,
+          stats: {
+            ...prev.stats,
+            recentErrors: kind === 'error' ? [] : prev.stats.recentErrors,
+            recentWarnings: kind === 'warning' ? [] : prev.stats.recentWarnings,
+          },
+        };
+      });
+      toast.success(kind === 'error' ? 'DLQ error list cleared.' : 'Warnings list cleared.');
+    } catch {
+      toast.error('Failed to clear diagnostics.');
+    }
+  };
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-8">
@@ -449,7 +497,7 @@ export function AdminFhirMappingsPage() {
             {data?.stats?.dlqCount ?? '-'}
           </div>
           <div className="mt-1 text-xs text-muted-foreground">
-            Validation fails: {data?.stats?.validationFailedCount ?? 0}
+            Validation fails: {data?.stats?.validationFailedCount ?? 0} · Warnings: {data?.stats?.warningCount ?? 0}
           </div>
         </div>
       </div>
@@ -671,23 +719,89 @@ export function AdminFhirMappingsPage() {
 
       {/* Recent DLQ Errors */}
       <section className="rounded-xl border border-border bg-card p-5 space-y-3">
-        <h2 className="text-base font-semibold">Recent DLQ Errors ({recentErrors.length})</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold">Recent DLQ Errors ({recentErrors.length})</h2>
+          {recentErrors.length > 0 ? (
+            <Button size="sm" variant="ghost" onClick={() => void handleClearDiagnostics('error')}>
+              <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+              Clear all
+            </Button>
+          ) : null}
+        </div>
         {recentErrors.length === 0 ? (
           <p className="text-sm text-muted-foreground">No DLQ mapping errors recorded since pod startup.</p>
         ) : (
           <div className="space-y-2">
             {recentErrors.map((rec, i) => (
-              <div key={`${rec.timestamp}-${i}`} className="rounded-lg border border-border/80 bg-muted/30 p-3 text-xs">
+              <div key={rec.id ?? `${rec.timestamp}-${i}`} className="rounded-lg border border-border/80 bg-muted/30 p-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="rounded bg-rose-500/15 px-2 py-0.5 font-mono font-semibold text-rose-600 dark:text-rose-400">
                     {rec.stage}
                   </span>
-                  <span className="font-mono text-muted-foreground">{rec.timestamp}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-muted-foreground">{rec.timestamp}</span>
+                    {rec.id ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-2 text-xs"
+                        onClick={() => void handleDismissDiagnostic('error', rec.id)}
+                        title="Acknowledge and hide"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
                 <div className="mt-1.5 font-mono text-foreground">{rec.error}</div>
                 {rec.preview ? (
-                  <pre className="mt-1.5 overflow-x-auto text-[11px] text-muted-foreground">{rec.preview}</pre>
+                  <pre className="mt-1.5 whitespace-pre-wrap break-all font-mono text-[11px] text-muted-foreground">
+                    {rec.preview}
+                  </pre>
                 ) : null}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Recent Warnings */}
+      <section className="rounded-xl border border-border bg-card p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold">Recent Warnings ({recentWarnings.length})</h2>
+          {recentWarnings.length > 0 ? (
+            <Button size="sm" variant="ghost" onClick={() => void handleClearDiagnostics('warning')}>
+              <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+              Clear all
+            </Button>
+          ) : null}
+        </div>
+        {recentWarnings.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No warnings recorded since pod startup.</p>
+        ) : (
+          <div className="space-y-2">
+            {recentWarnings.map((rec, i) => (
+              <div key={rec.id ?? `${rec.timestamp}-${i}`} className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="rounded bg-amber-500/15 px-2 py-0.5 font-mono font-semibold text-amber-600 dark:text-amber-400">
+                    {rec.logger}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-muted-foreground">{rec.timestamp}</span>
+                    {rec.id ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-2 text-xs"
+                        onClick={() => void handleDismissDiagnostic('warning', rec.id)}
+                        title="Acknowledge and hide"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+                <div className="mt-1.5 whitespace-pre-wrap break-all font-mono text-foreground">{rec.message}</div>
               </div>
             ))}
           </div>

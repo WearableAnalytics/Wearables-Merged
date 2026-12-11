@@ -47,6 +47,12 @@ public class Mapper {
         this.metrics = metrics;
     }
 
+    public void recordExternalDlq(String stage, String error, String payload) {
+        if (metrics != null) {
+            metrics.recordDlq(stage, error, payload);
+        }
+    }
+
     public String mapAndValidate(String value, Map<String, Set<Node>> categoryGraphs) {
         return mapAndValidate(value, categoryGraphs, false);
     }
