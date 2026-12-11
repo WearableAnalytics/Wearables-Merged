@@ -24,7 +24,7 @@ if (devUrl && (!/^\/cases\/[\w-]+\/dashboard\/?$/.test(devUrl.pathname) ||
 }
 const rounds = smoke ? 1 : 3;
 const days = [1, 7, 30];
-const densities = devUrl ? [24] : smoke ? [144] : [144, 1440];
+const densities = devUrl ? [null] : smoke ? [144] : [144, 1440];
 const concurrencyLevels = smoke ? [1] : [1, 3];
 const samples = [];
 const stamp = new Date().toISOString().replaceAll(':', '-');
@@ -78,7 +78,9 @@ try {
               }, devEnd);
             } else await page.route('**/*', route => route.request().url().startsWith(fixture.url + '/') ? route.continue() : route.abort());
             await page.goto(devUrl?.href ?? fixture.url + '/cases/' + CASE_ID);
-            await waitForChart(page, 7);
+            if (devUrl) {
+              await page.getByRole('button', {name:'24h', exact:true}).waitFor();
+            } else await waitForChart(page, 7);
             return page;
           }));
           for (let round = 0; round < rounds; round++) {
@@ -90,14 +92,19 @@ try {
                   page.waitForResponse(r => r.url().includes('/telemetry?')),
                   button.click(),
                 ]);
+                if (!response.ok()) throw Error('Telemetry HTTP ' + response.status());
                 const {items} = await response.json();
-                if (items.length !== daysToRead * density) throw Error('Unexpected reading count');
-                await waitForChart(page, daysToRead);
-                const timing = await page.evaluate(url => {
+                if (!Array.isArray(items)) throw Error('Invalid telemetry response');
+                if (!devUrl && items.length !== daysToRead * density) throw Error('Unexpected reading count');
+                const pulseReadings = devUrl
+                  ? items.filter(item => /^(heart[-_ ]rate|hr)$/i.test(item.measurement)).length
+                  : items.length;
+                if (pulseReadings) await waitForChart(page, daysToRead);
+                const timing = await page.evaluate(({url, pulseReadings}) => {
                   const entry = performance.getEntriesByName(url).at(-1);
-                  return {apiMs:entry.responseEnd - window.benchStart, chartMs:performance.now() - window.benchStart};
-                }, response.url());
-                return {days:daysToRead, density, workers, readings:items.length, ...timing};
+                  return {apiMs:entry.responseEnd - window.benchStart, chartMs:pulseReadings ? performance.now() - window.benchStart : null};
+                }, {url:response.url(), pulseReadings});
+                return {days:daysToRead, density, workers, readings:items.length, pulseReadings, ...timing};
               })));
             }
           }
@@ -108,7 +115,7 @@ try {
 } finally { await browser.close(); }
 const groups = densities.flatMap(density => concurrencyLevels.flatMap(workers => days.map(days => {
   const rows = samples.filter(row => row.days === days && row.density === density && row.workers === workers);
-  return {days, density, workers, readings:rows[0].readings, apiMs:summarize(rows.map(row => row.apiMs)), chartMs:summarize(rows.map(row => row.chartMs))};
+  return {days, density, workers, readings:summarize(rows.map(row => row.readings)).p50, pulseReadings:summarize(rows.map(row => row.pulseReadings)).p50, emptySamples:rows.filter(row => !row.pulseReadings).length, apiMs:summarize(rows.map(row => row.apiMs)), chartMs:summarize(rows.map(row => row.chartMs).filter(Number.isFinite))};
 })));
-await writeFile(resolve(output, 'report.json'), JSON.stringify({mode:devUrl ? 'dev-synthetic' : 'local-synthetic', generatedAt:new Date().toISOString(), groups, samples}, null, 2));
+await writeFile(resolve(output, 'report.json'), JSON.stringify({mode:devUrl ? 'dev' : 'local-synthetic', generatedAt:new Date().toISOString(), groups, samples}, null, 2));
 console.log(output);
