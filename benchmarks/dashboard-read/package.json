@@ -1,0 +1,12 @@
+{
+  "name": "wearables-dashboard-read-benchmark",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests.mjs",
+    "bench": "node run.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.57.0"
+  }
+}
