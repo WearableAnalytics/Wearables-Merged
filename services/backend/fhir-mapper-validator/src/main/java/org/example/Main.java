@@ -63,11 +63,6 @@ public class Main {
             return;
         }
 
-        StreamsBuilder builder = new StreamsBuilder();
-
-        //Define an input topic: Raw JSON from providers
-        KStream<String, String> rawJson = builder.stream(Environment.INPUT_TOPIC);
-
         String signingKey = System.getenv("INGEST_SIGNING_KEY");
         if (signingKey == null || signingKey.isBlank()) {
             throw new IllegalStateException("INGEST_SIGNING_KEY is required for the receipt-backed topology");
@@ -80,7 +75,6 @@ public class Main {
         } catch (Exception ex) {
             throw new IllegalStateException("Invalid reliable-ingestion configuration");
         }
-
         AdminHttpServer adminServer = null;
         if (Environment.ADMIN_PORT > 0) {
             try {
@@ -99,19 +93,40 @@ public class Main {
                 log.warn("Could not start admin HTTP server on port {}: {}", Environment.ADMIN_PORT, ex.getMessage());
             }
         }
+
+        Topology topology = buildTopology(mapper, reliable, categoryGraphs, Environment.INPUT_TOPIC,
+                Environment.RESULTS_TOPIC, Environment.OUTPUT_TOPIC, Environment.DLQ_TOPIC, Environment.PARTITIONS);
+
+        runStreamsInstance(topology, adminServer);
+    }
+
+    static Topology buildTopology(Mapper mapper, ReliableProcessor reliable, Map<String, Set<Node>> categoryGraphs,
+                                  String inputTopic, String resultsTopic, String outputTopic, String dlqTopic,
+                                  int partitions) {
+        StreamsBuilder builder = new StreamsBuilder();
+
+        KStream<String, String> rawJson = builder.stream(inputTopic);
         rawJson.filter((key, value) -> ReliableProcessor.isEnvelope(value))
                 .mapValues(reliable::process).filter((key, value) -> value != null)
-                .to(Environment.RESULTS_TOPIC);
+                .to(resultsTopic);
 
-        KStream<String, String> flattened = rawJson
+        // Malformed legacy records go to the DLQ instead of failing the stream task.
+        Map<String, KStream<String, Flattened>> legacy = rawJson
                 .filter((key, value) -> !ReliableProcessor.isEnvelope(value))
-                .flatMapValues(mapper::flatMapJson);
+                .mapValues(value -> flatten(mapper, value))
+                .split(Named.as("raw-"))
+                .branch((key, value) -> value.dlq() != null, Branched.as("dlq"))
+                .defaultBranch(Branched.as("ok"));
+
+        legacy.get("raw-dlq").mapValues(Flattened::dlq).to(dlqTopic);
+        KStream<String, String> flattened = legacy.get("raw-ok").flatMapValues(Flattened::records);
 
         KStream<String, String> rekeyed = flattened.selectKey((oldKey, value) -> parallelKey(value));
 
         KStream<String, String> repartitioned = rekeyed.repartition(
                 Repartitioned.with(Serdes.String(), Serdes.String())
-                        .withNumberOfPartitions(Environment.PARTITIONS)  //taken from env and should be the same as the actual partitions of the raw Topic in the cluster partitions in the cluster
+                        // Match the raw topic partition count.
+                        .withNumberOfPartitions(partitions)
                         .withName("flat-repartition")
         );
 
@@ -125,16 +140,31 @@ public class Main {
         KStream<String, String> fhirDLQ = branches.get("res-dlq");
         KStream<String, String> lp = branches.get("res-valid");
 
-        fhirDLQ.to(Environment.DLQ_TOPIC);
-        lp.to(Environment.OUTPUT_TOPIC);
+        fhirDLQ.to(dlqTopic);
+        lp.to(outputTopic);
 
-        runStreamsInstance(builder, adminServer);
+        return builder.build();
     }
 
+    /** Flattened records of one legacy upload, or a DLQ record when the upload is malformed. */
+    private record Flattened(List<String> records, String dlq) {
+    }
 
-    private static void runStreamsInstance(StreamsBuilder builder, AdminHttpServer adminServer) throws InterruptedException {
-        Topology topology = builder.build();
+    private static Flattened flatten(Mapper mapper, String value) {
+        try {
+            return new Flattened(mapper.flatMapJson(value), null);
+        } catch (RuntimeException ex) {
+            log.warn("Raw message is malformed, pushing it to DLQ: {}", ex.toString());
+            return new Flattened(List.of(), Mapper.dlq(ex.toString(), value));
+        }
+    }
+
+    private static void runStreamsInstance(Topology topology, AdminHttpServer adminServer) throws InterruptedException {
         KafkaStreams streamsApp = new KafkaStreams(topology, KafkaConfig.getKafkaStreamsConfig());
+        CountDownLatch failed = new CountDownLatch(1);
+        streamsApp.setStateListener((newState, oldState) -> {
+            if (newState == KafkaStreams.State.ERROR) failed.countDown();
+        });
         streamsApp.start();
         log.info("Kafka Streams application '{}' started. Topology description:\n{}", Environment.APP_ID, topology.describe());
 
@@ -146,7 +176,10 @@ public class Main {
             streamsApp.close();
             log.info("Kafka Streams application '{}' closed.", Environment.APP_ID);
         }));
-        new CountDownLatch(1).await();
+        failed.await();
+        // An ERROR client never recovers; exit so the container is restarted.
+        log.error("Kafka Streams application '{}' entered ERROR state, exiting", Environment.APP_ID);
+        System.exit(1);
     }
 
     private static String parallelKey(String value) {

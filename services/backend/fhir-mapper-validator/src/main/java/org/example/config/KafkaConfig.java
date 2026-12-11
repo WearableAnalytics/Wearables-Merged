@@ -1,5 +1,6 @@
 package org.example.config;
 
+import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.streams.StreamsConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -7,6 +8,9 @@ import org.slf4j.LoggerFactory;
 import java.util.Properties;
 
 public class KafkaConfig {
+
+    // The broker's message.max.bytes. A DLQ record is larger than the raw message it wraps.
+    static final int MAX_REQUEST_BYTES = 5_242_880;
 
     private static final Logger log = LoggerFactory.getLogger(KafkaConfig.class);
 
@@ -47,8 +51,13 @@ public class KafkaConfig {
 
         configurations.put(StreamsConfig.REQUEST_TIMEOUT_MS_CONFIG, "20000");
         configurations.put(StreamsConfig.RETRY_BACKOFF_MS_CONFIG, "500");
+        applyProducerLimits(configurations);
         applyTransportSecurity(configurations, System.getenv("KAFKA_SECURITY_PROPERTIES_JSON"));
         return configurations;
+    }
+
+    static void applyProducerLimits(Properties target) {
+        target.put(StreamsConfig.producerPrefix(ProducerConfig.MAX_REQUEST_SIZE_CONFIG), MAX_REQUEST_BYTES);
     }
 
     public static void applyTransportSecurity(Properties target, String json) {

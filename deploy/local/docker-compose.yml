@@ -78,6 +78,7 @@ services:
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_MESSAGE_MAX_BYTES: 5242880 # as in gitops/apps/platform/kafka/values.yaml
       KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29092
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:29092
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
@@ -564,6 +565,7 @@ services:
         lakectl repo create lakefs://lake-silver s3://lake-silver/ --default-branch main || true
         lakectl branch create lakefs://lake-silver/processed --source lakefs://lake-silver/main || true
         lakectl branch create lakefs://lake-silver/influx-checkpoint-branch --source lakefs://lake-silver/main || true
+        lakectl branch create lakefs://lake-silver/bronze-checkpoint-branch --source lakefs://lake-silver/main || true
         lakectl branch list lakefs://lake-silver
     depends_on:
       - lakefs
@@ -665,6 +667,8 @@ services:
       kafka-init:
         condition: service_completed_successfully
       seaweedfs-init:
+        condition: service_completed_successfully
+      lakefs-init: # the checkpoint lives on lakefs://lake-silver/bronze-checkpoint-branch
         condition: service_completed_successfully
     restart: on-failure
 

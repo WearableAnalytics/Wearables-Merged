@@ -202,7 +202,7 @@ With the `ml` profile, Spark also reads `wearables-lp`: bronze (Delta on Seaweed
 
 Found while testing this stack; these need development work rather than local configuration:
 
-1. **Patient id lost in the ML pipeline.** The mapper writes only `device-id-reference=Patient/<id>` to `wearables-lp`; Telegraf patches in `device-id`, but `bronze_to_silver.py` parses `device-id=` and gets an empty string. Predictions have no patient and Feast entities collapse into one.
+1. **Patient id in the ML pipeline (fixed in silver).** The mapper writes only `device-id-reference=Patient/<id>` to `wearables-lp`. `bronze_to_silver.py` used to match `device-id=` inside `source-device-id=` and stored the phone id, so patients sharing a phone were merged. It now reads the patient id from `device-id-reference` (column still named `device_id`). Silver rows written before the fix still hold phone ids.
 2. **Hospital cases are mocked.** `findHospitalCase` always reads `mockData.ts`, even with `USE_MOCK_DATA=false`.
 3. **No persistent user database.** BFF users, roles, approvals, sessions and API tokens are in-memory maps.
 4. **Inconsistent Influx tags.** db_lord's `patient_id` / `case_id` filters find nothing because the data carries only `device-id`. extraction-service works around it. Case-to-device assignments in db_lord are not used by the pipeline.
