@@ -5,7 +5,7 @@ set -e
 # ML Pipeline Teardown Script
 # ============================================================================
 # Removes everything created by deploy.sh (reverse order).
-# Does NOT remove Infisical — use teardown-infisical.sh for that.
+# The Runtime Secrets (SealedSecrets, gitops/secrets) are managed by Argo CD and are not removed here.
 #
 # Usage:
 #   ./teardown.sh              # Remove everything
@@ -62,7 +62,7 @@ show_help() {
 Usage: $0 [OPTIONS]
 
 Removes everything created by deploy.sh (Helm releases, namespaces, and
-cluster-scoped resources). Does NOT touch Infisical.
+cluster-scoped resources). The Runtime Secrets are managed by Argo CD.
 
 Options:
   --dry-run    Show what would be removed without making changes

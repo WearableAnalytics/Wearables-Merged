@@ -32,9 +32,8 @@ spec:
               value: "http://mlflow-tracking.ml-pipeline-mlflow.svc.cluster.local:5000"
             - name: MLFLOW_S3_ENDPOINT_URL
               value: "http://seaweedfs-s3.ml-pipeline-seaweedfs.svc.cluster.local:8333"
-          # All Infisical-managed secrets injected as environment variables.
-          # The InfisicalSecret CRD (infisical/secrets/ml-dev.yaml) keeps this
-          # Secret in sync with the ml-pipeline/prod project in Infisical.
+          # The Runtime Secret ml-dev-secrets (SealedSecret in gitops/secrets/prod)
+          # injected as environment variables.
           envFrom:
             - secretRef:
                 name: ml-dev-secrets

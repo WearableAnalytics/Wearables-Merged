@@ -39,8 +39,8 @@ spec:
     cores: 1
     memory: "2g"
     serviceAccount: spark-operator-spark
-    # spark-pipeline-secrets is synced from Infisical (same project/env as
-    # ml-dev-secrets) and already lives in ml-pipeline-spark-jobs.
+    # spark-pipeline-secrets is a Runtime Secret (SealedSecret, gitops/secrets/prod)
+    # and already lives in ml-pipeline-spark-jobs.
     envFrom:
       - secretRef:
           name: spark-pipeline-secrets

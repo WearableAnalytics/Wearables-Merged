@@ -26,13 +26,9 @@ Builds and pushes images to the `wearables42` registry:
 - `wearables42/feast-server:latest`
 - `wearables42/spark-notebook:latest` (Jupyter)
 
-### 2. Deploy Infisical (Secret Management)
+### 2. Runtime Secrets
 
-```bash
-./deploy-infisical.sh
-```
-
-Then populate secrets via the Infisical UI or CLI into project `ml-pipeline` / env `prod`. See script `infisical/secrets/bootstrap.sh` for handy automation of secret bootstraping.
+The Secrets of this stack are SealedSecrets in [`gitops/secrets/prod`](../../secrets/README.md), deployed by the Argo CD application `secrets`. They must be synced before step 3 (`deploy.sh` checks that they exist). To add or change a value use `gitops/secrets/seal.sh`.
 
 ### 3. Deploy main components
 
@@ -41,6 +37,8 @@ Then populate secrets via the Infisical UI or CLI into project `ml-pipeline` / e
 ```
 
 Deploys in order: Argo Workflows → SeaweedFS → LakeFS → PostgreSQL → MLflow → Feast → Spark Operator → Spark Jobs → KServe → Spark Notebook.
+
+MLflow, Feast and KServe are not deployed yet: they have no Secrets in `gitops/secrets` and no Postgres database. Before deploying one, add its Secret (prod and local), list it in `REQUIRED_SECRETS` of `deploy.sh`, and add its user and database to `SCRIPTS/postgres_setup` (and the teardown). The silver-to-prediction job needs MLflow and Feast, so it is not listed in `spark_jobs/kustomization.yaml` either.
 
 ```bash
 ./deploy.sh --help          # Show options

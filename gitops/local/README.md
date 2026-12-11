@@ -2,7 +2,9 @@
 
 Runs the platform's Helm charts on a single-node Minikube cluster on a developer machine. Each chart keeps its production defaults in `values.yaml`; a `values-local.yaml` next to it holds only the local differences (fewer replicas, smaller resources, Minikube storage).
 
-Everything the production setup script installs runs locally, except cert-manager (no TLS locally) and the ML pipeline. Locally it needs about 2 CPUs and 3.5 GiB of the cluster's memory.
+Everything the production setup script installs runs locally, except cert-manager (no TLS locally) and the ML pipeline (a subset is optional, see below). Locally it needs about 2 CPUs and 3.5 GiB of the cluster's memory.
+
+A subset of the ML pipeline (step 17) is a separate, optional layer with its own script. Read [How local development works](#how-local-development-works) once: it explains which layer you need for what, how the local setup differs from production and why, and what you have to do by hand locally.
 
 ## Quick start
 
@@ -17,6 +19,39 @@ Then log in as `admin@example.com`: run `./gitops/local/login-link.sh` and open 
 `setup-local.sh` runs the steps below in order and can be run again at any time: Helm upgrades the releases, and the secrets are applied from `gitops/secrets/local` on every run (step 2a). Use `--skip-build` to keep the current images. Every `kubectl` and `helm` call in the script is pinned to the `minikube` context. The sections below explain each step and how to check it.
 
 With `--argocd`, Argo CD deploys the applications from GitHub instead of Helm, as in production (step 16).
+
+## How local development works
+
+### Layers: install what you work on
+
+| Layer | Script | Contains | You need it for |
+|---|---|---|---|
+| 1. Platform | `setup-local.sh` | Kafka, mapper, InfluxDB, Postgres + db_lord, Traefik, importservice, BFF, web, Grafana, extraction-service, Prometheus, cloud-connector | any work on the app, ingestion or the platform services |
+| 2. ML pipeline subset | `setup-ml-local.sh` (step 17) | Argo Workflows, SeaweedFS, lakeFS, Spark operator, streaming jobs raw → bronze → silver | real (generated) data in bronze and silver |
+
+Layer 2 builds on layer 1 and needs a bigger cluster (step 17).
+
+### Design principles
+
+1. **Production artifacts, local values.** Locally the same charts, manifests, workflows and images run as in production. The local differences live in a few known places only: `values-local.yaml` next to a chart, the kustomize overlay `gitops/local/ml-spark-jobs`, `--set` flags in the setup scripts, and the Dev Secrets in `gitops/secrets/local`. A production file is never changed for a local need; if something cannot be expressed in those places, the production file needs a value, not a local copy.
+2. **What you run is your working tree.** Images are built into minikube from your checkout (`build-local-images.sh`, `minikube image build`), with `pullPolicy: Never` or `IfNotPresent`, so nothing is pulled from a registry by accident and no push is needed to test a change.
+3. **Optional layers, explicit steps.** Heavy parts are separate scripts. Each script can be run again and resumed (`--from <step>`), and every `kubectl` / `helm` call is pinned to the `minikube` context.
+4. **Fake secrets, real shape.** Dev Secrets have the production names and keys with local-only values, committed in plain text. Production has the same Secrets as SealedSecrets in `gitops/secrets/prod`.
+
+### Trade-offs
+
+| Locally | Why | What you give up | Production |
+|---|---|---|---|
+| Only the ML subset up to silver | MLflow, Feast, KServe, the notebook and silver-to-prediction are heavy and not needed to work on ingestion into the lakehouse | The Grafana ML dashboard stays empty; model training and prediction are not testable locally | full ML pipeline |
+| SeaweedFS: two volume servers on one node (anti-affinity and the amd64 node selector cleared) | One node; the image is multi-arch | Replication runs, but gives no real fault tolerance | spread over nodes |
+| Spark jobs resolve `spark.jars.packages` at submit time, as in production; the operator's `/tmp` is raised to 4Gi | The same Hadoop / AWS SDK versions as production (the image's own newer jars are not the ones production runs) | Each submission downloads the packages again; the first start of a job takes a few minutes | same packages |
+| Smaller Spark pods: 768m drivers, one 512m executor | Fits a single node | Throughput says little about production | production sizes |
+
+### What to remember locally
+
+- **Identities are UUIDs.** The importservice rejects a non-UUID `--patient-id` / `--case-id` of the data generator with 401.
+- **Silver reaches `main` every 30 minutes.** The streams write to the lakeFS branch `processed`; the Argo cron merges it into `main`. Read `processed` if you need the newest data.
+- **A streaming job was deleted or restarted?** Its checkpoint keeps its position; `kubectl apply -k gitops/local/ml-spark-jobs` starts it again.
 
 ## Prerequisites
 
@@ -66,6 +101,7 @@ Some values must match across secrets, as in production:
 
 - **App JWT Secret:** `JWT_SECRET` of `wearables-bff-secrets`, `importservice-secrets` and `cloud-connector-secrets`, and `APP_JWT_SECRET` of `grafana-auth-secrets` (`local-dev-app-jwt-secret-not-for-production`). The BFF issues the session and case tokens, and the others check them. The BFF needs at least 32 characters.
 - **Operator Tokens:** `CONTROL_WRITE_TOKEN`, `API_TOKEN_SERVICE_TOKEN` and `LEGACY_OPERATOR_TOKEN` of `db-lord-secrets` are also in `wearables-bff-secrets` (the last one as `DATABASE_OPERATOR_TOKEN`). `LEGACY_OPERATOR_TOKEN` is also in `extraction-service-secrets` (as `DB_LORD_OPERATOR_TOKEN`). The three tokens must be different from each other.
+- **lakeFS key** (step 17): `lakefs_s3_access_key` of `lakefs-secrets` is `LAKEFS_ACCESS_KEY` of `spark-pipeline-secrets`, at most 20 characters. lakeFS accepts a longer key for its API, so the setup succeeds, but its S3 gateway rejects every request signed with it (`MissingFields`). lakeFS creates its admin with this key once: after changing it, reset the local lakeFS (see [Stopping and resetting](#stopping-and-resetting)).
 - **Ingestion Signing Key:** `ingestion-signing` exists in `importservice` and `kafka` (mapper-validator) with the same base64-encoded 32-byte key.
 
 To change a Dev Secret, edit its file and run the `helm upgrade` above (or `setup-local.sh`) again. In Argo CD mode (step 16), commit and push instead. Pods do not notice a changed secret, so restart the affected deployment afterwards, e.g. `kubectl rollout restart deployment/wearables-bff -n wearables-bff`.
@@ -589,9 +625,56 @@ The script switches in both directions:
 
 Both cause a downtime of the whole platform, and the volumes are created anew: the data of Postgres, InfluxDB, Kafka and Grafana and the cloud-connector volume (`connections.json`) are lost. Argo CD itself stays installed in Helm mode, without applications.
 
+## 17. ML pipeline subset (optional)
+
+Brings real (generated) readings into the lakehouse: `wearables-lp` → Spark raw → bronze → silver (streaming, lakeFS branch `processed`) → the Argo cron merges `processed` into `main` every 30 minutes.
+
+Only this subset of `gitops/apps/ml-pipeline` is installed, with the same charts, manifests and workflows as its `deploy.sh`, which stays unchanged: Argo Workflows, the Postgres setup workflow, SeaweedFS, lakeFS, the Spark operator and the jobs raw-to-bronze and bronze-to-silver. MLflow, Feast, KServe, the notebook and silver-to-prediction are left out; MLflow, Feast, KServe and silver-to-prediction are not deployed in production yet either, so they have no Secrets, no Postgres databases and no SparkApplication. The Secrets are the Dev Secrets in `gitops/secrets/local/ml-pipeline-*` and `prod-postgres/postgres-setup-secrets.yaml`, with the names and keys of the SealedSecrets in `gitops/secrets/prod`. The local differences to production are flags in the script and the overlay `gitops/local/ml-spark-jobs`, which only changes the image pull policy and the pod sizes of the production jobs (see [Trade-offs](#trade-offs)).
+
+This layer needs a bigger cluster than the platform: start minikube with `--memory=10g` (the Docker engine needs a bit more than that). Stop the `deploy/local` compose Spark containers first, and scale Grafana or the web frontend to 0 if memory is short. Signs that the cluster is too small: drivers killed with OOM (`minikube ssh -- sudo dmesg | grep -i 'killed process'`), or `kubectl` timing out.
+
+```bash
+minikube start --driver=docker --cpus=4 --memory=10g --disk-size=40g
+./gitops/local/setup-local.sh              # platform and Dev Secrets
+./gitops/local/setup-ml-local.sh           # ~15 min the first time (Spark image build); --from <step> to resume
+```
+
+Send data with the generator. Patient and case ids must be UUIDs. Without `minikube tunnel`, port-forward Traefik and add the port to the URL:
+
+```bash
+kubectl port-forward -n ingress svc/traefik 18080:80     # only without minikube tunnel; then use wearables.localhost:18080
+python3 deploy/local/data-generator/generate.py --url http://wearables.localhost/import/ingest \
+  --secret local-dev-app-jwt-secret-not-for-production \
+  --patient-id 11111111-1111-4111-8111-000000000001 --case-id 22222222-2222-4222-8222-000000000001 \
+  --backfill-hours 700
+```
+
+Check each stage:
+
+```bash
+kubectl get sparkapplications -n ml-pipeline-spark-jobs        # raw-to-bronze-stream, bronze-to-silver-stream RUNNING
+kubectl get cronworkflows,workflows -n ml-pipeline-lakefs      # commit-and-merge Succeeded
+kubectl logs -n ml-pipeline-spark-jobs bronze-to-silver-stream-driver | tail
+```
+
 ## Stopping and resetting
 
 ```bash
 minikube stop     # pause the cluster, everything is kept
 minikube delete   # remove the cluster and all its data
 ```
+
+To reset only the local lakeFS (e.g. after changing its key in the Dev Secrets), delete its state and run the ML setup again from the Postgres step. This deletes all silver data in lakeFS; bronze stays.
+
+```bash
+kubectl apply -f gitops/secrets/local/ml-pipeline-lakefs/ -f gitops/secrets/local/ml-pipeline-spark-jobs/
+kubectl delete sparkapplication raw-to-bronze-stream bronze-to-silver-stream -n ml-pipeline-spark-jobs
+kubectl scale deploy/lakefs -n ml-pipeline-lakefs --replicas=0
+echo "fs.rm -r /buckets/lake-silver/_lakefs" | kubectl exec -i -n ml-pipeline-seaweedfs seaweedfs-master-0 -- \
+  weed shell -master=localhost:9333 -filer=seaweedfs-filer.ml-pipeline-seaweedfs:8888
+kubectl exec -n prod-postgres prod-postgres-0 -- psql -U postgres -c "DROP DATABASE lakefs WITH (FORCE)"
+kubectl scale deploy/lakefs -n ml-pipeline-lakefs --replicas=1
+./gitops/local/setup-ml-local.sh --skip-image --from postgres
+```
+
+The bronze → silver job keeps its checkpoint in lakeFS as well, so after the reset it processes all of bronze again into the new silver.

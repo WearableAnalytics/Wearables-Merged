@@ -34,6 +34,7 @@ jobs:
       applications: ${{ steps.filter.outputs.applications }}
       mobile: ${{ steps.filter.outputs.mobile }}
       ingestion: ${{ steps.filter.outputs.ingestion }}
+      ml-pipeline: ${{ steps.filter.outputs.ml-pipeline }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -57,6 +58,32 @@ jobs:
             ingestion:
               - 'services/backend/fhir-mapper-validator/**'
               - 'services/backend/importservice/**'
+            ml-pipeline:
+              - 'gitops/apps/ml-pipeline/**'
+              - 'gitops/local/ml-spark-jobs/**'
+              - 'gitops/local/setup-ml-local.sh'
+              - 'gitops/secrets/**'
+
+  ml-pipeline:
+    name: ML pipeline secrets and local overlay
+    needs: changes
+    if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.ml-pipeline == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.9.28"
+      # prod/ and local/ hold the same Secrets and keys, and every Shared Value target exists
+      - name: Sealed Secrets check
+        run: ./gitops/secrets/seal.sh check
+      - name: deploy.sh secret check
+        run: bash gitops/apps/ml-pipeline/tests/test_check_secrets.sh
+      - name: Local setup script parses
+        run: bash -n gitops/local/setup-ml-local.sh
+      # kubectl is on the runner image (kustomize for the local overlay)
+      - name: Secret references and local Spark overlay
+        run: uv run --no-project --python 3.12 --with pytest --with pyyaml pytest -q gitops/apps/ml-pipeline
 
   accounts:
     name: Persistent accounts and shared sessions
