@@ -400,6 +400,8 @@ measurement:
               value: "1"
             - key: body-battery
               value: "%"
+            - key: distance-delta
+              value: m
         - fieldName: valueSystem
           valueType: string
           map:
@@ -417,6 +419,8 @@ measurement:
               value: "http://unitsofmeasure.org"
             - key: "%"
               value: "http://unitsofmeasure.org"
+            - key: m
+              value: http://unitsofmeasure.org
         - fieldName: codeCodingCodeZero
           valueType: string
           map:
@@ -460,6 +464,8 @@ measurement:
               value: stress-level
             - key: body-battery
               value: body-battery
+            - key: distance-delta
+              value: distance-delta
         - fieldName: codeCodingSystemZero
           valueType: string
           map:
@@ -502,6 +508,8 @@ measurement:
             - key: stress-level
               value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
             - key: body-battery
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+            - key: distance-delta
               value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
         - fieldName: codeCodingDisplayZero
           valueType: string
@@ -546,6 +554,8 @@ measurement:
               value: Stress level
             - key: body-battery
               value: Body battery
+            - key: distance-delta
+              value: Distance delta
         - fieldName: codeCodingCodeOne
           valueType: string
           map:
