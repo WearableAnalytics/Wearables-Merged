@@ -20,7 +20,14 @@ public final class WarningMetricsAppender extends AppenderBase<ILoggingEvent> {
         if (eventObject == null || !Level.WARN.equals(eventObject.getLevel())) {
             return;
         }
-        metrics.recordWarning(eventObject.getLoggerName(), eventObject.getFormattedMessage());
+        String loggerName = eventObject.getLoggerName();
+        String message = eventObject.getFormattedMessage();
+        if ("ca.uhn.fhir.parser.LenientErrorHandler".equals(loggerName)
+                && message != null
+                && message.contains("Unknown element 'author' found while parsing")) {
+            return;
+        }
+        metrics.recordWarning(loggerName, message);
     }
 
     public static void attach(MapperMetrics metrics) {
