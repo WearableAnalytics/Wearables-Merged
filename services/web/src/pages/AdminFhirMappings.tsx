@@ -230,6 +230,15 @@ function applyDraftsToRawYaml(rawYaml: string, drafts: DraftMetric[]): string {
       } else if (currentField === 'codeCodingDisplayZero') {
         k = m.code;
         v = m.display;
+      } else if (currentField === 'codeCodingCodeOne') {
+        k = m.code;
+        v = m.code;
+      } else if (currentField === 'codeCodingSystemOne') {
+        k = m.code;
+        v = m.system;
+      } else if (currentField === 'codeCodingDisplayOne') {
+        k = m.code;
+        v = m.display;
       } else if (currentField === 'codeText') {
         k = m.code;
         v = m.text || m.display;

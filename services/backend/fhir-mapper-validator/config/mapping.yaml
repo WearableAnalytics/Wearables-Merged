@@ -637,6 +637,22 @@ measurement:
               value: hrv-rmssd
             - key: basal-metabolic-rate
               value: basal-metabolic-rate
+            - key: "94122-9"
+              value: "94122-9"
+            - key: stress-level
+              value: stress-level
+            - key: body-battery
+              value: body-battery
+            - key: distance-delta
+              value: distance-delta
+            - key: "2708-6"
+              value: "2708-6"
+            - key: "29463-7"
+              value: "29463-7"
+            - key: "39156-5"
+              value: "39156-5"
+            - key: "41982-0"
+              value: "41982-0"
         - fieldName: codeCodingSystemOne
           valueType: string
           map:
@@ -670,6 +686,22 @@ measurement:
               value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
             - key: basal-metabolic-rate
               value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
+            - key: "94122-9"
+              value: "http://loinc.org/"
+            - key: stress-level
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+            - key: body-battery
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+            - key: distance-delta
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+            - key: "2708-6"
+              value: "http://loinc.org/"
+            - key: "29463-7"
+              value: "http://loinc.org/"
+            - key: "39156-5"
+              value: "http://loinc.org/"
+            - key: "41982-0"
+              value: "http://loinc.org/"
         - fieldName: codeCodingDisplayOne
           valueType: string
           map:
@@ -703,6 +735,22 @@ measurement:
               value: Heart rate variability RMSSD
             - key: basal-metabolic-rate
               value: Basal metabolic rate
+            - key: "94122-9"
+              value: "Oxygen consumption (VO2)/Body weight [Volume Rate Content] --peak during exercise"
+            - key: stress-level
+              value: Stress level
+            - key: body-battery
+              value: Body battery
+            - key: distance-delta
+              value: Distance delta
+            - key: "2708-6"
+              value: Oxygen saturation in Arterial blood
+            - key: "29463-7"
+              value: Body weight
+            - key: "39156-5"
+              value: Body mass index (BMI) [Ratio]
+            - key: "41982-0"
+              value: Percentage of body fat Measured
     - path: measurements.cumulative
       arrayMapAll: true
       fields:
@@ -1157,6 +1205,8 @@ measurement:
               value: 55421-2
             - key: 93817-5
               value: 55412-1
+            - key: distance-cycling
+              value: distance-cycling
         - fieldName: codeCodingSystemOne
           valueType: string
           map:
@@ -1176,6 +1226,8 @@ measurement:
               value: http://loinc.org/
             - key: 55412-1
               value: http://loinc.org/
+            - key: distance-cycling
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
         - fieldName: codeCodingDisplayOne
           valueType: string
           map:
@@ -1195,6 +1247,8 @@ measurement:
               value: Calories burned machine estimate
             - key: 55412-1
               value: Exercise distance
+            - key: distance-cycling
+              value: Cycling distance
         - fieldName: valueUnit
           valueType: string
           map:
