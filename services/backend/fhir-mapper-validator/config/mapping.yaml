@@ -394,6 +394,12 @@ measurement:
               value: ms
             - key: basal-metabolic-rate
               value: kcal/d
+            - key: "94122-9"
+              value: "mL/kg/min"
+            - key: stress-level
+              value: "1"
+            - key: body-battery
+              value: "%"
         - fieldName: valueSystem
           valueType: string
           map:
@@ -407,6 +413,10 @@ measurement:
               value: http://unitsofmeasure.org
             - key: kcal/d
               value: http://unitsofmeasure.org
+            - key: "mL/kg/min"
+              value: "http://unitsofmeasure.org"
+            - key: "%"
+              value: "http://unitsofmeasure.org"
         - fieldName: codeCodingCodeZero
           valueType: string
           map:
@@ -444,6 +454,12 @@ measurement:
               value: hrv-rmssd
             - key: basal-metabolic-rate
               value: basal-metabolic-rate
+            - key: "vo2-max"
+              value: "94122-9"
+            - key: stress-level
+              value: stress-level
+            - key: body-battery
+              value: body-battery
         - fieldName: codeCodingSystemZero
           valueType: string
           map:
@@ -481,6 +497,12 @@ measurement:
               value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
             - key: basal-metabolic-rate
               value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
+            - key: "94122-9"
+              value: "http://loinc.org/"
+            - key: stress-level
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+            - key: body-battery
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
         - fieldName: codeCodingDisplayZero
           valueType: string
           map:
@@ -518,6 +540,12 @@ measurement:
               value: Heart rate variability RMSSD
             - key: basal-metabolic-rate
               value: Basal metabolic rate
+            - key: "94122-9"
+              value: "Oxygen consumption (VO2)/Body weight [Volume Rate Content] --peak during exercise"
+            - key: stress-level
+              value: Stress level
+            - key: body-battery
+              value: Body battery
         - fieldName: codeCodingCodeOne
           valueType: string
           map:

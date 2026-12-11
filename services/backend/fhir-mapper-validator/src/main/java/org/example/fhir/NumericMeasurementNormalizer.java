@@ -164,7 +164,11 @@ final class NumericMeasurementNormalizer {
                 default -> incompatible(input, target);
             };
             case "1" -> switch (unit) {
-                case "COUNT", "ONE", "{STEPS}", "{COUNT}" -> value;
+                case "COUNT", "ONE", "{STEPS}", "{COUNT}", "SCORE", "EVENT" -> value;
+                default -> incompatible(input, target);
+            };
+            case "%" -> switch (unit) {
+                case "PERCENT", "PERCENTAGE", "PCT" -> value;
                 default -> incompatible(input, target);
             };
             case "ms" -> switch (unit) {
@@ -173,18 +177,18 @@ final class NumericMeasurementNormalizer {
                 default -> incompatible(input, target);
             };
             case "min" -> switch (unit) {
-                case "MINUTE" -> value;
+                case "MINUTE", "MINUTES" -> value;
                 case "SECOND", "S" -> value / 60;
-                case "HOUR", "H" -> value * 60;
+                case "HOUR", "HOURS", "H" -> value * 60;
                 default -> incompatible(input, target);
             };
             case "m" -> switch (unit) {
-                case "METER" -> value;
-                case "KILOMETER", "KM" -> value * 1000;
+                case "METER", "METERS" -> value;
+                case "KILOMETER", "KILOMETERS", "KM" -> value * 1000;
                 default -> incompatible(input, target);
             };
             case "kcal" -> switch (unit) {
-                case "KILOCALORIE" -> value;
+                case "KILOCALORIE", "KILOCALORIES" -> value;
                 case "JOULE", "J" -> value / 4184;
                 case "KILOJOULE", "KJ" -> value / 4.184;
                 case "CALORIE", "CAL" -> value / 1000;
@@ -196,7 +200,28 @@ final class NumericMeasurementNormalizer {
                 default -> incompatible(input, target);
             };
             case "Cel" -> switch (unit) {
-                case "CELSIUS", "DEGREE_CELSIUS", "°C", "C" -> value;
+                case "CELSIUS", "DEGREE_CELSIUS", "DEGC", "°C", "C" -> value;
+                default -> incompatible(input, target);
+            };
+            case "kg" -> switch (unit) {
+                case "KILOGRAM", "KILOGRAMS", "KG" -> value;
+                case "GRAM", "GRAMS", "G" -> value / 1000;
+                default -> incompatible(input, target);
+            };
+            case "kg/m2" -> switch (unit) {
+                case "KG_PER_M2", "KG/M2" -> value;
+                default -> incompatible(input, target);
+            };
+            case "mm[Hg]" -> switch (unit) {
+                case "MILLIMETER_OF_MERCURY", "MMHG", "MM_HG" -> value;
+                default -> incompatible(input, target);
+            };
+            case "mL/kg/min", "mL/(kg.min)" -> switch (unit) {
+                case "ML_PER_KG_MIN", "ML/KG/MIN", "ML/(KG.MIN)" -> value;
+                default -> incompatible(input, target);
+            };
+            case "uV" -> switch (unit) {
+                case "MICROVOLT", "MICROVOLTS", "UV" -> value;
                 default -> incompatible(input, target);
             };
             default -> incompatible(input, target);
