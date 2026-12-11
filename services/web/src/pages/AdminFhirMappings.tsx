@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -10,6 +10,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  Search,
   Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -18,6 +19,7 @@ import {
   type AdminFhirMappingResponse,
   type FhirDryRunResponse,
   type FhirMetricEntry,
+  type LoincSearchResult,
 } from '@/api/defaultApi';
 import { PageHeader } from '@/components/custom/PageHeader';
 import { StatusCallout } from '@/components/custom/StatusCallout';
@@ -32,6 +34,54 @@ interface DraftMetric extends FhirMetricEntry {
 const REPO_MAPPING_PATH = 'services/backend/fhir-mapper-validator/config/mapping.yaml';
 const GITHUB_EDIT_URL =
   'https://github.com/WearableAnalytics/Wearables-Merged/edit/main/services/backend/fhir-mapper-validator/config/mapping.yaml';
+
+const CUSTOM_MEASUREMENT_SYSTEM = 'https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types';
+
+const CODE_SYSTEM_PRESETS = [
+  { label: 'LOINC (http://loinc.org/)', value: 'http://loinc.org/' },
+  {
+    label: 'Wearables Custom (measurement-types)',
+    value: CUSTOM_MEASUREMENT_SYSTEM,
+  },
+  { label: 'SNOMED CT (http://snomed.info/sct)', value: 'http://snomed.info/sct' },
+] as const;
+
+function keyToDisplayName(key: string): string {
+  const cleaned = key.trim().replace(/[_-]+/g, ' ').trim();
+  if (!cleaned) return '';
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1).toLowerCase();
+}
+
+function extractMissingMetricFromDlqError(
+  error: string,
+  preview?: string,
+): { key: string; category: CategoryName } | null {
+  const match = error.match(/Unsupported\s+codeCodingCodeZero\s+value:\s*([a-z0-9_-]+)/i);
+  if (!match?.[1]) return null;
+  const key = match[1].trim().toLowerCase().replace(/_/g, '-');
+  let category: CategoryName = 'instantaneous';
+  if (preview) {
+    if (/"cumulative"\s*:\s*\[\s*\{/.test(preview)) {
+      category = 'cumulative';
+    } else if (/"duration"\s*:\s*\[\s*\{/.test(preview)) {
+      category = 'duration';
+    }
+  }
+  return { key, category };
+}
+
+const UNIT_PRESETS = [
+  { label: '/min (beats or count per min)', value: '/min' },
+  { label: '1 (count / score / boolean)', value: '1' },
+  { label: 'ms (milliseconds)', value: 'ms' },
+  { label: 's (seconds)', value: 's' },
+  { label: 'min (minutes)', value: 'min' },
+  { label: 'm (meters)', value: 'm' },
+  { label: 'km (kilometers)', value: 'km' },
+  { label: 'kcal (kilocalories)', value: 'kcal' },
+  { label: 'Cel (degrees Celsius)', value: 'Cel' },
+  { label: '% (percent)', value: '%' },
+] as const;
 
 const EMPTY_DRAFT: DraftMetric = {
   category: 'instantaneous',
@@ -260,7 +310,15 @@ export function AdminFhirMappingsPage() {
   const [categoryFilter, setCategoryFilter] = useState<'all' | CategoryName>('all');
 
   const [draftForm, setDraftForm] = useState<DraftMetric>(EMPTY_DRAFT);
+  const [customSystemMode, setCustomSystemMode] = useState(false);
+  const [customUnitMode, setCustomUnitMode] = useState(false);
   const [drafts, setDrafts] = useState<DraftMetric[]>([]);
+  const draftSectionRef = useRef<HTMLElement | null>(null);
+
+  const [loincQuery, setLoincQuery] = useState('');
+  const [loincResults, setLoincResults] = useState<LoincSearchResult[]>([]);
+  const [loincLoading, setLoincLoading] = useState(false);
+  const [loincError, setLoincError] = useState<string | null>(null);
 
   const [dryRunInput, setDryRunInput] = useState(SAMPLE_DRY_RUN);
   const [dryRunLoading, setDryRunLoading] = useState(false);
@@ -337,6 +395,8 @@ export function AdminFhirMappingsPage() {
       return [...prev, entry];
     });
     setDraftForm({ ...EMPTY_DRAFT, category: draftForm.category });
+    setCustomSystemMode(false);
+    setCustomUnitMode(false);
     toast.success(`Added ${entry.rawType} to YAML draft.`);
   };
 
@@ -416,6 +476,47 @@ export function AdminFhirMappingsPage() {
     } catch {
       toast.error('Failed to clear diagnostics.');
     }
+  };
+
+  const handleSearchLoinc = async () => {
+    const q = loincQuery.trim();
+    if (q.length < 2) {
+      setLoincResults([]);
+      setLoincError('Please enter at least 2 characters');
+      return;
+    }
+    setLoincLoading(true);
+    setLoincError(null);
+    try {
+      const results = await defaultApi.searchLoincCodes(q);
+      setLoincResults(results);
+      if (results.length === 0) {
+        setLoincError('No matching LOINC codes found. Use Wearables Custom if none exists.');
+      }
+    } catch (err) {
+      setLoincError(err instanceof Error ? err.message : 'LOINC search failed.');
+    } finally {
+      setLoincLoading(false);
+    }
+  };
+
+  const handleDraftFromError = (missing: { key: string; category: CategoryName }) => {
+    const display = keyToDisplayName(missing.key);
+    setDraftForm({
+      ...EMPTY_DRAFT,
+      category: missing.category,
+      key: missing.key,
+      rawType: missing.key.toUpperCase().replace(/-/g, '_'),
+      code: missing.key,
+      system: CUSTOM_MEASUREMENT_SYSTEM,
+      display,
+      text: display,
+      canonicalUnit: '1',
+    });
+    setCustomSystemMode(false);
+    setCustomUnitMode(false);
+    draftSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    toast.success(`Loaded ${missing.key} into draft form.`);
   };
 
   return (
@@ -554,7 +655,11 @@ export function AdminFhirMappingsPage() {
                 filteredMetrics.map((m) => (
                   <tr
                     key={`${m.category}:${m.key}`}
-                    onClick={() => setDraftForm(m)}
+                    onClick={() => {
+                      setDraftForm(m);
+                      setCustomSystemMode(false);
+                      setCustomUnitMode(false);
+                    }}
                     className="cursor-pointer hover:bg-muted/40"
                   >
                     <td className="py-2 pr-3 font-mono text-xs font-medium">{m.rawType}</td>
@@ -571,7 +676,7 @@ export function AdminFhirMappingsPage() {
       </section>
 
       {/* GitOps Draft Builder & YAML Export */}
-      <section className="rounded-xl border border-border bg-card p-5 space-y-4">
+      <section ref={draftSectionRef} className="rounded-xl border border-border bg-card p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="flex items-center gap-2 text-base font-semibold">
@@ -622,7 +727,24 @@ export function AdminFhirMappingsPage() {
             <input
               type="text"
               value={draftForm.key}
-              onChange={(e) => setDraftForm((f) => ({ ...f, key: e.target.value }))}
+              onChange={(e) => {
+                const newKey = e.target.value;
+                setDraftForm((f) => {
+                  const next = { ...f, key: newKey };
+                  if (f.system === CUSTOM_MEASUREMENT_SYSTEM) {
+                    const normalizedOldKey = f.key.trim().toLowerCase().replace(/_/g, '-');
+                    const normalizedNewKey = newKey.trim().toLowerCase().replace(/_/g, '-');
+                    if (!f.code || f.code === normalizedOldKey || f.code === f.key.trim()) {
+                      next.code = normalizedNewKey;
+                    }
+                    const oldAutoDisplay = keyToDisplayName(f.key);
+                    if (!f.display || f.display === oldAutoDisplay) {
+                      next.display = keyToDisplayName(newKey);
+                    }
+                  }
+                  return next;
+                });
+              }}
               placeholder="electrocardiogram"
               className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm font-mono"
             />
@@ -637,15 +759,52 @@ export function AdminFhirMappingsPage() {
               className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm font-mono"
             />
           </label>
-          <label className="space-y-1 text-xs">
-            <span className="text-muted-foreground">Code System</span>
-            <input
-              type="text"
-              value={draftForm.system}
-              onChange={(e) => setDraftForm((f) => ({ ...f, system: e.target.value }))}
-              className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm font-mono"
-            />
-          </label>
+          <div className="space-y-1 text-xs">
+            <span className="block text-muted-foreground">Code System</span>
+            <select
+              value={
+                !customSystemMode && CODE_SYSTEM_PRESETS.some((p) => p.value === draftForm.system)
+                  ? draftForm.system
+                  : '__other__'
+              }
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val === '__other__') {
+                  setCustomSystemMode(true);
+                } else {
+                  setCustomSystemMode(false);
+                  setDraftForm((f) => {
+                    const next = { ...f, system: val };
+                    if (val === CUSTOM_MEASUREMENT_SYSTEM) {
+                      const normalizedKey = f.key.trim().toLowerCase().replace(/_/g, '-');
+                      if (normalizedKey) {
+                        if (!f.code) next.code = normalizedKey;
+                        if (!f.display) next.display = keyToDisplayName(normalizedKey);
+                      }
+                    }
+                    return next;
+                  });
+                }
+              }}
+              className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm"
+            >
+              {CODE_SYSTEM_PRESETS.map((preset) => (
+                <option key={preset.value} value={preset.value}>
+                  {preset.label}
+                </option>
+              ))}
+              <option value="__other__">Other (custom URL)...</option>
+            </select>
+            {customSystemMode || !CODE_SYSTEM_PRESETS.some((p) => p.value === draftForm.system) ? (
+              <input
+                type="text"
+                value={draftForm.system}
+                onChange={(e) => setDraftForm((f) => ({ ...f, system: e.target.value }))}
+                placeholder="https://example.org/fhir/CodeSystem/..."
+                className="mt-1.5 w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm font-mono"
+              />
+            ) : null}
+          </div>
           <label className="space-y-1 text-xs">
             <span className="text-muted-foreground">Display Name</span>
             <input
@@ -656,22 +815,115 @@ export function AdminFhirMappingsPage() {
               className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm"
             />
           </label>
-          <label className="space-y-1 text-xs">
-            <span className="text-muted-foreground">Canonical Unit (UCUM)</span>
+          <div className="space-y-1 text-xs">
+            <span className="block text-muted-foreground">Canonical Unit (UCUM)</span>
+            <select
+              value={
+                !customUnitMode && UNIT_PRESETS.some((u) => u.value === draftForm.canonicalUnit)
+                  ? draftForm.canonicalUnit
+                  : '__other__'
+              }
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val === '__other__') {
+                  setCustomUnitMode(true);
+                } else {
+                  setCustomUnitMode(false);
+                  setDraftForm((f) => ({ ...f, canonicalUnit: val }));
+                }
+              }}
+              className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm"
+            >
+              {UNIT_PRESETS.map((unit) => (
+                <option key={unit.value} value={unit.value}>
+                  {unit.label}
+                </option>
+              ))}
+              <option value="__other__">Other (custom UCUM)...</option>
+            </select>
+            {customUnitMode || !UNIT_PRESETS.some((u) => u.value === draftForm.canonicalUnit) ? (
+              <input
+                type="text"
+                value={draftForm.canonicalUnit}
+                onChange={(e) => setDraftForm((f) => ({ ...f, canonicalUnit: e.target.value }))}
+                placeholder="e.g. mm[Hg], kg, L/min"
+                className="mt-1.5 w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm font-mono"
+              />
+            ) : null}
+          </div>
+        </div>
+
+        {/* Live LOINC Lookup */}
+        <div className="rounded-lg border border-border/80 bg-muted/20 p-3 space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
             <input
               type="text"
-              value={draftForm.canonicalUnit}
-              onChange={(e) => setDraftForm((f) => ({ ...f, canonicalUnit: e.target.value }))}
-              placeholder="/min, 1, m, kcal, min, ms, Cel"
-              className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm font-mono"
+              value={loincQuery}
+              onChange={(e) => setLoincQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void handleSearchLoinc();
+                }
+              }}
+              placeholder="Search LOINC code (e.g. heart rate, steps, oxygen, sleep)..."
+              className="flex-1 min-w-[220px] rounded-md border border-input bg-background px-2.5 py-1.5 text-xs"
             />
-          </label>
+            <Button size="sm" variant="outline" onClick={() => void handleSearchLoinc()} disabled={loincLoading}>
+              <Search className="mr-1.5 h-3.5 w-3.5" />
+              {loincLoading ? 'Searching...' : 'Search LOINC'}
+            </Button>
+          </div>
+          {loincError ? <p className="text-xs text-muted-foreground">{loincError}</p> : null}
+          {loincResults.length > 0 ? (
+            <div className="max-h-40 overflow-y-auto divide-y divide-border/60 rounded-md border border-border bg-background">
+              {loincResults.map((item) => (
+                <button
+                  key={item.code}
+                  type="button"
+                  onClick={() => {
+                    setCustomSystemMode(false);
+                    setDraftForm((f) => ({
+                      ...f,
+                      system: 'http://loinc.org/',
+                      code: item.code,
+                      display: item.display || item.component,
+                      key:
+                        f.key.trim() ||
+                        (item.component || item.display)
+                          .toLowerCase()
+                          .replace(/[^a-z0-9]+/g, '-')
+                          .replace(/^-|-$/g, ''),
+                    }));
+                    setLoincResults([]);
+                  }}
+                  className="flex w-full items-center justify-between gap-3 px-2.5 py-1.5 text-left text-xs hover:bg-muted/60"
+                >
+                  <span className="truncate text-foreground">{item.display || item.component}</span>
+                  <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                    {item.code}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" onClick={handleAddDraft}>
             <Plus className="mr-1.5 h-4 w-4" />
             Add / Update Draft
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setDraftForm(EMPTY_DRAFT);
+              setCustomSystemMode(false);
+              setCustomUnitMode(false);
+            }}
+          >
+            New / Clear Form
           </Button>
           <Button
             size="sm"
@@ -732,14 +984,27 @@ export function AdminFhirMappingsPage() {
           <p className="text-sm text-muted-foreground">No DLQ mapping errors recorded since pod startup.</p>
         ) : (
           <div className="space-y-2">
-            {recentErrors.map((rec, i) => (
-              <div key={rec.id ?? `${rec.timestamp}-${i}`} className="rounded-lg border border-border/80 bg-muted/30 p-3 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="rounded bg-rose-500/15 px-2 py-0.5 font-mono font-semibold text-rose-600 dark:text-rose-400">
-                    {rec.stage}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-muted-foreground">{rec.timestamp}</span>
+            {recentErrors.map((rec, i) => {
+              const missingMetric = extractMissingMetricFromDlqError(rec.error, rec.preview);
+              return (
+                <div key={rec.id ?? `${rec.timestamp}-${i}`} className="rounded-lg border border-border/80 bg-muted/30 p-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="rounded bg-rose-500/15 px-2 py-0.5 font-mono font-semibold text-rose-600 dark:text-rose-400">
+                      {rec.stage}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {missingMetric ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-6 px-2 text-xs"
+                          onClick={() => handleDraftFromError(missingMetric)}
+                        >
+                          <Plus className="mr-1 h-3 w-3" />
+                          Create Draft
+                        </Button>
+                      ) : null}
+                      <span className="font-mono text-muted-foreground">{rec.timestamp}</span>
                     {rec.id ? (
                       <Button
                         size="sm"
@@ -760,7 +1025,8 @@ export function AdminFhirMappingsPage() {
                   </pre>
                 ) : null}
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>

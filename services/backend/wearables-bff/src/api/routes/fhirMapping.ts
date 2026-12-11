@@ -231,6 +231,49 @@ router.post('/admin/fhir-mapping/clear', auth.adminOnly, async (req: Request, re
   return res.json({ ok: true });
 });
 
+router.get('/admin/fhir-mapping/loinc-search', auth.adminOnly, async (req: Request, res: Response) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  if (q.length < 2) {
+    return res.json({ results: [] });
+  }
+  try {
+    const url = new URL('https://clinicaltables.nlm.nih.gov/api/loinc_items/v3/search');
+    url.searchParams.set('terms', q);
+    url.searchParams.set('maxList', '8');
+    url.searchParams.set('df', 'LOINC_NUM,LONG_COMMON_NAME,COMPONENT');
+
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(MAPPER_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      throw new Error(`LOINC API returned HTTP ${response.status}`);
+    }
+    const payload = (await response.json()) as [
+      number?,
+      string[]?,
+      Record<string, unknown>?,
+      Array<[string?, string?, string?]>?,
+    ];
+    const rows = Array.isArray(payload?.[3]) ? payload[3] : [];
+    const results = rows
+      .filter((row) => Array.isArray(row) && row[0])
+      .map((row) => ({
+        code: String(row[0] ?? '').trim(),
+        display: String(row[1] ?? row[2] ?? '').trim(),
+        component: String(row[2] ?? '').trim(),
+      }));
+    return res.json({ results });
+  } catch (error) {
+    logger.warn('fhir_mapping.loinc_search_failed', {
+      message: error instanceof Error ? error.message : String(error),
+    });
+    return res.status(502).json({
+      message: error instanceof Error ? error.message : 'LOINC lookup failed.',
+      results: [],
+    });
+  }
+});
+
 router.post('/admin/fhir-mapping/dry-run', auth.adminOnly, async (req: Request, res: Response) => {
   if (!config.mapperAdminUrl) {
     return res.status(503).json({

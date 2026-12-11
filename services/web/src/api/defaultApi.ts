@@ -90,6 +90,12 @@ export type FhirDryRunResponse = {
   result: string;
 };
 
+export type LoincSearchResult = {
+  code: string;
+  display: string;
+  component: string;
+};
+
 /** Personal export API token. The token itself is only returned once, on creation. */
 export type ApiToken = {
   id: string;
@@ -705,6 +711,26 @@ export class DefaultApi {
     if (!response.ok) {
       throw new Error('Failed to clear diagnostics.');
     }
+  };
+
+  searchLoincCodes = async (query: string): Promise<LoincSearchResult[]> => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2) return [];
+    const response = await fetchWithAuthHandling(
+      `${API_BASE_PATH}/admin/fhir-mapping/loinc-search?q=${encodeURIComponent(trimmed)}`,
+      {
+        method: 'GET',
+        credentials: 'include',
+      },
+    );
+    const data = (await response.json().catch(() => ({}))) as {
+      results?: LoincSearchResult[];
+      message?: string;
+    };
+    if (!response.ok) {
+      throw new Error(data.message ?? 'LOINC search failed.');
+    }
+    return Array.isArray(data.results) ? data.results : [];
   };
 
   // Patients
