@@ -221,7 +221,7 @@ class GoogleHealthProvider(BaseCloudProvider):
                 logger.warning("Failed to fetch Google userinfo: %s", e)
 
         return {
-            "userId": health_user_id or "google-health-user",
+            "userId": health_user_id,
             "email": email,
             "permissions": list(GOOGLE_HEALTH_SCOPES[2:]),
         }

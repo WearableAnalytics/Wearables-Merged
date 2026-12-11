@@ -604,3 +604,52 @@ async def test_google_health_fetch_webhook_telemetry_filters_data_types(monkeypa
     assert len(requested_paths) == 1
     assert "/dataTypes/steps/dataPoints" in requested_paths[0]
     assert [m.value for m in payload.measurements.cumulative if m.type == "STEPS"] == [310.0]
+
+
+def test_oauth_callback_persists_google_health_user_id_from_user_info(tmp_path, monkeypatch):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+    from app.main import app, get_store, get_outbox
+    from app.storage import ConnectionStore
+    from app.outbox import OutboxQueue
+
+    monkeypatch.setenv("GOOGLE_HEALTH_CLIENT_ID", "gh-client")
+    monkeypatch.setenv("GOOGLE_HEALTH_CLIENT_SECRET", "gh-secret")
+    get_settings.cache_clear()
+
+    store = ConnectionStore(storage_path=str(tmp_path / "connections.json"))
+    outbox = OutboxQueue(outbox_dir=str(tmp_path / "outbox"))
+    app.dependency_overrides[get_store] = lambda: store
+    app.dependency_overrides[get_outbox] = lambda: outbox
+
+    async def fake_exchange(self, *, code, code_verifier, redirect_uri):
+        return {"access_token": "tok-gh", "refresh_token": "ref-gh", "expires_in": 3600}
+
+    async def fake_user_info(self, access_token):
+        return {"userId": "742292026503280468", "email": "user@example.com", "permissions": ["steps"]}
+
+    monkeypatch.setattr(GoogleHealthProvider, "exchange_code_for_token", fake_exchange)
+    monkeypatch.setattr(GoogleHealthProvider, "fetch_user_info", fake_user_info)
+
+    try:
+        with TestClient(app) as client:
+            start = client.post(
+                "/auth/google_health/start",
+                json={"patientId": "pat-real-123", "redirectUri": "https://app.example.com/callback"},
+            )
+            assert start.status_code == 200
+            state = start.json()["state"]
+
+            cb = client.post(
+                "/auth/google_health/callback",
+                json={"code": "auth-code-1", "state": state},
+            )
+            assert cb.status_code == 200
+
+        conn = store.get_connection_by_provider_user_id("google_health", "742292026503280468")
+        assert conn is not None
+        assert conn["patient_id"] == "pat-real-123"
+        assert conn["provider_user_id"] == "742292026503280468"
+    finally:
+        app.dependency_overrides.clear()
+        get_settings.cache_clear()
