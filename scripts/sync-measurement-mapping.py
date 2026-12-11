@@ -18,9 +18,11 @@ def main():
     stale = []
     for name, expected in outputs.items():
         path = root / name
-        if path.read_text(encoding="utf-8") != expected:
+        current = path.read_text(encoding="utf-8") if path.is_file() else None
+        if current != expected:
             stale.append(name)
             if not args.check:
+                path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(expected, encoding="utf-8")
     if args.check and stale:
         parser.exit(1, "Run scripts/sync-measurement-mapping.py to update:\n" + "\n".join(stale) + "\n")

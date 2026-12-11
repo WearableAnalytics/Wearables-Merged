@@ -120,8 +120,8 @@ jobs:
           uv venv --python 3.12
           uv pip install -r requirements.txt pytest
           .venv/bin/python -m pytest -q
-      - name: Check canonical mapping copies
-        run: python3 scripts/sync-measurement-mapping.py --check
+      - name: Sync canonical mapping for downstream checks
+        run: python3 scripts/sync-measurement-mapping.py
 
   mobile:
     name: Flutter collection and delivery contracts

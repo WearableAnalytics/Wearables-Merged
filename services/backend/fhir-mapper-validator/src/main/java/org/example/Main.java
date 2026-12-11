@@ -21,6 +21,7 @@ import org.apache.kafka.streams.kstream.Named;
 import org.apache.kafka.streams.kstream.Repartitioned;
 import org.example.admin.AdminHttpServer;
 import org.example.admin.MapperMetrics;
+import org.example.admin.WarningMetricsAppender;
 import org.example.config.Environment;
 import org.example.config.KafkaConfig;
 import org.example.dependencies.DependencyGraph;
@@ -45,6 +46,7 @@ public class Main {
 
         Validator.initiliazeFhirValidator(Environment.VALIDATION_FREQUENCY);
         MapperMetrics metrics = new MapperMetrics();
+        WarningMetricsAppender.attach(metrics);
         Mapper mapper = new Mapper(Environment.TEMPLATE, Environment.VALIDATION_FREQUENCY, metrics);
 
         DependencyGraph dependencyGraph = new DependencyGraph(Environment.TEMPLATE);
@@ -155,6 +157,7 @@ public class Main {
             return new Flattened(mapper.flatMapJson(value), null);
         } catch (RuntimeException ex) {
             log.warn("Raw message is malformed, pushing it to DLQ: {}", ex.toString());
+            mapper.recordExternalDlq("raw-parse", ex.toString(), value);
             return new Flattened(List.of(), Mapper.dlq(ex.toString(), value));
         }
     }

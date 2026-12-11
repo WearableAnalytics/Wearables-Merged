@@ -540,7 +540,12 @@ async def _handle_oauth_callback(
             permissions = ["accesslink.read_all"]
         else:
             user_info = await provider.fetch_user_info(access_token)
-            provider_user_id = user_info.get("provider_user_id") or token_data.get("userId") or patient_id
+            provider_user_id = (
+                user_info.get("provider_user_id")
+                or user_info.get("userId")
+                or token_data.get("userId")
+                or patient_id
+            )
             permissions = user_info.get("permissions", [])
 
         try:

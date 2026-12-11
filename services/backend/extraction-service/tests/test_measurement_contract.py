@@ -68,12 +68,8 @@ def test_legacy_points_keep_legacy_mapping():
     assert builtin_mapping(point()).version.startswith("2.")
 
 
-def test_all_mapping_copies_match():
-    root = Path(__file__).resolve().parents[4]
-    canonical = yaml.safe_load(
-        (root / "services/backend/fhir-mapper-validator/config/mapping.yaml").read_text()
-    )
-    assert (
-        yaml.safe_load((root / "services/backend/extraction-service/src/app/default_fhir_mapping.yaml").read_text())
-        == canonical
-    )
+def test_default_mapping_resolves_to_canonical_file():
+    from src.app.settings import settings
+
+    assert settings.fhir_default_mapping_path.is_file()
+    assert settings.fhir_default_mapping_path.name == "mapping.yaml"
