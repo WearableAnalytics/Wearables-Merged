@@ -397,7 +397,7 @@ def test_cloud_day_through_mapper_and_influx(setup, monkeypatch, flow_day, tmp_p
         INGEST_SIGNING_KEY=base64.b64encode(os.urandom(32)).decode(),
         KAFKA_BROKER_ENV_VAR="127.0.0.1:59092",
         APP_ID=patient,
-        MAPPING_YAML_PATH=str(mapper / "config/mapping-2026-01-28.yaml"),
+        MAPPING_YAML_PATH=str(mapper / "config/mapping.yaml"),
         VALIDATION_FREQUENCY="1",
     )
     with (tmp_path / "mapper.log").open("w") as log:

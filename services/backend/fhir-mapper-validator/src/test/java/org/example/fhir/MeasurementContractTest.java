@@ -186,7 +186,7 @@ class MeasurementContractTest {
         assertEquals(68.0, hr.getAsJsonObject("valueQuantity").get("value").getAsDouble());
         assertEquals("/min", hr.getAsJsonObject("valueQuantity").get("unit").getAsString());
 
-        var temp = mapper.mapFhir(input("instantaneous", "BODY_TEMPERATURE", 36.8, "°C").toString()).getValue1();
+        var temp = mapper.mapFhir(input("instantaneous", "SKIN_TEMPERATURE", 36.8, "°C").toString()).getValue1();
         assertEquals(36.8, temp.getAsJsonObject("valueQuantity").get("value").getAsDouble());
         assertEquals("Cel", temp.getAsJsonObject("valueQuantity").get("unit").getAsString());
     }
