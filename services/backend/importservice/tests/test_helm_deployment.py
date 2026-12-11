@@ -104,12 +104,6 @@ def test_deployed_mapping_preserves_separate_participant_and_collector():
     mapping = yaml.safe_load(
         (ROOT / "services/backend/fhir-mapper-validator/config/mapping.yaml").read_text()
     )
-    assert (
-        yaml.safe_load(
-            (ROOT / "services/backend/extraction-service/src/app/default_fhir_mapping.yaml").read_text()
-        )
-        == mapping
-    )
     fields = {f["target"]: f for f in mapping["metadata"]["fields"]}
     assert fields["subject.reference"]["rawSource"] == "participantId"
     assert fields["device.display"]["rawSource"] == "deviceInfo.deviceId"

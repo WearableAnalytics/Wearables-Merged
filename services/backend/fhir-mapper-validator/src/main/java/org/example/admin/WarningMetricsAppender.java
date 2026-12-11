@@ -27,6 +27,11 @@ public final class WarningMetricsAppender extends AppenderBase<ILoggingEvent> {
                 && message.contains("Unknown element 'author' found while parsing")) {
             return;
         }
+        if ("org.example.dependencies.DependencyGraph".equals(loggerName)
+                && message != null
+                && message.contains("did not find any common dependencies in the base fields")) {
+            return;
+        }
         metrics.recordWarning(loggerName, message);
     }
 

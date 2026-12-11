@@ -680,15 +680,16 @@ export class DefaultApi {
 
   dismissFhirDiagnostic = async (
     kind: 'error' | 'warning',
-    id: string,
+    idOrIds: string | string[],
   ): Promise<void> => {
+    const ids = Array.isArray(idOrIds) ? idOrIds : [idOrIds];
     const response = await fetchWithAuthHandling(
       `${API_BASE_PATH}/admin/fhir-mapping/dismiss`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ kind, id }),
+        body: JSON.stringify({ kind, ids }),
       },
     );
     if (!response.ok) {

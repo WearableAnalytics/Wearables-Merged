@@ -194,14 +194,13 @@ def test_patient_window_is_retried_when_db_lord_drops_the_connection(client, db_
     assert [i["value"] for i in items] == [5, 7, 9, 3]
 
 
-MAPPER_CONFIG_MAP = (
-    Path(__file__).parents[4] / "gitops/apps/services/mapper-validator/templates/mappings-config-map.yaml"
+CANONICAL_MAPPING = (
+    Path(__file__).parents[3] / "fhir-mapper-validator/config/mapping.yaml"
 )
 
 
-@pytest.mark.skipif(not MAPPER_CONFIG_MAP.exists(), reason="gitops checkout not available")
+@pytest.mark.skipif(not CANONICAL_MAPPING.exists(), reason="monorepo mapper-validator checkout not available")
 def test_default_fhir_mapping_matches_the_mapper_validator():
-    body = MAPPER_CONFIG_MAP.read_text().split("mapping.yaml: |\n", 1)[1]
-    mapper = yaml.safe_load(textwrap.dedent(body))
+    mapper = yaml.safe_load(CANONICAL_MAPPING.read_text())
     ours = yaml.safe_load(settings.fhir_default_mapping_path.read_text())
     assert ours == mapper

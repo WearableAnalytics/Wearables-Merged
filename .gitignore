@@ -114,6 +114,9 @@ CONTEXT.md
 *.ipr
 *.iws
 
+# CI-generated build copy of FHIR mapping
+services/backend/extraction-service/src/app/default_fhir_mapping.yaml
+
 # Flutter/Dart/Pub related
 **/doc/api/
 **/ios/Flutter/.last_build_id

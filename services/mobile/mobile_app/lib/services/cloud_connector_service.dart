@@ -67,10 +67,10 @@ class CloudProvider {
     supportsHistoricalBackfill: true,
   );
 
-  static const fitbit = CloudProvider(
-    id: 'fitbit',
+  static const googleHealth = CloudProvider(
+    id: 'google_health',
     name: 'Google Health',
-    displayName: 'Google Health (Fitbit, Pixel Watch & Connect Health)',
+    displayName: 'Google Health (Fitbit, Pixel Watch & Health Connect)',
     description: 'Cloud sync for Fitbit, Pixel Watch and Health Connect.',
     icon: Symbols.watch_button_sharp,
     enabled: true,
@@ -117,7 +117,7 @@ class CloudProvider {
   static const List<CloudProvider> activeProviders = [
     garmin,
     polar,
-    fitbit,
+    googleHealth,
     oura,
     whoop,
     withings,
@@ -126,7 +126,7 @@ class CloudProvider {
   /// Catalog of all known cloud providers for seamless future extensions
   static const List<CloudProvider> knownProviders = [
     garmin,
-    fitbit,
+    googleHealth,
     oura,
     whoop,
     withings,
@@ -134,8 +134,10 @@ class CloudProvider {
   ];
 
   static CloudProvider find(String id) {
+    final lower = id.toLowerCase();
+    if (lower == 'fitbit') return googleHealth;
     return knownProviders.firstWhere(
-      (p) => p.id.toLowerCase() == id.toLowerCase(),
+      (p) => p.id.toLowerCase() == lower,
       orElse: () => CloudProvider(
         id: id,
         name: id.isNotEmpty ? '${id[0].toUpperCase()}${id.substring(1)}' : id,

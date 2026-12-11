@@ -180,16 +180,22 @@ router.get('/admin/fhir-mapping', auth.adminOnly, async (_req: Request, res: Res
 
 router.post('/admin/fhir-mapping/dismiss', auth.adminOnly, (req: Request, res: Response) => {
   const kind = req.body?.kind;
-  const id = typeof req.body?.id === 'string' ? req.body.id : '';
-  if (!id || (kind !== 'error' && kind !== 'warning')) {
-    return res.status(400).json({ message: 'Valid kind ("error" | "warning") and id are required.' });
+  const singleId = typeof req.body?.id === 'string' && req.body.id ? [req.body.id] : [];
+  const multiIds = Array.isArray(req.body?.ids)
+    ? req.body.ids.filter((x: unknown): x is string => typeof x === 'string' && x.length > 0)
+    : [];
+  const ids = [...new Set([...singleId, ...multiIds])];
+  if (ids.length === 0 || (kind !== 'error' && kind !== 'warning')) {
+    return res.status(400).json({ message: 'Valid kind ("error" | "warning") and id/ids are required.' });
   }
-  if (kind === 'error') {
-    dismissedErrorIds.add(id);
-    collectedErrors.delete(id);
-  } else {
-    dismissedWarningIds.add(id);
-    collectedWarnings.delete(id);
+  for (const id of ids) {
+    if (kind === 'error') {
+      dismissedErrorIds.add(id);
+      collectedErrors.delete(id);
+    } else {
+      dismissedWarningIds.add(id);
+      collectedWarnings.delete(id);
+    }
   }
   return res.json({ ok: true });
 });

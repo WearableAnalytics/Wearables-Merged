@@ -30,7 +30,9 @@ from src.fhir_serde.model import FhirYamlConfig
     ],
 )
 def test_export_mapping_preserves_instant(category, measurement, timestamp, expected):
-    mapping = Path(__file__).parents[1] / "src/app/default_fhir_mapping.yaml"
+    from src.app.settings import settings
+
+    mapping = settings.fhir_default_mapping_path
     config = FhirYamlConfig.model_validate(yaml.safe_load(mapping.read_text()))
     parser = FhirParser(config, f"measurements.{category}")
     observation = parser.build_fhir_from_telemetry(
@@ -47,7 +49,9 @@ def test_export_mapping_preserves_instant(category, measurement, timestamp, expe
 
 @pytest.mark.parametrize("timestamp", ["2026-11-03T09:00:00Z", "2026-11-03T10:00:00+01:00"])
 def test_database_supplied_legacy_mapping_does_not_append_second_offset(timestamp):
-    mapping = Path(__file__).parents[1] / "src/app/default_fhir_mapping.yaml"
+    from src.app.settings import settings
+
+    mapping = settings.fhir_default_mapping_path
     config = FhirYamlConfig.model_validate(yaml.safe_load(mapping.read_text()))
     for field in config.measurement.paths[0].fields:
         for transform in field.transform or []:
