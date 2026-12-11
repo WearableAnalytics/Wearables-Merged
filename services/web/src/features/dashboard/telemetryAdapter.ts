@@ -76,14 +76,8 @@ function formatSourceLabel(sourceId: string): string {
   if (lower.includes('fitbit')) return 'Fitbit';
   if (lower.includes('whoop')) return 'Whoop';
   if (lower.includes('apple') || lower.includes('healthkit')) return 'Apple Health';
-  if (
-    lower.includes('health_connect') ||
-    lower.includes('healthconnect') ||
-    lower.includes('google_health') ||
-    lower.includes('google-health')
-  ) {
-    return 'Health Connect';
-  }
+  if (lower.includes('google_health') || lower.includes('google-health')) return 'Google Health';
+  if (lower.includes('health_connect') || lower.includes('healthconnect')) return 'Health Connect';
   return sourceId
     .split(/[_-]+/)
     .filter(Boolean)
@@ -100,13 +94,8 @@ function canonicalSourceId(raw: string): string {
   if (normalized.includes('fitbit')) return 'fitbit';
   if (normalized.includes('whoop')) return 'whoop';
   if (normalized.includes('apple') || normalized.includes('healthkit')) return 'apple_health';
-  if (
-    normalized.includes('health_connect') ||
-    normalized.includes('healthconnect') ||
-    normalized.includes('google_health')
-  ) {
-    return 'health_connect';
-  }
+  if (normalized.includes('google_health')) return 'google_health';
+  if (normalized.includes('health_connect') || normalized.includes('healthconnect')) return 'health_connect';
   return normalized;
 }
 
