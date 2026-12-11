@@ -429,6 +429,10 @@ measurement:
               value: "http://unitsofmeasure.org"
             - key: m
               value: http://unitsofmeasure.org
+            - key: kg
+              value: http://unitsofmeasure.org
+            - key: kg/m2
+              value: http://unitsofmeasure.org
         - fieldName: codeCodingCodeZero
           valueType: string
           map:
@@ -475,8 +479,6 @@ measurement:
             - key: distance-delta
               value: distance-delta
             - key: heart-rate-variability
-              value: 80404-7
-            - key: heart-rate-variability-rmssd
               value: 80404-7
             - key: oxygen-saturation
               value: "2708-6"
@@ -1072,24 +1074,6 @@ measurement:
               value: "polar-activity-met"
             - key: distance-delta
               value: distance-delta
-            - key: heart-rate-variability
-              value: 80404-7
-            - key: heart-rate-variability-rmssd
-              value: 80404-7
-            - key: oxygen-saturation
-              value: "2708-6"
-            - key: blood-oxygen
-              value: "2708-6"
-            - key: weight
-              value: "29463-7"
-            - key: body-mass-index
-              value: "39156-5"
-            - key: bmi
-              value: "39156-5"
-            - key: body-fat-percentage
-              value: "41982-0"
-            - key: body-fat
-              value: "41982-0"
             - key: polar-workout-energy
               value: polar-workout-energy
             - key: polar-workout-distance
@@ -1159,24 +1143,6 @@ measurement:
               value: "polar-activity-met"
             - key: distance-delta
               value: distance-delta
-            - key: heart-rate-variability
-              value: 80404-7
-            - key: heart-rate-variability-rmssd
-              value: 80404-7
-            - key: oxygen-saturation
-              value: "2708-6"
-            - key: blood-oxygen
-              value: "2708-6"
-            - key: weight
-              value: "29463-7"
-            - key: body-mass-index
-              value: "39156-5"
-            - key: bmi
-              value: "39156-5"
-            - key: body-fat-percentage
-              value: "41982-0"
-            - key: body-fat
-              value: "41982-0"
             - key: polar-workout-energy
               value: polar-workout-energy
             - key: polar-workout-distance
