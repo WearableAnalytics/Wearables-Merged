@@ -16,16 +16,22 @@ const tailwindConfig = requireWeb('tailwindcss/loadConfig')(resolve(web, 'tailwi
 const dist = resolve(root, 'dist');
 
 const smoke = process.argv.includes('--smoke');
+const devUrl = process.env.BENCH_CASE_URL ? new URL(process.env.BENCH_CASE_URL) : null;
+const devEnd = Date.parse(process.env.BENCH_END);
+if (devUrl && (!/^\/cases\/[\w-]+\/dashboard\/?$/.test(devUrl.pathname) ||
+    !process.env.BENCH_STORAGE_STATE || !Number.isFinite(devEnd))) {
+  throw Error('Dev mode requires a dashboard case URL, BENCH_END and BENCH_STORAGE_STATE');
+}
 const rounds = smoke ? 1 : 3;
 const days = [1, 7, 30];
-const densities = smoke ? [144] : [144, 1440];
+const densities = devUrl ? [24] : smoke ? [144] : [144, 1440];
 const concurrencyLevels = smoke ? [1] : [1, 3];
 const samples = [];
 const stamp = new Date().toISOString().replaceAll(':', '-');
 const output = resolve(root, 'results', stamp);
 await mkdir(output, { recursive: true });
 
-await build({
+if (!devUrl) await build({
   configFile: false,
   root,
   logLevel: 'warn',
@@ -45,19 +51,34 @@ await build({
   build: { outDir: dist, emptyOutDir: true },
 });
 
+async function waitForChart(page, days) {
+  if (!devUrl) return page.waitForFunction(() => window.benchmarkChartsReady());
+  await page.locator('[data-chart-metric="HEART_RATE"][data-telemetry-days="' + days + '"] svg path[stroke]:not([stroke="none"])').first().waitFor({state:'attached'});
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+}
+
 const browser = await chromium.launch();
 try {
   for (const density of densities) {
-    const fixture = await startFixture(dist, density);
+    const fixture = devUrl ? null : await startFixture(dist, density);
     try {
       for (const workers of concurrencyLevels) {
-        const contexts = await concurrent(workers, () => browser.newContext());
+        const contexts = await concurrent(workers, () => browser.newContext({storageState: devUrl ? process.env.BENCH_STORAGE_STATE : undefined}));
         try {
           const pages = await Promise.all(contexts.map(async context => {
             const page = await context.newPage();
-            await page.route('**/*', route => route.request().url().startsWith(fixture.url + '/') ? route.continue() : route.abort());
-            await page.goto(fixture.url + '/cases/' + CASE_ID);
-            await page.waitForFunction(() => window.benchmarkChartsReady());
+            if (devUrl) {
+              await page.addInitScript(end => {
+                const Original = Date;
+                window.Date = new Proxy(Original, {
+                  construct: (target, args) => Reflect.construct(target, args.length ? args : [end]),
+                  apply: () => new Original(end).toString(),
+                  get: (target, key) => key === 'now' ? () => end : Reflect.get(target, key),
+                });
+              }, devEnd);
+            } else await page.route('**/*', route => route.request().url().startsWith(fixture.url + '/') ? route.continue() : route.abort());
+            await page.goto(devUrl?.href ?? fixture.url + '/cases/' + CASE_ID);
+            await waitForChart(page, 7);
             return page;
           }));
           for (let round = 0; round < rounds; round++) {
@@ -71,7 +92,7 @@ try {
                 ]);
                 const {items} = await response.json();
                 if (items.length !== daysToRead * density) throw Error('Unexpected reading count');
-                await page.waitForFunction(() => window.benchmarkChartsReady());
+                await waitForChart(page, daysToRead);
                 const timing = await page.evaluate(url => {
                   const entry = performance.getEntriesByName(url).at(-1);
                   return {apiMs:entry.responseEnd - window.benchStart, chartMs:performance.now() - window.benchStart};
@@ -82,12 +103,12 @@ try {
           }
         } finally { await Promise.all(contexts.map(context => context.close())); }
       }
-    } finally { await fixture.close(); }
+    } finally { await fixture?.close(); }
   }
 } finally { await browser.close(); }
 const groups = densities.flatMap(density => concurrencyLevels.flatMap(workers => days.map(days => {
   const rows = samples.filter(row => row.days === days && row.density === density && row.workers === workers);
   return {days, density, workers, readings:rows[0].readings, apiMs:summarize(rows.map(row => row.apiMs)), chartMs:summarize(rows.map(row => row.chartMs))};
 })));
-await writeFile(resolve(output, 'report.json'), JSON.stringify({mode:'local-synthetic', generatedAt:new Date().toISOString(), groups, samples}, null, 2));
+await writeFile(resolve(output, 'report.json'), JSON.stringify({mode:devUrl ? 'dev-synthetic' : 'local-synthetic', generatedAt:new Date().toISOString(), groups, samples}, null, 2));
 console.log(output);

@@ -1,0 +1,5 @@
+apiVersion: 1
+datasources:
+  - name: Benchmark report
+    type: grafana-testdata-datasource
+    uid: benchmark-report

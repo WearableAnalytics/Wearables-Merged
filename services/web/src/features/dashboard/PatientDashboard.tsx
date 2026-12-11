@@ -948,6 +948,8 @@ export function PatientDashboard({
     return (
       <div
         key={group.config.metric}
+        data-chart-metric={group.config.metric}
+        data-telemetry-days={data.rangeDays}
         className={`surface-card p-4 ${isWide ? 'xl:col-span-2' : ''}`}
       >
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
