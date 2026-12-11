@@ -609,7 +609,7 @@ async def test_google_health_fetch_webhook_telemetry_filters_data_types(monkeypa
 def test_oauth_callback_persists_google_health_user_id_from_user_info(tmp_path, monkeypatch):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
-    from app.main import app, get_store, get_outbox
+    from app.main import app, get_store, get_outbox, verify_case_verification_token
     from app.storage import ConnectionStore
     from app.outbox import OutboxQueue
 
@@ -621,6 +621,7 @@ def test_oauth_callback_persists_google_health_user_id_from_user_info(tmp_path, 
     outbox = OutboxQueue(outbox_dir=str(tmp_path / "outbox"))
     app.dependency_overrides[get_store] = lambda: store
     app.dependency_overrides[get_outbox] = lambda: outbox
+    app.dependency_overrides[verify_case_verification_token] = lambda: {"patientId": "pat-real-123"}
 
     async def fake_exchange(self, *, code, code_verifier, redirect_uri):
         return {"access_token": "tok-gh", "refresh_token": "ref-gh", "expires_in": 3600}
@@ -634,15 +635,15 @@ def test_oauth_callback_persists_google_health_user_id_from_user_info(tmp_path, 
     try:
         with TestClient(app) as client:
             start = client.post(
-                "/auth/google_health/start",
-                json={"patientId": "pat-real-123", "redirectUri": "https://app.example.com/callback"},
+                "/auth/google_health/login",
+                json={"redirect_uri": "https://app.example.com/callback"},
             )
             assert start.status_code == 200
             state = start.json()["state"]
 
-            cb = client.post(
+            cb = client.get(
                 "/auth/google_health/callback",
-                json={"code": "auth-code-1", "state": state},
+                params={"code": "auth-code-1", "state": state, "format": "json"},
             )
             assert cb.status_code == 200
 
