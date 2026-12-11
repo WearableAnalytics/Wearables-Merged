@@ -434,10 +434,45 @@ export function AdminFhirMappingsPage() {
   const recentErrors = data?.stats?.recentErrors ?? [];
   const recentWarnings = data?.stats?.recentWarnings ?? [];
 
-  const handleDismissDiagnostic = async (kind: 'error' | 'warning', id?: string) => {
-    if (!id) return;
+  const [visibleErrorGroups, setVisibleErrorGroups] = useState(10);
+  const [visibleWarningGroups, setVisibleWarningGroups] = useState(10);
+  const [expandedErrorGroups, setExpandedErrorGroups] = useState<Record<string, boolean>>({});
+  const [expandedWarningGroups, setExpandedWarningGroups] = useState<Record<string, boolean>>({});
+
+  const groupedErrors = useMemo(() => {
+    const map = new Map<string, { key: string; stage: string; error: string; items: typeof recentErrors }>();
+    for (const rec of recentErrors) {
+      const key = `${rec.stage}::${rec.error}`;
+      const existing = map.get(key);
+      if (existing) {
+        existing.items.push(rec);
+      } else {
+        map.set(key, { key, stage: rec.stage, error: rec.error, items: [rec] });
+      }
+    }
+    return Array.from(map.values());
+  }, [recentErrors]);
+
+  const groupedWarnings = useMemo(() => {
+    const map = new Map<string, { key: string; logger: string; message: string; items: typeof recentWarnings }>();
+    for (const rec of recentWarnings) {
+      const key = `${rec.logger}::${rec.message}`;
+      const existing = map.get(key);
+      if (existing) {
+        existing.items.push(rec);
+      } else {
+        map.set(key, { key, logger: rec.logger, message: rec.message, items: [rec] });
+      }
+    }
+    return Array.from(map.values());
+  }, [recentWarnings]);
+
+  const handleDismissDiagnostic = async (kind: 'error' | 'warning', idOrIds?: string | string[]) => {
+    const ids = (Array.isArray(idOrIds) ? idOrIds : idOrIds ? [idOrIds] : []).filter(Boolean);
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
     try {
-      await defaultApi.dismissFhirDiagnostic(kind, id);
+      await defaultApi.dismissFhirDiagnostic(kind, ids);
       setData((prev) => {
         if (!prev?.stats) return prev;
         return {
@@ -446,11 +481,11 @@ export function AdminFhirMappingsPage() {
             ...prev.stats,
             recentErrors:
               kind === 'error'
-                ? prev.stats.recentErrors.filter((item) => item.id !== id)
+                ? prev.stats.recentErrors.filter((item) => !item.id || !idSet.has(item.id))
                 : prev.stats.recentErrors,
             recentWarnings:
               kind === 'warning'
-                ? (prev.stats.recentWarnings ?? []).filter((item) => item.id !== id)
+                ? (prev.stats.recentWarnings ?? []).filter((item) => !item.id || !idSet.has(item.id))
                 : prev.stats.recentWarnings,
           },
         };
@@ -972,7 +1007,9 @@ export function AdminFhirMappingsPage() {
       {/* Recent DLQ Errors */}
       <section className="rounded-xl border border-border bg-card p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-semibold">Recent DLQ Errors ({recentErrors.length})</h2>
+          <h2 className="text-base font-semibold">
+            Recent DLQ Errors ({groupedErrors.length} groups · {recentErrors.length} total)
+          </h2>
           {recentErrors.length > 0 ? (
             <Button size="sm" variant="ghost" onClick={() => void handleClearDiagnostics('error')}>
               <Trash2 className="mr-1.5 h-3.5 w-3.5" />
@@ -980,18 +1017,28 @@ export function AdminFhirMappingsPage() {
             </Button>
           ) : null}
         </div>
-        {recentErrors.length === 0 ? (
+        {groupedErrors.length === 0 ? (
           <p className="text-sm text-muted-foreground">No DLQ mapping errors recorded since pod startup.</p>
         ) : (
           <div className="space-y-2">
-            {recentErrors.map((rec, i) => {
-              const missingMetric = extractMissingMetricFromDlqError(rec.error, rec.preview);
+            {groupedErrors.slice(0, visibleErrorGroups).map((group) => {
+              const latest = group.items[0];
+              const missingMetric = extractMissingMetricFromDlqError(group.error, latest.preview);
+              const isExpanded = Boolean(expandedErrorGroups[group.key]);
+              const groupIds = group.items.map((item) => item.id).filter((id): id is string => Boolean(id));
               return (
-                <div key={rec.id ?? `${rec.timestamp}-${i}`} className="rounded-lg border border-border/80 bg-muted/30 p-3 text-xs">
+                <div key={group.key} className="rounded-lg border border-border/80 bg-muted/30 p-3 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="rounded bg-rose-500/15 px-2 py-0.5 font-mono font-semibold text-rose-600 dark:text-rose-400">
-                      {rec.stage}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="rounded bg-rose-500/15 px-2 py-0.5 font-mono font-semibold text-rose-600 dark:text-rose-400">
+                        {group.stage}
+                      </span>
+                      {group.items.length > 1 ? (
+                        <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-semibold text-foreground">
+                          ×{group.items.length}
+                        </span>
+                      ) : null}
+                    </div>
                     <div className="flex items-center gap-2">
                       {missingMetric ? (
                         <Button
@@ -1004,29 +1051,67 @@ export function AdminFhirMappingsPage() {
                           Create Draft
                         </Button>
                       ) : null}
-                      <span className="font-mono text-muted-foreground">{rec.timestamp}</span>
-                    {rec.id ? (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-6 px-2 text-xs"
-                        onClick={() => void handleDismissDiagnostic('error', rec.id)}
-                        title="Acknowledge and hide"
-                      >
-                        <Check className="h-3.5 w-3.5" />
-                      </Button>
-                    ) : null}
+                      <span className="font-mono text-muted-foreground">{latest.timestamp}</span>
+                      {groupIds.length > 0 ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-xs"
+                          onClick={() => void handleDismissDiagnostic('error', groupIds)}
+                          title="Acknowledge and hide group"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
+                  <div className="mt-1.5 font-mono text-foreground">{group.error}</div>
+                  {latest.preview ? (
+                    <pre className="mt-1.5 whitespace-pre-wrap break-all font-mono text-[11px] text-muted-foreground">
+                      {latest.preview}
+                    </pre>
+                  ) : null}
+                  {group.items.length > 1 ? (
+                    <div className="mt-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedErrorGroups((prev) => ({ ...prev, [group.key]: !prev[group.key] }))
+                        }
+                        className="text-[11px] font-medium text-primary hover:underline"
+                      >
+                        {isExpanded
+                          ? `Hide ${group.items.length - 1} older occurrences`
+                          : `Show ${group.items.length - 1} older occurrences`}
+                      </button>
+                      {isExpanded ? (
+                        <div className="mt-2 space-y-1.5 border-l-2 border-border pl-3">
+                          {group.items.slice(1, 20).map((item, idx) => (
+                            <div key={item.id ?? `${item.timestamp}-${idx}`} className="text-[11px]">
+                              <div className="font-mono text-muted-foreground">{item.timestamp}</div>
+                              {item.preview ? (
+                                <pre className="whitespace-pre-wrap break-all font-mono text-muted-foreground/80">
+                                  {item.preview}
+                                </pre>
+                              ) : null}
+                            </div>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
-                <div className="mt-1.5 font-mono text-foreground">{rec.error}</div>
-                {rec.preview ? (
-                  <pre className="mt-1.5 whitespace-pre-wrap break-all font-mono text-[11px] text-muted-foreground">
-                    {rec.preview}
-                  </pre>
-                ) : null}
-              </div>
               );
             })}
+            {groupedErrors.length > visibleErrorGroups ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setVisibleErrorGroups((n) => n + 10)}
+              >
+                Show 10 more ({groupedErrors.length - visibleErrorGroups} remaining)
+              </Button>
+            ) : null}
           </div>
         )}
       </section>
@@ -1034,7 +1119,9 @@ export function AdminFhirMappingsPage() {
       {/* Recent Warnings */}
       <section className="rounded-xl border border-border bg-card p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-semibold">Recent Warnings ({recentWarnings.length})</h2>
+          <h2 className="text-base font-semibold">
+            Recent Warnings ({groupedWarnings.length} groups · {recentWarnings.length} total)
+          </h2>
           {recentWarnings.length > 0 ? (
             <Button size="sm" variant="ghost" onClick={() => void handleClearDiagnostics('warning')}>
               <Trash2 className="mr-1.5 h-3.5 w-3.5" />
@@ -1042,34 +1129,77 @@ export function AdminFhirMappingsPage() {
             </Button>
           ) : null}
         </div>
-        {recentWarnings.length === 0 ? (
+        {groupedWarnings.length === 0 ? (
           <p className="text-sm text-muted-foreground">No warnings recorded since pod startup.</p>
         ) : (
           <div className="space-y-2">
-            {recentWarnings.map((rec, i) => (
-              <div key={rec.id ?? `${rec.timestamp}-${i}`} className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="rounded bg-amber-500/15 px-2 py-0.5 font-mono font-semibold text-amber-600 dark:text-amber-400">
-                    {rec.logger}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-muted-foreground">{rec.timestamp}</span>
-                    {rec.id ? (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-6 px-2 text-xs"
-                        onClick={() => void handleDismissDiagnostic('warning', rec.id)}
-                        title="Acknowledge and hide"
-                      >
-                        <Check className="h-3.5 w-3.5" />
-                      </Button>
-                    ) : null}
+            {groupedWarnings.slice(0, visibleWarningGroups).map((group) => {
+              const latest = group.items[0];
+              const isExpanded = Boolean(expandedWarningGroups[group.key]);
+              const groupIds = group.items.map((item) => item.id).filter((id): id is string => Boolean(id));
+              return (
+                <div key={group.key} className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="rounded bg-amber-500/15 px-2 py-0.5 font-mono font-semibold text-amber-600 dark:text-amber-400">
+                        {group.logger}
+                      </span>
+                      {group.items.length > 1 ? (
+                        <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-semibold text-foreground">
+                          ×{group.items.length}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-muted-foreground">{latest.timestamp}</span>
+                      {groupIds.length > 0 ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-xs"
+                          onClick={() => void handleDismissDiagnostic('warning', groupIds)}
+                          title="Acknowledge and hide group"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
+                  <div className="mt-1.5 whitespace-pre-wrap break-all font-mono text-foreground">{group.message}</div>
+                  {group.items.length > 1 ? (
+                    <div className="mt-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedWarningGroups((prev) => ({ ...prev, [group.key]: !prev[group.key] }))
+                        }
+                        className="text-[11px] font-medium text-primary hover:underline"
+                      >
+                        {isExpanded
+                          ? `Hide ${group.items.length - 1} older occurrences`
+                          : `Show ${group.items.length - 1} older occurrences`}
+                      </button>
+                      {isExpanded ? (
+                        <div className="mt-2 space-y-1 border-l-2 border-amber-500/30 pl-3 font-mono text-[11px] text-muted-foreground">
+                          {group.items.slice(1, 20).map((item, idx) => (
+                            <div key={item.id ?? `${item.timestamp}-${idx}`}>{item.timestamp}</div>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
-                <div className="mt-1.5 whitespace-pre-wrap break-all font-mono text-foreground">{rec.message}</div>
-              </div>
-            ))}
+              );
+            })}
+            {groupedWarnings.length > visibleWarningGroups ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setVisibleWarningGroups((n) => n + 10)}
+              >
+                Show 10 more ({groupedWarnings.length - visibleWarningGroups} remaining)
+              </Button>
+            ) : null}
           </div>
         )}
       </section>
