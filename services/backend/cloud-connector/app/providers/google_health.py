@@ -2,34 +2,106 @@ import base64
 import hashlib
 import logging
 import secrets
-from datetime import datetime, timezone, timedelta
-from typing import Dict, Any, Optional, List, Callable
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable, Dict, List, Mapping, Optional
 from urllib.parse import urlencode
+
 import httpx
 
-from .base import BaseCloudProvider, attach_source_device_id, extract_device_model
+from .base import BaseCloudProvider, WebhookPullTarget, attach_source_device_id, extract_device_model
+from ..config import get_settings
 from ..models import (
-    IngestPayload,
-    DeviceInfo,
     BatchInfo,
-    Measurements,
-    InstantaneousMeasurement,
     CumulativeMeasurement,
+    DeviceInfo,
     DurationMeasurement,
+    IngestPayload,
+    InstantaneousMeasurement,
+    Measurements,
     WaveformMeasurement,
 )
-from ..config import get_settings
 
 logger = logging.getLogger(__name__)
 
+GOOGLE_HEALTH_SCOPES = (
+    "openid",
+    "email",
+    "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly",
+    "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly",
+    "https://www.googleapis.com/auth/googlehealth.nutrition.readonly",
+    "https://www.googleapis.com/auth/googlehealth.sleep.readonly",
+    "https://www.googleapis.com/auth/googlehealth.settings.readonly",
+)
+
+SLEEP_STAGE_MAP = {
+    "DEEP": "SLEEP_DEEP",
+    "LIGHT": "SLEEP_LIGHT",
+    "REM": "SLEEP_REM",
+    "AWAKE": "SLEEP_AWAKE",
+    "OUT_OF_BED": "SLEEP_AWAKE",
+}
+
+
+def _to_rfc3339(dt: datetime) -> str:
+    utc_dt = dt.astimezone(timezone.utc) if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    return utc_dt.isoformat().replace("+00:00", "Z")
+
+
+def _parse_rfc3339(value: Any) -> Optional[datetime]:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except (ValueError, TypeError):
+        return None
+
+
+def _parse_google_date(obj: Any) -> Optional[datetime]:
+    if not isinstance(obj, dict) or "year" not in obj:
+        return None
+    try:
+        return datetime(
+            int(obj["year"]),
+            int(obj.get("month") or 1),
+            int(obj.get("day") or 1),
+            tzinfo=timezone.utc,
+        )
+    except (KeyError, ValueError, TypeError):
+        return None
+
+
+def _extract_google_device_model(data_source: Any) -> Optional[str]:
+    if not isinstance(data_source, dict):
+        return None
+    device = data_source.get("device")
+    if not isinstance(device, dict):
+        return None
+    display_name = device.get("displayName")
+    if isinstance(display_name, str) and display_name.strip():
+        return display_name.strip()
+    manufacturer = device.get("manufacturer")
+    form_factor = device.get("formFactor")
+    parts = [
+        p.strip()
+        for p in (
+            manufacturer if isinstance(manufacturer, str) else None,
+            form_factor.lower() if isinstance(form_factor, str) else None,
+        )
+        if p and p.strip()
+    ]
+    return " ".join(parts) if parts else None
+
 
 class GoogleHealthProvider(BaseCloudProvider):
-    """Google Health API:
-    Supports unified Google Health API on Google Cloud. Telemetry from Fitbit (Charge, Inspire, Sense) and Google Pixel Watches with Google OAuth 2.0 PKCE:
-    - Sleep stages (Light, Deep, REM, Awake) & Sleep Score
-    - 24/7 Heart Rate & Resting Heart Rate
-    - Activities & Workouts (Duration, Distance, Calories, Workout HR)
-    - Blood Oxygen/SpO2 and Respiratory Rate
+    """Google Health API v4 provider (Fitbit, Pixel Watch, Health Connect etc.) with Google OAuth 2.0 PKCE.
+
+    Reads metrics via /v4/users/me/dataTypes/{data_type}/dataPoints(:reconcile):
+    - Steps, distance, active energy burned
+    - Heart rate, resting heart rate, HRV (RMSSD)
+    - Oxygen saturation (sample & daily) and daily respiratory rate
+    - Sleep intervals & sleep stages (Deep, Light, REM, Awake)
+    - Exercise sessions / workouts
     """
 
     @property
@@ -38,7 +110,7 @@ class GoogleHealthProvider(BaseCloudProvider):
 
     def __init__(self, base_url: Optional[str] = None):
         self._settings = get_settings()
-        self.base_url = base_url or self._settings.google_health_api_base_url
+        self.base_url = (base_url or self._settings.google_health_api_base_url).rstrip("/")
         self.auth_url = self._settings.google_health_auth_url
         self.token_url = self._settings.google_health_token_url
 
@@ -67,23 +139,16 @@ class GoogleHealthProvider(BaseCloudProvider):
     ) -> str:
         client_id, _ = self._get_client_credentials()
         effective_redirect = redirect_uri or get_settings().oauth_redirect_uri
-        scopes = [
-            "openid",
-            "email",
-            "https://www.googleapis.com/auth/fitness.activity.read",
-            "https://www.googleapis.com/auth/fitness.heart_rate.read",
-            "https://www.googleapis.com/auth/fitness.sleep.read",
-            "https://www.googleapis.com/auth/fitness.oxygen_saturation.read",
-        ]
         params = {
             "client_id": client_id,
             "response_type": "code",
-            "scope": " ".join(scopes),
+            "scope": " ".join(GOOGLE_HEALTH_SCOPES),
             "state": state,
             "redirect_uri": effective_redirect,
             "code_challenge": code_challenge,
             "code_challenge_method": "S256",
             "access_type": "offline",
+            "include_granted_scopes": "true",
             "prompt": "consent",
         }
         return f"{self.auth_url}?{urlencode(params)}"
@@ -97,14 +162,15 @@ class GoogleHealthProvider(BaseCloudProvider):
         client_id, client_secret = self._get_client_credentials()
         effective_redirect = redirect_uri or get_settings().oauth_redirect_uri
 
-        data = {
+        data: Dict[str, str] = {
             "client_id": client_id,
             "client_secret": client_secret,
             "grant_type": "authorization_code",
             "code": code,
-            "code_verifier": code_verifier,
             "redirect_uri": effective_redirect,
         }
+        if code_verifier:
+            data["code_verifier"] = code_verifier
 
         async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.post(self.token_url, data=data)
@@ -129,30 +195,43 @@ class GoogleHealthProvider(BaseCloudProvider):
             return resp.json()
 
     async def fetch_user_info(self, access_token: str) -> Dict[str, Any]:
-        url = "https://www.googleapis.com/oauth2/v3/userinfo"
+        """Resolve Google Health healthUserId and fall back to OIDC userinfo sub/email."""
         headers = {"Authorization": f"Bearer {access_token}"}
-        try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                resp = await client.get(url, headers=headers)
-                if resp.status_code == 200:
-                    info = resp.json()
-                    return {
-                        "userId": str(info.get("sub", "google-health-user")),
-                        "email": info.get("email", ""),
-                        "permissions": ["fitness.activity.read", "fitness.heart_rate.read", "fitness.sleep.read"],
-                    }
-        except Exception as e:
-            logger.warning("Failed to fetch Google Health user info: %s", e)
+        health_user_id: Optional[str] = None
+        email = ""
 
-        return {"userId": "google-health-user", "permissions": ["fitness.read"]}
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            try:
+                id_resp = await client.get(f"{self.base_url}/v4/users/me/identity", headers=headers)
+                if id_resp.status_code == 200:
+                    raw_id = id_resp.json().get("healthUserId")
+                    if raw_id:
+                        health_user_id = str(raw_id)
+            except Exception as e:
+                logger.warning("Failed to fetch Google Health identity: %s", e)
+
+            try:
+                info_resp = await client.get("https://www.googleapis.com/oauth2/v3/userinfo", headers=headers)
+                if info_resp.status_code == 200:
+                    info = info_resp.json()
+                    email = info.get("email", "") or ""
+                    if not health_user_id and info.get("sub"):
+                        health_user_id = str(info["sub"])
+            except Exception as e:
+                logger.warning("Failed to fetch Google userinfo: %s", e)
+
+        return {
+            "userId": health_user_id or "google-health-user",
+            "email": email,
+            "permissions": list(GOOGLE_HEALTH_SCOPES[2:]),
+        }
 
     async def deregister_user(self, access_token: str) -> bool:
         """Revokes the user's Google OAuth 2.0 token."""
         url = "https://oauth2.googleapis.com/revoke"
-        data = {"token": access_token}
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
-                resp = await client.post(url, data=data)
+                resp = await client.post(url, data={"token": access_token})
                 return resp.status_code == 200
         except Exception as e:
             logger.warning("Failed to revoke Google Health token: %s", e)
@@ -160,9 +239,53 @@ class GoogleHealthProvider(BaseCloudProvider):
 
     async def validate_credentials(self, credentials: Dict[str, Any]) -> bool:
         token = credentials.get("token") or credentials.get("access_token")
-        if not token or not isinstance(token, str):
-            return False
-        return len(token.strip()) > 0
+        return isinstance(token, str) and len(token.strip()) > 0
+
+    async def _fetch_data_points(
+        self,
+        client: httpx.AsyncClient,
+        headers: Dict[str, str],
+        data_type: str,
+        time_filter: str,
+        *,
+        use_reconcile: bool = False,
+        page_size: int = 100,
+    ) -> List[Dict[str, Any]]:
+        suffix = "dataPoints:reconcile" if use_reconcile else "dataPoints"
+        url = f"{self.base_url}/v4/users/me/dataTypes/{data_type}/{suffix}"
+        points: List[Dict[str, Any]] = []
+        page_token: Optional[str] = None
+        seen_tokens: set[str] = set()
+
+        while True:
+            params: Dict[str, Any] = {"pageSize": page_size, "filter": time_filter}
+            if page_token:
+                params["pageToken"] = page_token
+            resp = await client.get(url, headers=headers, params=params)
+            if resp.status_code == 401:
+                resp.raise_for_status()
+            if resp.status_code != 200:
+                logger.warning(
+                    "Google Health %s (%s) returned HTTP %s: %s",
+                    data_type,
+                    suffix,
+                    resp.status_code,
+                    resp.text[:300],
+                )
+                break
+            body = resp.json()
+            if not isinstance(body, dict):
+                break
+            page_points = body.get("dataPoints")
+            if isinstance(page_points, list):
+                points.extend(p for p in page_points if isinstance(p, dict))
+            next_token = body.get("nextPageToken")
+            if not isinstance(next_token, str) or not next_token or next_token in seen_tokens:
+                break
+            seen_tokens.add(next_token)
+            page_token = next_token
+
+        return points
 
     async def fetch_telemetry(
         self,
@@ -170,10 +293,15 @@ class GoogleHealthProvider(BaseCloudProvider):
         credentials: Dict[str, Any],
         start_time: Optional[datetime] = None,
         end_time: Optional[datetime] = None,
+        data_types: Optional[List[str]] = None,
     ) -> IngestPayload:
         now = datetime.now(timezone.utc)
         start = start_time or (now - timedelta(days=1))
         end = end_time or now
+        if start.tzinfo is None:
+            start = start.replace(tzinfo=timezone.utc)
+        if end.tzinfo is None:
+            end = end.replace(tzinfo=timezone.utc)
 
         token = credentials.get("token") or credentials.get("access_token", "")
         mock_data = credentials.get("mock_data")
@@ -189,55 +317,124 @@ class GoogleHealthProvider(BaseCloudProvider):
             cumulative_list.extend(cum)
             duration_list.extend(dur)
         else:
+            settings = get_settings()
+            use_reconcile = settings.google_health_use_reconcile
             headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
-            start_ns = int(start.timestamp() * 1e9)
-            end_ns = int(end.timestamp() * 1e9)
+            low_iso, high_iso = _to_rfc3339(start), _to_rfc3339(end)
+            low_date = (start.date() - timedelta(days=1)).isoformat()
+            high_date = (end.date() + timedelta(days=1)).isoformat()
 
-            # Google Health & Fitness dataset query
-            dataset_range = f"{start_ns}-{end_ns}"
-            async with httpx.AsyncClient(timeout=15.0) as client:
-                # Sleep sessions and stages
-                try:
-                    sleep_url = f"{self.base_url.rstrip('/')}/users/me/sessions?startTime={start.isoformat()}&endTime={end.isoformat()}&activityType=72"
-                    sleep_resp = await client.get(sleep_url, headers=headers)
-                    if sleep_resp.status_code == 200:
-                        inst, dur = self._parse_sleep(sleep_resp.json())
-                        instantaneous_list.extend(inst)
-                        duration_list.extend(dur)
-                except Exception as e:
-                    logger.warning("Failed to fetch Google Health sleep: %s", e)
+            async with httpx.AsyncClient(timeout=20.0) as client:
+                fetch_jobs = [
+                    (
+                        "steps",
+                        f'steps.interval.start_time >= "{low_iso}" AND steps.interval.start_time < "{high_iso}"',
+                        use_reconcile,
+                        100,
+                        self._parse_steps_points,
+                    ),
+                    (
+                        "distance",
+                        f'distance.interval.start_time >= "{low_iso}" AND distance.interval.start_time < "{high_iso}"',
+                        use_reconcile,
+                        100,
+                        self._parse_distance_points,
+                    ),
+                    (
+                        "active-energy-burned",
+                        f'active_energy_burned.interval.start_time >= "{low_iso}" AND active_energy_burned.interval.start_time < "{high_iso}"',
+                        use_reconcile,
+                        100,
+                        self._parse_active_energy_points,
+                    ),
+                    (
+                        "heart-rate",
+                        f'heart_rate.sample_time.physical_time >= "{low_iso}" AND heart_rate.sample_time.physical_time < "{high_iso}"',
+                        use_reconcile,
+                        100,
+                        self._parse_heart_rate_points,
+                    ),
+                    (
+                        "daily-resting-heart-rate",
+                        f'daily_resting_heart_rate.date >= "{low_date}" AND daily_resting_heart_rate.date < "{high_date}"',
+                        False,
+                        100,
+                        self._parse_daily_resting_hr_points,
+                    ),
+                    (
+                        "heart-rate-variability",
+                        f'heart_rate_variability.sample_time.physical_time >= "{low_iso}" AND heart_rate_variability.sample_time.physical_time < "{high_iso}"',
+                        False,
+                        100,
+                        self._parse_hrv_points,
+                    ),
+                    (
+                        "oxygen-saturation",
+                        f'oxygen_saturation.sample_time.physical_time >= "{low_iso}" AND oxygen_saturation.sample_time.physical_time < "{high_iso}"',
+                        False,
+                        100,
+                        self._parse_spo2_points,
+                    ),
+                    (
+                        "daily-oxygen-saturation",
+                        f'daily_oxygen_saturation.date >= "{low_date}" AND daily_oxygen_saturation.date < "{high_date}"',
+                        False,
+                        100,
+                        self._parse_daily_spo2_points,
+                    ),
+                    (
+                        "daily-respiratory-rate",
+                        f'daily_respiratory_rate.date >= "{low_date}" AND daily_respiratory_rate.date < "{high_date}"',
+                        False,
+                        100,
+                        self._parse_daily_respiratory_points,
+                    ),
+                    (
+                        "sleep",
+                        f'sleep.interval.end_time >= "{low_iso}" AND sleep.interval.end_time < "{high_iso}"',
+                        False,
+                        25,
+                        self._parse_sleep_points,
+                    ),
+                    (
+                        "exercise",
+                        f'exercise.interval.civil_start_time >= "{low_date}" AND exercise.interval.civil_start_time < "{high_date}"',
+                        False,
+                        25,
+                        lambda pts: self._parse_exercise_points(pts, start, end),
+                    ),
+                ]
 
-                # Heart Rate (continuous/derived)
-                try:
-                    hr_ds = "derived:com.google.heart_rate.bpm:com.google.android.gms:merge_heart_rate_bpm"
-                    hr_url = f"{self.base_url.rstrip('/')}/users/me/dataSources/{hr_ds}/datasets/{dataset_range}"
-                    hr_resp = await client.get(hr_url, headers=headers)
-                    if hr_resp.status_code == 200:
-                        inst = self._parse_heart_rate(hr_resp.json())
-                        instantaneous_list.extend(inst)
-                except Exception as e:
-                    logger.warning("Failed to fetch Google Health heart rate: %s", e)
+                allowed_types = {dt.strip().lower() for dt in data_types if isinstance(dt, str) and dt.strip()} if data_types else None
 
-                #  Activities & Workouts
-                try:
-                    act_url = f"{self.base_url.rstrip('/')}/users/me/sessions?startTime={start.isoformat()}&endTime={end.isoformat()}"
-                    act_resp = await client.get(act_url, headers=headers)
-                    if act_resp.status_code == 200:
-                        act_json = act_resp.json()
-                        inst, cum, dur = self._parse_activities(act_json)
+                for data_type, time_filter, reconcile, page_size, parser in fetch_jobs:
+                    if allowed_types is not None and data_type not in allowed_types:
+                        continue
+                    try:
+                        pts = await self._fetch_data_points(
+                            client,
+                            headers,
+                            data_type,
+                            time_filter,
+                            use_reconcile=reconcile,
+                            page_size=page_size,
+                        )
+                        if not pts:
+                            continue
+                        inst, cum, dur = parser(pts)
                         instantaneous_list.extend(inst)
                         cumulative_list.extend(cum)
                         duration_list.extend(dur)
-                        attach_source_device_id(
-                            (instantaneous_list, cumulative_list, duration_list),
-                            extract_device_model(act_json),
-                        )
-                except Exception as e:
-                    logger.warning("Failed to fetch Google Health activities: %s", e)
+                    except httpx.HTTPStatusError as e:
+                        if e.response is not None and e.response.status_code == 401:
+                            raise
+                        logger.warning("Failed to fetch Google Health %s: %s", data_type, e)
+                    except Exception as e:
+                        logger.warning("Failed to fetch Google Health %s: %s", data_type, e)
 
         return IngestPayload(
             deviceInfo=DeviceInfo(
-                platform="Fitbit",
+                platform="GoogleHealth",
                 deviceId="cloud-connector:google-health",
                 authorizationToken="cloud-connector-google-health",
             ),
@@ -252,7 +449,7 @@ class GoogleHealthProvider(BaseCloudProvider):
                 duration=duration_list,
                 waveforms=waveform_list,
             ),
-            sourceName="Google Health API (Fitbit & Pixel Watch)",
+            sourceName="Google Health API",
             sourcePlatform="google-health",
             sourceId="google-health-cloud",
             participantId=patient_id,
@@ -266,77 +463,265 @@ class GoogleHealthProvider(BaseCloudProvider):
         cum: List[CumulativeMeasurement] = []
         dur: List[DurationMeasurement] = []
 
-        if "sleep" in bundle:
-            s_inst, s_dur = self._parse_sleep(bundle["sleep"])
-            inst.extend(s_inst)
-            dur.extend(s_dur)
+        parsers = (
+            ("steps", self._parse_steps_points),
+            ("distance", self._parse_distance_points),
+            ("active_energy", self._parse_active_energy_points),
+            ("heart_rate", self._parse_heart_rate_points),
+            ("daily_resting_heart_rate", self._parse_daily_resting_hr_points),
+            ("heart_rate_variability", self._parse_hrv_points),
+            ("oxygen_saturation", self._parse_spo2_points),
+            ("daily_oxygen_saturation", self._parse_daily_spo2_points),
+            ("daily_respiratory_rate", self._parse_daily_respiratory_points),
+            ("sleep", self._parse_sleep_points),
+            ("exercise", self._parse_exercise_points),
+        )
+        for key, parser in parsers:
+            raw = bundle.get(key)
+            if not raw:
+                continue
+            points = raw.get("dataPoints", []) if isinstance(raw, dict) else raw
+            if not isinstance(points, list):
+                continue
+            p_inst, p_cum, p_dur = parser(points)
+            inst.extend(p_inst)
+            cum.extend(p_cum)
+            dur.extend(p_dur)
 
-        if "heart_rate" in bundle:
-            inst.extend(self._parse_heart_rate(bundle["heart_rate"]))
-
-        if "activities" in bundle:
-            a_inst, a_cum, a_dur = self._parse_activities(bundle["activities"])
-            inst.extend(a_inst)
-            cum.extend(a_cum)
-            dur.extend(a_dur)
-
+        attach_source_device_id((inst, cum, dur), extract_device_model(bundle))
         return inst, cum, dur
 
-    def _parse_sleep(
-        self, data: Any
-    ) -> tuple[List[InstantaneousMeasurement], List[DurationMeasurement]]:
+    @staticmethod
+    def _point_meta(point: Dict[str, Any], extra: Optional[Dict[str, Any]] = None) -> tuple[Dict[str, Any], Optional[str]]:
+        device_model = _extract_google_device_model(point.get("dataSource"))
+        meta: Dict[str, Any] = {"provider": "google_health", "source": "google_health_api"}
+        if device_model:
+            meta["device_model"] = device_model
+        if point.get("name"):
+            meta["external_id"] = point["name"]
+        if extra:
+            meta.update(extra)
+        return meta, device_model
+
+    def _parse_steps_points(self, points: List[Dict[str, Any]]):
+        cum: List[CumulativeMeasurement] = []
+        for pt in points:
+            steps = pt.get("steps") or {}
+            interval = steps.get("interval") or {}
+            start_dt, end_dt = _parse_rfc3339(interval.get("startTime")), _parse_rfc3339(interval.get("endTime"))
+            count = steps.get("count")
+            if start_dt and end_dt and isinstance(count, (int, float)):
+                meta, dev = self._point_meta(pt)
+                cum.append(
+                    CumulativeMeasurement(
+                        type="STEPS",
+                        value=float(count),
+                        unit="count",
+                        periodStart=start_dt,
+                        periodEnd=end_dt,
+                        duration=max(0, int((end_dt - start_dt).total_seconds())),
+                        sourceDeviceId=dev,
+                        metadata=meta,
+                    )
+                )
+        return [], cum, []
+
+    def _parse_distance_points(self, points: List[Dict[str, Any]]):
+        cum: List[CumulativeMeasurement] = []
+        for pt in points:
+            dist = pt.get("distance") or {}
+            interval = dist.get("interval") or {}
+            start_dt, end_dt = _parse_rfc3339(interval.get("startTime")), _parse_rfc3339(interval.get("endTime"))
+            mm = dist.get("millimeters")
+            if start_dt and end_dt and isinstance(mm, (int, float)):
+                meta, dev = self._point_meta(pt)
+                cum.append(
+                    CumulativeMeasurement(
+                        type="DISTANCE_WALKING_RUNNING",
+                        value=round(float(mm) * 0.001, 3),
+                        unit="m",
+                        periodStart=start_dt,
+                        periodEnd=end_dt,
+                        duration=max(0, int((end_dt - start_dt).total_seconds())),
+                        sourceDeviceId=dev,
+                        metadata=meta,
+                    )
+                )
+        return [], cum, []
+
+    def _parse_active_energy_points(self, points: List[Dict[str, Any]]):
+        cum: List[CumulativeMeasurement] = []
+        for pt in points:
+            energy = pt.get("activeEnergyBurned") or {}
+            interval = energy.get("interval") or {}
+            start_dt, end_dt = _parse_rfc3339(interval.get("startTime")), _parse_rfc3339(interval.get("endTime"))
+            kcal = energy.get("kcal")
+            if start_dt and end_dt and isinstance(kcal, (int, float)):
+                meta, dev = self._point_meta(pt)
+                cum.append(
+                    CumulativeMeasurement(
+                        type="ACTIVE_ENERGY_BURNED",
+                        value=float(kcal),
+                        unit="kcal",
+                        periodStart=start_dt,
+                        periodEnd=end_dt,
+                        duration=max(0, int((end_dt - start_dt).total_seconds())),
+                        sourceDeviceId=dev,
+                        metadata=meta,
+                    )
+                )
+        return [], cum, []
+
+    def _parse_heart_rate_points(self, points: List[Dict[str, Any]]):
+        inst: List[InstantaneousMeasurement] = []
+        for pt in points:
+            hr = pt.get("heartRate") or {}
+            ts = _parse_rfc3339((hr.get("sampleTime") or {}).get("physicalTime"))
+            bpm = hr.get("beatsPerMinute")
+            if ts and isinstance(bpm, (int, float)):
+                meta, dev = self._point_meta(pt)
+                inst.append(
+                    InstantaneousMeasurement(
+                        type="HEART_RATE",
+                        timestamp=ts,
+                        value=float(bpm),
+                        unit="count/min",
+                        sourceDeviceId=dev,
+                        metadata=meta,
+                    )
+                )
+        return inst, [], []
+
+    def _parse_daily_resting_hr_points(self, points: List[Dict[str, Any]]):
+        inst: List[InstantaneousMeasurement] = []
+        for pt in points:
+            rhr = pt.get("dailyRestingHeartRate") or {}
+            ts = _parse_google_date(rhr.get("date"))
+            bpm = rhr.get("beatsPerMinute")
+            if ts and isinstance(bpm, (int, float)):
+                meta, dev = self._point_meta(pt)
+                inst.append(
+                    InstantaneousMeasurement(
+                        type="RESTING_HEART_RATE",
+                        timestamp=ts,
+                        value=float(bpm),
+                        unit="count/min",
+                        sourceDeviceId=dev,
+                        metadata=meta,
+                    )
+                )
+        return inst, [], []
+
+    def _parse_hrv_points(self, points: List[Dict[str, Any]]):
+        inst: List[InstantaneousMeasurement] = []
+        for pt in points:
+            hrv = pt.get("heartRateVariability") or {}
+            ts = _parse_rfc3339((hrv.get("sampleTime") or {}).get("physicalTime"))
+            rmssd = hrv.get("rootMeanSquareOfSuccessiveDifferencesMilliseconds")
+            if ts and isinstance(rmssd, (int, float)):
+                meta, dev = self._point_meta(pt)
+                inst.append(
+                    InstantaneousMeasurement(
+                        type="HEART_RATE_VARIABILITY",
+                        timestamp=ts,
+                        value=float(rmssd),
+                        unit="ms",
+                        sourceDeviceId=dev,
+                        metadata=meta,
+                    )
+                )
+        return inst, [], []
+
+    def _parse_spo2_points(self, points: List[Dict[str, Any]]):
+        inst: List[InstantaneousMeasurement] = []
+        for pt in points:
+            spo2 = pt.get("oxygenSaturation") or {}
+            ts = _parse_rfc3339((spo2.get("sampleTime") or {}).get("physicalTime"))
+            pct = spo2.get("percentage")
+            if ts and isinstance(pct, (int, float)):
+                meta, dev = self._point_meta(pt)
+                inst.append(
+                    InstantaneousMeasurement(
+                        type="OXYGEN_SATURATION",
+                        timestamp=ts,
+                        value=float(pct),
+                        unit="%",
+                        sourceDeviceId=dev,
+                        metadata=meta,
+                    )
+                )
+        return inst, [], []
+
+    def _parse_daily_spo2_points(self, points: List[Dict[str, Any]]):
+        inst: List[InstantaneousMeasurement] = []
+        for pt in points:
+            spo2 = pt.get("dailyOxygenSaturation") or {}
+            ts = _parse_google_date(spo2.get("date"))
+            pct = spo2.get("averagePercentage")
+            if ts and isinstance(pct, (int, float)):
+                meta, dev = self._point_meta(pt)
+                inst.append(
+                    InstantaneousMeasurement(
+                        type="OXYGEN_SATURATION",
+                        timestamp=ts,
+                        value=float(pct),
+                        unit="%",
+                        sourceDeviceId=dev,
+                        metadata=meta,
+                    )
+                )
+        return inst, [], []
+
+    def _parse_daily_respiratory_points(self, points: List[Dict[str, Any]]):
+        inst: List[InstantaneousMeasurement] = []
+        for pt in points:
+            resp = pt.get("dailyRespiratoryRate") or {}
+            ts = _parse_google_date(resp.get("date"))
+            brpm = resp.get("breathsPerMinute")
+            if ts and isinstance(brpm, (int, float)):
+                meta, dev = self._point_meta(pt)
+                inst.append(
+                    InstantaneousMeasurement(
+                        type="RESPIRATORY_RATE",
+                        timestamp=ts,
+                        value=float(brpm),
+                        unit="breaths/min",
+                        sourceDeviceId=dev,
+                        metadata=meta,
+                    )
+                )
+        return inst, [], []
+
+    def _parse_sleep_points(self, points: List[Dict[str, Any]]):
         inst: List[InstantaneousMeasurement] = []
         dur: List[DurationMeasurement] = []
 
-        sessions = data.get("session", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
-
-        # Google Health sleep stage codes:
-        # 1: Awake, 2: Sleep, 3: Out of bed, 4: Light sleep, 5: Deep sleep, 6: REM sleep
-        stage_map = {
-            1: "SLEEP_AWAKE",
-            2: "SLEEP",
-            3: "SLEEP_AWAKE",
-            4: "SLEEP_LIGHT",
-            5: "SLEEP_DEEP",
-            6: "SLEEP_REM",
-        }
-
-        for session in sessions:
-            if not isinstance(session, dict):
+        for pt in points:
+            sleep = pt.get("sleep") or {}
+            interval = sleep.get("interval") or {}
+            start_dt, end_dt = _parse_rfc3339(interval.get("startTime")), _parse_rfc3339(interval.get("endTime"))
+            if not (start_dt and end_dt and end_dt > start_dt):
                 continue
 
-            start_ms = session.get("startTimeMillis")
-            end_ms = session.get("endTimeMillis")
-            if not (start_ms and end_ms):
-                continue
-
-            try:
-                start_dt = datetime.fromtimestamp(float(start_ms) / 1000.0, tz=timezone.utc)
-                end_dt = datetime.fromtimestamp(float(end_ms) / 1000.0, tz=timezone.utc)
-            except Exception:
-                continue
-
-            duration_sec = (end_dt - start_dt).total_seconds()
-            meta = {
-                "provider": "google_health",
-                "source": "fitbit-pixelwatch",
-                "sessionId": session.get("id", ""),
-            }
+            meta, dev = self._point_meta(pt)
+            summary = sleep.get("summary") or {}
+            asleep_min = summary.get("minutesAsleep")
+            total_min = float(asleep_min) if isinstance(asleep_min, (int, float)) else (end_dt - start_dt).total_seconds() / 60.0
 
             dur.append(
                 DurationMeasurement(
                     type="SLEEP",
-                    value=float(duration_sec) / 60.0,
+                    value=round(total_min, 2),
                     unit="MINUTE",
                     startTime=start_dt,
                     endTime=end_dt,
-                    durationMinutes=float(duration_sec) / 60.0,
+                    durationMinutes=round(total_min, 2),
+                    sourceDeviceId=dev,
                     metadata=meta,
                 )
             )
 
-            # Sleep score and quality
-            score = session.get("sleepScore") or session.get("efficiency")
+            score = (sleep.get("metadata") or {}).get("efficiency") or sleep.get("sleepScore")
             if isinstance(score, (int, float)):
                 inst.append(
                     InstantaneousMeasurement(
@@ -344,144 +729,103 @@ class GoogleHealthProvider(BaseCloudProvider):
                         timestamp=end_dt,
                         value=float(score),
                         unit="SCORE",
+                        sourceDeviceId=dev,
                         metadata=meta,
                     )
                 )
 
-            # Stages breakdown
-            stages = session.get("stages", [])
-            for stage in stages:
-                s_type = stage.get("stage")
-                s_duration = stage.get("durationSeconds")
-                if s_type in stage_map and isinstance(s_duration, (int, float)) and s_duration > 0:
+            for stage in sleep.get("stages") or []:
+                if not isinstance(stage, dict):
+                    continue
+                stage_type = SLEEP_STAGE_MAP.get(str(stage.get("type", "")).upper())
+                s_start = _parse_rfc3339(stage.get("startTime"))
+                s_end = _parse_rfc3339(stage.get("endTime"))
+                if stage_type and s_start and s_end and s_end > s_start:
+                    mins = round((s_end - s_start).total_seconds() / 60.0, 2)
                     dur.append(
                         DurationMeasurement(
-                            type=stage_map[s_type],
-                            value=round(float(float(s_duration)) / 60.0, 2),
+                            type=stage_type,
+                            value=mins,
                             unit="MINUTE",
-                            startTime=start_dt,
-                            endTime=end_dt,
-                            durationMinutes=round(float(float(s_duration)) / 60.0, 2),
+                            startTime=s_start,
+                            endTime=s_end,
+                            durationMinutes=mins,
+                            sourceDeviceId=dev,
                             metadata=meta,
                         )
                     )
 
-        return inst, dur
+        return inst, [], dur
 
-    def _parse_heart_rate(self, data: Dict[str, Any]) -> List[InstantaneousMeasurement]:
-        inst: List[InstantaneousMeasurement] = []
-        points = data.get("point", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
-
-        for pt in points:
-            if not isinstance(pt, dict):
-                continue
-
-            end_ns = pt.get("endTimeNanos")
-            val_list = pt.get("value", [])
-            if not (end_ns and val_list and isinstance(val_list, list)):
-                continue
-
-            hr_val = val_list[0].get("fpVal") or val_list[0].get("intVal")
-            if hr_val is None:
-                continue
-
-            try:
-                ts = datetime.fromtimestamp(float(end_ns) / 1e9, tz=timezone.utc)
-                inst.append(
-                    InstantaneousMeasurement(
-                        type="HEART_RATE",
-                        timestamp=ts,
-                        value=float(hr_val),
-                        unit="count/min",
-                        metadata={"provider": "google_health", "source": "fitbit-pixelwatch"},
-                    )
-                )
-            except Exception:
-                continue
-
-        return inst
-
-    def _parse_activities(
-        self, data: Any
-    ) -> tuple[List[InstantaneousMeasurement], List[CumulativeMeasurement], List[DurationMeasurement]]:
+    def _parse_exercise_points(
+        self,
+        points: List[Dict[str, Any]],
+        window_start: Optional[datetime] = None,
+        window_end: Optional[datetime] = None,
+    ):
         inst: List[InstantaneousMeasurement] = []
         cum: List[CumulativeMeasurement] = []
         dur: List[DurationMeasurement] = []
 
-        sessions = data.get("session", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
-
-        for session in sessions:
-            if not isinstance(session, dict):
+        for pt in points:
+            ex = pt.get("exercise") or {}
+            interval = ex.get("interval") or {}
+            start_dt, end_dt = _parse_rfc3339(interval.get("startTime")), _parse_rfc3339(interval.get("endTime"))
+            if not (start_dt and end_dt and end_dt > start_dt):
+                continue
+            if window_start and start_dt < window_start:
+                continue
+            if window_end and start_dt >= window_end:
                 continue
 
-            # Skip sleep sessions
-            if session.get("activityType") == 72:
-                continue
-
-            start_ms = session.get("startTimeMillis")
-            end_ms = session.get("endTimeMillis")
-            if not (start_ms and end_ms):
-                continue
-
-            try:
-                start_dt = datetime.fromtimestamp(float(start_ms) / 1000.0, tz=timezone.utc)
-                end_dt = datetime.fromtimestamp(float(end_ms) / 1000.0, tz=timezone.utc)
-            except Exception:
-                continue
-
-            duration_sec = (end_dt - start_dt).total_seconds()
-            sport = str(session.get("name", "WORKOUT")).upper()
-            meta = {
-                "sport": sport,
-                "provider": "google_health",
-                "sessionId": session.get("id", ""),
-            }
-
-            if duration_sec > 0:
-                dur.append(
-                    DurationMeasurement(
-                        type="EXERCISE_TIME",
-                        value=float(duration_sec) / 60.0,
-                        unit="MINUTE",
-                        startTime=start_dt,
-                        endTime=end_dt,
-                        durationMinutes=float(duration_sec) / 60.0,
-                        metadata=meta,
-                    )
+            sport = str(ex.get("exerciseType") or "WORKOUT").upper()
+            meta, dev = self._point_meta(pt, {"sport": sport})
+            mins = round((end_dt - start_dt).total_seconds() / 60.0, 2)
+            dur.append(
+                DurationMeasurement(
+                    type="EXERCISE_TIME",
+                    value=mins,
+                    unit="MINUTE",
+                    startTime=start_dt,
+                    endTime=end_dt,
+                    durationMinutes=mins,
+                    sourceDeviceId=dev,
+                    metadata=meta,
                 )
+            )
 
-            # Calories
-            calories = session.get("calories")
-            if isinstance(calories, (int, float)) and calories > 0:
+            metrics = ex.get("metricsSummary") or {}
+            kcal = metrics.get("caloriesKcal")
+            if isinstance(kcal, (int, float)) and kcal > 0:
                 cum.append(
                     CumulativeMeasurement(
                         type="ACTIVE_ENERGY_BURNED",
-                        value=float(calories),
+                        value=float(kcal),
                         unit="kcal",
                         periodStart=start_dt,
                         periodEnd=end_dt,
                         duration=max(0, int((end_dt - start_dt).total_seconds())),
+                        sourceDeviceId=dev,
                         metadata=meta,
                     )
                 )
 
-            # Distance
-            distance = session.get("distanceMeters")
-            if isinstance(distance, (int, float)) and distance > 0:
+            dist_mm = metrics.get("distanceMillimeters")
+            if isinstance(dist_mm, (int, float)) and dist_mm > 0:
                 cum.append(
                     CumulativeMeasurement(
                         type="DISTANCE_WALKING_RUNNING",
-                        value=float(distance),
+                        value=round(float(dist_mm) * 0.001, 3),
                         unit="m",
                         periodStart=start_dt,
                         periodEnd=end_dt,
                         duration=max(0, int((end_dt - start_dt).total_seconds())),
+                        sourceDeviceId=dev,
                         metadata=meta,
                     )
                 )
 
-            # Average HR
-            avg_hr = session.get("averageHeartRate")
+            avg_hr = metrics.get("averageHeartRateBeatsPerMinute")
             if isinstance(avg_hr, (int, float)) and avg_hr > 0:
                 inst.append(
                     InstantaneousMeasurement(
@@ -489,17 +833,119 @@ class GoogleHealthProvider(BaseCloudProvider):
                         timestamp=end_dt,
                         value=float(avg_hr),
                         unit="count/min",
+                        sourceDeviceId=dev,
                         metadata={**meta, "metric": "average_heart_rate"},
                     )
                 )
 
         return inst, cum, dur
 
+    def verify_webhook_headers(self, headers: Mapping[str, str]) -> None:
+        expected = get_settings().google_health_webhook_secret.strip()
+        if not expected:
+            raise PermissionError("GOOGLE_HEALTH_WEBHOOK_SECRET is not configured")
+        provided = headers.get("authorization") or headers.get("Authorization") or ""
+        scheme, _, token = provided.strip().partition(" ")
+        if scheme.lower() != "bearer" or not secrets.compare_digest(token.strip(), expected):
+            raise PermissionError("Invalid Google Health webhook Authorization header")
+
+    def handle_webhook_handshake(
+        self,
+        data: Any,
+        headers: Mapping[str, str],
+        query_params: Mapping[str, str],
+    ) -> Optional[Dict[str, Any]]:
+        if isinstance(data, dict) and data.get("type") == "verification":
+            logger.info("Google Health webhook endpoint verified")
+            return {"status": "verified"}
+        return None
+
+    def extract_webhook_pull_targets(self, data: Any) -> List[WebhookPullTarget]:
+        """Extracts notify-only REST pull targets from Google Health webhook notification batches."""
+        items = data if isinstance(data, list) else ([data] if isinstance(data, dict) else [])
+        grouped: Dict[str, Dict[str, Any]] = {}
+
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            payload_data = item.get("data")
+            if not isinstance(payload_data, dict):
+                continue
+            if str(payload_data.get("operation") or "UPSERT").upper() == "DELETE":
+                continue
+
+            uid = payload_data.get("healthUserId")
+            if uid is None or not str(uid).strip():
+                continue
+            uid_str = str(uid).strip()
+
+            entry = grouped.setdefault(
+                uid_str,
+                {"starts": [], "ends": [], "data_types": []},
+            )
+            data_type = payload_data.get("dataType")
+            if isinstance(data_type, str) and data_type.strip():
+                dt_norm = data_type.strip().lower()
+                if dt_norm not in entry["data_types"]:
+                    entry["data_types"].append(dt_norm)
+
+            for interval in payload_data.get("intervals") or []:
+                if not isinstance(interval, dict):
+                    continue
+                physical = interval.get("physicalTimeInterval")
+                if not isinstance(physical, dict):
+                    continue
+                start_dt = _parse_rfc3339(physical.get("startTime"))
+                end_dt = _parse_rfc3339(physical.get("endTime"))
+                if start_dt:
+                    entry["starts"].append(start_dt)
+                if end_dt:
+                    entry["ends"].append(end_dt)
+
+        targets: List[WebhookPullTarget] = []
+        for uid_str, entry in grouped.items():
+            starts = entry["starts"]
+            ends = entry["ends"]
+            if starts and ends:
+                start_bound = min(starts)
+                end_bound = max(ends) + timedelta(seconds=1)
+            elif starts:
+                start_bound = min(starts)
+                end_bound = start_bound + timedelta(hours=1)
+            else:
+                start_bound = None
+                end_bound = None
+            targets.append(
+                WebhookPullTarget(
+                    provider_user_id=uid_str,
+                    start_time=start_bound,
+                    end_time=end_bound,
+                    data_types=entry["data_types"] or None,
+                    operation="UPSERT",
+                )
+            )
+        return targets
+
+    async def fetch_webhook_telemetry(
+        self,
+        *,
+        patient_id: str,
+        credentials: Dict[str, Any],
+        target: WebhookPullTarget,
+    ) -> IngestPayload:
+        return await self.fetch_telemetry(
+            patient_id=patient_id,
+            credentials=credentials,
+            start_time=target.start_time,
+            end_time=target.end_time,
+            data_types=target.data_types,
+        )
+
     def parse_webhook_payload(
         self,
-        data: Dict[str, Any],
+        data: Any,
         resolve_patient_id: Callable[[str], Optional[str]],
         default_patient_id: Optional[str] = None,
     ) -> List[IngestPayload]:
-        logger.info("Received Google Health Cloud Pub/Sub webhook notification: %s", data)
+        logger.info("Received Google Health API webhook notification: %s", data)
         return []

@@ -35,6 +35,53 @@ export const API_BASE_PATH = normalizeApiBasePath(appRuntimeConfig.apiBaseUrl);
 export type NonAdminRole = 'practitioner' | 'researcher';
 export type AccessRequestType = 'admin' | NonAdminRole;
 
+export type FhirMetricEntry = {
+  key: string;
+  rawType: string;
+  code: string;
+  system: string;
+  display: string;
+  text: string;
+  canonicalUnit: string;
+  valueSystem: string;
+};
+
+export type FhirMappingCategory = {
+  category: string;
+  path: string;
+  metrics: FhirMetricEntry[];
+};
+
+export type AdminFhirMappingResponse = {
+  online: boolean;
+  error?: string;
+  mapping: {
+    mappingPath: string;
+    artifactVersion: string;
+    numericContract: string;
+    validationFrequency: number;
+    rawYaml: string;
+    categories: FhirMappingCategory[];
+  } | null;
+  stats: {
+    mappedCount: number;
+    dlqCount: number;
+    validationFailedCount: number;
+    recentErrors: Array<{
+      timestamp: string;
+      stage: string;
+      error: string;
+      preview: string;
+    }>;
+  } | null;
+};
+
+export type FhirDryRunResponse = {
+  ok: boolean;
+  isDlq: boolean;
+  result: string;
+};
+
 /** Personal export API token. The token itself is only returned once, on creation. */
 export type ApiToken = {
   id: string;
@@ -563,6 +610,59 @@ export class DefaultApi {
     this.hospitalCasesApi.hospitalCasesHospitalCaseIdGet.bind(
       this.hospitalCasesApi,
     );
+
+  // Admin FHIR Mappings
+  getAdminFhirMapping = async (): Promise<AdminFhirMappingResponse> => {
+    const response = await fetchWithAuthHandling(
+      `${API_BASE_PATH}/admin/fhir-mapping`,
+      {
+        method: 'GET',
+        credentials: 'include',
+      },
+    );
+    const data = (await response
+      .json()
+      .catch(() => ({}))) as Partial<AdminFhirMappingResponse> & {
+      message?: string;
+      error?: string;
+    };
+    if (!response.ok) {
+      const error = new Error(
+        data.message ?? data.error ?? 'Unable to load FHIR mapping status.',
+      ) as Error & { status?: number };
+      error.status = response.status;
+      throw error;
+    }
+    return data as AdminFhirMappingResponse;
+  };
+
+  runFhirMappingDryRun = async (
+    payload: string,
+  ): Promise<FhirDryRunResponse> => {
+    const response = await fetchWithAuthHandling(
+      `${API_BASE_PATH}/admin/fhir-mapping/dry-run`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ payload }),
+      },
+    );
+    const data = (await response
+      .json()
+      .catch(() => ({}))) as Partial<FhirDryRunResponse> & {
+      message?: string;
+      error?: string;
+    };
+    if (!response.ok) {
+      const error = new Error(
+        data.message ?? data.error ?? 'Dry-run request failed.',
+      ) as Error & { status?: number };
+      error.status = response.status;
+      throw error;
+    }
+    return data as FhirDryRunResponse;
+  };
 
   // Patients
   patientsGet = this.patientsApi.patientsGet.bind(this.patientsApi);

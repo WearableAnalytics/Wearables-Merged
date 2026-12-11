@@ -8,6 +8,8 @@ on:
     paths:
       - "docs/**"
       - "mkdocs.yml"
+      - "services/backend/fhir-mapper-validator/config/mapping.yaml"
+      - "scripts/generate_fhir_mapping_docs.py"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
@@ -33,7 +35,10 @@ jobs:
           python-version: "3.12"
 
       - name: Install Zensical
-        run: pip install "zensical>=0.1,<1"
+        run: pip install "zensical>=0.1,<1" "pyyaml>=6,<7"
+
+      - name: Generate FHIR mapping docs from mapping.yaml
+        run: python scripts/generate_fhir_mapping_docs.py
 
       - name: Build static site
         run: zensical build -f mkdocs.yml

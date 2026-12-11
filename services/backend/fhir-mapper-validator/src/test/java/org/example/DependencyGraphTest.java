@@ -11,7 +11,7 @@ import static org.junit.Assert.*;
 public class DependencyGraphTest {
     @Test
     public void activeMappingHasATimestampBasisForEachSupportedCategory() {
-        MappingYaml yaml = ConfigLoader.loadConfig("config/mapping-2026-01-28.yaml", MappingYaml.class);
+        MappingYaml yaml = ConfigLoader.loadConfig("config/mapping.yaml", MappingYaml.class);
         DependencyGraph graph = new DependencyGraph(yaml);
         graph.createGraphBase();
         graph.enrichGraphWithFhir();

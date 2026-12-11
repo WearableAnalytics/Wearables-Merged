@@ -5,7 +5,7 @@ Polar Flow stays disabled until `POLAR_CLIENT_ID`, `POLAR_CLIENT_SECRET`, and `P
 ## Setup & Verification
 
 1. Use a project-owned AccessLink client in the [Polar portal](https://admin.polaraccesslink.com). Register the exact OAuth redirect URL, normally `https://wearables.charite.de/cloud/callback`.
-2. Provision `POLAR_CLIENT_ID` and `POLAR_CLIENT_SECRET` via the [Sealed Secrets workflow](../../gitops/secrets/README.md#4-change-or-rotate-a-value):
+2. Provision `POLAR_CLIENT_ID` and `POLAR_CLIENT_SECRET` via the [Sealed Secrets workflow](https://github.com/WearableAnalytics/Wearables-Merged/blob/main/gitops/secrets/README.md#4-change-or-rotate-a-value):
 
    ```sh
    ./gitops/secrets/seal.sh set cloud-connector/cloud-connector-secrets POLAR_CLIENT_ID

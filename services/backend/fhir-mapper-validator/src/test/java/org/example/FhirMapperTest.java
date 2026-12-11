@@ -34,7 +34,7 @@ public class FhirMapperTest {
     @DisplayName("Map incoming iOS json to fhir")
     public void mappingTest() throws IOException, URISyntaxException {
 
-        MappingYaml yaml = ConfigLoader.loadConfig("./config/mapping-2026-01-28.yaml", MappingYaml.class);
+        MappingYaml yaml = ConfigLoader.loadConfig("./config/mapping.yaml", MappingYaml.class);
         yaml.validate();
 
         Validator.initiliazeFhirValidator(100);

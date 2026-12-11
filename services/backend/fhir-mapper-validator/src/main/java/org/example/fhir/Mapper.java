@@ -4,6 +4,7 @@ import com.google.gson.*;
 import lombok.Data;
 import net.sourceforge.plantuml.Run;
 import org.example.JsonUtils;
+import org.example.admin.MapperMetrics;
 import org.example.config.Environment;
 import org.example.dependencies.Node;
 import org.example.fhir.model.*;
@@ -12,6 +13,9 @@ import org.javatuples.Pair;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import java.util.concurrent.SynchronousQueue;
 
@@ -22,14 +26,25 @@ import static org.example.fhir.FhirTransformer.resolveFhirTransformation;
 public class Mapper {
 
     private static final Logger log = LoggerFactory.getLogger(Mapper.class);
+    // Leaves room for the key and headers below the producer limit.
+    static final int MAX_DLQ_BYTES = 4 * 1024 * 1024;
+    private static final int DLQ_PAYLOAD_CHARS = 64 * 1024;
+    private static final int DLQ_ERROR_CHARS = 4 * 1024;
+
     private final MappingYaml yaml;
     private final int validationFrq;
     private int validationCounter;
+    private final MapperMetrics metrics;
 
     public Mapper(MappingYaml yaml, int validationFrq) {
+        this(yaml, validationFrq, null);
+    }
+
+    public Mapper(MappingYaml yaml, int validationFrq, MapperMetrics metrics) {
         this.yaml = yaml;
         this.validationFrq = validationFrq;
         this.validationCounter = 0;
+        this.metrics = metrics;
     }
 
     public String mapAndValidate(String value, Map<String, Set<Node>> categoryGraphs) {
@@ -49,10 +64,12 @@ public class Mapper {
             try {
                 categoryFhirTuple = mapFhir(value);
             } catch (IllegalArgumentException e) {
-                log.error("FHIR mapping failed");
+                log.error("FHIR mapping failed: {}", e.getMessage());
+                if (metrics != null) metrics.recordDlq("mapping", e.getMessage(), value);
                 return dlq(e.toString(), value);
             } catch (RuntimeException e) {
-                log.warn("FHIR mapping failed");
+                log.warn("FHIR mapping failed: {}", e.getMessage());
+                if (metrics != null) metrics.recordDlq("mapping", e.getMessage(), value);
                 return dlq(e.toString(), value);
             }
 
@@ -76,7 +93,8 @@ public class Mapper {
                 if (strictValidation) Validator.validateAlways(fhir);
                 else validationCounter = Validator.validateFhir(fhir, validationCounter);
             }catch(IllegalArgumentException iae){
-                log.warn("FHIR validation failed");
+                log.warn("FHIR validation failed: {}", iae.getMessage());
+                if (metrics != null) metrics.recordDlq("validation", iae.getMessage(), fhir.toString());
                 return dlq("Mapped fhir is not valid", fhir.toString());
             }
 
@@ -84,15 +102,19 @@ public class Mapper {
 
             try {
                 Set<Node> fittingBase = categoryGraphs.get(category);
-                return lpParser.parse(category, fhir, fittingBase);
+                String lp = lpParser.parse(category, fhir, fittingBase);
+                if (metrics != null) metrics.recordMapped();
+                return lp;
 
             } catch (IllegalArgumentException iae) {
                 log.error("Line Protocol transformation failed", iae);
+                if (metrics != null) metrics.recordDlq("line-protocol", iae.getMessage(), fhir.toString());
 
                 // wrap failed LP conversion into DLQ JSON
                 return dlq("Line Protocol transformation failed: " + iae.getMessage(), fhir.toString());
             } catch (Exception ex) {
                 log.error("Unexpected error during Line Protocol transformation", ex);
+                if (metrics != null) metrics.recordDlq("line-protocol", ex.getMessage(), fhir.toString());
 
                 // catch-all DLQ wrapper
                 return dlq("Unexpected LP transformation error: " + ex.getMessage(), fhir.toString());
@@ -186,6 +208,14 @@ public class Mapper {
         }
 
         JsonObject measurements = measurementsEl.getAsJsonObject();
+        // Reuse one root with empty measurement arrays. Copying the full root
+        // for every element takes quadratic time.
+        JsonObject singleMeasurement = new JsonObject();
+        for (String name : measurements.keySet()) {
+            singleMeasurement.add(name, new JsonArray());
+        }
+        root.add("measurements", singleMeasurement);
+
         List<String> result = new ArrayList<>();
 
         for (Map.Entry<String, JsonElement> entry : measurements.entrySet()) {
@@ -200,24 +230,13 @@ public class Mapper {
 
             JsonArray categoryArr = categoryEl.getAsJsonArray();
 
+            JsonArray single = singleMeasurement.getAsJsonArray(listName);
+
             // For each element in this array, create one output JSON
             for (JsonElement element : categoryArr) {
-                // Deep copy the whole root JSON
-                JsonObject copy = root.deepCopy();
-
-                JsonObject copiedMeasurements = copy.getAsJsonObject("measurements");
-
-                // Clear ALL measurement arrays in the copy (set each to empty array)
-                for (String name : new ArrayList<>(copiedMeasurements.keySet())) {
-                    copiedMeasurements.add(name, new JsonArray());
-                }
-
-                // Put ONLY this one element into the current list
-                JsonArray single = new JsonArray();
-                single.add(element.deepCopy()); // deepCopy to be safe
-                copiedMeasurements.add(listName, single);
-
-                result.add(copy.toString()); // Gson serializes via toString()
+                single.add(element);
+                result.add(root.toString()); // Gson serializes via toString()
+                single.remove(0);
             }
         }
 
@@ -367,17 +386,38 @@ public class Mapper {
         JsonUtils.setAtTarget(outgoingElementTemplate, field.getTarget(), deepCopyElement(value));
     }
 
-    private static String dlq(String error, String payload) {
-        return """
-                {
-                    "valid": false,
-                    "error": "%s",
-                    "payload": %s
-                }
-                """.formatted(
-                escape(error),
-                payload == null ? "null" : "\"" + escape(payload) + "\""
-        ).trim();
+    public static String dlq(String error, String payload) {
+        String record = dlqEntry(String.valueOf(error), payload).toString();
+        if (payload == null || record.getBytes(StandardCharsets.UTF_8).length <= MAX_DLQ_BYTES) return record;
+
+        // A record the producer rejects would stop the mapper at the same message after every restart.
+        byte[] bytes = payload.getBytes(StandardCharsets.UTF_8);
+        JsonObject entry = dlqEntry(prefix(String.valueOf(error), DLQ_ERROR_CHARS), prefix(payload, DLQ_PAYLOAD_CHARS));
+        entry.addProperty("payloadTruncated", true);
+        entry.addProperty("payloadBytes", bytes.length);
+        entry.addProperty("payloadSha256", sha256(bytes));
+        return entry.toString();
+    }
+
+    private static JsonObject dlqEntry(String error, String payload) {
+        JsonObject entry = new JsonObject();
+        entry.addProperty("valid", false);
+        entry.addProperty("error", error);
+        entry.addProperty("payload", payload);
+        return entry;
+    }
+
+    private static String prefix(String value, int chars) {
+        if (value.length() <= chars) return value;
+        return value.substring(0, Character.isHighSurrogate(value.charAt(chars - 1)) ? chars - 1 : chars);
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
     }
 
     private static String dlqEmptyPayload() {
@@ -388,10 +428,6 @@ public class Mapper {
                     "payload": null
                 }
                 """.trim();
-    }
-
-    private static String escape(String s) {
-        return s == null ? null : s.replace("\"", "\\\"");
     }
 
 }

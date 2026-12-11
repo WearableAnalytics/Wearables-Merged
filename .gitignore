@@ -134,3 +134,11 @@ app.*.map.json
 infra/ansible/inventory/hosts.yml
 infra/kubeconfig.yaml
 .kotlin/
+
+# OpenMHC (scripts/openmhc_replay.py): the dataset is licensed for single-person
+# use and must never be committed. Keep data, plans and state outside the repo.
+*.arrow
+dataverse_files*.zip
+*openmhc*.tar.gz
+*_xs.tar.gz
+replay-state.json

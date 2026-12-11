@@ -31,6 +31,7 @@ secrets:
   polarClientSecretKey: POLAR_CLIENT_SECRET
   googleHealthClientIdKey: GOOGLE_HEALTH_CLIENT_ID
   googleHealthClientSecretKey: GOOGLE_HEALTH_CLIENT_SECRET
+  googleHealthWebhookSecretKey: GOOGLE_HEALTH_WEBHOOK_SECRET
   ouraClientIdKey: OURA_CLIENT_ID
   ouraClientSecretKey: OURA_CLIENT_SECRET
   whoopClientIdKey: WHOOP_CLIENT_ID

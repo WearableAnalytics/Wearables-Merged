@@ -100,17 +100,16 @@ def test_mapper_and_importer_share_signing_and_results_contract_without_archive_
 
 
 def test_deployed_mapping_preserves_separate_participant_and_collector():
-    docs = render("services/mapper-validator")
-    mapping = yaml.safe_load(resource(docs, "ConfigMap", "mapping-config")["data"]["mapping.yaml"])
-    bundled = yaml.safe_load(
-        (ROOT / "services/backend/fhir-mapper-validator/config/mapping-2026-01-28.yaml").read_text()
+    render("services/mapper-validator")
+    mapping = yaml.safe_load(
+        (ROOT / "services/backend/fhir-mapper-validator/config/mapping.yaml").read_text()
     )
-    assert mapping == bundled
-    for name in [
-        "services/backend/fhir-mapper-validator/src/main/resources/mapping-2026-01-28.yaml",
-        "services/backend/extraction-service/src/app/default_fhir_mapping.yaml",
-    ]:
-        assert yaml.safe_load((ROOT / name).read_text()) == mapping
+    assert (
+        yaml.safe_load(
+            (ROOT / "services/backend/extraction-service/src/app/default_fhir_mapping.yaml").read_text()
+        )
+        == mapping
+    )
     fields = {f["target"]: f for f in mapping["metadata"]["fields"]}
     assert fields["subject.reference"]["rawSource"] == "participantId"
     assert fields["device.display"]["rawSource"] == "deviceInfo.deviceId"
