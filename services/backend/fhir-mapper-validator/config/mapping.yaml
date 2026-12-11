@@ -402,6 +402,14 @@ measurement:
               value: "%"
             - key: distance-delta
               value: m
+            - key: "2708-6"
+              value: "%"
+            - key: "29463-7"
+              value: kg
+            - key: "39156-5"
+              value: kg/m2
+            - key: "41982-0"
+              value: "%"
         - fieldName: valueSystem
           valueType: string
           map:
@@ -466,6 +474,24 @@ measurement:
               value: body-battery
             - key: distance-delta
               value: distance-delta
+            - key: heart-rate-variability
+              value: 80404-7
+            - key: heart-rate-variability-rmssd
+              value: 80404-7
+            - key: oxygen-saturation
+              value: "2708-6"
+            - key: blood-oxygen
+              value: "2708-6"
+            - key: weight
+              value: "29463-7"
+            - key: body-mass-index
+              value: "39156-5"
+            - key: bmi
+              value: "39156-5"
+            - key: body-fat-percentage
+              value: "41982-0"
+            - key: body-fat
+              value: "41982-0"
         - fieldName: codeCodingSystemZero
           valueType: string
           map:
@@ -511,6 +537,14 @@ measurement:
               value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
             - key: distance-delta
               value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+            - key: "2708-6"
+              value: "http://loinc.org/"
+            - key: "29463-7"
+              value: "http://loinc.org/"
+            - key: "39156-5"
+              value: "http://loinc.org/"
+            - key: "41982-0"
+              value: "http://loinc.org/"
         - fieldName: codeCodingDisplayZero
           valueType: string
           map:
@@ -556,6 +590,14 @@ measurement:
               value: Body battery
             - key: distance-delta
               value: Distance delta
+            - key: "2708-6"
+              value: Oxygen saturation in Arterial blood
+            - key: "29463-7"
+              value: Body weight
+            - key: "39156-5"
+              value: Body mass index (BMI) [Ratio]
+            - key: "41982-0"
+              value: Percentage of body fat Measured
         - fieldName: codeCodingCodeOne
           valueType: string
           map:
@@ -1030,6 +1072,24 @@ measurement:
               value: "polar-activity-met"
             - key: distance-delta
               value: distance-delta
+            - key: heart-rate-variability
+              value: 80404-7
+            - key: heart-rate-variability-rmssd
+              value: 80404-7
+            - key: oxygen-saturation
+              value: "2708-6"
+            - key: blood-oxygen
+              value: "2708-6"
+            - key: weight
+              value: "29463-7"
+            - key: body-mass-index
+              value: "39156-5"
+            - key: bmi
+              value: "39156-5"
+            - key: body-fat-percentage
+              value: "41982-0"
+            - key: body-fat
+              value: "41982-0"
             - key: polar-workout-energy
               value: polar-workout-energy
             - key: polar-workout-distance
@@ -1044,6 +1104,8 @@ measurement:
               value: 55424-6
             - key: distance-walking-running
               value: 93817-5
+            - key: distance-cycling
+              value: distance-cycling
         - fieldName: codeCodingSystemZero
           valueType: string
           map:
@@ -1065,6 +1127,8 @@ measurement:
               value: http://loinc.org/
             - key: 93817-5
               value: http://loinc.org/
+            - key: distance-cycling
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
         - fieldName: codeCodingDisplayZero
           valueType: string
           map:
@@ -1086,6 +1150,8 @@ measurement:
               value: Calories burned pedometer
             - key: 93817-5
               value: Running distance
+            - key: distance-cycling
+              value: Cycling distance
         - fieldName: codeCodingCodeOne
           valueType: string
           map:
@@ -1093,6 +1159,24 @@ measurement:
               value: "polar-activity-met"
             - key: distance-delta
               value: distance-delta
+            - key: heart-rate-variability
+              value: 80404-7
+            - key: heart-rate-variability-rmssd
+              value: 80404-7
+            - key: oxygen-saturation
+              value: "2708-6"
+            - key: blood-oxygen
+              value: "2708-6"
+            - key: weight
+              value: "29463-7"
+            - key: body-mass-index
+              value: "39156-5"
+            - key: bmi
+              value: "39156-5"
+            - key: body-fat-percentage
+              value: "41982-0"
+            - key: body-fat
+              value: "41982-0"
             - key: polar-workout-energy
               value: polar-workout-energy
             - key: polar-workout-distance
@@ -1165,6 +1249,8 @@ measurement:
             - key: 55424-6
               value: kcal
             - key: 93817-5
+              value: m
+            - key: distance-cycling
               value: m
     - path: measurements.duration
       arrayMapAll: true
