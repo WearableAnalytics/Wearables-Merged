@@ -417,6 +417,41 @@ class GoogleHealthProvider(BaseCloudProvider):
                         self._parse_sleep_points,
                     ),
                     (
+                        "floors",
+                        f'floors.interval.start_time >= "{low_iso}" AND floors.interval.start_time < "{high_iso}"',
+                        use_reconcile,
+                        100,
+                        self._parse_floors_points,
+                    ),
+                    (
+                        "weight",
+                        f'weight.sample_time.physical_time >= "{low_iso}" AND weight.sample_time.physical_time < "{high_iso}"',
+                        False,
+                        100,
+                        self._parse_weight_points,
+                    ),
+                    (
+                        "body-fat",
+                        f'body_fat.sample_time.physical_time >= "{low_iso}" AND body_fat.sample_time.physical_time < "{high_iso}"',
+                        False,
+                        100,
+                        self._parse_body_fat_points,
+                    ),
+                    (
+                        "vo2-max",
+                        f'vo2_max.sample_time.physical_time >= "{low_iso}" AND vo2_max.sample_time.physical_time < "{high_iso}"',
+                        False,
+                        100,
+                        self._parse_vo2_max_points,
+                    ),
+                    (
+                        "run-vo2-max",
+                        f'run_vo2_max.sample_time.physical_time >= "{low_iso}" AND run_vo2_max.sample_time.physical_time < "{high_iso}"',
+                        False,
+                        100,
+                        self._parse_run_vo2_max_points,
+                    ),
+                    (
                         "exercise",
                         f'exercise.interval.civil_start_time >= "{low_date}" AND exercise.interval.civil_start_time < "{high_date}"',
                         False,
@@ -493,6 +528,11 @@ class GoogleHealthProvider(BaseCloudProvider):
             ("oxygen_saturation", self._parse_spo2_points),
             ("daily_oxygen_saturation", self._parse_daily_spo2_points),
             ("daily_respiratory_rate", self._parse_daily_respiratory_points),
+            ("floors", self._parse_floors_points),
+            ("weight", self._parse_weight_points),
+            ("body_fat", self._parse_body_fat_points),
+            ("vo2_max", self._parse_vo2_max_points),
+            ("run_vo2_max", self._parse_run_vo2_max_points),
             ("sleep", self._parse_sleep_points),
             ("exercise", self._parse_exercise_points),
         )
@@ -706,6 +746,109 @@ class GoogleHealthProvider(BaseCloudProvider):
                         timestamp=ts,
                         value=brpm,
                         unit="breaths/min",
+                        sourceDeviceId=dev,
+                        metadata=meta,
+                    )
+                )
+        return inst, [], []
+
+    def _parse_floors_points(self, points: List[Dict[str, Any]]):
+        cum: List[CumulativeMeasurement] = []
+        for pt in points:
+            fl = pt.get("floors") or {}
+            interval = fl.get("interval") or {}
+            start_dt, end_dt = _parse_rfc3339(interval.get("startTime")), _parse_rfc3339(interval.get("endTime"))
+            count = _parse_number(fl.get("count"))
+            if start_dt and end_dt and count is not None:
+                meta, dev = self._point_meta(pt)
+                cum.append(
+                    CumulativeMeasurement(
+                        type="FLOORS_CLIMBED",
+                        value=count,
+                        unit="count",
+                        periodStart=start_dt,
+                        periodEnd=end_dt,
+                        duration=max(0, int((end_dt - start_dt).total_seconds())),
+                        sourceDeviceId=dev,
+                        metadata=meta,
+                    )
+                )
+        return [], cum, []
+
+    def _parse_weight_points(self, points: List[Dict[str, Any]]):
+        inst: List[InstantaneousMeasurement] = []
+        for pt in points:
+            wt = pt.get("weight") or {}
+            ts = _parse_rfc3339((wt.get("sampleTime") or {}).get("physicalTime"))
+            grams = _parse_number(wt.get("weightGrams"))
+            if ts and grams is not None and grams > 0:
+                meta, dev = self._point_meta(pt)
+                inst.append(
+                    InstantaneousMeasurement(
+                        type="WEIGHT",
+                        timestamp=ts,
+                        value=round(grams / 1000.0, 3),
+                        unit="kg",
+                        sourceDeviceId=dev,
+                        metadata=meta,
+                    )
+                )
+        return inst, [], []
+
+    def _parse_body_fat_points(self, points: List[Dict[str, Any]]):
+        inst: List[InstantaneousMeasurement] = []
+        for pt in points:
+            bf = pt.get("bodyFat") or {}
+            ts = _parse_rfc3339((bf.get("sampleTime") or {}).get("physicalTime"))
+            pct = _parse_number(bf.get("percentage"))
+            if ts and pct is not None and pct >= 0:
+                meta, dev = self._point_meta(pt)
+                inst.append(
+                    InstantaneousMeasurement(
+                        type="BODY_FAT_PERCENTAGE",
+                        timestamp=ts,
+                        value=pct,
+                        unit="%",
+                        sourceDeviceId=dev,
+                        metadata=meta,
+                    )
+                )
+        return inst, [], []
+
+    def _parse_vo2_max_points(self, points: List[Dict[str, Any]]):
+        inst: List[InstantaneousMeasurement] = []
+        for pt in points:
+            v = pt.get("vo2Max") or {}
+            ts = _parse_rfc3339((v.get("sampleTime") or {}).get("physicalTime"))
+            val = _parse_number(v.get("vo2Max"))
+            if ts and val is not None and val > 0:
+                meta, dev = self._point_meta(pt)
+                inst.append(
+                    InstantaneousMeasurement(
+                        type="VO2_MAX",
+                        timestamp=ts,
+                        value=val,
+                        unit="mL/kg/min",
+                        sourceDeviceId=dev,
+                        metadata=meta,
+                    )
+                )
+        return inst, [], []
+
+    def _parse_run_vo2_max_points(self, points: List[Dict[str, Any]]):
+        inst: List[InstantaneousMeasurement] = []
+        for pt in points:
+            v = pt.get("runVo2Max") or {}
+            ts = _parse_rfc3339((v.get("sampleTime") or {}).get("physicalTime"))
+            val = _parse_number(v.get("runVo2Max"))
+            if ts and val is not None and val > 0:
+                meta, dev = self._point_meta(pt, {"metric": "run_vo2_max"})
+                inst.append(
+                    InstantaneousMeasurement(
+                        type="VO2_MAX",
+                        timestamp=ts,
+                        value=val,
+                        unit="mL/kg/min",
                         sourceDeviceId=dev,
                         metadata=meta,
                     )
