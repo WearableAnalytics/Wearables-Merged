@@ -452,6 +452,20 @@ class GoogleHealthProvider(BaseCloudProvider):
                         self._parse_run_vo2_max_points,
                     ),
                     (
+                        "blood-glucose",
+                        f'blood_glucose.sample_time.physical_time >= "{low_iso}" AND blood_glucose.sample_time.physical_time < "{high_iso}"',
+                        False,
+                        100,
+                        self._parse_blood_glucose_points,
+                    ),
+                    (
+                        "core-body-temperature",
+                        f'core_body_temperature.sample_time.physical_time >= "{low_iso}" AND core_body_temperature.sample_time.physical_time < "{high_iso}"',
+                        False,
+                        100,
+                        self._parse_body_temperature_points,
+                    ),
+                    (
                         "exercise",
                         f'exercise.interval.civil_start_time >= "{low_date}" AND exercise.interval.civil_start_time < "{high_date}"',
                         False,
@@ -533,6 +547,8 @@ class GoogleHealthProvider(BaseCloudProvider):
             ("body_fat", self._parse_body_fat_points),
             ("vo2_max", self._parse_vo2_max_points),
             ("run_vo2_max", self._parse_run_vo2_max_points),
+            ("blood_glucose", self._parse_blood_glucose_points),
+            ("core_body_temperature", self._parse_body_temperature_points),
             ("sleep", self._parse_sleep_points),
             ("exercise", self._parse_exercise_points),
         )
@@ -849,6 +865,46 @@ class GoogleHealthProvider(BaseCloudProvider):
                         timestamp=ts,
                         value=val,
                         unit="mL/kg/min",
+                        sourceDeviceId=dev,
+                        metadata=meta,
+                    )
+                )
+        return inst, [], []
+
+    def _parse_blood_glucose_points(self, points: List[Dict[str, Any]]):
+        inst: List[InstantaneousMeasurement] = []
+        for pt in points:
+            bg = pt.get("bloodGlucose") or {}
+            ts = _parse_rfc3339((bg.get("sampleTime") or {}).get("physicalTime"))
+            val = _parse_number(bg.get("bloodGlucoseMilligramsPerDeciliter"))
+            if ts and val is not None and val > 0:
+                meta, dev = self._point_meta(pt)
+                inst.append(
+                    InstantaneousMeasurement(
+                        type="BLOOD_GLUCOSE",
+                        timestamp=ts,
+                        value=val,
+                        unit="mg/dL",
+                        sourceDeviceId=dev,
+                        metadata=meta,
+                    )
+                )
+        return inst, [], []
+
+    def _parse_body_temperature_points(self, points: List[Dict[str, Any]]):
+        inst: List[InstantaneousMeasurement] = []
+        for pt in points:
+            bt = pt.get("coreBodyTemperature") or {}
+            ts = _parse_rfc3339((bt.get("sampleTime") or {}).get("physicalTime"))
+            val = _parse_number(bt.get("temperatureCelsius"))
+            if ts and val is not None:
+                meta, dev = self._point_meta(pt)
+                inst.append(
+                    InstantaneousMeasurement(
+                        type="BODY_TEMPERATURE",
+                        timestamp=ts,
+                        value=val,
+                        unit="Cel",
                         sourceDeviceId=dev,
                         metadata=meta,
                     )

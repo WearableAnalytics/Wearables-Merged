@@ -713,6 +713,22 @@ def test_google_health_parses_protobuf_int64_string_values():
             "vo2_max": [
                 {"vo2Max": {"sampleTime": {"physicalTime": "2026-12-11T11:06:00Z"}, "vo2Max": 49.2}}
             ],
+            "blood_glucose": [
+                {
+                    "bloodGlucose": {
+                        "sampleTime": {"physicalTime": "2026-12-11T11:06:00Z"},
+                        "bloodGlucoseMilligramsPerDeciliter": 95.5,
+                    }
+                }
+            ],
+            "core_body_temperature": [
+                {
+                    "coreBodyTemperature": {
+                        "sampleTime": {"physicalTime": "2026-12-11T11:06:00Z"},
+                        "temperatureCelsius": 36.8,
+                    }
+                }
+            ],
         }
     )
     assert [m.value for m in cum if m.type == "STEPS"] == [42.0]
@@ -723,4 +739,6 @@ def test_google_health_parses_protobuf_int64_string_values():
     assert [m.value for m in inst if m.type == "WEIGHT"] == [75.2]
     assert [m.value for m in inst if m.type == "BODY_FAT_PERCENTAGE"] == [18.5]
     assert [m.value for m in inst if m.type == "VO2_MAX"] == [49.2]
+    assert [m.value for m in inst if m.type == "BLOOD_GLUCOSE"] == [95.5]
+    assert [m.value for m in inst if m.type == "BODY_TEMPERATURE"] == [36.8]
     assert dur == []
