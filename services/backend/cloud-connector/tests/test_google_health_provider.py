@@ -654,3 +654,91 @@ def test_oauth_callback_persists_google_health_user_id_from_user_info(tmp_path, 
     finally:
         app.dependency_overrides.clear()
         get_settings.cache_clear()
+
+
+def test_google_health_parses_protobuf_int64_string_values():
+    provider = GoogleHealthProvider()
+    inst, cum, dur = provider._parse_google_health_bundle(
+        {
+            "steps": [
+                {
+                    "steps": {
+                        "interval": {
+                            "startTime": "2026-12-11T13:04:55.992Z",
+                            "endTime": "2026-12-11T13:04:57.992Z",
+                        },
+                        "count": "42",
+                    }
+                }
+            ],
+            "distance": [
+                {
+                    "distance": {
+                        "interval": {
+                            "startTime": "2026-12-11T13:04:55.992Z",
+                            "endTime": "2026-12-11T13:04:57.992Z",
+                        },
+                        "millimeters": "1500",
+                    }
+                }
+            ],
+            "heart_rate": [
+                {
+                    "heartRate": {
+                        "sampleTime": {"physicalTime": "2026-12-11T11:06:00Z"},
+                        "beatsPerMinute": "62",
+                    }
+                }
+            ],
+            "daily_resting_heart_rate": [
+                {"dailyRestingHeartRate": {"date": {"year": 2026, "month": 12, "day": 11}, "beatsPerMinute": "58"}}
+            ],
+            "floors": [
+                {
+                    "floors": {
+                        "interval": {
+                            "startTime": "2026-12-11T13:04:55.992Z",
+                            "endTime": "2026-12-11T13:05:55.992Z",
+                        },
+                        "count": "3",
+                    }
+                }
+            ],
+            "weight": [
+                {"weight": {"sampleTime": {"physicalTime": "2026-12-11T11:06:00Z"}, "weightGrams": "75200"}}
+            ],
+            "body_fat": [
+                {"bodyFat": {"sampleTime": {"physicalTime": "2026-12-11T11:06:00Z"}, "percentage": 18.5}}
+            ],
+            "vo2_max": [
+                {"vo2Max": {"sampleTime": {"physicalTime": "2026-12-11T11:06:00Z"}, "vo2Max": 49.2}}
+            ],
+            "blood_glucose": [
+                {
+                    "bloodGlucose": {
+                        "sampleTime": {"physicalTime": "2026-12-11T11:06:00Z"},
+                        "bloodGlucoseMilligramsPerDeciliter": 95.5,
+                    }
+                }
+            ],
+            "core_body_temperature": [
+                {
+                    "coreBodyTemperature": {
+                        "sampleTime": {"physicalTime": "2026-12-11T11:06:00Z"},
+                        "temperatureCelsius": 36.8,
+                    }
+                }
+            ],
+        }
+    )
+    assert [m.value for m in cum if m.type == "STEPS"] == [42.0]
+    assert [m.value for m in cum if m.type == "DISTANCE_WALKING_RUNNING"] == [1.5]
+    assert [m.value for m in cum if m.type == "FLOORS_CLIMBED"] == [3.0]
+    assert [m.value for m in inst if m.type == "HEART_RATE"] == [62.0]
+    assert [m.value for m in inst if m.type == "RESTING_HEART_RATE"] == [58.0]
+    assert [m.value for m in inst if m.type == "WEIGHT"] == [75.2]
+    assert [m.value for m in inst if m.type == "BODY_FAT_PERCENTAGE"] == [18.5]
+    assert [m.value for m in inst if m.type == "VO2_MAX"] == [49.2]
+    assert [m.value for m in inst if m.type == "BLOOD_GLUCOSE"] == [95.5]
+    assert [m.value for m in inst if m.type == "BODY_TEMPERATURE"] == [36.8]
+    assert dur == []

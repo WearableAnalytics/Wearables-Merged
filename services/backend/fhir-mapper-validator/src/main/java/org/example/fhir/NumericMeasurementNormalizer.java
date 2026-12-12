@@ -224,6 +224,10 @@ final class NumericMeasurementNormalizer {
                 case "MICROVOLT", "MICROVOLTS", "UV" -> value;
                 default -> incompatible(input, target);
             };
+            case "mg/dL" -> switch (unit) {
+                case "MG/DL", "MG_PER_DL", "MILLIGRAMS_PER_DECILITER" -> value;
+                default -> incompatible(input, target);
+            };
             default -> incompatible(input, target);
         };
     }
