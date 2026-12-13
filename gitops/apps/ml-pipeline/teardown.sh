@@ -5,7 +5,7 @@ set -e
 # ML Pipeline Teardown Script
 # ============================================================================
 # Removes everything created by deploy.sh (reverse order).
-# Does NOT remove Infisical — use teardown-infisical.sh for that.
+# The Runtime Secrets (SealedSecrets, gitops/secrets) are managed by Argo CD and are not removed here.
 #
 # Usage:
 #   ./teardown.sh              # Remove everything
@@ -21,11 +21,8 @@ cd "$SCRIPT_DIR"
 DRY_RUN=false
 
 NAMESPACES=(
-    ml-pipeline-kserve-models
     ml-pipeline-spark-jobs
     ml-pipeline-spark-operator
-    ml-pipeline-feast
-    ml-pipeline-mlflow
     ml-pipeline-lakefs
     ml-pipeline-seaweedfs
 )
@@ -62,7 +59,7 @@ show_help() {
 Usage: $0 [OPTIONS]
 
 Removes everything created by deploy.sh (Helm releases, namespaces, and
-cluster-scoped resources). Does NOT touch Infisical.
+cluster-scoped resources). The Runtime Secrets are managed by Argo CD.
 
 Options:
   --dry-run    Show what would be removed without making changes
@@ -79,13 +76,6 @@ teardown_prod_postgres_setup() {
 
     run "Delete prod-postgres-setup Argo Workflow artifacts" \
        kubectl create -f SCRIPTS/teardown/teardown-postgres_setup-workflow.yaml
-}
-
-teardown_kserve() {
-    log_step "Removing KServe Resources"
-
-    run "Delete ClusterStorageContainer mlflow-registry" \
-        kubectl delete clusterstoragecontainer mlflow-registry --ignore-not-found
 }
 
 teardown_helm_releases() {
@@ -146,7 +136,6 @@ main() {
     fi
 
     teardown_prod_postgres_setup
-    teardown_kserve
     teardown_helm_releases
     teardown_namespaces
 

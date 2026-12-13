@@ -4,19 +4,18 @@ set -e
 # ============================================================================
 # ML Pipeline Docker Image Builder
 # ============================================================================
-# Builds and pushes all custom Docker images needed by the ML pipeline.
+# Builds and pushes the custom Docker image of the ML pipeline: the Spark jobs image.
 # Run this on a machine with Docker before running deploy.sh.
 
 #
 # Usage:
 #   ./build.sh               # Build and push all images
-#   ./build.sh mlflow        # Build only the mlflow image
-#   ./build.sh spark jupyter # Build spark and jupyter images
+#   ./build.sh spark         # Build only the spark image
 #   ./build.sh --no-push     # Build locally without pushing
 #   ./build.sh --dry-run     # Show what would be built
 #   ./build.sh --help        # Show this help message
 #
-# Valid image names: mlflow, feast, spark, jupyter.
+# Valid image names: spark.
 
 # ============================================================================
 # Configuration
@@ -26,10 +25,7 @@ cd "$SCRIPT_DIR"
 
 REGISTRY="${REGISTRY:-wearables42}"
 TAG="${TAG:-v1.0.1}"
-MLFLOW_IMAGE="${REGISTRY}/mlflow:latest"
-FEAST_IMAGE="${REGISTRY}/feast:latest"
 SPARK_IMAGE="${REGISTRY}/streaming-ml-pipeline:latest"
-JUPYTER_IMAGE="${REGISTRY}/spark-notebook:latest"
 
 PUSH_IMAGES="${PUSH_IMAGES:-true}"
 DRY_RUN=false
@@ -115,14 +111,11 @@ show_help() {
     cat << EOF
 Usage: $0 [IMAGE...] [OPTIONS]
 
-Builds and pushes custom Docker images for the ML pipeline.
+Builds and pushes the custom Docker image of the ML pipeline.
 Run this before deploy.sh on machines without Docker.
 
 Images:
-  mlflow        ${REGISTRY}/mlflow:latest               (mlflow/Dockerfile)
-  feast         ${REGISTRY}/feast:latest                (feast/Dockerfile)
   spark         ${REGISTRY}/streaming-ml-pipeline:latest (spark_jobs/Dockerfile)
-  jupyter       ${REGISTRY}/spark-notebook:latest       (ml-dev/Dockerfile)
 
   If no image names are given, all images are built.
 
@@ -140,11 +133,8 @@ Examples:
   # Build and push all images
   ./build.sh
 
-  # Build only the mlflow image
-  ./build.sh mlflow
-
-  # Build spark and jupyter without pushing
-  ./build.sh spark jupyter --no-push
+  # Build the spark image without pushing
+  ./build.sh spark --no-push
 
   # Use a different registry
   REGISTRY=myorg ./build.sh
@@ -159,28 +149,13 @@ EOF
 build_image_by_name() {
     local name=$1
     case $name in
-        mlflow)
-            log_step "Building MLflow Image"
-            build_and_push_image "mlflow/Dockerfile" "$MLFLOW_IMAGE" "."
-            log_success "MLflow image ready: $MLFLOW_IMAGE"
-            ;;
-        feast)
-            log_step "Building Feast Image"
-            build_and_push_image "feast/Dockerfile" "$FEAST_IMAGE" "."
-            log_success "Feast image ready: $FEAST_IMAGE"
-            ;;
         spark)
             log_step "Building Spark Jobs Image"
             build_and_push_image "spark_jobs/Dockerfile" "$SPARK_IMAGE" "."
             log_success "Spark image ready: $SPARK_IMAGE"
             ;;
-        jupyter)
-            log_step "Building Jupyter Notebook Image"
-            build_and_push_image "ml-dev/Dockerfile" "$JUPYTER_IMAGE" "."
-            log_success "Jupyter notebook image ready: $JUPYTER_IMAGE"
-            ;;
         *)
-            die "Unknown image: $name. Valid names: mlflow, feast, spark, jupyter"
+            die "Unknown image: $name. Valid names: spark"
             ;;
     esac
 }
@@ -202,12 +177,12 @@ main() {
                 show_help
                 exit 0
                 ;;
-            mlflow|feast|spark|jupyter)
+            spark)
                 selected_images+=("$1")
                 shift
                 ;;
             *)
-                die "Unknown option: $1. Valid images: mlflow, feast, spark, jupyter"
+                die "Unknown option: $1. Valid images: spark"
                 ;;
         esac
     done
@@ -230,10 +205,7 @@ main() {
             build_image_by_name "$image"
         done
     else
-        build_image_by_name mlflow
-        build_image_by_name feast
         build_image_by_name spark
-        build_image_by_name jupyter
     fi
 
     echo ""

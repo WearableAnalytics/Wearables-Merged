@@ -20,19 +20,11 @@ The following should be deployed first from the main platrofm:
 ./build.sh
 ```
 
-Builds and pushes images to the `wearables42` registry:
-- `wearables42/streaming-ml-pipeline:latest` (Spark jobs)
-- `wearables42/mlflow-server:latest`
-- `wearables42/feast-server:latest`
-- `wearables42/spark-notebook:latest` (Jupyter)
+Builds and pushes the Spark jobs image `wearables42/streaming-ml-pipeline:latest`.
 
-### 2. Deploy Infisical (Secret Management)
+### 2. Runtime Secrets
 
-```bash
-./deploy-infisical.sh
-```
-
-Then populate secrets via the Infisical UI or CLI into project `ml-pipeline` / env `prod`. See script `infisical/secrets/bootstrap.sh` for handy automation of secret bootstraping.
+The Secrets of this stack are SealedSecrets in [`gitops/secrets/prod`](../../secrets/README.md), deployed by the Argo CD application `secrets`. They must be synced before step 3 (`deploy.sh` checks that they exist). To add or change a value use `gitops/secrets/seal.sh`.
 
 ### 3. Deploy main components
 
@@ -40,7 +32,9 @@ Then populate secrets via the Infisical UI or CLI into project `ml-pipeline` / e
 ./deploy.sh
 ```
 
-Deploys in order: Argo Workflows → SeaweedFS → LakeFS → PostgreSQL → MLflow → Feast → Spark Operator → Spark Jobs → KServe → Spark Notebook.
+Deploys in order: Argo Workflows → PostgreSQL setup → SeaweedFS → LakeFS → Spark Operator → Spark Jobs (raw → bronze → silver).
+
+MLflow, Feast, KServe, the notebook and the silver-to-prediction job were removed: nothing used them yet. They can be restored from the git history.
 
 ```bash
 ./deploy.sh --help          # Show options
