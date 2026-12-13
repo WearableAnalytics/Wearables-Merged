@@ -142,8 +142,6 @@ do_lakefs_setup() {
 }
 
 do_spark_operator() {
-  # /tmp 4Gi instead of the chart's 1Gi: spark-submit runs in the controller and resolves spark.jars.packages
-  # (AWS SDK bundle ~600 MB) into /tmp; with three jobs the controller was evicted at 1Gi.
   step "Spark operator"
   ensure_namespace ml-pipeline-spark-jobs
   h repo add spark-operator https://kubeflow.github.io/spark-operator >/dev/null 2>&1 || true
@@ -152,8 +150,6 @@ do_spark_operator() {
   h upgrade --install spark-operator "${ML}/spark-operator" \
     --namespace ml-pipeline-spark-operator --create-namespace \
     -f "${ML}/spark-operator/values.yaml" \
-    --set spark-operator.controller.volumes[0].name=tmp \
-    --set spark-operator.controller.volumes[0].emptyDir.sizeLimit=4Gi \
     --wait --timeout "$TIMEOUT"
   k rollout status -n ml-pipeline-spark-operator deployment/spark-operator-controller --timeout="$TIMEOUT"
 }
