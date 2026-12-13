@@ -117,10 +117,6 @@ apps:
 
   # ML pipeline: Kafka -> Spark raw -> bronze -> silver in lakeFS on SeaweedFS
   # (gitops/apps/ml-pipeline/README.md). Locally: gitops/local/setup-ml-local.sh.
-  # The *-setup apps run idempotent Argo Workflows as Sync hooks, so they need
-  # ml-argo-workflows; the apps sync in parallel and retry until their
-  # dependencies are up. releaseName keeps the service names the manifests use.
-  # prune: false on SeaweedFS and lakeFS protects their volumes.
   - name: ml-argo-workflows
     path: gitops/apps/ml-pipeline/argo
     namespace: ml-pipeline-argo
@@ -164,6 +160,8 @@ apps:
     namespace: ml-pipeline-spark-operator
     releaseName: spark-operator
     productionOnly: true
+    syncOptions:
+      - ServerSideApply=true
   - name: ml-spark-jobs
     path: gitops/apps/ml-pipeline/spark_jobs
     namespace: ml-pipeline-spark-jobs
