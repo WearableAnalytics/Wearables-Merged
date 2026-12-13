@@ -4,6 +4,8 @@ metadata:
   name: seaweedfs-init-run
   namespace: ml-pipeline-seaweedfs
   annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
     argocd.argoproj.io/sync-wave: "1"
 spec:
   workflowTemplateRef:

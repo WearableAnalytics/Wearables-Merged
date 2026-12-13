@@ -4,6 +4,11 @@ set -e
 # ============================================================================
 # ML Pipeline Teardown Script
 # ============================================================================
+# OUTDATED: production is deployed by the Argo CD applications ml-* (see
+# README.md, "Teardown"). This script removes what deploy.sh created and is
+# kept only for reference until it is removed. Do not run it against the
+# Argo CD deployment: Argo CD would recreate what it deletes.
+#
 # Removes everything created by deploy.sh (reverse order).
 # The Runtime Secrets (SealedSecrets, gitops/secrets) are managed by Argo CD and are not removed here.
 #

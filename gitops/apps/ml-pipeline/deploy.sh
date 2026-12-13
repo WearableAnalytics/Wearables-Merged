@@ -4,6 +4,11 @@ set -e
 # ============================================================================
 # ML Pipeline Deployment Script
 # ============================================================================
+# OUTDATED: production is deployed by the Argo CD applications ml-* (see
+# README.md), locally by gitops/local/setup-ml-local.sh. This script no longer
+# matches the manifests (Spark operator wrapper chart, fixed Workflow names)
+# and is kept only for reference until it is removed. Do not run it.
+#
 # Deploys the ML pipeline stack.
 # The Runtime Secrets are SealedSecrets in gitops/secrets/prod, deployed by the
 # Argo CD application "secrets" (see gitops/secrets/README.md). This script

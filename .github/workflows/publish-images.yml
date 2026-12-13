@@ -24,6 +24,7 @@ on:
       - "gitops/apps/platform/prod-postgres/**"
       - "gitops/apps/services/db-lord/**"
       - "gitops/apps/monitoring/grafana/**"
+      - "gitops/apps/ml-pipeline/spark_jobs/**"
       - ".github/workflows/publish-images.yml"
   pull_request:
     paths:
@@ -45,6 +46,7 @@ on:
       - "gitops/apps/platform/prod-postgres/**"
       - "gitops/apps/services/db-lord/**"
       - "gitops/apps/monitoring/grafana/**"
+      - "gitops/apps/ml-pipeline/spark_jobs/**"
       - ".github/workflows/publish-images.yml"
   workflow_dispatch:
 
@@ -144,6 +146,10 @@ jobs:
             context: services/backend/grafana-proxy
           - image: wearables-grafana
             context: observability/grafana-clickhouse
+          - image: wearables-streaming-ml-pipeline
+            context: gitops/apps/ml-pipeline
+            file: gitops/apps/ml-pipeline/spark_jobs/Dockerfile
+            watch: gitops/apps/ml-pipeline/spark_jobs
     steps:
       - uses: actions/checkout@v4
         with:
@@ -163,14 +169,14 @@ jobs:
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             CHANGED=true
           elif [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE" 2>/dev/null; then
-            DIFF=$(git diff --name-only "$BEFORE" HEAD -- "${{ matrix.context }}" ".github/workflows/publish-images.yml" $EXTRA_PATH 2>/dev/null || true)
+            DIFF=$(git diff --name-only "$BEFORE" HEAD -- "${{ matrix.watch || matrix.context }}" ".github/workflows/publish-images.yml" $EXTRA_PATH 2>/dev/null || true)
             if [ -n "$DIFF" ]; then
               CHANGED=true
             else
               CHANGED=false
             fi
           else
-            DIFF=$(git diff --name-only HEAD~1 HEAD -- "${{ matrix.context }}" ".github/workflows/publish-images.yml" $EXTRA_PATH 2>/dev/null || true)
+            DIFF=$(git diff --name-only HEAD~1 HEAD -- "${{ matrix.watch || matrix.context }}" ".github/workflows/publish-images.yml" $EXTRA_PATH 2>/dev/null || true)
             if [ -n "$DIFF" ]; then
               CHANGED=true
             else
@@ -230,6 +236,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
           platforms: linux/amd64
           load: true
           tags: scan/${{ matrix.image }}:ci
@@ -250,6 +257,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
           platforms: linux/amd64
           push: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || steps.version.outputs.has_version == 'true') }}
           tags: ${{ steps.meta.outputs.tags }}

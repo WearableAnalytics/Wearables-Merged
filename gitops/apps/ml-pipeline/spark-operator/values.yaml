@@ -1,18 +1,19 @@
-spark:
-  jobNamespaces:
-    - "ml-pipeline-spark-jobs"
-
-serviceAccounts:
-  sparkoperator:
-    create: true
-    name: spark-operator
-  # We manage the driver service account ourselves in rbac.yaml
+spark-operator:
   spark:
-    create: false
+    jobNamespaces:
+      - "ml-pipeline-spark-jobs"
 
-webhook:
-  enable: true
+  serviceAccounts:
+    sparkoperator:
+      create: true
+      name: spark-operator
+    # We manage the driver service account ourselves in templates/rbac.yaml
+    spark:
+      create: false
 
-# Disable metrics if no Prometheus scraping
-metrics:
-  enable: false
+  webhook:
+    enable: true
+
+  # Disable metrics if no Prometheus scraping
+  metrics:
+    enable: false

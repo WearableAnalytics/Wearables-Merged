@@ -79,7 +79,7 @@ The list is `gitops/setup/argocd/apps/values.yaml`.
 - the network plugin (Cilium) and the OpenStack load balancer for the Traefik service
 - the DNS entry for `wearables.charite.de`
 
-The ML pipeline (`ml-pipeline-*`, `kserve`, `infisical`, `bayes-platform`) belongs to another team and has its own setup (`gitops/apps/ml-pipeline/`).
+The ML pipeline (`ml-pipeline-*`) is deployed by the `ml-*` applications (production only, see `gitops/apps/ml-pipeline/README.md`). `bayes-platform` belongs to another team and has its own setup.
 
 ## 3. Secrets
 

@@ -628,7 +628,7 @@ Both cause a downtime of the whole platform, and the volumes are created anew: t
 
 Brings real (generated) readings into the lakehouse: `wearables-lp` → Spark raw → bronze → silver (streaming, lakeFS branch `processed`) → the Argo cron merges `processed` into `main` every 30 minutes.
 
-It installs what `gitops/apps/ml-pipeline/deploy.sh` deploys, with the same charts, manifests and workflows: Argo Workflows, the Postgres setup workflow, SeaweedFS, lakeFS, the Spark operator and the jobs raw-to-bronze and bronze-to-silver. The Secrets are the Dev Secrets in `gitops/secrets/local/ml-pipeline-*` and `prod-postgres/postgres-setup-secrets.yaml`, with the names and keys of the SealedSecrets in `gitops/secrets/prod`. The local differences to production are flags in the script and the overlay `gitops/local/ml-spark-jobs`, which only changes the image pull policy and the pod sizes of the production jobs (see [Trade-offs](#trade-offs)).
+It installs what the production Argo CD applications `ml-*` deploy, with the same charts, manifests and workflows: Argo Workflows, the Postgres setup workflow, SeaweedFS, lakeFS, the Spark operator and the jobs raw-to-bronze and bronze-to-silver. The Secrets are the Dev Secrets in `gitops/secrets/local/ml-pipeline-*` and `prod-postgres/postgres-setup-secrets.yaml`, with the names and keys of the SealedSecrets in `gitops/secrets/prod`. The local differences to production are flags in the script and the overlay `gitops/local/ml-spark-jobs`, which only changes the image pull policy and the pod sizes of the production jobs (see [Trade-offs](#trade-offs)).
 
 This layer needs a bigger cluster than the platform: start minikube with `--memory=10g` (the Docker engine needs a bit more than that). Stop the `deploy/local` compose Spark containers first, and scale Grafana or the web frontend to 0 if memory is short. Signs that the cluster is too small: drivers killed with OOM (`minikube ssh -- sudo dmesg | grep -i 'killed process'`), or `kubectl` timing out.
 
@@ -636,6 +636,13 @@ This layer needs a bigger cluster than the platform: start minikube with `--memo
 minikube start --driver=docker --cpus=4 --memory=10g --disk-size=40g
 ./gitops/local/setup-local.sh              # platform and Dev Secrets
 ./gitops/local/setup-ml-local.sh           # ~15 min the first time (Spark image build); --from <step> to resume
+```
+
+Installed this layer before the Spark operator became a wrapper chart (`gitops/apps/ml-pipeline/spark-operator/Chart.yaml`)? Its RBAC was applied with `kubectl`, and Helm refuses to take it over. Delete it once, then run the script again from that step:
+
+```bash
+kubectl --context minikube delete -f gitops/apps/ml-pipeline/spark-operator/templates/rbac.yaml
+./gitops/local/setup-ml-local.sh --skip-image --from spark-operator
 ```
 
 Send data with the generator. Patient and case ids must be UUIDs. Without `minikube tunnel`, port-forward Traefik and add the port to the URL:

@@ -5,8 +5,8 @@
 ```
 .
 ├── build.sh                  # Build the Spark jobs image
-├── deploy.sh                 # Deploy all components to Kubernetes
-├── teardown.sh               # Tear down all deployed resources
+├── deploy.sh                 # Outdated (production: Argo CD applications ml-*, see README.md)
+├── teardown.sh               # Outdated
 ├── docs/
 │   ├── data-flow.md          # Detailed pipeline architecture and env var reference
 │   ├── components-map.md     # Component-to-namespace mapping and DNS endpoints
@@ -18,7 +18,7 @@
 ├── seaweedfs/                # SeaweedFS Helm chart (S3-compatible object storage)
 ├── lakefs/                   # LakeFS Helm chart (data versioning on SeaweedFS)
 ├── argo/                     # Argo Workflows operator (Kustomize)
-├── spark-operator/           # Spark Operator Helm values
+├── spark-operator/           # Spark Operator Helm chart (wrapper) + RBAC of the job namespace
 ├── SCRIPTS/
 │   ├── postgres_setup/       # PostgreSQL provisioning via Argo Workflow
 │   ├── seaweedfs_setup/      # SeaweedFS bucket + S3 secret provisioning

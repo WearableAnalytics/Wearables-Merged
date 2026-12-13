@@ -16,7 +16,7 @@ ML="${REPO_ROOT}/gitops/apps/ml-pipeline"
 
 CONTEXT="minikube"
 TIMEOUT="10m"
-SPARK_IMAGE="wearables42/streaming-ml-pipeline:latest"   # the name the SparkApplications use
+SPARK_IMAGE="ghcr.io/wearableanalytics/wearables-streaming-ml-pipeline:latest"   # the name the SparkApplications use
 
 STEPS=(argo postgres seaweedfs seaweedfs-setup lakefs lakefs-setup spark-operator image spark-jobs)
 FROM=""
@@ -55,9 +55,11 @@ ensure_namespace() {
   k get namespace "$1" >/dev/null 2>&1 || k create namespace "$1"
 }
 
-# run_workflow <namespace> <file>: creates a Workflow with generateName and waits until it has Succeeded.
+# run_workflow <namespace> <file>: (re)creates a Workflow and waits until it has Succeeded. The Workflow has a fixed
+# name (an Argo CD hook, which kustomize needs), so the one of an earlier run is deleted first.
 run_workflow() {
   local namespace="$1" file="$2" name
+  k delete -n "$namespace" -f "$file" --ignore-not-found --wait >/dev/null
   name="$(k create -n "$namespace" -f "$file" -o name)"
   wait_workflow "$namespace" "$name"
 }
@@ -145,16 +147,14 @@ do_spark_operator() {
   step "Spark operator"
   ensure_namespace ml-pipeline-spark-jobs
   h repo add spark-operator https://kubeflow.github.io/spark-operator >/dev/null 2>&1 || true
-  h repo update spark-operator >/dev/null
-  h upgrade --install spark-operator spark-operator/spark-operator \
+  (cd "${ML}/spark-operator" && helm dependency build . >/dev/null)
+  # the wrapper chart installs the RBAC of ml-pipeline-spark-jobs together with the operator, as Argo CD does
+  h upgrade --install spark-operator "${ML}/spark-operator" \
     --namespace ml-pipeline-spark-operator --create-namespace \
     -f "${ML}/spark-operator/values.yaml" \
-    --set controller.volumes[0].name=tmp \
-    --set controller.volumes[0].emptyDir.sizeLimit=4Gi \
+    --set spark-operator.controller.volumes[0].name=tmp \
+    --set spark-operator.controller.volumes[0].emptyDir.sizeLimit=4Gi \
     --wait --timeout "$TIMEOUT"
-  k apply -k "${ML}/spark-operator/" >/dev/null
-  # the controller picks up the RBAC on restart (as deploy.sh does)
-  k rollout restart -n ml-pipeline-spark-operator deployment/spark-operator-controller >/dev/null
   k rollout status -n ml-pipeline-spark-operator deployment/spark-operator-controller --timeout="$TIMEOUT"
 }
 
