@@ -114,3 +114,60 @@ apps:
     releaseName: grafana
     productionOnly: true
     valueFiles: [values.yaml, values-telemetry.yaml]
+
+  # ML pipeline: Kafka -> Spark raw -> bronze -> silver in lakeFS on SeaweedFS
+  # (gitops/apps/ml-pipeline/README.md). Locally: gitops/local/setup-ml-local.sh.
+  # The *-setup apps run idempotent Argo Workflows as Sync hooks, so they need
+  # ml-argo-workflows; the apps sync in parallel and retry until their
+  # dependencies are up. releaseName keeps the service names the manifests use.
+  # prune: false on SeaweedFS and lakeFS protects their volumes.
+  - name: ml-argo-workflows
+    path: gitops/apps/ml-pipeline/argo
+    namespace: ml-pipeline-argo
+    kustomize: true
+    productionOnly: true
+  - name: ml-postgres-setup
+    path: gitops/apps/ml-pipeline/SCRIPTS/postgres_setup
+    namespace: prod-postgres
+    kustomize: true
+    productionOnly: true
+    syncOptions:
+      - SkipDryRunOnMissingResource=true
+  - name: ml-seaweedfs
+    path: gitops/apps/ml-pipeline/seaweedfs
+    namespace: ml-pipeline-seaweedfs
+    releaseName: seaweedfs
+    prune: false
+    productionOnly: true
+  - name: ml-seaweedfs-setup
+    path: gitops/apps/ml-pipeline/SCRIPTS/seaweedfs_setup
+    namespace: ml-pipeline-seaweedfs
+    kustomize: true
+    productionOnly: true
+    syncOptions:
+      - SkipDryRunOnMissingResource=true
+  - name: ml-lakefs
+    path: gitops/apps/ml-pipeline/lakefs
+    namespace: ml-pipeline-lakefs
+    releaseName: lakefs
+    prune: false
+    productionOnly: true
+  - name: ml-lakefs-setup
+    path: gitops/apps/ml-pipeline/SCRIPTS/lakefs_setup
+    namespace: ml-pipeline-lakefs
+    kustomize: true
+    productionOnly: true
+    syncOptions:
+      - SkipDryRunOnMissingResource=true
+  - name: ml-spark-operator
+    path: gitops/apps/ml-pipeline/spark-operator
+    namespace: ml-pipeline-spark-operator
+    releaseName: spark-operator
+    productionOnly: true
+  - name: ml-spark-jobs
+    path: gitops/apps/ml-pipeline/spark_jobs
+    namespace: ml-pipeline-spark-jobs
+    kustomize: true
+    productionOnly: true
+    syncOptions:
+      - SkipDryRunOnMissingResource=true

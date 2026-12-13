@@ -45,7 +45,7 @@ def test_local_overlay_only_patches_resources():
 def test_local_overlay_uses_the_image_built_into_minikube_and_small_pods():
     for (_, name), doc in render(LOCAL_OVERLAY).items():
         spec = doc["spec"]
-        assert spec["image"] == "wearables42/streaming-ml-pipeline:latest", name
+        assert spec["image"] == "ghcr.io/wearableanalytics/wearables-streaming-ml-pipeline:latest", name
         assert spec["imagePullPolicy"] == "IfNotPresent", name     # Always would pull the published image
         assert spec["driver"]["memory"] == "768m", name           # 512m: OOM-killed at the first Delta commit
         assert spec["executor"]["memory"] == "512m", name

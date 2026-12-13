@@ -1,8 +1,12 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Workflow
 metadata:
-  generateName: setup-lake-silver-lakectl-
+  name: setup-lake-silver-lakectl
   namespace: ml-pipeline-lakefs
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "2"
 spec:
   entrypoint: setup-repo
   templates:
@@ -35,6 +39,9 @@ spec:
 
         echo "Creating branch 'processed'..."
         lakectl branch create lakefs://lake-silver/processed --source lakefs://lake-silver/main || echo "Branch 'processed' already exists"
+
+        echo "Creating branch 'bronze-checkpoint-branch' (the checkpoint of raw-to-bronze)..."
+        lakectl branch create lakefs://lake-silver/bronze-checkpoint-branch --source lakefs://lake-silver/main || echo "Branch 'bronze-checkpoint-branch' already exists"
 
         echo "Setup complete!"
         lakectl repo list

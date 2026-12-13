@@ -1,0 +1,12 @@
+apiVersion: v2
+name: spark-operator-wrapper
+description: The Spark operator (kubeflow chart) and the RBAC of the job namespace ml-pipeline-spark-jobs
+type: application
+version: 1.0.0
+
+# Umbrella Chart pattern: the official chart as a sub-chart, its values under "spark-operator:" in values.yaml.
+# https://github.com/kubeflow/spark-operator/tree/master/charts/spark-operator-chart
+dependencies:
+  - name: spark-operator
+    version: "2.6.1"
+    repository: https://kubeflow.github.io/spark-operator

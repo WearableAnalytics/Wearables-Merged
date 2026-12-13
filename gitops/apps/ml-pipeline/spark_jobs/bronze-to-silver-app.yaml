@@ -7,7 +7,7 @@ spec:
   type: Python
   pythonVersion: "3"
   mode: cluster
-  image:  "wearables42/streaming-ml-pipeline:latest"
+  image: "ghcr.io/wearableanalytics/wearables-streaming-ml-pipeline:latest"
   imagePullPolicy: Always
   mainApplicationFile: "local:///opt/spark/work-dir/jobs/bronze_to_silver.py"
   sparkVersion: "4.1.1"

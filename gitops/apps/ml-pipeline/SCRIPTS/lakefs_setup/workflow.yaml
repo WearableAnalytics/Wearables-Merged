@@ -1,8 +1,12 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Workflow
 metadata:
-  generateName: setup-lakefs-workflow-
+  name: setup-lakefs-workflow
   namespace: ml-pipeline-lakefs
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "1"
 spec:
   entrypoint: setup-lakefs
   templates:

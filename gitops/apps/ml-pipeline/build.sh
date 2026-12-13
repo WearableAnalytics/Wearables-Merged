@@ -23,9 +23,9 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
-REGISTRY="${REGISTRY:-wearables42}"
+REGISTRY="${REGISTRY:-ghcr.io/wearableanalytics}"
 TAG="${TAG:-v1.0.1}"
-SPARK_IMAGE="${REGISTRY}/streaming-ml-pipeline:latest"
+SPARK_IMAGE="${REGISTRY}/wearables-streaming-ml-pipeline:latest"
 
 PUSH_IMAGES="${PUSH_IMAGES:-true}"
 DRY_RUN=false
@@ -115,7 +115,7 @@ Builds and pushes the custom Docker image of the ML pipeline.
 Run this before deploy.sh on machines without Docker.
 
 Images:
-  spark         ${REGISTRY}/streaming-ml-pipeline:latest (spark_jobs/Dockerfile)
+  spark         ${REGISTRY}/wearables-streaming-ml-pipeline:latest (spark_jobs/Dockerfile)
 
   If no image names are given, all images are built.
 
