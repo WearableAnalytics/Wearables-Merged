@@ -43,7 +43,7 @@ Layer 2 builds on layer 1 and needs a bigger cluster (step 17).
 | Locally | Why | What you give up | Production |
 |---|---|---|---|
 | SeaweedFS: two volume servers on one node (anti-affinity and the amd64 node selector cleared) | One node; the image is multi-arch | Replication runs, but gives no real fault tolerance | spread over nodes |
-| Spark jobs resolve `spark.jars.packages` at submit time, as in production; the operator's `/tmp` is raised to 4Gi | The same Hadoop / AWS SDK versions as production (the image's own newer jars are not the ones production runs) | Each submission downloads the packages again; the first start of a job takes a few minutes | same packages |
+| Spark jobs resolve `spark.jars.packages` at submit time, as in production (the operator's `/tmp` is 4Gi in its `values.yaml` for that) | The same Hadoop / AWS SDK versions as production (the image's own newer jars are not the ones production runs) | Each submission downloads the packages again; the first start of a job takes a few minutes | same packages |
 | Smaller Spark pods: 768m drivers, one 512m executor | Fits a single node | Throughput says little about production | production sizes |
 
 ### What to remember locally

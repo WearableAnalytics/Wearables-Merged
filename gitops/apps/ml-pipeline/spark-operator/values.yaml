@@ -11,6 +11,12 @@ spark-operator:
     spark:
       create: false
 
+  controller:
+    volumes:
+      - name: tmp
+        emptyDir:
+          sizeLimit: 4Gi
+
   webhook:
     enable: true
 

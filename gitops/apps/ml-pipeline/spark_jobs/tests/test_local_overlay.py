@@ -50,7 +50,7 @@ def test_local_overlay_uses_the_image_built_into_minikube_and_small_pods():
         assert spec["driver"]["memory"] == "768m", name           # 512m: OOM-killed at the first Delta commit
         assert spec["executor"]["memory"] == "512m", name
         # the packages stay as in production: the image's own hadoop-aws 3.4.2 / AWS SDK 2.29 signs requests the lakeFS
-        # gateway rejects ("MissingFields"); the operator's /tmp gets more room in setup-ml-local.sh instead
+        # gateway rejects ("MissingFields"); the operator's /tmp gets more room in spark-operator/values.yaml instead
         assert "spark.jars.packages" in spec["sparkConf"], name
         assert spec["executor"]["instances"] == 1, name
 
