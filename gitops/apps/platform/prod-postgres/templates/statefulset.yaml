@@ -1,3 +1,4 @@
+{{- $tls := .Values.tls | default dict }}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -15,10 +16,28 @@ spec:
       labels:
         app: {{ .Release.Name }}
     spec:
+      {{- if $tls.secretName }}
+      initContainers:
+        - name: copy-tls
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - sh
+            - -ec
+            - |
+              install -o postgres -g postgres -m 0600 /tls-secret/tls.key /tls/tls.key
+              install -o postgres -g postgres -m 0644 /tls-secret/tls.crt /tls/tls.crt
+          volumeMounts:
+            - {name: tls-secret, mountPath: /tls-secret, readOnly: true}
+            - {name: tls, mountPath: /tls}
+      {{- end }}
       containers:
         - name: postgres
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- if $tls.secretName }}
+          args: ["postgres", "-c", "ssl=on", "-c", "ssl_cert_file=/tls/tls.crt", "-c", "ssl_key_file=/tls/tls.key"]
+          {{- end }}
           ports:
             - containerPort: 5432
               name: postgres
@@ -45,6 +64,9 @@ spec:
               mountPath: /var/lib/postgresql/data
             - name: init-scripts
               mountPath: /docker-entrypoint-initdb.d
+            {{- if $tls.secretName }}
+            - {name: tls, mountPath: /tls, readOnly: true}
+            {{- end }}
           resources:
             requests:
               memory: {{ .Values.resources.requests.memory }}
@@ -64,11 +86,21 @@ spec:
             exec:
               command:
                 - pg_isready
+                - -h
+                - "127.0.0.1"
                 - -U
                 - postgres
             initialDelaySeconds: 5
             periodSeconds: 5
       volumes:
+        {{- if $tls.secretName }}
+        - name: tls-secret
+          secret:
+            secretName: {{ $tls.secretName }}
+            defaultMode: 0400
+        - name: tls
+          emptyDir: {}
+        {{- end }}
         - name: data
           persistentVolumeClaim:
             claimName: {{ .Release.Name }}-pvc

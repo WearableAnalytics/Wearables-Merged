@@ -1,3 +1,4 @@
+{{- if .Values.ingress.enabled }}
 {{- if not .Values.ingress.httpOnly }}
 apiVersion: cert-manager.io/v1
 kind: Certificate
@@ -10,4 +11,5 @@ spec:
     kind: ClusterIssuer
   dnsNames:
     - {{ .Values.ingress.host }}
+{{- end }}
 {{- end }}

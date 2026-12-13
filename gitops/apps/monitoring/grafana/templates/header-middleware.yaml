@@ -1,3 +1,4 @@
+{{- if ne .Values.ingress.enabled false }}
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
@@ -9,3 +10,4 @@ spec:
       X-Forwarded-Proto: "http"
     hostsProxyHeaders:
       - "X-Forwarded-Host"
+{{- end }}

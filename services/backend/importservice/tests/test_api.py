@@ -76,3 +76,31 @@ def test_oversized_body_is_rejected_before_archival(api, batch, settings):
     batch["unused"] = "x" * settings.max_body_bytes
     response = client.post("/ingest", json=batch, headers={"Authorization": "Bearer " + token()})
     assert response.status_code == 413 and archive.upload is None
+
+
+@pytest.mark.parametrize("source", ["polar-ble", "polar-band-history"])
+def test_polar_import_checks_current_source_before_acceptance(api, batch, monkeypatch, source):
+    import httpx
+
+    client, archive, token = api
+    batch["sourceId"] = source
+    headers = {"Authorization": "Bearer " + token()}
+    selected = "2" * 32
+    assert client.post("/ingest", json=batch, headers=headers).status_code == 409
+    headers["X-Polar-Selection"] = selected
+
+    reply = {"mode": "flow"}
+    def connector(req):
+        assert req.url.path == "/polar/source"
+        assert req.headers["Authorization"] == headers["Authorization"]
+        return httpx.Response(200, json=reply)
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(connector)))
+    assert client.post("/ingest", json=batch, headers=headers).status_code == 409
+    reply.update(mode="bluetooth", id="3" * 32)
+    assert client.post("/ingest", json=batch, headers=headers).status_code == 409
+    reply.clear()
+    assert client.post("/ingest", json=batch, headers=headers).status_code == 503
+    assert archive.upload is None
+    reply.update(mode="bluetooth", id=selected)
+    assert client.post("/ingest", json=batch, headers=headers).status_code == 202

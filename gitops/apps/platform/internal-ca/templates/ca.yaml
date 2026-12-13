@@ -1,0 +1,46 @@
+{{- $namespace := index .Values "trust-manager" "app" "trust" "namespace" }}
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: {{ .Values.name }}-selfsigned
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ .Values.name }}
+  namespace: {{ $namespace }}
+spec:
+  isCA: true
+  commonName: {{ .Values.name }}
+  secretName: {{ .Values.name }}
+  duration: {{ .Values.duration }}
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    name: {{ .Values.name }}-selfsigned
+    kind: ClusterIssuer
+    group: cert-manager.io
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: {{ .Values.name }}
+spec:
+  ca:
+    secretName: {{ .Values.name }}
+---
+apiVersion: trust.cert-manager.io/v1alpha1
+kind: Bundle
+metadata:
+  name: {{ .Values.name }}
+spec:
+  sources:
+    - secret:
+        name: {{ .Values.name }}
+        key: ca.crt
+  target:
+    configMap:
+      key: ca.crt

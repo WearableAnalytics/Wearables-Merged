@@ -14,7 +14,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MeasurementContractTest {
-    private final MappingYaml config = ConfigLoader.loadConfig("config/mapping-2026-01-28.yaml", MappingYaml.class);
+    private final MappingYaml config = ConfigLoader.loadConfig("config/mapping.yaml", MappingYaml.class);
     private final Mapper mapper = new Mapper(config, 100);
 
     private JsonObject input(String category, String type, double value, String unit) {
@@ -119,6 +119,16 @@ class MeasurementContractTest {
         assertEquals("kcal", energy.getValue1().getAsJsonObject("valueQuantity").get("unit").getAsString());
     }
 
+    @Test void preservesPolarDailyBasalEnergyCollectedByAndroid() {
+        JsonObject input = input("cumulative", "BASAL_ENERGY_BURNED", 1400, "kcal");
+        input.getAsJsonObject("deviceInfo").addProperty("platform", "android");
+        input.addProperty("sourcePlatform", "bluetooth-le");
+        input.addProperty("sourceId", "polar-band-history");
+        var result = mapper.mapFhir(input.toString());
+        assertEquals("measurements.cumulative", result.getValue0());
+        assertEquals("kcal", result.getValue1().getAsJsonObject("valueQuantity").get("unit").getAsString());
+    }
+
     @Test void preservesFractionalDurationAndIntervalsThroughStorage() throws Exception {
         var mapped = mapper.mapFhir(input("duration", "SLEEP_LIGHT", 90.25, "SECOND").toString());
         assertEquals(90.25 / 60, mapped.getValue1().getAsJsonObject("valueQuantity").get("value").getAsDouble(), 1e-12);
@@ -129,7 +139,7 @@ class MeasurementContractTest {
         String line = new LineProtocolParser(config).parse(mapped.getValue0(), mapped.getValue1(), graph.build().get(mapped.getValue0()));
         assertTrue(line.contains("period_end=\"2026-11-12T10:00:00.123456Z\""), line);
         assertTrue(line.contains("input_unit=\"SECOND\""), line);
-        assertTrue(line.contains("version=2.1.0"), line);
+        assertTrue(line.contains("version=2.2.0"), line);
         Files.createDirectories(Path.of("target/contract"));
         Files.writeString(Path.of("target/contract/sleep-light.lp"), line);
     }
@@ -169,5 +179,22 @@ class MeasurementContractTest {
         assertNotEquals(one.group(1), two.group(1));
         Files.createDirectories(Path.of("target/contract"));
         Files.writeString(Path.of("target/contract/source.lp"), line);
+    }
+
+    @Test void acceptsCloudConnectorHeartRateAndTemperatureUnits() {
+        var hr = mapper.mapFhir(input("instantaneous", "HEART_RATE", 68, "count/min").toString()).getValue1();
+        assertEquals(68.0, hr.getAsJsonObject("valueQuantity").get("value").getAsDouble());
+        assertEquals("/min", hr.getAsJsonObject("valueQuantity").get("unit").getAsString());
+
+        var temp = mapper.mapFhir(input("instantaneous", "SKIN_TEMPERATURE", 36.8, "°C").toString()).getValue1();
+        assertEquals(36.8, temp.getAsJsonObject("valueQuantity").get("value").getAsDouble());
+        assertEquals("Cel", temp.getAsJsonObject("valueQuantity").get("unit").getAsString());
+    }
+
+    @Test void buildsAdminMappingSummaryFromSingleSourceOfTruth() {
+        var summary = org.example.admin.AdminHttpServer.buildMappingSummary("config/mapping.yaml", "abc123", config, 100);
+        assertEquals("wearables-numeric/2", summary.get("numericContract").getAsString());
+        assertEquals(3, summary.getAsJsonArray("categories").size());
+        assertTrue(summary.get("rawYaml").getAsString().contains("numericContract:"));
     }
 }

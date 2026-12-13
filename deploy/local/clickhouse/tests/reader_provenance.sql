@@ -1,0 +1,13 @@
+INSERT INTO analytics.telemetry_events
+    (schema_version, delivery_id, observation_id, point_id, scope_id, dataset_id, patient_id,
+     event_time_ns, storage_time_ns, time_precision, measurement, string_fields,
+     source_generation, source_row, source_row_count, typed_partition, typed_offset, landed_at)
+SELECT 1, generateUUIDv4(), generateUUIDv4(), generateUUIDv4(), generateUUIDv4(),
+    generateUUIDv4(), generateUUIDv4(), 1735689600000000000, 1735689600000000000, 'ns',
+    'landing_fixture', map('t_ingested', 'overridden'),
+    'landing-fixture', 0, 1, 0, 0, toDateTime64('2025-02-01 00:00:00.123456', 6, 'UTC');
+
+SELECT throwIf(count() = 0 OR count() != countIf(fields['t_ingested'] = '1738368000123456000'),
+    'Generated t_ingested must use the stored delivery''s landing time in nanoseconds')
+FROM analytics.deduplicated_points
+WHERE measurement = 'landing_fixture';

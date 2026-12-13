@@ -8,12 +8,15 @@ import { PrivateRoute } from './components/PrivateRoute';
 import { LandingPage } from './pages/Landing';
 import { ErrorMagicLinkPage } from './pages/ErrorMagicLink';
 import { AdminApprovalsPage } from './pages/AdminApprovals';
+import { AdminFhirMappingsPage } from './pages/AdminFhirMappings';
 import { AccountPage } from './pages/Account';
 import { AuthRequestSentPage } from './pages/AuthRequestSent';
 import { AccessPage } from './pages/Access';
 import { LoginPage } from './pages/Login';
 import { RegisterPage } from './pages/Register';
 import { ResearcherApiAccessPage } from './pages/ResearcherApiAccess';
+import { DashboardPreviewPage } from './features/dashboard/DashboardPreviewPage';
+import { CaseDashboardPage } from './features/dashboard/CaseDashboardPage';
 
 export function Routing() {
   return (
@@ -32,6 +35,14 @@ export function Routing() {
         element={
           <PrivateRoute requirePractitionerOrAdmin>
             <CasePage />
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path="/cases/:caseId/dashboard"
+        element={
+          <PrivateRoute requirePractitionerOrAdmin>
+            <CaseDashboardPage />
           </PrivateRoute>
         }
       />
@@ -64,6 +75,14 @@ export function Routing() {
         }
       />
       <Route
+        path="/admin/fhir-mappings"
+        element={
+          <PrivateRoute requireAdmin>
+            <AdminFhirMappingsPage />
+          </PrivateRoute>
+        }
+      />
+      <Route
         path="/researcher/api-access"
         element={
           <PrivateRoute requireResearcherOrAdmin>
@@ -76,6 +95,12 @@ export function Routing() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/error-magic_link" element={<ErrorMagicLinkPage />} />
+      {import.meta.env.DEV ? (
+        <>
+          <Route path="/dev/dashboard" element={<DashboardPreviewPage />} />
+          <Route path="/dev/fhir-mappings" element={<AdminFhirMappingsPage />} />
+        </>
+      ) : null}
       <Route
         path="*"
         element={<NotFoundPage />}

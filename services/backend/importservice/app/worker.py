@@ -11,9 +11,16 @@ import httpx
 
 from .contracts import RESULT_KIND
 from .crypto import verify
+from .metrics import STORAGE_UNVERIFIED
 from .pipeline import ProcessingResult
 
 logger = logging.getLogger(__name__)
+
+# Server-side limit for one receipt batch query. The client waits slightly longer so
+# ClickHouse, not the client, ends a slow query and reports why.
+RECEIPT_QUERY_SECONDS = 8
+RECEIPT_CLIENT_SECONDS = RECEIPT_QUERY_SECONDS + 2
+INFLUXDB_POLL_SECONDS = 5
 
 
 class Worker:
@@ -105,13 +112,80 @@ class Worker:
         lines = (line for line in io.StringIO(body.decode()) if not line.startswith("#"))
         return any(record.get("_value") == row["output_sha256"] for record in csv.DictReader(lines))
 
+    async def clickhouse_observed_batch(self, rows):
+        """Return the ids of rows whose single delivery is stored with the expected hash and time.
+
+        One request covers the whole batch. The rows travel as an external table so the
+        request size does not depend on the URL length limit.
+        """
+        wanted = "".join(f"{row['id']}\t{row['output_sha256']}\t{row['timestamp_ns']}\n" for row in rows)
+        query = """
+            SELECT receipt_id
+            FROM analytics.receipt_index
+            WHERE receipt_id IN (SELECT receipt_id FROM wanted)
+            GROUP BY receipt_id
+            HAVING uniqExact(delivery_id) = 1
+                AND countIf(
+                    (receipt_id, output_sha256, storage_time_ns) NOT IN (SELECT receipt_id, toFixedString(unhex(hash), 32), ts FROM wanted)
+                    OR source_row != 0 OR source_row_count != 1
+                ) = 0
+            FORMAT TabSeparated
+        """
+        response = await self.http.post(
+            self.settings.clickhouse_receipt_url,
+            auth=(self.settings.clickhouse_receipt_user, self.settings.clickhouse_receipt_password),
+            params={
+                "query": query,
+                "wanted_structure": "receipt_id UUID, hash String, ts Int64",
+                "wanted_format": "TabSeparated",
+                "max_execution_time": RECEIPT_QUERY_SECONDS,
+                "wait_end_of_query": 1,
+            },
+            files={"wanted": ("wanted", wanted.encode())},
+            timeout=RECEIPT_CLIENT_SECONDS,
+        )
+        response.raise_for_status()
+        return set(response.text.split())
+
+    async def observed_rows(self, rows):
+        found = await self.clickhouse_observed_batch(rows)
+        return [row for row in rows if str(row["id"]) in found]
+
     async def observe(self):
+        if self.settings.telemetry_storage_backend == "clickhouse":
+            await self.observe_clickhouse()
+        else:
+            await self.observe_influxdb()
+
+    async def observe_influxdb(self):
         while True:
             try:
                 if self.settings.influxdb_token:
                     for row in await self.repo.unconfirmed():
                         if await self.storage_observed(row):
-                            await self.repo.confirm_storage(row)
-            except Exception:
-                logger.warning("ingestion_storage_observation_unavailable")
-            await asyncio.sleep(5)
+                            await self.repo.confirm_storage_batch([row])
+            except Exception as error:
+                # Exception messages can contain query text or row values.
+                logger.warning("ingestion_storage_observation_unavailable: %s", type(error).__name__)
+            await asyncio.sleep(INFLUXDB_POLL_SECONDS)
+
+    async def observe_clickhouse(self):
+        batch_size = self.settings.observation_batch_size
+        while True:
+            full = False
+            try:
+                expired = await self.repo.give_up_unverified(self.settings.observation_give_up_seconds)
+                if expired:
+                    STORAGE_UNVERIFIED.inc(expired)
+                    logger.warning("ingestion_storage_unverified: %d", expired)
+                rows = await self.repo.unconfirmed(
+                    batch_size, self.settings.observation_retry_seconds, self.settings.observation_retry_max_seconds
+                )
+                if rows:
+                    await self.repo.confirm_storage_batch(await self.observed_rows(rows))
+                # Set only after a successful pass, so a failure always waits for the poll interval.
+                full = len(rows) == batch_size
+            except Exception as error:
+                # Exception messages can contain query text or row values.
+                logger.warning("ingestion_storage_observation_unavailable: %s", type(error).__name__)
+            await asyncio.sleep(0 if full else self.settings.observation_poll_seconds)

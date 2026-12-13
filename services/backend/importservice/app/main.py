@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
+import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -66,6 +67,25 @@ class AdmissionMiddleware:
 
 def get_repository(request: Request):
     return getattr(request.app.state, "repository", None)
+
+
+async def check_polar_bluetooth(request, settings):
+    selection = request.headers.get("x-polar-selection")
+    if not selection or len(selection) != 32:
+        raise HTTPException(409, "Select direct Bluetooth in Wearables and renew sharing")
+    try:
+        async with httpx.AsyncClient(timeout=4, trust_env=False) as client:
+            response = await client.get(settings.polar_source_url, headers={
+                "Authorization": request.headers["authorization"],
+            })
+            response.raise_for_status()
+            current = response.json()
+            if not isinstance(current, dict) or current.get("mode") not in ("none", "pending", "flow", "disconnecting", "bluetooth"):
+                raise ValueError("Invalid Polar selection response")
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(503, "Cannot verify Polar source. Retry this upload later.") from exc
+    if current.get("mode") != "bluetooth" or current.get("id") != selection:
+        raise HTTPException(409, "The Polar source changed. Review your sharing settings.")
 
 
 def create_app(settings=None):
@@ -143,6 +163,8 @@ def create_app(settings=None):
         claims=Depends(verify_case_verification_token),
         repository=Depends(get_repository),
     ):
+        if payload.sourceId in {"polar-ble", "polar-band-history"}:
+            await check_polar_bluetooth(request, settings)
         if repository is not None:
             try:
                 upload = parse_upload(await request.body(), claims, request.headers.get("idempotency-key"), settings)

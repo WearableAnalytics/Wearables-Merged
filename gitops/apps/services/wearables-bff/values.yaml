@@ -43,6 +43,8 @@ env:
   # Serves the extraction API (with Swagger UI) at /api/extraction for researchers/admins.
   # Leave empty to disable the route.
   EXTRACTION_API_URL: "http://extraction-service.extraction-service.svc.cluster.local:8010"
+  # Internal FHIR mapper admin API for mapping inspection, DLQ stats and tests
+  MAPPER_ADMIN_URL: "http://mapper-validator.kafka.svc.cluster.local:8081"
   LOG_LEVEL: "info"
   MAILER_FROM_NAME: "Wearables Platform"
   MAILER_FROM_EMAIL: "noreply@wearables.charite.de"

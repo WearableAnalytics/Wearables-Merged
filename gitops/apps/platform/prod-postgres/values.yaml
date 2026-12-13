@@ -35,3 +35,22 @@ service:
 storage:
   size: 20Gi
   storageClassName: cinder-csi
+# TLS: Secret with tls.crt and tls.key. With certificateIssuer (a cert-manager
+# ClusterIssuer, e.g. wearables-internal-ca) the chart requests that Secret;
+# clients verify it with the wearables-internal-ca ConfigMap. Enabling TLS
+# restarts Postgres.
+tls:
+  secretName: prod-postgres-tls
+  certificateIssuer: wearables-internal-ca
+
+# Post-sync Job for the telemetry logins and catalog rows
+# (gitops/setup/clickhouse-rollout/README.md). secretName holds CATALOG_PASSWORD
+# and GRAFANA_CATALOG_PASSWORD. catalogDatabase skips the search for db-lord's
+# database. scopeId and datasetId must match the clickhouse-telemetry values.
+telemetryProvisioning:
+  enabled: true
+  secretName: telemetry-postgres-logins
+  catalogDatabase: ""
+  scopeId: 8bec8899-facd-4a87-9f6e-35475f566afe
+  datasetId: 5960fb02-7170-42b0-bebe-e70813fbc2c4
+  waitSeconds: 1800

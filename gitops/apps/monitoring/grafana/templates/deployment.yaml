@@ -17,6 +17,9 @@ spec:
         app: {{ .Release.Name }}
       annotations:
         checksum/provisioning: {{ include (print $.Template.BasePath "/provisioning.yaml") . | sha256sum }}
+        {{- with include (print $.Template.BasePath "/telemetry.yaml") . | trim }}
+        checksum/telemetry: {{ . | sha256sum }}
+        {{- end }}
     spec:
       securityContext:
         fsGroup: 472
@@ -33,6 +36,25 @@ spec:
               value: "true"
             - name: GF_SECURITY_ALLOW_EMBEDDING
               value: "true"
+            {{- if and .Values.influxDatasource.enabled .Values.influxDatasource.secretName }}
+            - name: GRAFANA_INFLUX_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.influxDatasource.secretName }}
+                  key: token
+            {{- end }}
+            {{- if .Values.telemetryDatasource.enabled }}
+            - name: GRAFANA_CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.telemetryDatasource.secretName }}
+                  key: password
+            - name: GRAFANA_CLICKHOUSE_CA
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ required "configure telemetryDatasource.caConfigMap" .Values.telemetryDatasource.caConfigMap }}
+                  key: ca.crt
+            {{- end }}
             # - name: GF_SECURITY_COOKIE_SAMESITE
             #   value: "none"
             {{- if .Values.security.csrfTrustedOrigins }}
@@ -95,6 +117,11 @@ spec:
             - name: dashboards
               mountPath: /var/lib/grafana-dashboards
               readOnly: true
+            {{- if .Values.telemetryDatasource.enabled }}
+            - name: telemetry-jwt
+              mountPath: /etc/grafana/staff-jwt
+              readOnly: true
+            {{- end }}
             {{- if .Values.extraDashboardsConfigMap }}
             - name: extra-dashboards
               mountPath: /var/lib/grafana-dashboards-extra
@@ -116,6 +143,11 @@ spec:
         - name: dashboards
           configMap:
             name: grafana-dashboards
+        {{- if .Values.telemetryDatasource.enabled }}
+        - name: telemetry-jwt
+          configMap:
+            name: {{ required "configure telemetryDatasource.jwtPublicKeyConfigMap" .Values.telemetryDatasource.jwtPublicKeyConfigMap }}
+        {{- end }}
         {{- if .Values.extraDashboardsConfigMap }}
         - name: extra-dashboards
           configMap:

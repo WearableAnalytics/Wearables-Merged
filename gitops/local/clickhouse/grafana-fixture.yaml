@@ -1,0 +1,48 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: telemetry-grafana-proxy
+spec:
+  selector:
+    matchLabels: {app: telemetry-grafana-proxy}
+  template:
+    metadata:
+      labels: {app: telemetry-grafana-proxy}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: proxy
+          image: wearables-local/grafana-proxy:clickhouse-test
+          imagePullPolicy: Never
+          envFrom:
+            - secretRef: {name: telemetry-grafana-session-fixture}
+          env:
+            - {name: PROXY_PREFIX, value: /proxy}
+            - {name: GRAFANA_PATH_PREFIX, value: /proxy}
+            - {name: GRAFANA_BASE_URL, value: "http://grafana:3000"}
+            - {name: AUTH_API_URL, value: "http://127.0.0.1:9000/session"}
+            - {name: GRAFANA_ALLOWED_DASHBOARD_IDS, value: "wearables-health-real,wearables-six-min"}
+            - {name: GRAFANA_DASHBOARD_DATASOURCE, value: "wearables-telemetry"}
+          readinessProbe:
+            httpGet: {path: /health, port: 3002}
+        - name: session-fixture
+          image: wearables-local/grafana-proxy:clickhouse-test
+          imagePullPolicy: Never
+          envFrom:
+            - secretRef: {name: telemetry-grafana-session-fixture}
+          command: [node, -e]
+          args:
+            - |
+              require('http').createServer((req, res) => {
+                const cookie = (req.headers.cookie || '').split(';').map(part => part.trim());
+                const actor = process.env.FIXTURE_ACTOR;
+                if (req.url !== '/session' || !cookie.includes('fixture=' + process.env.FIXTURE_SESSION)) {
+                  res.writeHead(401).end();
+                  return;
+                }
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({success: true, user: {
+                  id: actor, email: actor + '@example.test',
+                  status: 'approved', roles: ['practitioner'],
+                }}));
+              }).listen(9000, '127.0.0.1');

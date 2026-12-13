@@ -82,7 +82,7 @@ async def test_built_images_retain_upload_during_kafka_outage_then_observe_stora
     runtime = next(d["data"] for d in configs if d["kind"] == "ConfigMap")
     mapper_docs = rendered("mapper-validator")
     mapper_env = next(d["data"] for d in mapper_docs if d["metadata"]["name"] == "mapper-app-env-config")
-    mapping = next(d["data"]["mapping.yaml"] for d in mapper_docs if d["metadata"]["name"] == "mapping-config")
+    mapping = (Path(__file__).resolve().parents[2] / "fhir-mapper-validator/config/mapping.yaml").read_text()
     runtime_role = conninfo_to_dict(settings.database_url)["user"]
     admin_headers = {"Authorization": "Token " + os.environ["INGEST_TEST_INFLUX_TOKEN"]}
     async with httpx.AsyncClient(base_url="http://127.0.0.1:18199", headers=admin_headers) as influx:

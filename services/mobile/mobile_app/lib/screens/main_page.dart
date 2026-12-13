@@ -8,7 +8,7 @@ import 'home_page.dart';
 import 'study_page.dart';
 
 /// Root screen. Shows only the welcome flow until a study code is linked,
-/// then a tab bar with Home, My data and Study.
+/// then a tab bar with Home, My data and Account.
 class MainPage extends StatefulWidget {
   const MainPage({super.key, this.state});
 

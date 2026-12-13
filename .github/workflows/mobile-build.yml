@@ -133,16 +133,23 @@ jobs:
           SAFE_CHANNEL=$(echo "$CHANNEL" | tr '/' '-')
           echo "channel=$SAFE_CHANNEL" >> $GITHUB_OUTPUT
 
-      - name: Compress iOS App bundle
+      - name: Package unsigned iOS IPA & ZIP
         run: |
           cd build/ios/iphoneos
           zip -r "../../../charite-wearables-${{ steps.meta.outputs.channel }}-ios-unsigned.zip" Runner.app
+          rm -rf Payload
+          mkdir -p Payload
+          cp -R Runner.app Payload/
+          zip -r "../../../charite-wearables-${{ steps.meta.outputs.channel }}-ios-unsigned.ipa" Payload
+          rm -rf Payload
 
       - name: Upload iOS App Artifact
         uses: actions/upload-artifact@v4
         with:
           name: charite-wearables-${{ steps.meta.outputs.channel }}-ios-unsigned
-          path: services/mobile/mobile_app/charite-wearables-${{ steps.meta.outputs.channel }}-ios-unsigned.zip
+          path: |
+            services/mobile/mobile_app/charite-wearables-${{ steps.meta.outputs.channel }}-ios-unsigned.ipa
+            services/mobile/mobile_app/charite-wearables-${{ steps.meta.outputs.channel }}-ios-unsigned.zip
           if-no-files-found: error
           retention-days: 14
 
@@ -188,5 +195,6 @@ jobs:
             Automated mobile build for branch `${{ github.ref_name }}` (${{ github.sha }}).
           files: |
             release-artifacts/*.apk
+            release-artifacts/*.ipa
             release-artifacts/*.aab
             release-artifacts/*.zip

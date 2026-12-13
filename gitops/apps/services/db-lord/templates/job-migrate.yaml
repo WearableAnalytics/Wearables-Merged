@@ -12,6 +12,7 @@ spec:
   backoffLimit: 0
   template:
     spec:
+      enableServiceLinks: false
       restartPolicy: Never
       containers:
         - name: migrate
@@ -22,3 +23,11 @@ spec:
           envFrom:
             - secretRef:
                 name: {{ .Values.secretRef }}
+          {{- with .Values.migration.extraVolumeMounts }}
+          volumeMounts:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with .Values.migration.extraVolumes }}
+      volumes:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

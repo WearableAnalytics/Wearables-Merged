@@ -96,6 +96,8 @@ Restart with `kubectl rollout restart <deployment> -n <namespace>` *(prod)*, the
 
 Not managed here: the ML pipeline secrets (Infisical), the `wearables-tls` certificates (cert-manager), the Strimzi CAs, the Argo CD secrets and the Telegraf Influx token (still a Helm value).
 
+Polar Cloud reads its three keys from the mounted `cloud-connector/cloud-connector-secrets` Secret. The optional `POLAR_WEBHOOK_SECRET` is issued at registration. Cloud sharing becomes available after Kubernetes projects all three project credentials. See the [Polar registration procedure](../../docs/services/cloud-connector/providers.md#polar-flow-setup-and-verification).
+
 ## 3. Shared Values
 
 A Shared Value is one secret value that must be identical in several Runtime Secrets, e.g. the App JWT Secret: wearables-bff signs tokens with it, and importservice, cloud-connector and grafana-proxy check them. They are declared in [`shared-values.yaml`](shared-values.yaml) as `namespace/secret/KEY` targets:

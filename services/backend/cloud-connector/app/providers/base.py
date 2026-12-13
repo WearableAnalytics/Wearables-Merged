@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Awaitable, Dict, Any, Mapping, Optional, List, Callable
 import httpx
@@ -30,6 +31,67 @@ def iter_time_chunks(
 def _payload_measurement_count(payload: IngestPayload) -> int:
     m = payload.measurements
     return len(m.instantaneous) + len(m.cumulative) + len(m.duration) + len(m.waveforms)
+
+
+@dataclass(frozen=True)
+class WebhookPullTarget:
+    """Target user/time window extracted from a notify-only webhook ping"""
+
+    provider_user_id: str
+    start_time: Optional[datetime] = None
+    end_time: Optional[datetime] = None
+    data_types: Optional[List[str]] = None
+    operation: str = "UPSERT"
+
+
+_DEVICE_MODEL_KEYS = (
+    "deviceName",
+    "device_name",
+    "deviceModel",
+    "device_model",
+    "device",
+    "model",
+    "hardware_type",
+    "generation",
+)
+
+
+def extract_device_model(obj: Any, _depth: int = 0) -> Optional[str]:
+    """Extracts a wearable device/model name from raw provider payloads"""
+    if _depth > 3 or obj is None:
+        return None
+    if isinstance(obj, dict):
+        for key in _DEVICE_MODEL_KEYS:
+            val = obj.get(key)
+            if isinstance(val, str):
+                cleaned = val.strip()
+                if cleaned and len(cleaned) <= 128 and not cleaned.isdigit():
+                    return cleaned
+            elif isinstance(val, dict):
+                nested = extract_device_model(val, _depth + 1)
+                if nested:
+                    return nested
+        for v in obj.values():
+            if isinstance(v, (dict, list)):
+                nested = extract_device_model(v, _depth + 1)
+                if nested:
+                    return nested
+    elif isinstance(obj, list):
+        for item in obj[:25]:
+            nested = extract_device_model(item, _depth + 1)
+            if nested:
+                return nested
+    return None
+
+
+def attach_source_device_id(collections: tuple[List[Any], ...], device_model: Optional[str]) -> None:
+    """Sets sourceDeviceId on measurements that do not already carry one"""
+    if not device_model:
+        return
+    for collection in collections:
+        for m in collection:
+            if getattr(m, "sourceDeviceId", None) is None:
+                m.sourceDeviceId = device_model
 
 
 class BaseCloudProvider(ABC):
@@ -94,6 +156,38 @@ class BaseCloudProvider(ABC):
     def verify_webhook_headers(self, headers: Mapping[str, str]) -> None:
         """Validates provider-specific webhook headers; raises PermissionError if rejected"""
         return
+
+    def verify_webhook_request(self, headers: Mapping[str, str], raw_body: bytes) -> None:
+        """Validates an incoming webhook request (headers and optional raw body); raises PermissionError if rejected"""
+        self.verify_webhook_headers(headers)
+
+    def handle_webhook_handshake(
+        self,
+        data: Any,
+        headers: Mapping[str, str],
+        query_params: Mapping[str, str],
+    ) -> Optional[Dict[str, Any]]:
+        """Handles provider endpoint verification challenges/handshakes; return response dict when handled"""
+        return None
+
+    def extract_webhook_pull_targets(self, data: Any) -> List[WebhookPullTarget]:
+        """Extracts notify-only REST pull targets from webhook pings (no embedded telemetry)"""
+        return []
+
+    async def fetch_webhook_telemetry(
+        self,
+        *,
+        patient_id: str,
+        credentials: Dict[str, Any],
+        target: WebhookPullTarget,
+    ) -> IngestPayload:
+        """Fetches telemetry for a notify-only webhook target; subclasses may scope by target.data_types"""
+        return await self.fetch_telemetry(
+            patient_id=patient_id,
+            credentials=credentials,
+            start_time=target.start_time,
+            end_time=target.end_time,
+        )
 
     supports_historical_backfill: bool = True
     backfill_mode: str = "pull"  # "pull" (REST fetch) or "webhook" (async push)
@@ -269,9 +363,17 @@ class BaseCloudProvider(ABC):
 
     def parse_webhook_payload(
         self,
-        data: Dict[str, Any],
+        data: Any,
         resolve_patient_id: Callable[[str], Optional[str]],
         default_patient_id: Optional[str] = None,
     ) -> List[IngestPayload]:
         """Parses an incoming webhook push payload into one or more normalized IngestPayloads"""
         return []
+
+    def is_connection_available(self, settings: Any) -> bool:
+        """Whether this provider has the credentials/config required for cloud linking."""
+        return True
+
+    def split_ingest_batches(self, payload: IngestPayload) -> List[Dict[str, Any]]:
+        """Splits a normalized IngestPayload into Kafka-ready JSON batch dicts."""
+        return [payload.model_dump(mode="json")]

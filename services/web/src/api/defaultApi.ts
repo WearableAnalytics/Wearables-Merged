@@ -35,6 +35,67 @@ export const API_BASE_PATH = normalizeApiBasePath(appRuntimeConfig.apiBaseUrl);
 export type NonAdminRole = 'practitioner' | 'researcher';
 export type AccessRequestType = 'admin' | NonAdminRole;
 
+export type FhirMetricEntry = {
+  key: string;
+  rawType: string;
+  code: string;
+  system: string;
+  display: string;
+  text: string;
+  canonicalUnit: string;
+  valueSystem: string;
+};
+
+export type FhirMappingCategory = {
+  category: string;
+  path: string;
+  metrics: FhirMetricEntry[];
+};
+
+export type AdminFhirMappingResponse = {
+  online: boolean;
+  error?: string;
+  mapping: {
+    mappingPath: string;
+    artifactVersion: string;
+    numericContract: string;
+    validationFrequency: number;
+    rawYaml: string;
+    categories: FhirMappingCategory[];
+  } | null;
+  stats: {
+    mappedCount: number;
+    dlqCount: number;
+    validationFailedCount: number;
+    warningCount?: number;
+    recentErrors: Array<{
+      id?: string;
+      timestamp: string;
+      stage: string;
+      error: string;
+      preview: string;
+    }>;
+    recentWarnings?: Array<{
+      id?: string;
+      timestamp: string;
+      logger: string;
+      message: string;
+    }>;
+  } | null;
+};
+
+export type FhirDryRunResponse = {
+  ok: boolean;
+  isDlq: boolean;
+  result: string;
+};
+
+export type LoincSearchResult = {
+  code: string;
+  display: string;
+  component: string;
+};
+
 /** Personal export API token. The token itself is only returned once, on creation. */
 export type ApiToken = {
   id: string;
@@ -563,6 +624,115 @@ export class DefaultApi {
     this.hospitalCasesApi.hospitalCasesHospitalCaseIdGet.bind(
       this.hospitalCasesApi,
     );
+
+  // Admin FHIR Mappings
+  getAdminFhirMapping = async (): Promise<AdminFhirMappingResponse> => {
+    const response = await fetchWithAuthHandling(
+      `${API_BASE_PATH}/admin/fhir-mapping`,
+      {
+        method: 'GET',
+        credentials: 'include',
+      },
+    );
+    const data = (await response
+      .json()
+      .catch(() => ({}))) as Partial<AdminFhirMappingResponse> & {
+      message?: string;
+      error?: string;
+    };
+    if (!response.ok) {
+      const error = new Error(
+        data.message ?? data.error ?? 'Unable to load FHIR mapping status.',
+      ) as Error & { status?: number };
+      error.status = response.status;
+      throw error;
+    }
+    return data as AdminFhirMappingResponse;
+  };
+
+  runFhirMappingDryRun = async (
+    payload: string,
+  ): Promise<FhirDryRunResponse> => {
+    const response = await fetchWithAuthHandling(
+      `${API_BASE_PATH}/admin/fhir-mapping/dry-run`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ payload }),
+      },
+    );
+    const data = (await response
+      .json()
+      .catch(() => ({}))) as Partial<FhirDryRunResponse> & {
+      message?: string;
+      error?: string;
+    };
+    if (!response.ok) {
+      const error = new Error(
+        data.message ?? data.error ?? 'Dry-run request failed.',
+      ) as Error & { status?: number };
+      error.status = response.status;
+      throw error;
+    }
+    return data as FhirDryRunResponse;
+  };
+
+  dismissFhirDiagnostic = async (
+    kind: 'error' | 'warning',
+    idOrIds: string | string[],
+  ): Promise<void> => {
+    const ids = Array.isArray(idOrIds) ? idOrIds : [idOrIds];
+    const response = await fetchWithAuthHandling(
+      `${API_BASE_PATH}/admin/fhir-mapping/dismiss`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ kind, ids }),
+      },
+    );
+    if (!response.ok) {
+      throw new Error('Failed to dismiss diagnostic entry');
+    }
+  };
+
+  clearFhirDiagnostics = async (
+    kind: 'error' | 'warning' | 'all' = 'all',
+  ): Promise<void> => {
+    const response = await fetchWithAuthHandling(
+      `${API_BASE_PATH}/admin/fhir-mapping/clear`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ kind }),
+      },
+    );
+    if (!response.ok) {
+      throw new Error('Failed to clear diagnostics.');
+    }
+  };
+
+  searchLoincCodes = async (query: string): Promise<LoincSearchResult[]> => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2) return [];
+    const response = await fetchWithAuthHandling(
+      `${API_BASE_PATH}/admin/fhir-mapping/loinc-search?q=${encodeURIComponent(trimmed)}`,
+      {
+        method: 'GET',
+        credentials: 'include',
+      },
+    );
+    const data = (await response.json().catch(() => ({}))) as {
+      results?: LoincSearchResult[];
+      message?: string;
+    };
+    if (!response.ok) {
+      throw new Error(data.message ?? 'LOINC search failed.');
+    }
+    return Array.isArray(data.results) ? data.results : [];
+  };
 
   // Patients
   patientsGet = this.patientsApi.patientsGet.bind(this.patientsApi);

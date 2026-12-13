@@ -203,6 +203,7 @@ const cookieSecure =
     : parseBooleanStrict(cookieSecureRaw.toLowerCase(), 'COOKIE_SECURE');
 
 const adminEmails = parseCsv(optionalEnv('ADMIN_EMAILS') ?? '');
+const mapperAdminUrl = optionalEnv('MAPPER_ADMIN_URL');
 const mailerFromName = optionalEnv('MAILER_FROM_NAME');
 const mailerFromEmail = optionalEnv('MAILER_FROM_EMAIL');
 const brevoApiKeyRaw = optionalEnv('BREVO_API_KEY');
@@ -317,6 +318,7 @@ export const config = {
   tokenIssuer,
   adminEmails,
   extractionApiUrl,
+  mapperAdminUrl,
   databaseApi: {
     baseUrl: databaseApiUrl,
     timeout: databaseApiTimeout,

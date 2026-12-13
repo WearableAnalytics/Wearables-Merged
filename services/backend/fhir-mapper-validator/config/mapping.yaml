@@ -1,4 +1,4 @@
-version: 2.1.0
+version: 2.2.0
 numericContract: wearables-numeric/2
 metadata:
   fields:
@@ -360,6 +360,26 @@ measurement:
         - fieldName: valueUnit
           valueType: string
           map:
+            - key: polar-skin-contact
+              value: "1"
+            - key: polar-ppi-error-estimate
+              value: "ms"
+            - key: polar-nightly-mean-rmssd
+              value: "ms"
+            - key: pulse-to-pulse-interval
+              value: "ms"
+            - key: skin-temperature
+              value: "Cel"
+            - key: polar-sleep-score
+              value: "1"
+            - key: polar-workout-mean-hr
+              value: /min
+            - key: polar-workout-max-hr
+              value: /min
+            - key: polar-nightly-hrv-sample
+              value: ms
+            - key: polar-sleep-skin-temperature
+              value: Cel
             - key: 80404-7
               value: ms
             - key: 8867-4
@@ -374,18 +394,68 @@ measurement:
               value: ms
             - key: basal-metabolic-rate
               value: kcal/d
+            - key: "94122-9"
+              value: "mL/kg/min"
+            - key: stress-level
+              value: "1"
+            - key: body-battery
+              value: "%"
+            - key: distance-delta
+              value: m
+            - key: "2708-6"
+              value: "%"
+            - key: "29463-7"
+              value: kg
+            - key: "39156-5"
+              value: kg/m2
+            - key: "41982-0"
+              value: "%"
         - fieldName: valueSystem
           valueType: string
           map:
+            - key: "1"
+              value: http://unitsofmeasure.org
+            - key: Cel
+              value: http://unitsofmeasure.org
             - key: ms
               value: http://unitsofmeasure.org
             - key: /min
               value: http://unitsofmeasure.org
             - key: kcal/d
               value: http://unitsofmeasure.org
+            - key: "mL/kg/min"
+              value: "http://unitsofmeasure.org"
+            - key: "%"
+              value: "http://unitsofmeasure.org"
+            - key: m
+              value: http://unitsofmeasure.org
+            - key: kg
+              value: http://unitsofmeasure.org
+            - key: kg/m2
+              value: http://unitsofmeasure.org
         - fieldName: codeCodingCodeZero
           valueType: string
           map:
+            - key: polar-skin-contact
+              value: "polar-skin-contact"
+            - key: polar-ppi-error-estimate
+              value: "polar-ppi-error-estimate"
+            - key: polar-nightly-mean-rmssd
+              value: "polar-nightly-mean-rmssd"
+            - key: pulse-to-pulse-interval
+              value: "pulse-to-pulse-interval"
+            - key: skin-temperature
+              value: "skin-temperature"
+            - key: polar-sleep-score
+              value: polar-sleep-score
+            - key: polar-workout-mean-hr
+              value: polar-workout-mean-hr
+            - key: polar-workout-max-hr
+              value: polar-workout-max-hr
+            - key: polar-nightly-hrv-sample
+              value: polar-nightly-hrv-sample
+            - key: polar-sleep-skin-temperature
+              value: polar-sleep-skin-temperature
             - key: heart-rate-variability-sdnn
               value: 80404-7
             - key: heart-rate
@@ -400,9 +470,53 @@ measurement:
               value: hrv-rmssd
             - key: basal-metabolic-rate
               value: basal-metabolic-rate
+            - key: "vo2-max"
+              value: "94122-9"
+            - key: stress-level
+              value: stress-level
+            - key: body-battery
+              value: body-battery
+            - key: distance-delta
+              value: distance-delta
+            - key: heart-rate-variability
+              value: 80404-7
+            - key: oxygen-saturation
+              value: "2708-6"
+            - key: blood-oxygen
+              value: "2708-6"
+            - key: weight
+              value: "29463-7"
+            - key: body-mass-index
+              value: "39156-5"
+            - key: bmi
+              value: "39156-5"
+            - key: body-fat-percentage
+              value: "41982-0"
+            - key: body-fat
+              value: "41982-0"
         - fieldName: codeCodingSystemZero
           valueType: string
           map:
+            - key: polar-skin-contact
+              value: "https://wearableanalytics.github.io/fhir/CodeSystem/measurement"
+            - key: polar-ppi-error-estimate
+              value: "https://wearableanalytics.github.io/fhir/CodeSystem/measurement"
+            - key: polar-nightly-mean-rmssd
+              value: "https://wearableanalytics.github.io/fhir/CodeSystem/measurement"
+            - key: pulse-to-pulse-interval
+              value: "https://wearableanalytics.github.io/fhir/CodeSystem/measurement"
+            - key: skin-temperature
+              value: "https://wearableanalytics.github.io/fhir/CodeSystem/measurement"
+            - key: polar-sleep-score
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
+            - key: polar-workout-mean-hr
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
+            - key: polar-workout-max-hr
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
+            - key: polar-nightly-hrv-sample
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
+            - key: polar-sleep-skin-temperature
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
             - key: 80404-7
               value: http://loinc.org/
             - key: 8867-4
@@ -417,9 +531,45 @@ measurement:
               value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
             - key: basal-metabolic-rate
               value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
+            - key: "94122-9"
+              value: "http://loinc.org/"
+            - key: stress-level
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+            - key: body-battery
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+            - key: distance-delta
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+            - key: "2708-6"
+              value: "http://loinc.org/"
+            - key: "29463-7"
+              value: "http://loinc.org/"
+            - key: "39156-5"
+              value: "http://loinc.org/"
+            - key: "41982-0"
+              value: "http://loinc.org/"
         - fieldName: codeCodingDisplayZero
           valueType: string
           map:
+            - key: polar-skin-contact
+              value: "Polar skin contact detected"
+            - key: polar-ppi-error-estimate
+              value: "Polar PPI error estimate"
+            - key: polar-nightly-mean-rmssd
+              value: "Polar nightly mean RMSSD"
+            - key: pulse-to-pulse-interval
+              value: "Optical pulse-to-pulse interval"
+            - key: skin-temperature
+              value: "Skin temperature"
+            - key: polar-sleep-score
+              value: Polar sleep score
+            - key: polar-workout-mean-hr
+              value: Polar workout mean heart rate
+            - key: polar-workout-max-hr
+              value: Polar workout maximum heart rate
+            - key: polar-nightly-hrv-sample
+              value: Polar nightly heart rate variability sample
+            - key: polar-sleep-skin-temperature
+              value: Polar nightly skin temperature
             - key: 80404-7
               value: Heart Rate Variability Standard Deviation
             - key: 8867-4
@@ -434,9 +584,45 @@ measurement:
               value: Heart rate variability RMSSD
             - key: basal-metabolic-rate
               value: Basal metabolic rate
+            - key: "94122-9"
+              value: "Oxygen consumption (VO2)/Body weight [Volume Rate Content] --peak during exercise"
+            - key: stress-level
+              value: Stress level
+            - key: body-battery
+              value: Body battery
+            - key: distance-delta
+              value: Distance delta
+            - key: "2708-6"
+              value: Oxygen saturation in Arterial blood
+            - key: "29463-7"
+              value: Body weight
+            - key: "39156-5"
+              value: Body mass index (BMI) [Ratio]
+            - key: "41982-0"
+              value: Percentage of body fat Measured
         - fieldName: codeCodingCodeOne
           valueType: string
           map:
+            - key: polar-skin-contact
+              value: "polar-skin-contact"
+            - key: polar-ppi-error-estimate
+              value: "polar-ppi-error-estimate"
+            - key: polar-nightly-mean-rmssd
+              value: "polar-nightly-mean-rmssd"
+            - key: pulse-to-pulse-interval
+              value: "pulse-to-pulse-interval"
+            - key: skin-temperature
+              value: "skin-temperature"
+            - key: polar-sleep-score
+              value: polar-sleep-score
+            - key: polar-workout-mean-hr
+              value: polar-workout-mean-hr
+            - key: polar-workout-max-hr
+              value: polar-workout-max-hr
+            - key: polar-nightly-hrv-sample
+              value: polar-nightly-hrv-sample
+            - key: polar-sleep-skin-temperature
+              value: polar-sleep-skin-temperature
             - key: 8867-4
               value: 55425-3
             - key: 80404-7
@@ -451,9 +637,45 @@ measurement:
               value: hrv-rmssd
             - key: basal-metabolic-rate
               value: basal-metabolic-rate
+            - key: "94122-9"
+              value: "94122-9"
+            - key: stress-level
+              value: stress-level
+            - key: body-battery
+              value: body-battery
+            - key: distance-delta
+              value: distance-delta
+            - key: "2708-6"
+              value: "2708-6"
+            - key: "29463-7"
+              value: "29463-7"
+            - key: "39156-5"
+              value: "39156-5"
+            - key: "41982-0"
+              value: "41982-0"
         - fieldName: codeCodingSystemOne
           valueType: string
           map:
+            - key: polar-skin-contact
+              value: "https://wearableanalytics.github.io/fhir/CodeSystem/measurement"
+            - key: polar-ppi-error-estimate
+              value: "https://wearableanalytics.github.io/fhir/CodeSystem/measurement"
+            - key: polar-nightly-mean-rmssd
+              value: "https://wearableanalytics.github.io/fhir/CodeSystem/measurement"
+            - key: pulse-to-pulse-interval
+              value: "https://wearableanalytics.github.io/fhir/CodeSystem/measurement"
+            - key: skin-temperature
+              value: "https://wearableanalytics.github.io/fhir/CodeSystem/measurement"
+            - key: polar-sleep-score
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
+            - key: polar-workout-mean-hr
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
+            - key: polar-workout-max-hr
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
+            - key: polar-nightly-hrv-sample
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
+            - key: polar-sleep-skin-temperature
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
             - key: 55425-3
               value: http://loinc.org/
             - key: 76644-4
@@ -464,9 +686,45 @@ measurement:
               value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
             - key: basal-metabolic-rate
               value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
+            - key: "94122-9"
+              value: "http://loinc.org/"
+            - key: stress-level
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+            - key: body-battery
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+            - key: distance-delta
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+            - key: "2708-6"
+              value: "http://loinc.org/"
+            - key: "29463-7"
+              value: "http://loinc.org/"
+            - key: "39156-5"
+              value: "http://loinc.org/"
+            - key: "41982-0"
+              value: "http://loinc.org/"
         - fieldName: codeCodingDisplayOne
           valueType: string
           map:
+            - key: polar-skin-contact
+              value: "Polar skin contact detected"
+            - key: polar-ppi-error-estimate
+              value: "Polar PPI error estimate"
+            - key: polar-nightly-mean-rmssd
+              value: "Polar nightly mean RMSSD"
+            - key: pulse-to-pulse-interval
+              value: "Optical pulse-to-pulse interval"
+            - key: skin-temperature
+              value: "Skin temperature"
+            - key: polar-sleep-score
+              value: Polar sleep score
+            - key: polar-workout-mean-hr
+              value: Polar workout mean heart rate
+            - key: polar-workout-max-hr
+              value: Polar workout maximum heart rate
+            - key: polar-nightly-hrv-sample
+              value: Polar nightly heart rate variability sample
+            - key: polar-sleep-skin-temperature
+              value: Polar nightly skin temperature
             - key: 55425-3
               value: Heart rate mean unspecified time pedometer
             - key: 76644-4
@@ -477,6 +735,22 @@ measurement:
               value: Heart rate variability RMSSD
             - key: basal-metabolic-rate
               value: Basal metabolic rate
+            - key: "94122-9"
+              value: "Oxygen consumption (VO2)/Body weight [Volume Rate Content] --peak during exercise"
+            - key: stress-level
+              value: Stress level
+            - key: body-battery
+              value: Body battery
+            - key: distance-delta
+              value: Distance delta
+            - key: "2708-6"
+              value: Oxygen saturation in Arterial blood
+            - key: "29463-7"
+              value: Body weight
+            - key: "39156-5"
+              value: Body mass index (BMI) [Ratio]
+            - key: "41982-0"
+              value: Percentage of body fat Measured
     - path: measurements.cumulative
       arrayMapAll: true
       fields:
@@ -844,6 +1118,14 @@ measurement:
         - fieldName: codeCodingCodeZero
           valueType: string
           map:
+            - key: polar-activity-met
+              value: "polar-activity-met"
+            - key: distance-delta
+              value: distance-delta
+            - key: polar-workout-energy
+              value: polar-workout-energy
+            - key: polar-workout-distance
+              value: polar-workout-distance
             - key: steps
               value: 55423-8
             - key: flights-climbed
@@ -854,9 +1136,19 @@ measurement:
               value: 55424-6
             - key: distance-walking-running
               value: 93817-5
+            - key: distance-cycling
+              value: distance-cycling
         - fieldName: codeCodingSystemZero
           valueType: string
           map:
+            - key: polar-activity-met
+              value: "https://wearableanalytics.github.io/fhir/CodeSystem/measurement"
+            - key: distance-delta
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
+            - key: polar-workout-energy
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
+            - key: polar-workout-distance
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
             - key: 55423-8
               value: http://loinc.org/
             - key: 100304-5
@@ -867,9 +1159,19 @@ measurement:
               value: http://loinc.org/
             - key: 93817-5
               value: http://loinc.org/
+            - key: distance-cycling
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
         - fieldName: codeCodingDisplayZero
           valueType: string
           map:
+            - key: polar-activity-met
+              value: "Polar activity metabolic equivalent"
+            - key: distance-delta
+              value: Distance covered
+            - key: polar-workout-energy
+              value: Polar workout energy
+            - key: polar-workout-distance
+              value: Polar workout distance
             - key: 55423-8
               value: Number of steps taken pedometer
             - key: 100304-5
@@ -880,9 +1182,19 @@ measurement:
               value: Calories burned pedometer
             - key: 93817-5
               value: Running distance
+            - key: distance-cycling
+              value: Cycling distance
         - fieldName: codeCodingCodeOne
           valueType: string
           map:
+            - key: polar-activity-met
+              value: "polar-activity-met"
+            - key: distance-delta
+              value: distance-delta
+            - key: polar-workout-energy
+              value: polar-workout-energy
+            - key: polar-workout-distance
+              value: polar-workout-distance
             - key: 55423-8
               value: 66334-4
             - key: 100304-5
@@ -893,9 +1205,19 @@ measurement:
               value: 55421-2
             - key: 93817-5
               value: 55412-1
+            - key: distance-cycling
+              value: distance-cycling
         - fieldName: codeCodingSystemOne
           valueType: string
           map:
+            - key: polar-activity-met
+              value: "https://wearableanalytics.github.io/fhir/CodeSystem/measurement"
+            - key: distance-delta
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
+            - key: polar-workout-energy
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
+            - key: polar-workout-distance
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
             - key: 66334-4
               value: http://loinc.org/
             - key: 100304-5
@@ -904,9 +1226,19 @@ measurement:
               value: http://loinc.org/
             - key: 55412-1
               value: http://loinc.org/
+            - key: distance-cycling
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
         - fieldName: codeCodingDisplayOne
           valueType: string
           map:
+            - key: polar-activity-met
+              value: "Polar activity metabolic equivalent"
+            - key: distance-delta
+              value: Distance covered
+            - key: polar-workout-energy
+              value: Polar workout energy
+            - key: polar-workout-distance
+              value: Polar workout distance
             - key: 66334-4
               value: Steps taken PhenX
             - key: 100304-5
@@ -915,9 +1247,19 @@ measurement:
               value: Calories burned machine estimate
             - key: 55412-1
               value: Exercise distance
+            - key: distance-cycling
+              value: Cycling distance
         - fieldName: valueUnit
           valueType: string
           map:
+            - key: polar-activity-met
+              value: "1"
+            - key: distance-delta
+              value: m
+            - key: polar-workout-energy
+              value: kcal
+            - key: polar-workout-distance
+              value: m
             - key: 55423-8
               value: "1"
             - key: 100304-5
@@ -927,6 +1269,8 @@ measurement:
             - key: 55424-6
               value: kcal
             - key: 93817-5
+              value: m
+            - key: distance-cycling
               value: m
     - path: measurements.duration
       arrayMapAll: true

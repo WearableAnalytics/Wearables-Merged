@@ -39,5 +39,8 @@ spec:
         echo "Creating branch 'influx-checkpoint-branch'..."
         lakectl branch create lakefs://lake-silver/influx-checkpoint-branch --source lakefs://lake-silver/main || echo "Branch 'influx-checkpoint-branch' already exists"
 
+        echo "Creating branch 'bronze-checkpoint-branch'..."
+        lakectl branch create lakefs://lake-silver/bronze-checkpoint-branch --source lakefs://lake-silver/main || echo "Branch 'bronze-checkpoint-branch' already exists"
+
         echo "Setup complete!"
         lakectl repo list

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import List, Optional, Dict, Any
 from pydantic import BaseModel, Field
 
@@ -82,16 +82,23 @@ class IngestPayload(BaseModel):
 
 
 class OAuthInitRequest(BaseModel):
+    device_timezone: Optional[str] = None
     redirect_uri: Optional[str] = None
     return_url: Optional[str] = None
     allow_pre_auth: bool = False
 
 
 class SyncRequest(BaseModel):
+    target_date: Optional[date] = None
+    polar_date: Optional[date] = None
     patient_id: str
     credentials: Dict[str, Any] = Field(default_factory=dict)
     start_time: Optional[datetime] = None
     end_time: Optional[datetime] = None
+
+    @property
+    def requested_date(self) -> Optional[date]:
+        return self.target_date or self.polar_date
 
 
 class SyncResponse(BaseModel):
@@ -108,11 +115,17 @@ class SyncResponse(BaseModel):
 
 class HistoryBackfillRequest(BaseModel):
     patient_id: str
+    target_date: Optional[date] = None
+    polar_date: Optional[date] = None
     start_time: Optional[datetime] = None
     end_time: Optional[datetime] = None
     days: int = Field(default=30, ge=1, le=365)
     data_types: Optional[List[str]] = None
     allow_pre_auth: bool = False
+
+    @property
+    def requested_date(self) -> Optional[date]:
+        return self.target_date or self.polar_date
 
 
 class HistoryBackfillResponse(BaseModel):
@@ -126,6 +139,7 @@ class HistoryBackfillResponse(BaseModel):
     already_requested: List[str] = Field(default_factory=list)
     skipped: Dict[str, str] = Field(default_factory=dict)
     failed: Dict[str, str] = Field(default_factory=dict)
+    records_accepted: Optional[int] = None
 
 
 class PreAuthConsentRequest(BaseModel):

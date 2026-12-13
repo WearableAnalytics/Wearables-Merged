@@ -1,3 +1,14 @@
+{{- if hasKey .Values.env "TELEMETRY_STORAGE_BACKEND" }}
+{{- fail "Set telemetryBackend instead of env.TELEMETRY_STORAGE_BACKEND" }}
+{{- end }}
+{{- $env := dict "TELEMETRY_STORAGE_BACKEND" .Values.telemetryBackend }}
+{{- if eq .Values.telemetryBackend "clickhouse" }}
+{{- $_ := set $env "CLICKHOUSE_RECEIPT_URL" .Values.clickhouse.receiptUrl }}
+{{- $_ := set $env "CLICKHOUSE_RECEIPT_USER" .Values.clickhouse.receiptUser }}
+{{- $_ := set $env "SSL_CERT_FILE" "/etc/clickhouse-ca/ca.crt" }}
+{{- else if ne .Values.telemetryBackend "influxdb" }}
+{{- fail "telemetryBackend must be influxdb or clickhouse" }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -5,6 +16,6 @@ metadata:
   labels:
     app: {{ .Release.Name }}
 data:
-  {{- range $name, $value := .Values.env }}
+  {{- range $name, $value := mergeOverwrite $env .Values.env }}
   {{ $name }}: {{ $value | quote }}
   {{- end }}

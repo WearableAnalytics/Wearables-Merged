@@ -1,0 +1,31 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: telemetry-grafana-seed-
+spec:
+  activeDeadlineSeconds: 300
+  backoffLimit: 0
+  template:
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      containers:
+        - name: seed
+          image: wearables-local/importservice:clickhouse-test
+          imagePullPolicy: Never
+          command: [python, /fixture/grafana_seed.py]
+          envFrom:
+            - secretRef: {name: db-lord-secrets}
+            - secretRef: {name: importservice-secrets}
+            - secretRef: {name: telemetry-grafana-session-fixture}
+          env:
+            - name: PYTHONPATH
+              value: /app
+          volumeMounts:
+            - {name: seed, mountPath: /fixture, readOnly: true}
+            - {name: postgres-ca, mountPath: /etc/postgres-ca, readOnly: true}
+      volumes:
+        - name: postgres-ca
+          configMap: {name: wearables-internal-ca}
+        - name: seed
+          configMap: {name: telemetry-grafana-seed}

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:health/health.dart';
@@ -212,6 +213,7 @@ class HealthSyncService {
 
       // The next day is read from HealthKit while the current one uploads,
       // so reading and uploading overlap instead of taking turns.
+      final fallbackDeviceModel = await _resolvePhoneModel();
       final windows = _dayWindows(from, now);
       Future<_DayRead>? nextRead = windows.isEmpty
           ? null
@@ -248,6 +250,7 @@ class HealthSyncService {
             to: end,
             lastSendTime: lastSendTime,
             stepsToday: steps,
+            fallbackDeviceModel: fallbackDeviceModel,
           );
           final serialized = uploads.fold<int>(
             0,
@@ -464,6 +467,35 @@ class HealthSyncService {
         (value.contains('unlock') ||
             value.contains('locked') ||
             value.contains('data is not available'));
+  }
+
+  Future<String?> _resolvePhoneModel() async {
+    try {
+      final plugin = DeviceInfoPlugin();
+      if (Platform.isAndroid) {
+        final info = await plugin.androidInfo;
+        final model = info.model.trim();
+        final manufacturer = info.manufacturer.trim();
+        if (model.isEmpty) return null;
+        final baseName =
+            manufacturer.isNotEmpty &&
+                !model.toLowerCase().startsWith(manufacturer.toLowerCase())
+            ? '${manufacturer[0].toUpperCase()}${manufacturer.substring(1)} $model'
+            : model;
+        final osVer = info.version.release.trim();
+        return osVer.isNotEmpty ? '$baseName (Android $osVer)' : baseName;
+      }
+      if (Platform.isIOS) {
+        final info = await plugin.iosInfo;
+        final model = info.model.trim();
+        final baseName = model.isNotEmpty ? model : 'iPhone';
+        final osVer = info.systemVersion.trim();
+        return osVer.isNotEmpty ? '$baseName (iOS $osVer)' : baseName;
+      }
+    } catch (_) {
+      
+    }
+    return null;
   }
 }
 

@@ -64,6 +64,13 @@ export interface ApiTokenRecord {
   revoked_by: string | null;
 }
 
+export interface TelemetryPoint {
+  measurement: string;
+  timestamp: string;
+  tags: Record<string, string>;
+  fields: Record<string, unknown>;
+}
+
 export class DatabaseApiError extends Error {
   constructor(
     message: string,
@@ -276,6 +283,172 @@ class DatabaseApiClient {
         body: JSON.stringify({ revoked_by: revokedBy }),
       },
     );
+  }
+
+  /**
+   * Finds the recent telemetry timestamp for a patient across all known tag keys
+   */
+  async getLatestTelemetryTimestamp(patientId: string): Promise<string | null> {
+    const tagFilters: Array<[string, string]> = [
+      ['patient-id', patientId],
+      ['patient_id', patientId],
+      ['device-id', patientId],
+      ['device-id-reference', `Patient/${patientId}`],
+    ];
+
+    const timestamps = await Promise.all(
+      tagFilters.map(async ([tagKey, tagValue]) => {
+        const params = new URLSearchParams({
+          limit: '1',
+          [tagKey]: tagValue,
+        });
+        const url = `${this.baseUrl}/telemetry/?${params.toString()}`;
+        const controller = new AbortController();
+        const timeoutId = setTimeout(
+          () => controller.abort(),
+          Math.max(this.timeout, 15_000),
+        );
+        try {
+          const response = await fetch(url, {
+            signal: controller.signal,
+            headers: {
+              Accept: 'application/json',
+              'X-Legacy-Operator-Token': config.databaseOperatorToken,
+            },
+          });
+          if (!response.ok) return null;
+          const body = (await response.json()) as {
+            items?: Array<{ timestamp?: string }>;
+          };
+          const ts = body.items?.[0]?.timestamp;
+          return typeof ts === 'string' && !Number.isNaN(new Date(ts).getTime())
+            ? ts
+            : null;
+        } finally {
+          clearTimeout(timeoutId);
+        }
+      }),
+    );
+
+    let latest: string | null = null;
+    let latestMs = -Infinity;
+    for (const ts of timestamps) {
+      if (!ts) continue;
+      const ms = new Date(ts).getTime();
+      if (ms > latestMs) {
+        latestMs = ms;
+        latest = ts;
+      }
+    }
+    return latest;
+  }
+
+  /**
+   * Streams telemetry for one patient directly from db_lord (/telemetry/stream) and deduplicates.
+   */
+  async getPatientTelemetry(
+    patientId: string,
+    startIso: string,
+    endIso: string,
+  ): Promise<TelemetryPoint[]> {
+    const tagFilters: Array<[string, string]> = [
+      ['patient-id', patientId],
+      ['patient_id', patientId],
+      ['device-id', patientId],
+      ['device-id-reference', `Patient/${patientId}`],
+    ];
+
+    const results = await Promise.all(
+      tagFilters.map(async ([tagKey, tagValue]) => {
+        const params = new URLSearchParams({
+          start: startIso,
+          end: endIso,
+          [tagKey]: tagValue,
+        });
+        const url = `${this.baseUrl}/telemetry/stream?${params.toString()}`;
+        const controller = new AbortController();
+        const timeoutId = setTimeout(
+          () => controller.abort(),
+          Math.max(this.timeout, 30_000),
+        );
+
+        try {
+          const response = await fetch(url, {
+            signal: controller.signal,
+            headers: {
+              Accept: 'application/x-ndjson, application/json',
+              'X-Legacy-Operator-Token': config.databaseOperatorToken,
+            },
+          });
+          if (!response.ok) {
+            const body = await response.text();
+            throw new DatabaseApiError(
+              `db_lord telemetry error: ${response.status} ${response.statusText} - ${body}`,
+              response.status,
+            );
+          }
+
+          const text = await response.text();
+          const points: TelemetryPoint[] = [];
+          for (const line of text.split('\n')) {
+            const trimmed = line.trim();
+            if (!trimmed) continue;
+            try {
+              const parsed = JSON.parse(trimmed) as TelemetryPoint;
+              if (parsed.measurement && parsed.timestamp) {
+                points.push({
+                  measurement: parsed.measurement,
+                  timestamp: parsed.timestamp,
+                  tags: parsed.tags ?? {},
+                  fields: parsed.fields ?? {},
+                });
+              }
+            } catch {
+              // Skip broken NDJSON lines
+            }
+          }
+          return points;
+        } finally {
+          clearTimeout(timeoutId);
+        }
+      }),
+    );
+
+    const seen = new Set<string>();
+    const merged: TelemetryPoint[] = [];
+    for (const batch of results) {
+      for (const pt of batch) {
+        const cleanFields: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(pt.fields)) {
+          if (k !== 't_ingested') cleanFields[k] = v;
+        }
+        const cleanTags: Record<string, string> = {};
+        for (const [k, v] of Object.entries(pt.tags)) {
+          if (k !== 'host') cleanTags[k] = v;
+        }
+        const sourceKey =
+          cleanTags['source-key'] ??
+          cleanTags.source_key ??
+          cleanTags.provider ??
+          cleanTags.source ??
+          '';
+        const dedupeKey = `${pt.measurement}|${pt.timestamp}|${sourceKey}|${JSON.stringify(cleanFields)}`;
+        if (seen.has(dedupeKey)) continue;
+        seen.add(dedupeKey);
+        merged.push({
+          measurement: pt.measurement,
+          timestamp: pt.timestamp,
+          tags: cleanTags,
+          fields: cleanFields,
+        });
+      }
+    }
+
+    merged.sort(
+      (a, b) =>
+        new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
+    );
+    return merged;
   }
 
   /**

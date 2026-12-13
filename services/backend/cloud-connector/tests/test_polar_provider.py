@@ -66,7 +66,7 @@ async def test_polar_provider_parses_sleep_and_scores():
     assert payload.sourcePlatform == "polar-flow"
 
     # Verify sleep duration (7h 51m 23s = 28283.0 seconds)
-    sleep_durations = [m for m in payload.measurements.duration if m.type == "SLEEP"]
+    sleep_durations = [m for m in payload.measurements.duration if m.type == "SLEEP_IN_BED"]
     assert len(sleep_durations) == 1
     assert sleep_durations[0].durationMinutes == pytest.approx(471.38, abs=0.01)
     assert sleep_durations[0].metadata.get("device_id") == "Polar Vantage V2"
@@ -89,10 +89,10 @@ async def test_polar_provider_parses_sleep_and_scores():
     assert awake_durations[0].durationMinutes == pytest.approx(44.38, abs=0.01)
 
     # Verify sleep score
-    sleep_scores = [m for m in payload.measurements.instantaneous if m.type == "SLEEP_SCORE"]
+    sleep_scores = [m for m in payload.measurements.instantaneous if m.type == "POLAR_SLEEP_SCORE"]
     assert len(sleep_scores) == 1
     assert sleep_scores[0].value == 79.0
-    assert sleep_scores[0].unit == "SCORE"
+    assert sleep_scores[0].unit == "1"
     assert sleep_scores[0].metadata.get("continuity") == "3.8"
     assert sleep_scores[0].metadata.get("continuity_class") == "3"
 
@@ -106,10 +106,10 @@ async def test_polar_provider_parses_continuous_hr_and_exercises():
             "polar_user": 837261,
             "date": "2024-11-05",
             "heart_rate_samples": [
-                {"heart_rate": 61, "sample_time": "2024-11-05T08:14:15Z"},
-                {"heart_rate": 67, "sample_time": "2024-11-05T08:19:15Z"},
-                {"heart_rate": 72, "sample_time": "2024-11-05T08:24:15Z"},
-                {"heart_rate": 65, "sample_time": "2024-11-05T08:29:15Z"},
+                {"heart_rate": 61, "sample_time": "08:14:15"},
+                {"heart_rate": 67, "sample_time": "08:19:15"},
+                {"heart_rate": 72, "sample_time": "08:24:15"},
+                {"heart_rate": 65, "sample_time": "08:29:15"},
             ],
         },
         "exercises": [
@@ -145,7 +145,7 @@ async def test_polar_provider_parses_continuous_hr_and_exercises():
     assert [m.value for m in continuous_hrs] == [61.0, 67.0, 72.0, 65.0]
 
     # Exercise duration (43 min 18 sec)
-    exercise_durations = [m for m in payload.measurements.duration if m.type == "EXERCISE_TIME"]
+    exercise_durations = [m for m in payload.measurements.duration if m.type == "WORKOUT_ELAPSED_TIME"]
     assert len(exercise_durations) == 1
     assert exercise_durations[0].durationMinutes == pytest.approx(43.3, abs=0.01)
     assert exercise_durations[0].metadata.get("sport") == "RUNNING"
@@ -153,13 +153,13 @@ async def test_polar_provider_parses_continuous_hr_and_exercises():
     assert exercise_durations[0].metadata.get("device") == "Polar Pacer Pro"
 
     # Exercise distance
-    distances = [m for m in payload.measurements.cumulative if m.type == "DISTANCE_WALKING_RUNNING"]
+    distances = [m for m in payload.measurements.cumulative if m.type == "POLAR_WORKOUT_DISTANCE"]
     assert len(distances) == 1
     assert distances[0].value == 5420.8
     assert distances[0].unit == "m"
 
     # Exercise calories
-    calories = [m for m in payload.measurements.cumulative if m.type == "ACTIVE_ENERGY_BURNED"]
+    calories = [m for m in payload.measurements.cumulative if m.type == "POLAR_WORKOUT_ENERGY"]
     assert len(calories) == 1
     assert calories[0].value == 387.0
     assert calories[0].unit == "kcal"
@@ -167,14 +167,14 @@ async def test_polar_provider_parses_continuous_hr_and_exercises():
     # Exercise average & max HR
     avg_hrs = [
         m for m in payload.measurements.instantaneous
-        if m.type == "HEART_RATE" and m.metadata.get("metric") == "average_heart_rate"
+        if m.type == "POLAR_WORKOUT_MEAN_HR"
     ]
     assert len(avg_hrs) == 1
     assert avg_hrs[0].value == 151.0
 
     max_hrs = [
         m for m in payload.measurements.instantaneous
-        if m.type == "HEART_RATE" and m.metadata.get("metric") == "max_heart_rate"
+        if m.type == "POLAR_WORKOUT_MAX_HR"
     ]
     assert len(max_hrs) == 1
     assert max_hrs[0].value == 178.0

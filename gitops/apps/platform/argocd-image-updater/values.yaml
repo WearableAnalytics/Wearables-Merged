@@ -25,3 +25,8 @@ images:
     image: ghcr.io/wearableanalytics/wearables-mapper-validator
   - application: grafana-proxy
     image: ghcr.io/wearableanalytics/wearables-grafana-proxy
+  - application: grafana-telemetry
+    image: ghcr.io/wearableanalytics/wearables-grafana
+  - application: clickhouse-telemetry
+    image: ghcr.io/wearableanalytics/wearables-importservice
+    helm: {name: adapter.image.repository, tag: adapter.image.tag}

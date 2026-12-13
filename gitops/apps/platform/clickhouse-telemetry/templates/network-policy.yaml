@@ -1,0 +1,23 @@
+{{- with .Values.networkPolicy }}
+{{- if .enabled }}
+# Only listed namespaces and pods of this namespace may reach ClickHouse.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $.Release.Name }}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/instance: {{ $.Release.Name }}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+        {{- range .allowedNamespaces }}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ . | quote }}}
+        {{- end }}
+      ports:
+        - {port: 8443, protocol: TCP}
+        - {port: 9440, protocol: TCP}
+{{- end }}
+{{- end }}

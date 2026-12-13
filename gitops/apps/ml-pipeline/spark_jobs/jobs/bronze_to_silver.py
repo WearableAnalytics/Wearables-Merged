@@ -5,7 +5,7 @@ Parses raw line-protocol payloads into structured columns.
 import os
 from pyspark.sql import SparkSession
 from pyspark.sql.functions import (
-    col, regexp_extract, split, struct, to_date,
+    array, array_compact, coalesce, col, lit, regexp_extract, regexp_replace, size, split, struct, to_date, when,
 )
 
 # --- Config from environment ---
@@ -23,6 +23,8 @@ SILVER_LAKEFS_REPO = os.environ.get("SILVER_LAKEFS_REPO", "lake-silver")
 SILVER_LAKEFS_BRANCH = os.environ.get("SILVER_LAKEFS_BRANCH", "processed")
 SILVER_PATH = f"s3a://{SILVER_LAKEFS_REPO}/{SILVER_LAKEFS_BRANCH}/silver_datalake"
 SILVER_CHECKPOINT_PATH = f"s3a://{SILVER_LAKEFS_REPO}/{SILVER_LAKEFS_BRANCH}/_checkpoints/structured_streaming_bronze_to_silver"
+QUARANTINE_PATH = f"s3a://{SILVER_LAKEFS_REPO}/{SILVER_LAKEFS_BRANCH}/silver_quarantine"
+QUARANTINE_CHECKPOINT_PATH = f"s3a://{SILVER_LAKEFS_REPO}/{SILVER_LAKEFS_BRANCH}/_checkpoints/structured_streaming_bronze_to_quarantine"
 
 # --- Spark Session ---
 spark = SparkSession.builder \
@@ -56,12 +58,13 @@ for k, v in {**global_settings, **per_bucket_settings}.items():
 # --- Read Bronze, transform to Silver ---
 bronze_stream = spark.readStream.format("delta").load(BRONZE_PATH)
 
-silver_df = (
+parsed_df = (
     bronze_stream
-    .withColumn("header_part", regexp_extract(col("raw_payload"), r"^([^ ]+) ", 1))
-    .withColumn("value", regexp_extract(col("raw_payload"), r"value=([\d\.]+)", 1).cast("double"))
-    .withColumn("raw_ts", regexp_extract(col("raw_payload"), r" (\d+)$", 1).cast("long"))
-    .withColumn("device_id", regexp_extract(col("header_part"), r"device-id=([^, ]+)", 1))
+    .withColumn("header_part", regexp_extract(col("raw_payload"), r"^((?:[^ \\]|\\.)+) ", 1))
+    .withColumn("value", regexp_extract(col("raw_payload"), r"[ ,]value=(-?[\d.]+(?:[eE][-+]?\d+)?)", 1).try_cast("double"))
+    .withColumn("raw_ts", regexp_extract(col("raw_payload"), r" (\d+)$", 1).try_cast("long"))
+    .withColumn("device_id", regexp_replace(regexp_extract(
+        col("header_part"), r"(?:^|,)device-id-reference=Patient/((?:[^,\s\\]|\\.)+)", 1), r"\\(.)", "$1"))
     .withColumn("measurement", split(col("header_part"), ",").getItem(0))
     .withColumn("tags", struct(
         regexp_extract(col("header_part"), r"category=([^, ]+)", 1).alias("category"),
@@ -69,12 +72,24 @@ silver_df = (
     ))
     .withColumn("event_time", (col("raw_ts") / 1_000_000_000).cast("timestamp"))
     .withColumn("event_date", to_date(col("event_time")))
-    .select("device_id", "event_date", "measurement", "value",
-            "event_time", "tags", "ingestion_timestamp")
+    # Why a row is rejected; empty means it goes to silver, otherwise to quarantine.
+    .withColumn("reasons", array_compact(array(
+        when(coalesce(col("device_id"), lit("")) == "", lit("missing_patient_id")),
+        when(col("value").isNull(), lit("missing_value")),
+        when(col("event_time").isNull(), lit("missing_timestamp")),
+        when(coalesce(col("measurement"), lit("")) == "", lit("missing_measurement")),
+    )))
 )
 
-# --- Write Silver Delta ---
-query = (
+silver_df = parsed_df.filter(size(col("reasons")) == 0).select(
+    "device_id", "event_date", "measurement", "value", "event_time", "tags", "ingestion_timestamp")
+
+# Rejected rows keep the raw line and their Kafka position, so they can be traced and parsed again.
+quarantine_df = parsed_df.filter(size(col("reasons")) > 0).select(
+    "raw_payload", "reasons", "topic", "partition", "offset", "kafka_timestamp", "ingestion_timestamp")
+
+# --- Write Silver and Quarantine Delta ---
+silver_query = (
     silver_df.writeStream
     .format("delta")
     .outputMode("append")
@@ -82,4 +97,12 @@ query = (
     .start(SILVER_PATH)
 )
 
-query.awaitTermination()
+quarantine_query = (
+    quarantine_df.writeStream
+    .format("delta")
+    .outputMode("append")
+    .option("checkpointLocation", QUARANTINE_CHECKPOINT_PATH)
+    .start(QUARANTINE_PATH)
+)
+
+spark.streams.awaitAnyTermination()

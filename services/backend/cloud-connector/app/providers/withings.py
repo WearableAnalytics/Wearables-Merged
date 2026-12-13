@@ -7,7 +7,7 @@ from typing import Dict, Any, Optional, List, Callable
 from urllib.parse import urlencode
 import httpx
 
-from .base import BaseCloudProvider
+from .base import BaseCloudProvider, attach_source_device_id, extract_device_model
 from ..models import (
     IngestPayload,
     DeviceInfo,
@@ -273,6 +273,23 @@ class WithingsProvider(BaseCloudProvider):
                             duration_list.extend(dur)
                 except Exception as e:
                     logger.warning("Failed to fetch Withings daily activity: %s", e)
+
+                # Device model lookup
+                try:
+                    dev_resp = await client.post(
+                        f"{self.base_url.rstrip('/')}/v2/user",
+                        data={"action": "getdevice"},
+                        headers=headers,
+                    )
+                    if dev_resp.status_code == 200:
+                        dev_res = dev_resp.json()
+                        if dev_res.get("status") == 0:
+                            attach_source_device_id(
+                                (instantaneous_list, cumulative_list, duration_list),
+                                extract_device_model(dev_res.get("body", {})),
+                            )
+                except Exception as e:
+                    logger.debug("Failed to fetch Withings devices: %s", e)
 
         return IngestPayload(
             deviceInfo=DeviceInfo(

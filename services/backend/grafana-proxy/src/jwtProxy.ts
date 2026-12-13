@@ -270,6 +270,7 @@ const buildJwtPayload = (
   const payload: jwt.JwtPayload = {
     sub: subject,
     iat: nowSeconds - skewSeconds,
+    staff_id: sessionUser.userId,
   };
   if (sessionUser.email) {
     payload.email = sessionUser.email;
@@ -313,6 +314,7 @@ export const createJwtProxy = (config: JwtProxyConfig): RequestHandler => {
         );
         proxyReq.removeHeader('authorization');
         proxyReq.removeHeader('cookie');
+        proxyReq.removeHeader('x-grafana-user');
         proxyReq.setHeader(config.grafanaJwtHeader, jwtHeaderValue);
         if (config.grafanaJwtHeader.toLowerCase() !== 'authorization') {
           proxyReq.setHeader('authorization', `Bearer ${token}`);
@@ -345,6 +347,7 @@ export const createJwtProxy = (config: JwtProxyConfig): RequestHandler => {
         );
         proxyReq.removeHeader('authorization');
         proxyReq.removeHeader('cookie');
+        proxyReq.removeHeader('x-grafana-user');
         proxyReq.setHeader(config.grafanaJwtHeader, jwtHeaderValue);
         if (config.grafanaJwtHeader.toLowerCase() !== 'authorization') {
           proxyReq.setHeader('authorization', `Bearer ${token}`);

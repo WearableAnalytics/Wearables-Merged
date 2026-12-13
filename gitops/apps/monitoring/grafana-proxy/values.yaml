@@ -40,6 +40,17 @@ session:
   # Expected issuer of wearables-bff case tokens used as /embed deviceId
   jwtIssuer: "wearables-bff"
 
+# Telemetry store behind the embedded dashboards: influxdb or clickhouse. The Argo CD
+# apps chart sets the same value for db-lord, importservice and grafana-proxy.
+telemetryBackend: influxdb
+
+# With telemetryBackend: clickhouse, these replace grafana.baseUrl, pathPrefix and
+# dashboardDatasource: the patient Grafana (grafana-telemetry) and its datasource UID.
+telemetryGrafana:
+  baseUrl: "http://grafana.grafana-telemetry.svc.cluster.local:3000"
+  pathPrefix: "/proxy"
+  dashboardDatasource: "wearables-telemetry"
+
 grafana:
   # In-cluster Grafana URL (adjust release/namespace as needed)
   baseUrl: "http://grafana.grafana.svc.cluster.local:3000"

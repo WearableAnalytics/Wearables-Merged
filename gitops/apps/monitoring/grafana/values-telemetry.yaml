@@ -1,0 +1,46 @@
+# Patient-dashboard Grafana in namespace grafana-telemetry (Argo CD application
+# grafana-telemetry, release "grafana"). Reached only through grafana-proxy,
+# which signs the staff JWT; no ingress of its own.
+# argocd-image-updater sets the newest X.Y.Z tag; "latest" is the fallback.
+image:
+  repository: ghcr.io/wearableanalytics/wearables-grafana  # observability/grafana-clickhouse
+  tag: latest
+  imagePullPolicy: Always
+
+ingress:
+  enabled: false
+  host: wearables.charite.de
+
+server:
+  subPath: /proxy
+
+extraDashboardsConfigMap: telemetry-patient-dashboards
+extraDashboardsFromChart: true
+
+telemetryDatasource:
+  enabled: true
+  host: clickhouse-telemetry.clickhouse.svc.cluster.local
+  secretName: grafana-clickhouse          # key password (shared with clickhouse-grafana-catalog)
+  caConfigMap: wearables-internal-ca
+  jwtPublicKeyConfigMap: grafana-staff-jwt
+  # Public key of grafana-auth-secrets/GRAFANA_JWT_PRIVATE_KEY (monitoring):
+  # openssl pkey -pubout. Not secret.
+  jwtPublicKey: |
+    -----BEGIN PUBLIC KEY-----
+    MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAl/AZWSK3c4DuGn39vwTX
+    OKDjDsJt9xT0pZCqqj+sUVs2J5udoqUHMgo8S3clwZXoTfl/mQomo1HDTERplfL/
+    JjsKWZcrnLbdIMk32C9Al8k3bAPSYN2c8RcDuuOBE+KHIHQToD0WnCl+YXsvqRIN
+    QS27QZS82xHz9sLdLqiyygKNBeymHMBZj/sZSCmTjo1htAE9CB3t7NUc+CJ3GJAI
+    CWSnh1BNNPQ0iRWsySoWGXVGC4BNfIRGbTUNH1NibyHX9gS39Cpy5gUpl7SNqZVK
+    KjkrIThQhcXUJz1mNW1VU2dspYwkI3r74Iat8aSsZdctlJFb9KobimF2jfQX3ALK
+    cwIDAQAB
+    -----END PUBLIC KEY-----
+
+# Prediction panels of ml-dash-2026-04-11.json.
+influxDatasource:
+  enabled: true
+  name: influxdb-ml
+  uid: bfe6rwjx4ikg0a
+  url: http://influxdb-service.influx.svc.cluster.local:8086
+  bucket: ml_predictions
+  secretName: grafana-prediction-influx   # key token: InfluxDB read token

@@ -165,11 +165,16 @@ public class RawTransformer extends Transformer{
 
         try{
             String s = elementToString(e);
-            if(!(s.charAt(0) == '"' && s.charAt(s.length()-1) == '"') || !(s.charAt(0) == '\'' && s.charAt(s.length()-1) == '\'')) {
-                log.warn("could not unquote string '{}' since first and last characters are not quotes", s);
+            if (s.length() < 2) {
                 return new JsonPrimitive(s);
             }
-            s = s.substring(1, s.length()-1);
+            boolean doubleQuoted = s.charAt(0) == '"' && s.charAt(s.length() - 1) == '"';
+            boolean singleQuoted = s.charAt(0) == '\'' && s.charAt(s.length() - 1) == '\'';
+            if (!doubleQuoted && !singleQuoted) {
+                log.debug("could not unquote string '{}' since first and last characters are not quotes", s);
+                return new JsonPrimitive(s);
+            }
+            s = s.substring(1, s.length() - 1);
             return new JsonPrimitive(s);
         }catch (RuntimeException ise) {
             throw new RuntimeException(String.format("Exception unquoting string: %s", ise.getMessage()));

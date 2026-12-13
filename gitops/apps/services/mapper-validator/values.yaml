@@ -1,8 +1,9 @@
 replicas: 3
 
 mapperEnvConfigMap: mapper-app-env-config
-mappingConfig: mapping-config
-mappingConfigVol: mapping-config-vol
+
+admin:
+  port: 8081
 
 envs:
   brokerEnv: "kafka-kafka-bootstrap.kafka.svc.cluster.local:9092"

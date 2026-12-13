@@ -20,3 +20,23 @@ service:
 # Keys: POSTGRES_SERVER, POSTGRES_PORT, POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD,
 #       INFLUX_URL, INFLUX_ORG, INFLUX_BUCKET, INFLUX_TOKEN
 secretRef: "db-lord-secrets"
+extraSecretRefs: []
+env: {}
+
+# Telemetry store for API and export reads: influxdb or clickhouse. The Argo CD apps
+# chart sets the same value for db-lord, importservice and grafana-proxy.
+telemetryBackend: influxdb
+
+# Rendered only with telemetryBackend: clickhouse.
+clickhouse:
+  url: "https://clickhouse-telemetry.clickhouse.svc.cluster.local:8443"
+  user: telemetry_reader
+  scopeId: 8bec8899-facd-4a87-9f6e-35475f566afe # scopeId of clickhouse-telemetry
+  secretName: db-lord-telemetry        # CLICKHOUSE_PASSWORD
+  caConfigMap: wearables-internal-ca   # Mounted at /etc/clickhouse-ca.
+
+extraVolumes: []
+extraVolumeMounts: []
+migration:
+  extraVolumes: []
+  extraVolumeMounts: []

@@ -1,0 +1,244 @@
+{{- $grafanaCatalog := .Values.grafanaCatalog | default dict -}}
+{{- $grafanaInstaller := $grafanaCatalog.installerUser | default "telemetry_admin" -}}
+{{- $broker := required "Kafka broker is required" .Values.kafkaBroker }}
+{{- if not (regexMatch "^[a-zA-Z0-9.-]+:[0-9]+$" $broker) }}{{ fail "invalid Kafka broker host and port" }}{{ end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-sql
+data:
+  {{- range $path, $_ := .Files.Glob "sql/init/*.sql" }}
+  {{ base $path }}: |
+    {{- $.Files.Get $path | replace "'kafka:9092'" (printf "'%s'" $broker) | nindent 4 }}
+  {{- end }}
+  {{- if $grafanaCatalog.secretName }}
+  grafana-user.xml: |
+    <clickhouse>
+      <users>
+        <{{ $grafanaInstaller }}>
+          <named_collection_control>1</named_collection_control>
+        </{{ $grafanaInstaller }}>
+      </users>
+    </clickhouse>
+  # PostgreSQL connection of analytics.grafana_*; the password
+  # comes from the Secret through the environment.
+  grafana-catalog.xml: |
+    <clickhouse>
+      <named_collections>
+        <grafana_catalog>
+          <host overridable="false">{{ required "configure grafanaCatalog.postgresHost" $grafanaCatalog.postgresHost | html }}</host>
+          <port overridable="false">{{ $grafanaCatalog.postgresPort | default 5432 | int }}</port>
+          <database overridable="false">{{ required "configure grafanaCatalog.database" $grafanaCatalog.database | html }}</database>
+          <user overridable="false">{{ $grafanaCatalog.postgresUser | default "telemetry_grafana_pg" | html }}</user>
+          <password overridable="false" from_env="GRAFANA_CATALOG_PG_PASSWORD"/>
+        </grafana_catalog>
+      </named_collections>
+    </clickhouse>
+  {{- end }}
+  logs.xml: |
+    {{- .Files.Get "config/logs.xml" | nindent 4 }}
+  kafka-inserts.xml: |
+    {{- .Files.Get "config/kafka-inserts.xml" | nindent 4 }}
+  transport.xml: |
+    <clickhouse>
+      <http_port remove="1"/>
+      <https_port>8443</https_port>
+      <tcp_port_secure>9440</tcp_port_secure>
+      {{- if .Values.backup.enabled }}
+      <backups><allowed_path>/var/lib/clickhouse-backups</allowed_path></backups>
+      {{- end }}
+      <openSSL>
+        <server>
+          <certificateFile>/etc/clickhouse-server/tls/tls.crt</certificateFile>
+          <privateKeyFile>/etc/clickhouse-server/tls/tls.key</privateKeyFile>
+          <disableProtocols>sslv2,sslv3,tlsv1,tlsv1_1</disableProtocols>
+        </server>
+      </openSSL>
+      <kafka>
+        <security_protocol>SASL_SSL</security_protocol>
+        <sasl_mechanisms>SCRAM-SHA-512</sasl_mechanisms>
+        <sasl_username>{{ .Values.kafkaUser | html }}</sasl_username>
+        <sasl_password from_env="TELEMETRY_KAFKA_PASSWORD"/>
+        <ssl_ca_location>/etc/kafka-ca/ca.crt</ssl_ca_location>
+      </kafka>
+    </clickhouse>
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  selector: {app.kubernetes.io/instance: {{ .Release.Name }}}
+  ports:
+    - {name: https, port: 8443, targetPort: https}
+    - {name: native-tls, port: 9440, targetPort: native-tls}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  serviceName: {{ .Release.Name }}
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/instance: {{ .Release.Name }}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: clickhouse
+          image: {{ .Values.image | quote }}
+          ports:
+            - {name: https, containerPort: 8443}
+            - {name: native-tls, containerPort: 9440}
+          envFrom:
+            - secretRef: {name: {{ .Values.credentialsSecretName }}}
+          env:
+            - {name: CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT, value: "1"}
+            {{- if $grafanaCatalog.secretName }}
+            - {name: PGSSLMODE, value: verify-full}
+            - {name: PGSSLROOTCERT, value: /etc/grafana-pg-ca/ca.crt}
+            - {name: PGSSLCERT, value: /etc/grafana-pg-ca/client.crt}
+            - {name: PGSSLKEY, value: /etc/grafana-pg-ca/client.key}
+            - name: GRAFANA_CATALOG_PG_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: {{ $grafanaCatalog.secretName }}, key: postgres-password}
+            {{- end }}
+            - name: TELEMETRY_KAFKA_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.kafkaPasswordSecretName }}, key: password}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          startupProbe:
+            tcpSocket: {port: https}
+            failureThreshold: 60
+            periodSeconds: 3
+          readinessProbe:
+            exec:
+              command:
+                - /bin/bash
+                - -ec
+                - |
+                  clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" \
+                    --query 'EXISTS TABLE analytics.deduplicated_points' | grep -qx 1
+            periodSeconds: 5
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/clickhouse}
+            {{- if .Values.backup.enabled }}
+            - {name: backup, mountPath: /var/lib/clickhouse-backups}
+            {{- end }}
+            - {name: sql, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
+            - {name: sql, mountPath: /etc/clickhouse-server/config.d/transport.xml, subPath: transport.xml, readOnly: true}
+            - {name: sql, mountPath: /etc/clickhouse-server/config.d/logs.xml, subPath: logs.xml, readOnly: true}
+            - {name: sql, mountPath: /etc/clickhouse-server/users.d/kafka-inserts.xml, subPath: kafka-inserts.xml, readOnly: true}
+            - {name: tls, mountPath: /etc/clickhouse-server/tls, readOnly: true}
+            {{- if $grafanaCatalog.secretName }}
+            - {name: sql, mountPath: /etc/clickhouse-server/config.d/grafana-catalog.xml, subPath: grafana-catalog.xml, readOnly: true}
+            - {name: sql, mountPath: /etc/clickhouse-server/users.d/grafana-catalog.xml, subPath: grafana-user.xml, readOnly: true}
+            - {name: grafana-pg-ca, mountPath: /etc/grafana-pg-ca, readOnly: true}
+            {{- end }}
+            - {name: kafka-ca, mountPath: /etc/kafka-ca, readOnly: true}
+      volumes:
+        {{- if .Values.backup.enabled }}
+        - name: backup
+          persistentVolumeClaim: {claimName: {{ .Release.Name }}-backup}
+        {{- end }}
+        - name: sql
+          configMap: {name: {{ .Release.Name }}-sql}
+        - name: tls
+          secret: {secretName: {{ .Values.tlsSecretName }}, defaultMode: 0440}
+        {{- if $grafanaCatalog.secretName }}
+        - name: grafana-pg-ca
+          configMap:
+            name: {{ required "configure grafanaCatalog.postgresCAConfigMapName" $grafanaCatalog.postgresCAConfigMapName }}
+        {{- end }}
+        - name: kafka-ca
+          configMap: {name: {{ .Values.kafkaCAConfigMapName }}}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .Values.storage.className }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.storage.size }}
+{{- if .Values.backup.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Release.Name }}-backup
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.storage.className }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.backup.size }}
+{{- end }}
+{{- if .Values.adapter.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-adapter
+spec:
+  replicas: {{ .Values.adapter.replicas }}
+  selector:
+    matchLabels: {app.kubernetes.io/name: {{ .Release.Name }}-adapter}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: {{ .Release.Name }}-adapter}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: adapter
+          image: "{{ .Values.adapter.image.repository }}:{{ required "set adapter.image.tag" .Values.adapter.image.tag }}"
+          imagePullPolicy: {{ .Values.adapter.imagePullPolicy | default "IfNotPresent" }}
+          command: [python, -m, app.telemetry_adapter]
+          {{- $a := .Values.adapter }}
+          {{- $ssl := "" }}
+          {{- if $a.postgresCAConfigMapName }}{{ $ssl = "?sslmode=verify-full&sslrootcert=/etc/clickhouse-ca/ca.crt" }}{{ end }}
+          env:
+            {{- range (list "KAFKA_PASSWORD" "CATALOG_PASSWORD") }}
+            - name: ADAPTER_{{ . }}
+              valueFrom:
+                secretKeyRef: {name: {{ required "set adapter.credentialsSecretName" $a.credentialsSecretName }}, key: {{ . }}}
+            {{- end }}
+            - {name: KAFKA_BOOTSTRAP_SERVERS, value: {{ $broker | quote }}}
+            - name: KAFKA_SECURITY_JSON
+              value: {{ dict "security.protocol" "SASL_SSL" "sasl.mechanism" "SCRAM-SHA-512" "sasl.username" ($a.kafkaUser | default "telemetry-adapter") "sasl.password" "$(ADAPTER_KAFKA_PASSWORD)" "ssl.ca.location" "/etc/kafka-ca/ca.crt" | toJson | quote }}
+            - {name: TELEMETRY_SCOPE_ID, value: {{ required "set scopeId for the adapter" $.Values.scopeId | quote }}}
+            - {name: TELEMETRY_BUCKET_ALIAS, value: {{ $a.bucketAlias | default "measurements" | quote }}}
+            - {name: TELEMETRY_ADAPTER_GROUP, value: {{ required "set adapter.group" $a.group | quote }}}
+            - {name: TELEMETRY_SOURCE_GENERATION, value: {{ required "set adapter.sourceGeneration" $a.sourceGeneration | quote }}}
+            - name: TELEMETRY_CATALOG_DSN
+              value: {{ printf "postgresql://%s:$(ADAPTER_CATALOG_PASSWORD)@%s/%s%s" ($a.catalog.user | default "telemetry_catalog") (required "set adapter.postgresHost" $a.postgresHost) (required "set adapter.catalog.database" $a.catalog.database) $ssl | quote }}
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {cpu: "1", memory: 256Mi}
+          volumeMounts:
+            - {name: kafka-ca, mountPath: /etc/kafka-ca, readOnly: true}
+            {{- if .Values.adapter.postgresCAConfigMapName }}
+            - {name: postgres-ca, mountPath: /etc/clickhouse-ca, readOnly: true}
+            {{- end }}
+      volumes:
+        {{- with .Values.adapter.postgresCAConfigMapName }}
+        - name: postgres-ca
+          configMap: {name: {{ . }}}
+        {{- end }}
+        - name: kafka-ca
+          configMap: {name: {{ .Values.kafkaCAConfigMapName }}}
+{{- end }}

@@ -1,0 +1,56 @@
+{{- with .Values.telemetry }}
+{{- if .enabled }}
+{{- if .certificateIssuer }}
+{{- $brokers := printf "%s-kafka-brokers.%s.svc" $.Release.Name $.Release.Namespace }}
+{{- $bootstrap := printf "%s-kafka-bootstrap" $.Release.Name }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $.Release.Name }}-telemetry-tls
+spec:
+  secretName: {{ $.Release.Name }}-telemetry-tls
+  duration: 2160h0m0s
+  renewBefore: 720h0m0s
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    # Kafka's PEM keystore only reads PKCS#8 keys.
+    encoding: PKCS8
+  dnsNames:
+    - {{ $bootstrap }}
+    - {{ $bootstrap }}.{{ $.Release.Namespace }}
+    - {{ $bootstrap }}.{{ $.Release.Namespace }}.svc
+    - {{ $bootstrap }}.{{ $.Release.Namespace }}.svc.cluster.local
+    - "*.{{ $brokers }}"
+    - "*.{{ $brokers }}.cluster.local"
+  issuerRef:
+    name: {{ .certificateIssuer }}
+    kind: ClusterIssuer
+    group: cert-manager.io
+---
+{{- end }}
+{{- range .users }}
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaUser
+metadata:
+  name: {{ .name }}
+  labels:
+    strimzi.io/cluster: {{ $.Release.Name }}
+spec:
+  authentication:
+    type: scram-sha-512
+    {{- with .passwordSecret }}
+    password:
+      valueFrom:
+        secretKeyRef: {name: {{ . }}, key: password}
+    {{- end }}
+  {{- if $.Values.kafka.authorization }}
+  authorization:
+    type: simple
+    acls:
+      {{- toYaml .acls | nindent 6 }}
+  {{- end }}
+---
+{{- end }}
+{{- end }}
+{{- end }}

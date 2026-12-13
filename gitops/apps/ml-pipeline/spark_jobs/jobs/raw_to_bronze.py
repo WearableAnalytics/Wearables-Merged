@@ -13,8 +13,16 @@ S3_SECRET_KEY = os.environ["S3_SECRET_KEY"]
 BUCKET_NAME = os.environ.get("BRONZE_BUCKET", "lake-bronze")
 
 BRONZE_PATH = f"s3a://{BUCKET_NAME}/bronze_datalake"
-# CHECKPOINT_PATH = f"s3a://{BUCKET_NAME}/_checkpoints/structured_streaming_kafka_lp_to_bronze" #unfortuately, SeaweedFS S3 doesn't support the atomic rename operation required for Spark's checkpointing, so we have to use a local filesystem path for checkpoints.
-CHECKPOINT_PATH = "file:///tmp/streaming_checkpoints/kafka_lp_to_bronze"
+
+LAKEFS_ENDPOINT = os.environ["LAKEFS_ENDPOINT"]
+LAKEFS_ACCESS_KEY = os.environ["LAKEFS_ACCESS_KEY"]
+LAKEFS_SECRET_KEY = os.environ["LAKEFS_SECRET_KEY"]
+CHECKPOINT_LAKEFS_REPO = os.environ.get("SILVER_LAKEFS_REPO", "lake-silver")
+CHECKPOINT_LAKEFS_BRANCH = os.environ.get("BRONZE_CHECKPOINT_BRANCH", "bronze-checkpoint-branch")
+# Checkpoint on LakeFS. Not on the pod's disk: it is lost on every pod restart, and the job then rereads Kafka from
+# the start. Not on SeaweedFS directly: SeaweedFS answers a folder path as if it were a file, so Spark cannot create
+# the checkpoint there (ParentNotDirectoryException).
+CHECKPOINT_PATH = f"s3a://{CHECKPOINT_LAKEFS_REPO}/{CHECKPOINT_LAKEFS_BRANCH}/_checkpoints/kafka_lp_to_bronze"
 
 KAFKA_BOOTSTRAP_SERVERS = os.environ.get(
     "KAFKA_BOOTSTRAP_SERVERS",
@@ -41,6 +49,10 @@ s3a_settings = {
     "fs.s3a.path.style.access": "true",
     "fs.s3a.connection.ssl.enabled": "false",
     "fs.s3a.endpoint.region": "us-east-1",
+    # The checkpoint bucket goes to LakeFS; bronze data stays on SeaweedFS.
+    f"fs.s3a.bucket.{CHECKPOINT_LAKEFS_REPO}.endpoint": LAKEFS_ENDPOINT,
+    f"fs.s3a.bucket.{CHECKPOINT_LAKEFS_REPO}.access.key": LAKEFS_ACCESS_KEY,
+    f"fs.s3a.bucket.{CHECKPOINT_LAKEFS_REPO}.secret.key": LAKEFS_SECRET_KEY,
 }
 
 hadoop_conf = spark.sparkContext._jsc.hadoopConfiguration()

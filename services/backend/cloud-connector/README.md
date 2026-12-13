@@ -19,11 +19,13 @@ Registered in [app/providers/__init__.py](app/providers/__init__.py):
 | Provider Key | Ecosystem | Auth Flow | Sync & Webhooks |
 |---|---|---|---|
 | `garmin` | [Garmin Connect](https://developer.garmin.com/gc-developer-program/overview/) | OAuth 2.0 PKCE | PUSH webhooks (primary) + REST backfill or `mock_data` |
-| `polar` | [Polar AccessLink v3](https://www.polar.com/accesslink-api/#polar-accesslink-api) | OAuth 2.0 + user registration | REST sync (webhooks logged only) |
+| `polar` | [Polar AccessLink v3](https://www.polar.com/accesslink-api/#polar-accesslink-api) | OAuth 2.0 + user registration | Signed notifications, automatic delivery and selected-day import |
 | `google_health` | [Google Health](https://developers.google.com/health) (Fitbit, Pixel Watch & Health Connect) | OAuth 2.0 PKCE | REST sync (Pub/Sub pings logged only) |
 | `oura` | [Oura Ring v2](https://cloud.ouraring.com/v2/docs/) | OAuth 2.0 PKCE | REST sync (webhooks logged only) |
 | `whoop` | [WHOOP v2](https://developer.whoop.com/api) | OAuth 2.0 PKCE | REST sync + v2 webhook parsing |
 | `withings` | [Withings Health](https://developer.withings.com/) | OAuth 2.0 PKCE | REST sync (webhooks logged only) |
+
+See the [Polar Flow setup and verification guide](../../../docs/services/cloud-connector/providers.md#polar-flow-setup-and-verification) for webhook registration, supported measurements and the live acceptance check.
 
 Credentials use `<PROVIDER>_CLIENT_ID` and `<PROVIDER>_CLIENT_SECRET`
 

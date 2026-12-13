@@ -1,3 +1,4 @@
+{{- if .Values.ingress.enabled }}
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
@@ -23,4 +24,5 @@ spec:
           # needs to be set for all middelware etc. thats not deployed in the same namespace
           #format: namespace-name@providername
           serversTransport: ingress-long-timeout@kubernetescrd
+{{- end }}
 {{- end }}

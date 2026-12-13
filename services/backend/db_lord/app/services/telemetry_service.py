@@ -1,6 +1,7 @@
 from collections.abc import AsyncIterator, Iterable
 from datetime import datetime
 
+from app.db.clickhouse.telemetry import ClickHouseTelemetryRepo
 from app.db.influx.telemetry import TelemetryRepo
 from app.schemas.telemetry import TelemetryCreate
 from app.telemetry.constants import TELEMETRY_DEFAULT_LIMIT
@@ -14,7 +15,7 @@ from app.telemetry.types import (
 
 
 class TelemetryService:
-    def __init__(self, repo: TelemetryRepo):
+    def __init__(self, repo: TelemetryRepo | ClickHouseTelemetryRepo):
         self.repo = repo
 
     async def record_telemetry(self, item_in: TelemetryCreate) -> None:

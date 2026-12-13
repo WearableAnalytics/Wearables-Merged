@@ -38,7 +38,7 @@ numeric upload shapes and service entry points. Mapping version `2.0.0` opts int
   Existing historical values are not rewritten. A later streaming export
   failure aborts that stream, so clients must check successful completion.
 
-The canonical mapping is `fhir-mapper-validator/config/mapping-2026-01-28.yaml`.
+The canonical mapping is `fhir-mapper-validator/config/mapping.yaml`.
 Run `python3 scripts/sync-measurement-mapping.py` after editing it, and use
 `--check` in verification. This copies the exact data to the bundled mapper,
 export default and the mapping ConfigMap. No deployment parameters change.

@@ -7,7 +7,7 @@ from typing import Dict, Any, Optional, List, Callable
 from urllib.parse import urlencode
 import httpx
 
-from .base import BaseCloudProvider
+from .base import BaseCloudProvider, attach_source_device_id, extract_device_model
 from ..models import (
     IngestPayload,
     DeviceInfo,
@@ -247,6 +247,18 @@ class OuraProvider(BaseCloudProvider):
                         instantaneous_list.extend(inst)
                 except Exception as e:
                     logger.warning("Failed to fetch Oura SpO2: %s", e)
+
+                # Ring Configuration
+                try:
+                    ring_url = f"{self.base_url.rstrip('/')}/usercollection/ring_configuration"
+                    ring_resp = await client.get(ring_url, headers=headers)
+                    if ring_resp.status_code == 200:
+                        attach_source_device_id(
+                            (instantaneous_list, cumulative_list, duration_list),
+                            extract_device_model(ring_resp.json()),
+                        )
+                except Exception as e:
+                    logger.debug("Failed to fetch Oura ring configuration: %s", e)
 
         return IngestPayload(
             deviceInfo=DeviceInfo(

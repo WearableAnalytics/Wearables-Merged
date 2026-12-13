@@ -1,0 +1,23 @@
+<!-- Server log level and retention of the system log tables. The image logs at trace
+     level and gives these tables no TTL, so they grow without limit. -->
+<clickhouse>
+    <logger>
+        <level>information</level>
+    </logger>
+    <query_log><ttl>event_date + INTERVAL 30 DAY DELETE</ttl></query_log>
+    <trace_log><ttl>event_date + INTERVAL 30 DAY DELETE</ttl></trace_log>
+    <query_thread_log><ttl>event_date + INTERVAL 30 DAY DELETE</ttl></query_thread_log>
+    <query_views_log><ttl>event_date + INTERVAL 30 DAY DELETE</ttl></query_views_log>
+    <part_log><ttl>event_date + INTERVAL 30 DAY DELETE</ttl></part_log>
+    <background_schedule_pool_log><ttl>event_date + INTERVAL 30 DAY DELETE</ttl></background_schedule_pool_log>
+    <text_log><ttl>event_date + INTERVAL 30 DAY DELETE</ttl></text_log>
+    <metric_log><ttl>event_date + INTERVAL 30 DAY DELETE</ttl></metric_log>
+    <error_log><ttl>event_date + INTERVAL 30 DAY DELETE</ttl></error_log>
+    <instrumentation_trace_log><ttl>event_date + INTERVAL 30 DAY DELETE</ttl></instrumentation_trace_log>
+    <query_metric_log><ttl>event_date + INTERVAL 30 DAY DELETE</ttl></query_metric_log>
+    <asynchronous_metric_log><ttl>event_date + INTERVAL 30 DAY DELETE</ttl></asynchronous_metric_log>
+    <iceberg_metadata_log><ttl>event_date + INTERVAL 30 DAY DELETE</ttl></iceberg_metadata_log>
+    <delta_lake_metadata_log><ttl>event_date + INTERVAL 30 DAY DELETE</ttl></delta_lake_metadata_log>
+    <crash_log><ttl>event_date + INTERVAL 30 DAY DELETE</ttl></crash_log>
+    <backup_log><ttl>event_date + INTERVAL 30 DAY DELETE</ttl></backup_log>
+</clickhouse>

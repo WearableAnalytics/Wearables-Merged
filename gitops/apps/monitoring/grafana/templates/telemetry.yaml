@@ -1,0 +1,23 @@
+{{- if and .Values.extraDashboardsFromChart .Values.extraDashboardsConfigMap }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.extraDashboardsConfigMap }}
+data:
+{{- range $path, $_ := .Files.Glob "telemetry-dashboards/*.json" }}
+  {{ base $path }}: |-
+{{ $.Files.Get $path | indent 4 }}
+{{- end }}
+{{- end }}
+{{- with .Values.telemetryDatasource }}
+{{- if and .enabled .jwtPublicKey }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ required "configure telemetryDatasource.jwtPublicKeyConfigMap" .jwtPublicKeyConfigMap }}
+data:
+  key.pem: |
+    {{- .jwtPublicKey | trim | nindent 4 }}
+{{- end }}
+{{- end }}

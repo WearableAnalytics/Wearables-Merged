@@ -43,7 +43,7 @@ async def database(settings):
 async def test_fresh_and_concurrent_repeated_migration(database, settings):
     connection, role, _ = database
     await asyncio.gather(migration.migrate(settings.database_url, role), migration.migrate(settings.database_url, role))
-    assert (await (await connection.execute("SELECT count(*) FROM ingestion.schema_migrations")).fetchone())[0] == 1
+    assert (await (await connection.execute("SELECT count(*) FROM ingestion.schema_migrations")).fetchone())[0] == 2
     assert not (await (await connection.execute("SELECT to_regclass('ingestion.uploads') IS NULL")).fetchone())[0]
 
 
@@ -88,10 +88,12 @@ async def test_changed_applied_migration_fails_without_modifying_journal(databas
     await migration.migrate(settings.database_url, role)
     original = (migration.MIGRATIONS / "001_ingestion.sql").read_text()
     (tmp_path / "001_ingestion.sql").write_text(original + "\n-- changed after application\n")
+    for later in sorted(migration.MIGRATIONS.glob("[0-9]*.sql"))[1:]:
+        (tmp_path / later.name).write_bytes(later.read_bytes())
     monkeypatch.setattr(migration, "MIGRATIONS", tmp_path)
     with pytest.raises(RuntimeError, match="applied ingestion migration was changed"):
         await migration.migrate(settings.database_url, role)
-    assert (await (await connection.execute("SELECT count(*) FROM ingestion.schema_migrations")).fetchone())[0] == 1
+    assert (await (await connection.execute("SELECT count(*) FROM ingestion.schema_migrations")).fetchone())[0] == 2
 
 
 async def test_windows_line_endings_keep_same_migration_checksum(database, settings, monkeypatch, tmp_path):
@@ -99,8 +101,28 @@ async def test_windows_line_endings_keep_same_migration_checksum(database, setti
     await migration.migrate(settings.database_url, role)
     raw = (migration.MIGRATIONS / "001_ingestion.sql").read_bytes()
     (tmp_path / "001_ingestion.sql").write_bytes(raw.replace(b"\n", b"\r\n"))
+    for later in sorted(migration.MIGRATIONS.glob("[0-9]*.sql"))[1:]:
+        (tmp_path / later.name).write_bytes(later.read_bytes())
     monkeypatch.setattr(migration, "MIGRATIONS", tmp_path)
     await migration.migrate(settings.database_url, role)
+
+
+async def test_observation_index_created_concurrently_beforehand_is_kept(database, settings, monkeypatch, tmp_path):
+    connection, role, _ = database
+    shipped = migration.MIGRATIONS
+    (tmp_path / "001_ingestion.sql").write_bytes((shipped / "001_ingestion.sql").read_bytes())
+    monkeypatch.setattr(migration, "MIGRATIONS", tmp_path)
+    await migration.migrate(settings.database_url, role)
+    monkeypatch.setattr(migration, "MIGRATIONS", shipped)
+    await connection.execute(
+        "CREATE INDEX CONCURRENTLY ingestion_records_observation_due ON ingestion.records (next_observation_at) "
+        "WHERE outcome = 'normalized' AND confirmed_at IS NULL"
+    )
+    await migration.migrate(settings.database_url, role)
+    assert (await (await connection.execute("SELECT count(*) FROM ingestion.schema_migrations")).fetchone())[0] == 2
+    assert (
+        await (await connection.execute("SELECT to_regclass('ingestion.ingestion_records_observation_due')")).fetchone()
+    )[0]
 
 
 async def test_older_image_rejects_newer_database_migration_history(database, settings):
