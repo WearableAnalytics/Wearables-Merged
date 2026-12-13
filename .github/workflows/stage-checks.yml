@@ -165,6 +165,8 @@ jobs:
           cache: maven
           cache-dependency-path: services/backend/fhir-mapper-validator/pom.xml
       - uses: azure/setup-helm@v4
+        with:
+          version: v3.22.1
       - name: Package and test mapper
         working-directory: services/backend/fhir-mapper-validator
         run: mvn -B package

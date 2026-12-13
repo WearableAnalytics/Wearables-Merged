@@ -2,6 +2,12 @@
 
 The deployment check sends one synthetic heart-rate reading through the same ingress as a participant, waits for storage confirmation, and retrieves it through the researcher's CSV export. Each run uses a new source-record ID. The terminal and Kubernetes Job logs show the result and elapsed time for each step. An optional PostSync check also reports its outcome to Argo CD.
 
+## Verify the selected telemetry store
+
+The check follows the team's [telemetry backend switch](../gitops/setup/clickhouse-rollout/README.md). The importer verifies storage and db-lord reads the CSV data from the configured backend. The check uses their public API responses and needs no database credentials.
+
+When switching stores, wait for the importer and db-lord to finish rolling out the same setting. Verify the setting on both deployments, then run the check with a fresh reading. During parallel writes, a successful API check alone cannot tell which store served each request. Run once before the switch and again afterwards. The ClickHouse adapter starts at the end of the stream, so old readings may exist only in InfluxDB.
+
 ## Run the presentation locally
 
 Use Python 3.11 or later and this checkout's dedicated Docker Compose project. The command uses the mock hospital case `C-000000`, the local one-use login helper, and a temporary personal export token. It revokes that token after the run. The synthetic reading remains in the demo database. The helper uses only loopback endpoints.
@@ -9,9 +15,13 @@ Use Python 3.11 or later and this checkout's dedicated Docker Compose project. T
 ```sh
 cd deploy/local
 python3 init_env.py
-docker compose -p wearables-smoke-demo up -d --build --wait --wait-timeout 160 traefik wearables-bff extraction-service importservice fhir-mapper-validator telegraf
+python3 ../../scripts/sync-measurement-mapping.py
+docker compose -p wearables-smoke-demo build db-lord wearables-bff extraction-service importservice fhir-mapper-validator
+docker compose -p wearables-smoke-demo up -d --no-build --wait --wait-timeout 180 traefik wearables-bff extraction-service importservice fhir-mapper-validator telegraf
 python3 run_deployment_demo.py
 ```
+
+These commands use the default InfluxDB setup and build the shared importer and migration image once. For a local ClickHouse run, follow the [ClickHouse setup](../deploy/local/clickhouse/README.md) in a separate synthetic project. Start the adapter and wait for its Kafka partition assignments before uploading. Set `TELEMETRY_STORAGE_BACKEND=clickhouse` for both the importer and db-lord and use the same local configuration for the demo helper.
 
 | What the audience sees | What was verified |
 | --- | --- |
