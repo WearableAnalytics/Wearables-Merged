@@ -772,3 +772,47 @@ def test_argocd_refuses_cutover_without_the_production_telemetry_apps(disabled):
     assert f"telemetryBackend=clickhouse requires the {disabled} application" in error
     applications = render_apps(*arguments, "--set", "telemetryBackend=influxdb")
     assert "grafana-proxy" in {app["metadata"]["name"] for app in applications}
+
+
+@pytest.mark.parametrize("backend", ["influxdb", "clickhouse"])
+def test_deployment_check_is_opt_in_and_preserves_the_migration_hook(backend):
+    chart = "services/importservice"
+    assert not any(d["metadata"]["name"].endswith(("-deployment-check", "-manual-check")) for d in render_backend(chart, backend))
+    enable = ("--set", "deploymentCheck.enabled=true", "--set", "deploymentCheck.baseUrl=https://demo.example.test")
+    assert "existingSecret is required" in render_backend(chart, backend, *enable, success=False)
+    docs = render_backend(chart, backend, *enable, "--set", "deploymentCheck.existingSecret=synthetic-demo")
+    assert resource(docs, "ConfigMap")["data"]["TELEMETRY_STORAGE_BACKEND"] == backend
+    job = resource(docs, "Job", "review-deployment-check")
+    jobs = [d for d in docs if d["kind"] == "Job"]
+    assert {d["metadata"]["annotations"]["helm.sh/hook"] for d in jobs} == {
+        "pre-install,pre-upgrade", "post-install,post-upgrade"
+    }
+    assert all("argocd.argoproj.io/hook" not in d["metadata"]["annotations"] for d in jobs)
+    assert job["spec"]["activeDeadlineSeconds"] > 120
+    assert job["spec"]["backoffLimit"] == 0
+    check = container(job)
+    assert check["image"] == container(resource(docs, "Deployment"))["image"]
+    assert check["command"][-1] == "app.deployment_check"
+    # The check uses public APIs. Only the services get telemetry credentials and CA mounts.
+    assert "envFrom" not in check and "volumeMounts" not in check
+    assert {e["name"] for e in check["env"]} == {
+        "SMOKE_BASE_URL", "SMOKE_CASE_TOKEN", "SMOKE_PATIENT_ID", "SMOKE_EXPORT_TOKEN"
+    }
+    credentials = {e["name"]: e["valueFrom"]["secretKeyRef"] for e in check["env"] if "valueFrom" in e}
+    assert credentials == {key: {"name": "synthetic-demo", "key": key}
+                           for key in ("SMOKE_CASE_TOKEN", "SMOKE_PATIENT_ID", "SMOKE_EXPORT_TOKEN")}
+
+    assert not any(d["kind"] == "CronJob" for d in docs)
+    manual = ("--set", "deploymentCheck.manualEnabled=true")
+    assert "baseUrl is required" in render_backend(chart, backend, *manual, success=False)
+    assert "existingSecret is required" in render_backend(chart, backend, *manual, "--set", "deploymentCheck.baseUrl=https://demo.example.test", success=False)
+    config = ("--set", "deploymentCheck.baseUrl=https://demo.example.test", "--set", "deploymentCheck.existingSecret=synthetic-demo")
+    manual_docs = render_backend(chart, backend, *manual, *config)
+    assert not any(d["metadata"]["name"].endswith("-deployment-check") for d in manual_docs)
+    cron = resource(manual_docs, "CronJob", "review-manual-check")
+    assert cron["spec"]["suspend"] is True
+    assert cron["metadata"]["annotations"] == {"argocd.argoproj.io/ignore-healthcheck": "true"}
+    assert cron["spec"]["jobTemplate"]["spec"] == job["spec"] | {"ttlSecondsAfterFinished": 86400}
+    both = render_backend(chart, backend, *manual, *config, "--set", "deploymentCheck.enabled=true")
+    assert resource(both, "CronJob") == cron
+    assert resource(both, "Job", "review-deployment-check") == job

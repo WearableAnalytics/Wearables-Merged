@@ -41,6 +41,8 @@ separate bucket-read token. Production requires that least-privilege token.
 - [Troubleshooting](#troubleshooting)
 - [Known gaps](#known-gaps)
 
+The [deployment smoke test](../../docs/deployment-smoke-test.md) verifies one synthetic reading through storage and the protected CSV export.
+
 ## What has been verified
 
 Historical pre-foundation test on 2026-10-23 (Apple Silicon Mac, Docker Desktop with 8 GB RAM / 8 CPUs), using `data-generator/generate.py`:

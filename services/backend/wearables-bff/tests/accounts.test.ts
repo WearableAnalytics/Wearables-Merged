@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { once } from 'node:events';
+import express from 'express';
 import { spawnSync } from 'node:child_process';
 import jwt from 'jsonwebtoken';
 import {
@@ -30,6 +32,7 @@ Object.assign(process.env, {
   API_TOKEN_SERVICE_TOKEN: 'synthetic-account-unit-token-service',
   DATABASE_OPERATOR_TOKEN: 'synthetic-account-unit-database-operator-32',
   BFF_TEST_MODE: 'true',
+  EXTRACTION_API_URL: 'http://export-fixture.invalid',
   ALLOW_DEV_AUTH_BYPASS: 'false',
 });
 const { getUserFromRequest, requireCommandOrigin } = await import(
@@ -308,5 +311,40 @@ test('stage Grafana forward auth uses current admin authority and rejects revoke
     globalThis.fetch = originalFetch;
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('a truncated export fails the response and leaves the BFF serving requests', { timeout: 5000 }, async () => {
+  const { default: extraction } = await import('../src/api/routes/extraction.js');
+  const app = express();
+  app.use('/api/extraction', extraction);
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    let source!: ReadableStreamDefaultController<Uint8Array>;
+    globalThis.fetch = async (target) => {
+      if (!String(target).startsWith(process.env.EXTRACTION_API_URL!)) {
+        return Response.json({ ...user, roles: ['researcher'] });
+      }
+      return new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          source = controller;
+          controller.enqueue(new TextEncoder().encode('timestamp,value\n'));
+        },
+      }), { headers: { 'content-type': 'text/csv' } });
+    };
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const url = `http://127.0.0.1:${address.port}/api/extraction/v1/measurements/export.csv`;
+    const res = await originalFetch(url, { headers: { cookie: `jwt=${cookie()}` } });
+    assert.equal(res.status, 200);
+    const reading = res.text();
+    source.error(new Error('synthetic upstream disconnect'));
+    await assert.rejects(reading);
+    assert.equal((await originalFetch(url)).status, 401);
+  } finally {
+    globalThis.fetch = originalFetch;
+    server.closeAllConnections();
+    server.close();
   }
 });
