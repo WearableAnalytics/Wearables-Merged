@@ -15,15 +15,12 @@ import { AccessPage } from './pages/Access';
 import { LoginPage } from './pages/Login';
 import { RegisterPage } from './pages/Register';
 import { ResearcherApiAccessPage } from './pages/ResearcherApiAccess';
-<<<<<<< Updated upstream
 import { DashboardPreviewPage } from './features/dashboard/DashboardPreviewPage';
 import { CaseDashboardPage } from './features/dashboard/CaseDashboardPage';
-=======
 import { AskPage } from './features/clinical/pages/AskPage';
 import { HandoverPage } from './features/clinical/pages/HandoverPage';
 import { RulesPage } from './features/clinical/pages/RulesPage';
 import { GroupsPage } from './features/clinical/pages/GroupsPage';
->>>>>>> Stashed changes
 
 export function Routing() {
   return (

@@ -332,12 +332,9 @@ export const config = {
   tokenIssuer,
   adminEmails,
   extractionApiUrl,
-<<<<<<< Updated upstream
   mapperAdminUrl,
-=======
   clinicalChatApiUrl,
   clinicalSchedulerApiUrl,
->>>>>>> Stashed changes
   databaseApi: {
     baseUrl: databaseApiUrl,
     timeout: databaseApiTimeout,
