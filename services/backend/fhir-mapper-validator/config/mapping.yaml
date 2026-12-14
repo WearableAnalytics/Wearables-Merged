@@ -414,6 +414,12 @@ measurement:
               value: mg/dL
             - key: "8310-5"
               value: Cel
+            - key: recovery-score
+              value: "1"
+            - key: sleep-score
+              value: "1"
+            - key: sleep-session
+              value: min
         - fieldName: valueSystem
           valueType: string
           map:
@@ -438,6 +444,8 @@ measurement:
             - key: kg/m2
               value: http://unitsofmeasure.org
             - key: mg/dL
+              value: http://unitsofmeasure.org
+            - key: min
               value: http://unitsofmeasure.org
         - fieldName: codeCodingCodeZero
           valueType: string
@@ -494,6 +502,12 @@ measurement:
               value: "29463-7"
             - key: body-mass-index
               value: "39156-5"
+            - key: recovery-score
+              value: recovery-score
+            - key: sleep-score
+              value: sleep-score
+            - key: sleep-session
+              value: sleep-session
             - key: bmi
               value: "39156-5"
             - key: body-fat-percentage
@@ -561,6 +575,12 @@ measurement:
               value: "http://loinc.org/"
             - key: "8310-5"
               value: "http://loinc.org/"
+            - key: recovery-score
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+            - key: sleep-score
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+            - key: sleep-session
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
         - fieldName: codeCodingDisplayZero
           valueType: string
           map:
@@ -618,6 +638,12 @@ measurement:
               value: Glucose [Mass/volume] in Blood
             - key: "8310-5"
               value: Body temperature
+            - key: recovery-score
+              value: Recovery score
+            - key: sleep-score
+              value: Sleep score
+            - key: sleep-session
+              value: Sleep session duration
         - fieldName: codeCodingCodeOne
           valueType: string
           map:
@@ -675,6 +701,12 @@ measurement:
               value: "2339-0"
             - key: "8310-5"
               value: "8310-5"
+            - key: recovery-score
+              value: recovery-score
+            - key: sleep-score
+              value: sleep-score
+            - key: sleep-session
+              value: sleep-session
         - fieldName: codeCodingSystemOne
           valueType: string
           map:
@@ -728,6 +760,12 @@ measurement:
               value: "http://loinc.org/"
             - key: "8310-5"
               value: "http://loinc.org/"
+            - key: recovery-score
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+            - key: sleep-score
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+            - key: sleep-session
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
         - fieldName: codeCodingDisplayOne
           valueType: string
           map:
@@ -781,6 +819,12 @@ measurement:
               value: Glucose [Mass/volume] in Blood
             - key: "8310-5"
               value: Body temperature
+            - key: recovery-score
+              value: Recovery score
+            - key: sleep-score
+              value: Sleep score
+            - key: sleep-session
+              value: Sleep session duration
     - path: measurements.cumulative
       arrayMapAll: true
       fields:
@@ -1159,6 +1203,8 @@ measurement:
             - key: steps
               value: 55423-8
             - key: flights-climbed
+              value: 100304-5
+            - key: floors-climbed
               value: 100304-5
             - key: active-energy-burned
               value: 93819-1
@@ -1672,6 +1718,8 @@ measurement:
             - key: sleep-awake
               value: 93828-2
             - key: sleep-asleep
+              value: 93832-4
+            - key: sleep
               value: 93832-4
             - key: sleep-deep
               value: 93831-6
