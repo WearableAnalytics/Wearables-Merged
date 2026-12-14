@@ -169,13 +169,13 @@ export function generateSimulatedDashboard(
 
     // HRV from both Garmin & Oura
     series.push({
-      metric: 'HRV',
+      metric: 'HRV_RMSSD',
       sourceId: 'garmin',
       baselineMean: 54,
       points: buildDailySeries(nowMs, rangeDays, rand, (d, n) => 56 - d * 0.15 + n * 7),
     });
     series.push({
-      metric: 'HRV',
+      metric: 'HRV_RMSSD',
       sourceId: 'oura',
       baselineMean: 58,
       points: buildDailySeries(nowMs, rangeDays, rand, (d, n) => 60 - d * 0.1 + n * 6),
@@ -255,7 +255,7 @@ export function generateSimulatedDashboard(
         }),
       },
       {
-        metric: 'HRV',
+        metric: 'HRV_RMSSD',
         sourceId: 'garmin',
         baselineMean: 49,
         points: buildDailySeries(nowMs, rangeDays, rand, (_d, n) => 51 + n * 6),
@@ -314,7 +314,7 @@ export function generateSimulatedDashboard(
         }),
       },
       {
-        metric: 'HRV',
+        metric: 'HRV_RMSSD',
         sourceId: 'polar',
         baselineMean: 61,
         points: buildDailySeries(nowMs, rangeDays, rand, (_d, n) => 63 + n * 7),

@@ -30,10 +30,10 @@ const REGISTRY: Record<string, MetricConfig> = {
     order: 10,
     decimals: 0,
   },
-  HRV: {
-    metric: 'HRV',
+  HRV_RMSSD: {
+    metric: 'HRV_RMSSD',
     label: 'Heart Rate Variability (RMSSD)',
-    shortLabel: 'HRV',
+    shortLabel: 'HRV (RMSSD)',
     unit: 'ms',
     category: 'vitals',
     chartKind: 'line',
@@ -41,6 +41,19 @@ const REGISTRY: Record<string, MetricConfig> = {
     kpiMode: 'mean',
     higherIsBetter: true,
     order: 20,
+    decimals: 0,
+  },
+  HRV_SDNN: {
+    metric: 'HRV_SDNN',
+    label: 'Heart Rate Variability (SDNN)',
+    shortLabel: 'HRV (SDNN)',
+    unit: 'ms',
+    category: 'vitals',
+    chartKind: 'line',
+    showKpi: true,
+    kpiMode: 'mean',
+    higherIsBetter: true,
+    order: 21,
     decimals: 0,
   },
   SPO2: {
