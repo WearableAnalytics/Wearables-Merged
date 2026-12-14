@@ -1,5 +1,5 @@
 """
-Batch: Delta Silver -> three Delta Gold tables (via LakeFS). Recomputes everything on every run (the data is small).
+Batch: Delta Silver -> four Delta Gold tables (via LakeFS). Recomputes everything on every run (the data is small).
 
 Input: silver (lake-silver, branch main: the committed state). Output: lake-gold, branch processed, merged to main by
 SCRIPTS/lakefs_workflows/gold_commit_and_merge_cron.yaml. The feature logic is in pure functions on DataFrames
@@ -15,7 +15,8 @@ Silver rows used (measurement names from fhir-mapper-validator mapping.yaml):
   heart-rate     instantaneous, bpm; averaged per clock hour
   asleep         duration, one of ASLEEP below; an interval from period_start to period_end
   in bed         duration, sleep-in-bed
-Duplicates (same patient, measurement, time, period end and platform) count once: the last ingested row. Rows from
+gold_hourly also uses distance-walking-running (m), flights-climbed and active-energy-burned (kcal).
+Duplicates (same patient, measurement, time, period end, platform and source device) count once: the last ingested row. Rows from
 before silver had period_start / period_end use event_time as the start and, for durations, start + value minutes
 as the end. Overlapping sleep intervals are merged first, so no minute is counted twice.
 
@@ -67,6 +68,29 @@ gold_baseline (one row per patient and day D with a gold_daily row; the baseline
                         deviation is 0
   for every feature in BASELINE_FEATURES (all gold_daily features except the quality flag wear_hours). acrophase_hour
   is treated as a plain number (a change from 23.5 to 0.5 counts as -23).
+
+gold_hourly (one row per patient and calendar day D with any observed cell; OpenMHC layout and units, so OpenMHC
+models and their normalization stats apply unchanged)
+  values      24 x 19 doubles, values[hour][channel] (OpenMHC (T, 19) order); NaN where not observed
+  mask        24 x 19 tinyints: 1 = observed, 0 = missing. One convention, the same for every channel
+  wear_hours  hours of D with at least one heart-rate reading (0-24). Unlike gold_daily.wear_hours, steps do not count
+  A reading counts as phone when its source_device_id contains "phone" (any case), otherwise as watch (also when
+  the id is missing). Cumulative readings fall in the hour they start, like gold_daily.
+  idx  OpenMHC channel                     silver measurement              value of the hour            observed
+  0    hk_iphone StepCount                 steps, phone                    sum, count                   a reading
+  1    hk_iphone DistanceWalkingRunning    distance-walking-running, phone sum, m                       a reading
+  2    hk_iphone FlightsClimbed            flights-climbed, any device     sum, count                   a reading
+  3    hk_watch StepCount                  steps, watch                    sum, count                   a reading
+  4    hk_watch DistanceWalkingRunning     distance-walking-running, watch sum, m                       a reading
+  5    hk_watch HeartRate                  heart-rate                      mean bpm / 60 = beats/s (*)  a reading
+  6    hk_watch ActiveEnergyBurned         active-energy-burned            kcal * 1000 / 60 = cal/min(*) a reading
+  7    sleep:asleep                        ASLEEP                          1 if any minute of the hour  every hour of
+  8    sleep:inbed                         IN_BED                          is in an interval, else 0    a day the
+                                                                                                        channel's
+                                                                                                        intervals touch
+  9-18 workout:*                           none: silver has no workout type, so always missing (mask 0, NaN)
+  (*) The OpenMHC release stores heart rate in beats per second (although the channel says bpm) and hourly active
+  energy as calories per minute; its normalization_stats_hourly.json means (1.24, ~380) agree.
 """
 import math
 import os
@@ -80,6 +104,9 @@ HEART_RATE = "heart-rate"
 ASLEEP = ("sleep-asleep", "sleep", "sleep-light", "sleep-deep", "sleep-rem",
           "sleep-asleep-core", "sleep-asleep-deep", "sleep-asleep-rem")
 IN_BED = ("sleep-in-bed",)
+DISTANCE = "distance-walking-running"
+FLIGHTS = "flights-climbed"
+ACTIVE_ENERGY = "active-energy-burned"
 
 ACTIVE_STEPS = 250
 MIN_WEAR_HOURS = 10
@@ -98,6 +125,8 @@ BASELINE_FEATURES = [
     "sleep_minutes", "inbed_minutes", "sleep_efficiency", "bedtime", "wake_time", "sleep_midpoint", "resting_hr",
 ]
 DAILY_COLUMNS = ["patient_id", "day", "source_platform", "gold_run_at", "wear_hours", *BASELINE_FEATURES]
+HOURLY_COLUMNS = ["patient_id", "day", "source_platform", "gold_run_at", "wear_hours", "values", "mask"]
+OPENMHC_HOURS, OPENMHC_CHANNELS, HR_CHANNEL = 24, 19, 5
 WEEKLY_COLUMNS = ["patient_id", "day", "source_platform", "gold_run_at", "valid_days",
                   "is_steps", "l5", "m10", "ra", "sleep_midpoint_sd", "resting_hr_rmssd"]
 
@@ -138,6 +167,11 @@ def _merge(intervals: DataFrame, keys: list, gap_minutes: float = 0, sum_col: st
     return grouped.groupBy(*keys, "_grp").agg(*aggs).drop("_grp")
 
 
+def _hours_touched(start: Column, end: Column) -> Column:
+    """Start of every clock hour that the interval [start, end) touches."""
+    return F.sequence(F.date_trunc("hour", start), end - F.expr("INTERVAL 1 MICROSECOND"), F.expr("INTERVAL 1 HOUR"))
+
+
 def _split_by_sleep_day(intervals: DataFrame) -> DataFrame:
     """One row per interval and sleep day it touches, cut at noon; adds sleep_day and minutes."""
     last = F.col("end") - F.expr("INTERVAL 1 MICROSECOND")
@@ -154,10 +188,11 @@ def _split_by_sleep_day(intervals: DataFrame) -> DataFrame:
 # --- feature steps ---------------------------------------------------------------------------------------------------
 def events(silver: DataFrame) -> DataFrame:
     """Silver -> deduplicated readings: patient_id, measurement, start, end, value, source_platform."""
-    for c in ("period_start", "period_end", "source_platform"):  # silver written before these columns existed
+    for c in ("period_start", "period_end", "source_platform", "source_device_id"):  # silver from before these columns
         if c not in silver.columns:
-            silver = silver.withColumn(c, F.lit(None).cast("string" if c == "source_platform" else "timestamp"))
-    latest = Window.partitionBy("device_id", "measurement", "event_time", "period_end", "source_platform") \
+            silver = silver.withColumn(c, F.lit(None).cast("timestamp" if c.startswith("period") else "string"))
+    latest = Window.partitionBy("device_id", "measurement", "event_time", "period_end", "source_platform",
+                                "source_device_id") \
         .orderBy(F.col("ingestion_timestamp").desc())
     start = F.coalesce("period_start", "event_time")
     return (
@@ -168,7 +203,7 @@ def events(silver: DataFrame) -> DataFrame:
             F.col("device_id").alias("patient_id"), "measurement", start.alias("start"),
             F.coalesce("period_end", F.timestamp_seconds(F.unix_micros(start) / 1_000_000 + F.col("value") * 60))
             .alias("end"),
-            "value", "source_platform",
+            "value", "source_platform", "source_device_id",
         )
     )
 
@@ -187,8 +222,7 @@ def hourly_grid(ev: DataFrame, asleep: DataFrame) -> DataFrame:
 
     steps = per_hour(STEPS, F.sum("value").alias("steps"))
     hr = per_hour(HEART_RATE, F.avg("value").alias("hr"))
-    hours = F.sequence(F.date_trunc("hour", "start"), F.col("end") - F.expr("INTERVAL 1 MICROSECOND"),
-                       F.expr("INTERVAL 1 HOUR"))
+    hours = _hours_touched(F.col("start"), F.col("end"))
     asleep_h = (
         asleep.withColumn("h", F.explode(hours))
         .withColumn("m", _minutes(F.greatest("start", "h"), F.least("end", F.col("h") + F.expr("INTERVAL 1 HOUR"))))
@@ -337,9 +371,58 @@ def gold_baseline(daily: DataFrame) -> DataFrame:
                       *[c for f in BASELINE_FEATURES for c in (f"{f}_diff", f"{f}_z")])
 
 
+def gold_hourly(ev: DataFrame, run_at: datetime) -> DataFrame:
+    keys = ["patient_id", "day", "hod"]
+    m = F.col("measurement")
+    phone = F.lower(F.coalesce("source_device_id", F.lit(""))).contains("phone")
+    channel = (F.when(m == STEPS, F.when(phone, 0).otherwise(3)).when(m == DISTANCE, F.when(phone, 1).otherwise(4))
+               .when(m == FLIGHTS, 2).when(m == HEART_RATE, HR_CHANNEL).when(m == ACTIVE_ENERGY, 6))
+    points = (
+        ev.withColumn("ch", channel).filter(F.col("ch").isNotNull())
+        .groupBy("patient_id", F.to_date("start").alias("day"), F.hour("start").alias("hod"), "ch")
+        .agg(F.sum("value").alias("_sum"), F.avg("value").alias("_avg"), F.collect_set("source_platform").alias("_p"))
+        .select(*keys, "ch", "_p", F.when(F.col("ch") == HR_CHANNEL, F.col("_avg") / 60)
+                .when(F.col("ch") == 6, F.col("_sum") * 1000 / 60).otherwise(F.col("_sum")).alias("v"))
+    )
+    cells = [points]
+    for ch, measurements in ((7, ASLEEP), (8, IN_BED)):
+        covered = (
+            ev.filter(m.isin(*measurements) & (F.col("end") > F.col("start")))
+            .withColumn("h", F.explode(_hours_touched(F.col("start"), F.col("end"))))
+            .groupBy("patient_id", F.to_date("h").alias("day"), F.hour("h").alias("hod"))
+            .agg(F.collect_set("source_platform").alias("_p"))
+        )
+        cells.append(
+            covered.select("patient_id", "day").distinct()
+            .withColumn("hod", F.explode(F.sequence(F.lit(0), F.lit(OPENMHC_HOURS - 1))))
+            .join(covered, keys, "left")
+            .select(*keys, F.lit(ch).alias("ch"), F.coalesce("_p", F.array().cast("array<string>")).alias("_p"),
+                    F.when(F.col("_p").isNotNull(), 1.0).otherwise(0.0).alias("v"))
+        )
+    long = cells[0].unionByName(cells[1]).unionByName(cells[2])
+    by_day = long.groupBy("patient_id", "day").agg(
+        F.map_from_entries(F.collect_list(F.struct(F.col("hod") * OPENMHC_CHANNELS + F.col("ch"), "v"))).alias("_m"),
+        F.count_distinct(F.when(F.col("ch") == HR_CHANNEL, F.col("hod"))).alias("wear_hours"),
+        _platforms(F.flatten(F.collect_list("_p"))).alias("source_platform"),
+    )
+
+    def matrix(cell):  # 24 x 19 array of cell(value of that hour and channel, null if not observed)
+        return F.transform(F.sequence(F.lit(0), F.lit(OPENMHC_HOURS - 1)), lambda h: F.transform(
+            F.sequence(F.lit(0), F.lit(OPENMHC_CHANNELS - 1)),
+            lambda c: cell(F.try_element_at(F.col("_m"), h * OPENMHC_CHANNELS + c))))
+
+    return (by_day
+            .withColumn("values", matrix(lambda v: F.coalesce(v, F.lit(float("nan")))))
+            .withColumn("mask", matrix(lambda v: v.isNotNull().cast("tinyint")))
+            .withColumn("gold_run_at", F.lit(run_at).cast("timestamp"))
+            .select(*HOURLY_COLUMNS))
+
+
 def build_gold(silver: DataFrame, run_at: datetime) -> dict[str, DataFrame]:
-    daily, grid = gold_daily(events(silver), run_at)
-    return {"gold_daily": daily, "gold_weekly": gold_weekly(daily, grid), "gold_baseline": gold_baseline(daily)}
+    ev = events(silver)
+    daily, grid = gold_daily(ev, run_at)
+    return {"gold_daily": daily, "gold_weekly": gold_weekly(daily, grid), "gold_baseline": gold_baseline(daily),
+            "gold_hourly": gold_hourly(ev, run_at)}
 
 
 def main() -> None:

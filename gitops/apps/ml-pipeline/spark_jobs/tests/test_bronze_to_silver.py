@@ -49,7 +49,7 @@ def run_job(spark, tmp_path, monkeypatch):
 def test_new_fields_of_each_kind(run_job):
     silver = run_job(
         "heart-rate,device-id-reference=Patient/p1,valueUnit=/min,category=instantaneous "
-        f'value=61.5,source_platform="apple-health" {T10}',
+        f'value=61.5,source_platform="apple-health",source_device_id="Apple Watch" {T10}',
         "steps,valueUnit=1,category=cumulative,device-id-reference=Patient/p1 "
         f'period_end="2026-01-01T11:00:00Z",value=420,period_start="2026-01-01T10:00:00Z" {T10}',
         "sleep-asleep,category=duration,device-id-reference=Patient/p1,valueUnit=min "
@@ -59,6 +59,7 @@ def test_new_fields_of_each_kind(run_job):
     hr, steps, sleep = rows["heart-rate"], rows["steps"], rows["sleep-asleep"]
     assert (hr.tags.category, hr.value_unit, hr.source_platform) == ("instantaneous", "/min", "apple-health")
     assert hr.period_start is None and hr.period_end is None
+    assert (hr.source_device_id, steps.source_device_id) == ("Apple Watch", None)
     assert (steps.tags.category, steps.value_unit, steps.source_platform) == ("cumulative", "1", None)
     assert (steps.period_start, steps.period_end) == (datetime(2026, 1, 1, 10), datetime(2026, 1, 1, 11))
     assert (sleep.tags.category, sleep.value_unit) == ("duration", "min")
@@ -82,7 +83,8 @@ def test_new_columns_merge_into_existing_silver(spark, run_job):
                                 "event_time timestamp, tags struct<category:string,version:string>, "
                                 "ingestion_timestamp timestamp")
     silver = run_job(f"steps,device-id-reference=Patient/p1 value=5 {T10}", existing_silver=old)
-    assert silver.columns == OLD_COLUMNS + ["value_unit", "period_start", "period_end", "source_platform"]
+    assert silver.columns == OLD_COLUMNS + ["value_unit", "period_start", "period_end", "source_platform",
+                                            "source_device_id"]
     rows = {r.device_id: r for r in silver.collect()}
     assert rows["p0"].value_unit is None and rows["p0"].period_end is None  # the old row keeps working
     assert rows["p1"].value == 5.0 and rows["p1"].source_platform is None  # missing fields are null

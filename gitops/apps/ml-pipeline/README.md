@@ -57,7 +57,7 @@ Remove the `ml-*` entries from `gitops/setup/argocd/apps/values.yaml`. Productio
 
 ## Gold layer (v1)
 
-`spark_jobs/jobs/silver_to_gold.py` is a batch job. It reads silver (lakeFS `lake-silver`, branch `main`) and recomputes three Delta tables in lakeFS `lake-gold`, branch `processed`: `gold_daily`, `gold_weekly` and `gold_baseline`. The cron `SCRIPTS/lakefs_workflows/gold_commit_and_merge_cron.yaml` commits `processed` and merges it into `main`. Every row has `patient_id`, `source_platform` (the platforms its data came from, sorted and comma separated) and `gold_run_at` (the start of the run, UTC). Clock times are local to `GOLD_TIMEZONE` (default UTC). Windows use each patient's own dates, never today's date.
+`spark_jobs/jobs/silver_to_gold.py` is a batch job. It reads silver (lakeFS `lake-silver`, branch `main`) and recomputes four Delta tables in lakeFS `lake-gold`, branch `processed`: `gold_daily`, `gold_weekly`, `gold_baseline` and `gold_hourly`. The cron `SCRIPTS/lakefs_workflows/gold_commit_and_merge_cron.yaml` commits `processed` and merges it into `main`. Every row has `patient_id`, `source_platform` (the platforms its data came from, sorted and comma separated) and `gold_run_at` (the start of the run, UTC). Clock times are local to `GOLD_TIMEZONE` (default UTC). Windows use each patient's own dates, never today's date.
 
 **Inputs.** The job reads these silver rows:
 - `steps` (cumulative): counted in the clock hour its period starts.
@@ -109,6 +109,30 @@ For every gold_daily feature except `wear_hours`, the table has:
 - `<feature>_z`: `_diff` / baseline sample standard deviation. Null when the standard deviation is 0.
 
 Both need a value on D and at least 14 values in the baseline. `acrophase_hour` is treated as a plain number.
+
+### gold_hourly (patient × calendar day D, OpenMHC layout)
+
+One row per patient and day with any observed cell, in the hourly representation of OpenMHC, so OpenMHC models and their normalization statistics work unchanged:
+- `values`: 24 × 19 doubles, `values[hour][channel]`, NaN where not observed.
+- `mask`: 24 × 19, **1 = observed, 0 = missing**.
+- `wear_hours`: hours of D with at least one heart-rate reading. Unlike `gold_daily.wear_hours`, steps do not count.
+
+A reading counts as phone when its `source_device_id` (a silver column) contains "phone", in any case; otherwise, and when the id is missing, it counts as watch. Cumulative readings fall in the hour they start.
+
+| idx | OpenMHC channel | silver measurement | value of the hour | observed when |
+|---|---|---|---|---|
+| 0 | hk_iphone StepCount | `steps`, phone | sum (count) | a reading |
+| 1 | hk_iphone DistanceWalkingRunning | `distance-walking-running`, phone | sum (m) | a reading |
+| 2 | hk_iphone FlightsClimbed | `flights-climbed`, any device | sum (count) | a reading |
+| 3 | hk_watch StepCount | `steps`, watch | sum (count) | a reading |
+| 4 | hk_watch DistanceWalkingRunning | `distance-walking-running`, watch | sum (m) | a reading |
+| 5 | hk_watch HeartRate | `heart-rate` | mean bpm / 60 (beats/s) | a reading |
+| 6 | hk_watch ActiveEnergyBurned | `active-energy-burned` (kcal) | kcal × 1000 / 60 (cal/min) | a reading |
+| 7 | sleep:asleep | asleep intervals | 1 if any minute of the hour is in an interval, else 0 | every hour of a day the intervals touch |
+| 8 | sleep:inbed | `sleep-in-bed` | same | same |
+| 9–18 | workout:* | none: silver has no workout type | NaN | never |
+
+OpenMHC stores heart rate in beats per second (although the channel is labelled bpm) and hourly active energy in calories per minute; the means in its `normalization_stats_hourly.json` agree.
 
 ## Further Reading
 - [`project_architecture.md`](project_architecture.md) — Folder structure, Kubernetes namespaces, secret management, and detailed architecture overview

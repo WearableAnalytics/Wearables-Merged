@@ -82,6 +82,9 @@ parsed_df = (
         col("raw_payload"), r'[ ,]period_end="((?:[^"\\]|\\.)*)"', 1).try_cast("timestamp"))
     .withColumn("source_platform", nullif(regexp_replace(regexp_extract(
         col("raw_payload"), r'[ ,]source_platform="((?:[^"\\]|\\.)*)"', 1), r"\\(.)", "$1"), lit("")))
+    # The device that measured the reading (e.g. iphone, apple-watch); gold_hourly splits phone and watch channels by it.
+    .withColumn("source_device_id", nullif(regexp_replace(regexp_extract(
+        col("raw_payload"), r'[ ,]source_device_id="((?:[^"\\]|\\.)*)"', 1), r"\\(.)", "$1"), lit("")))
     # Why a row is rejected; empty means it goes to silver, otherwise to quarantine.
     .withColumn("reasons", array_compact(array(
         when(coalesce(col("device_id"), lit("")) == "", lit("missing_patient_id")),
@@ -93,7 +96,7 @@ parsed_df = (
 
 silver_df = parsed_df.filter(size(col("reasons")) == 0).select(
     "device_id", "event_date", "measurement", "value", "event_time", "tags", "ingestion_timestamp",
-    "value_unit", "period_start", "period_end", "source_platform")
+    "value_unit", "period_start", "period_end", "source_platform", "source_device_id")
 
 # Rejected rows keep the raw line and their Kafka position, so they can be traced and parsed again.
 quarantine_df = parsed_df.filter(size(col("reasons")) > 0).select(
