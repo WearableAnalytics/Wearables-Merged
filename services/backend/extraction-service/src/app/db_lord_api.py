@@ -15,6 +15,13 @@ class DbLordApi:
     def __init__(self, client: httpx.AsyncClient):
         self._client = client
 
+    async def has_telemetry_access(self) -> bool:
+        try:
+            response = await self._client.head("/telemetry/ready", timeout=2.0)
+        except httpx.RequestError:
+            return False
+        return response.status_code == 204
+
     async def stream_telemetry(
         self,
         *,

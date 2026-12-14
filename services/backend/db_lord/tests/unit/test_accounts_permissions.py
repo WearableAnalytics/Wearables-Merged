@@ -186,3 +186,9 @@ async def test_auth_attempt_limits_are_shared_database_records(client):
     assert result.json()["allowed"] is False
     assert 1 <= result.json()["retry_after"] <= 900
     assert (await client.post("/control/auth-attempts", json=body)).status_code == 401
+
+
+async def test_telemetry_readiness_uses_existing_operator_authority(client):
+    assert (await client.head("/telemetry/ready")).status_code == 204
+    denied = await client.head("/telemetry/ready", headers={"X-Legacy-Operator-Token": "incorrect-test-token"})
+    assert denied.status_code == 401

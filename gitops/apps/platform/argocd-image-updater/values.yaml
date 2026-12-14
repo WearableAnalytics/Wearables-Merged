@@ -30,3 +30,6 @@ images:
   - application: clickhouse-telemetry
     image: ghcr.io/wearableanalytics/wearables-importservice
     helm: {name: adapter.image.repository, tag: adapter.image.tag}
+  - application: ml-spark-jobs
+    image: ghcr.io/wearableanalytics/wearables-streaming-ml-pipeline
+    kustomize: {name: ghcr.io/wearableanalytics/wearables-streaming-ml-pipeline}
