@@ -192,16 +192,20 @@ class OuraProvider(BaseCloudProvider):
             headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
             start_date_str = start.strftime("%Y-%m-%d")
             end_date_str = end.strftime("%Y-%m-%d")
-            start_dt_str = start.strftime("%Y-%m-%dT%H:%M:%S")
-            end_dt_str = end.strftime("%Y-%m-%dT%H:%M:%S")
+            start_dt_str = start.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            end_dt_str = end.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
             async with httpx.AsyncClient(timeout=15.0) as client:
                 # Sleep data (sleep periods & stages)
                 try:
-                    sleep_url = f"{self.base_url.rstrip('/')}/usercollection/sleep?start_date={start_date_str}&end_date={end_date_str}"
-                    sleep_resp = await client.get(sleep_url, headers=headers)
-                    if sleep_resp.status_code == 200:
-                        inst, dur = self._parse_sleep(sleep_resp.json())
+                    sleep_data = await self._fetch_paginated(
+                        client,
+                        f"{self.base_url.rstrip('/')}/usercollection/sleep",
+                        {"start_date": start_date_str, "end_date": end_date_str},
+                        headers,
+                    )
+                    if sleep_data is not None:
+                        inst, dur = self._parse_sleep(sleep_data)
                         instantaneous_list.extend(inst)
                         duration_list.extend(dur)
                 except Exception as e:
@@ -209,30 +213,42 @@ class OuraProvider(BaseCloudProvider):
 
                 # Daily Readiness & Daily Sleep score
                 try:
-                    readiness_url = f"{self.base_url.rstrip('/')}/usercollection/daily_readiness?start_date={start_date_str}&end_date={end_date_str}"
-                    readiness_resp = await client.get(readiness_url, headers=headers)
-                    if readiness_resp.status_code == 200:
-                        inst = self._parse_daily_readiness(readiness_resp.json())
+                    readiness_data = await self._fetch_paginated(
+                        client,
+                        f"{self.base_url.rstrip('/')}/usercollection/daily_readiness",
+                        {"start_date": start_date_str, "end_date": end_date_str},
+                        headers,
+                    )
+                    if readiness_data is not None:
+                        inst = self._parse_daily_readiness(readiness_data)
                         instantaneous_list.extend(inst)
                 except Exception as e:
                     logger.warning("Failed to fetch Oura readiness: %s", e)
 
                 # Continuous Heart Rate
                 try:
-                    hr_url = f"{self.base_url.rstrip('/')}/usercollection/heartrate?start_datetime={start_dt_str}&end_datetime={end_dt_str}"
-                    hr_resp = await client.get(hr_url, headers=headers)
-                    if hr_resp.status_code == 200:
-                        inst = self._parse_heart_rate(hr_resp.json())
+                    hr_data = await self._fetch_paginated(
+                        client,
+                        f"{self.base_url.rstrip('/')}/usercollection/heartrate",
+                        {"start_datetime": start_dt_str, "end_datetime": end_dt_str},
+                        headers,
+                    )
+                    if hr_data is not None:
+                        inst = self._parse_heart_rate(hr_data)
                         instantaneous_list.extend(inst)
                 except Exception as e:
                     logger.warning("Failed to fetch Oura heart rate: %s", e)
 
                 # Workouts
                 try:
-                    workout_url = f"{self.base_url.rstrip('/')}/usercollection/workout?start_date={start_date_str}&end_date={end_date_str}"
-                    workout_resp = await client.get(workout_url, headers=headers)
-                    if workout_resp.status_code == 200:
-                        cum, dur = self._parse_workouts(workout_resp.json())
+                    workout_data = await self._fetch_paginated(
+                        client,
+                        f"{self.base_url.rstrip('/')}/usercollection/workout",
+                        {"start_date": start_date_str, "end_date": end_date_str},
+                        headers,
+                    )
+                    if workout_data is not None:
+                        cum, dur = self._parse_workouts(workout_data)
                         cumulative_list.extend(cum)
                         duration_list.extend(dur)
                 except Exception as e:
@@ -240,10 +256,14 @@ class OuraProvider(BaseCloudProvider):
 
                 # SpO2
                 try:
-                    spo2_url = f"{self.base_url.rstrip('/')}/usercollection/daily_spo2?start_date={start_date_str}&end_date={end_date_str}"
-                    spo2_resp = await client.get(spo2_url, headers=headers)
-                    if spo2_resp.status_code == 200:
-                        inst = self._parse_spo2(spo2_resp.json())
+                    spo2_data = await self._fetch_paginated(
+                        client,
+                        f"{self.base_url.rstrip('/')}/usercollection/daily_spo2",
+                        {"start_date": start_date_str, "end_date": end_date_str},
+                        headers,
+                    )
+                    if spo2_data is not None:
+                        inst = self._parse_spo2(spo2_data)
                         instantaneous_list.extend(inst)
                 except Exception as e:
                     logger.warning("Failed to fetch Oura SpO2: %s", e)
@@ -283,6 +303,36 @@ class OuraProvider(BaseCloudProvider):
             participantId=patient_id,
             timestamp=now,
         )
+
+    async def _fetch_paginated(
+        self,
+        client: httpx.AsyncClient,
+        base_endpoint: str,
+        params: Dict[str, str],
+        headers: Dict[str, str],
+        max_pages: int = 50,
+    ) -> Optional[Dict[str, Any]]:
+        """Follow Oura next_token pagination for large ranges (e.g. >1000 HR points)"""
+        items: List[Any] = []
+        next_token: Optional[str] = None
+        for _ in range(max_pages):
+            query = dict(params)
+            if next_token:
+                query["next_token"] = next_token
+            resp = await client.get(f"{base_endpoint}?{urlencode(query)}", headers=headers)
+            if resp.status_code != 200:
+                if not items:
+                    logger.warning("Oura %s returned %s", base_endpoint, resp.status_code)
+                    return None
+                break
+            body = resp.json()
+            if not isinstance(body, dict):
+                return body if not items else {"data": items}
+            items.extend(body.get("data") or [])
+            next_token = body.get("next_token")
+            if not next_token:
+                break
+        return {"data": items}
 
     def _parse_oura_bundle(
         self, bundle: Dict[str, Any]
@@ -354,62 +404,68 @@ class OuraProvider(BaseCloudProvider):
                 )
             )
 
-            # Sleep stages
-            deep_sec = item.get("deep_sleep_duration")
-            if isinstance(deep_sec, (int, float)) and deep_sec > 0:
-                dur.append(
-                    DurationMeasurement(
-                        type="SLEEP_DEEP",
-                        value=round(float(float(deep_sec)) / 60.0, 2),
-                        unit="MINUTE",
-                        startTime=start_dt,
-                        endTime=end_dt,
-                        durationMinutes=round(float(float(deep_sec)) / 60.0, 2),
-                        metadata=meta,
-                    )
-                )
+            # Sleep stages -> Oura timeline strings (30s or 5m) for hypnograms
+            phase_str, step_sec = "", 0
+            for field, sec_per_char in (
+                ("sleep_phase_30_sec", 30),
+                ("sleep_phase_5_min", 300),
+                ("sleep_phase_5_minute", 300),
+            ):
+                candidate = str(item.get(field) or "").strip()
+                if candidate:
+                    phase_str, step_sec = candidate, sec_per_char
+                    break
+            phase_map = {"1": "SLEEP_DEEP", "2": "SLEEP_LIGHT", "3": "SLEEP_REM", "4": "SLEEP_AWAKE"}
+            added_stage_blocks = False
+            if phase_str:
+                idx = 0
+                n = len(phase_str)
+                while idx < n:
+                    ch = phase_str[idx]
+                    end_idx = idx + 1
+                    while end_idx < n and phase_str[end_idx] == ch:
+                        end_idx += 1
+                    stage_type = phase_map.get(ch)
+                    if stage_type:
+                        b_start = start_dt + timedelta(seconds=step_sec * idx)
+                        b_end = min(end_dt, start_dt + timedelta(seconds=step_sec * end_idx))
+                        if b_end > b_start:
+                            mins = round((b_end - b_start).total_seconds() / 60.0, 6)
+                            dur.append(
+                                DurationMeasurement(
+                                    type=stage_type,
+                                    value=mins,
+                                    unit="MINUTE",
+                                    startTime=b_start,
+                                    endTime=b_end,
+                                    durationMinutes=mins,
+                                    metadata=meta,
+                                )
+                            )
+                            added_stage_blocks = True
+                    idx = end_idx
 
-            light_sec = item.get("light_sleep_duration")
-            if isinstance(light_sec, (int, float)) and light_sec > 0:
-                dur.append(
-                    DurationMeasurement(
-                        type="SLEEP_LIGHT",
-                        value=round(float(float(light_sec)) / 60.0, 2),
-                        unit="MINUTE",
-                        startTime=start_dt,
-                        endTime=end_dt,
-                        durationMinutes=round(float(float(light_sec)) / 60.0, 2),
-                        metadata=meta,
-                    )
-                )
-
-            rem_sec = item.get("rem_sleep_duration")
-            if isinstance(rem_sec, (int, float)) and rem_sec > 0:
-                dur.append(
-                    DurationMeasurement(
-                        type="SLEEP_REM",
-                        value=round(float(float(rem_sec)) / 60.0, 2),
-                        unit="MINUTE",
-                        startTime=start_dt,
-                        endTime=end_dt,
-                        durationMinutes=round(float(float(rem_sec)) / 60.0, 2),
-                        metadata=meta,
-                    )
-                )
-
-            awake_sec = item.get("awake_time")
-            if isinstance(awake_sec, (int, float)) and awake_sec > 0:
-                dur.append(
-                    DurationMeasurement(
-                        type="SLEEP_AWAKE",
-                        value=round(float(float(awake_sec)) / 60.0, 2),
-                        unit="MINUTE",
-                        startTime=start_dt,
-                        endTime=end_dt,
-                        durationMinutes=round(float(float(awake_sec)) / 60.0, 2),
-                        metadata=meta,
-                    )
-                )
+            if not added_stage_blocks:
+                for field, stage_type in (
+                    ("deep_sleep_duration", "SLEEP_DEEP"),
+                    ("light_sleep_duration", "SLEEP_LIGHT"),
+                    ("rem_sleep_duration", "SLEEP_REM"),
+                    ("awake_time", "SLEEP_AWAKE"),
+                ):
+                    sec = item.get(field)
+                    if isinstance(sec, (int, float)) and sec > 0:
+                        mins = round(float(sec) / 60.0, 6)
+                        dur.append(
+                            DurationMeasurement(
+                                type=stage_type,
+                                value=mins,
+                                unit="MINUTE",
+                                startTime=start_dt,
+                                endTime=end_dt,
+                                durationMinutes=mins,
+                                metadata=meta,
+                            )
+                        )
 
             # Sleep score and efficiency
             score = item.get("score") or item.get("efficiency")

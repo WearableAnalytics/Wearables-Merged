@@ -435,62 +435,70 @@ class PolarProvider(BaseCloudProvider):
                 )
             )
 
-            # Sleep stages
-            light_sleep = night.get("light_sleep")
-            if isinstance(light_sleep, (int, float)) and light_sleep > 0:
-                dur.append(
-                    DurationMeasurement(
-                        type="SLEEP_LIGHT",
-                        value=float(light_sleep) / 60.0,
-                        unit="MINUTE",
-                        startTime=start_dt,
-                        endTime=end_dt,
-                        durationMinutes=float(light_sleep) / 60.0,
-                        metadata=meta,
-                    )
-                )
+            # Sleep stages: prefer Polar hypnogram dict[HH:MM, int] 
+            hypnogram = night.get("hypnogram")
+            polar_stage_map = {0: "SLEEP_AWAKE", 1: "SLEEP_REM", 2: "SLEEP_LIGHT", 3: "SLEEP_LIGHT", 4: "SLEEP_DEEP"}
+            added_stage_blocks = False
+            if isinstance(hypnogram, dict) and hypnogram:
+                entries: List[tuple[datetime, int]] = []
+                cur_date = start_dt.date()
+                prev_t: Optional[time] = None
+                for k, v in hypnogram.items():
+                    try:
+                        parts = [int(p) for p in str(k).split(":")]
+                        t = time(parts[0], parts[1], parts[2] if len(parts) > 2 else 0)
+                        val = int(v)
+                    except Exception:
+                        continue
+                    if prev_t is not None and t < prev_t:
+                        cur_date += timedelta(days=1)
+                    entries.append((datetime.combine(cur_date, t, tzinfo=start_dt.tzinfo), val))
+                    prev_t = t
 
-            deep_sleep = night.get("deep_sleep")
-            if isinstance(deep_sleep, (int, float)) and deep_sleep > 0:
-                dur.append(
-                    DurationMeasurement(
-                        type="SLEEP_DEEP",
-                        value=float(deep_sleep) / 60.0,
-                        unit="MINUTE",
-                        startTime=start_dt,
-                        endTime=end_dt,
-                        durationMinutes=float(deep_sleep) / 60.0,
-                        metadata=meta,
-                    )
-                )
+                for i, (g_start, g_val) in enumerate(entries):
+                    if i > 0 and g_val == entries[i - 1][1]:
+                        continue
+                    j = i + 1
+                    while j < len(entries) and entries[j][1] == g_val:
+                        j += 1
+                    g_end = min(end_dt, entries[j][0] if j < len(entries) else end_dt)
+                    stage_type = polar_stage_map.get(g_val)
+                    if stage_type and g_end > g_start:
+                        mins = round((g_end - g_start).total_seconds() / 60.0, 6)
+                        dur.append(
+                            DurationMeasurement(
+                                type=stage_type,
+                                value=mins,
+                                unit="MINUTE",
+                                startTime=g_start,
+                                endTime=g_end,
+                                durationMinutes=mins,
+                                metadata=meta,
+                            )
+                        )
+                        added_stage_blocks = True
 
-            rem_sleep = night.get("rem_sleep")
-            if isinstance(rem_sleep, (int, float)) and rem_sleep > 0:
-                dur.append(
-                    DurationMeasurement(
-                        type="SLEEP_REM",
-                        value=float(rem_sleep) / 60.0,
-                        unit="MINUTE",
-                        startTime=start_dt,
-                        endTime=end_dt,
-                        durationMinutes=float(rem_sleep) / 60.0,
-                        metadata=meta,
-                    )
-                )
-
-            interruptions = night.get("total_interruption_duration")
-            if isinstance(interruptions, (int, float)) and interruptions > 0:
-                dur.append(
-                    DurationMeasurement(
-                        type="SLEEP_AWAKE",
-                        value=float(interruptions) / 60.0,
-                        unit="MINUTE",
-                        startTime=start_dt,
-                        endTime=end_dt,
-                        durationMinutes=float(interruptions) / 60.0,
-                        metadata=meta,
-                    )
-                )
+            if not added_stage_blocks:
+                for field, stage_type in (
+                    ("light_sleep", "SLEEP_LIGHT"),
+                    ("deep_sleep", "SLEEP_DEEP"),
+                    ("rem_sleep", "SLEEP_REM"),
+                    ("total_interruption_duration", "SLEEP_AWAKE"),
+                ):
+                    sec = night.get(field)
+                    if isinstance(sec, (int, float)) and sec > 0:
+                        mins = round(float(sec) / 60.0, 6)
+                        dur.append(
+                            DurationMeasurement(
+                                type=stage_type,
+                                value=mins,
+                                unit="MINUTE",
+                                startTime=start_dt,
+                                endTime=end_dt,
+                                durationMinutes=mins,
+                                metadata=meta,
+                            )
+                        )
 
             # Sleep score
             sleep_score = night.get("sleep_score")

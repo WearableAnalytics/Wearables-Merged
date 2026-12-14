@@ -1253,7 +1253,10 @@ export function PatientDashboard({
                       )}
                     </div>
                     {src.deviceHint ? (
-                      <p className="mt-0.5 pl-4 text-[11px] text-muted-foreground truncate">
+                      <p
+                        title={src.deviceHint.replace(/\n/g, ' · ')}
+                        className="mt-0.5 pl-4 text-[11px] leading-snug text-muted-foreground whitespace-pre-line line-clamp-2"
+                      >
                         {src.deviceHint}
                       </p>
                     ) : null}
