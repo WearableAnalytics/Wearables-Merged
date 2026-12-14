@@ -410,6 +410,10 @@ measurement:
               value: kg/m2
             - key: "41982-0"
               value: "%"
+            - key: "2339-0"
+              value: mg/dL
+            - key: "8310-5"
+              value: Cel
         - fieldName: valueSystem
           valueType: string
           map:
@@ -432,6 +436,8 @@ measurement:
             - key: kg
               value: http://unitsofmeasure.org
             - key: kg/m2
+              value: http://unitsofmeasure.org
+            - key: mg/dL
               value: http://unitsofmeasure.org
         - fieldName: codeCodingCodeZero
           valueType: string
@@ -494,6 +500,10 @@ measurement:
               value: "41982-0"
             - key: body-fat
               value: "41982-0"
+            - key: blood-glucose
+              value: "2339-0"
+            - key: body-temperature
+              value: "8310-5"
         - fieldName: codeCodingSystemZero
           valueType: string
           map:
@@ -546,6 +556,10 @@ measurement:
             - key: "39156-5"
               value: "http://loinc.org/"
             - key: "41982-0"
+              value: "http://loinc.org/"
+            - key: "2339-0"
+              value: "http://loinc.org/"
+            - key: "8310-5"
               value: "http://loinc.org/"
         - fieldName: codeCodingDisplayZero
           valueType: string
@@ -600,6 +614,10 @@ measurement:
               value: Body mass index (BMI) [Ratio]
             - key: "41982-0"
               value: Percentage of body fat Measured
+            - key: "2339-0"
+              value: Glucose [Mass/volume] in Blood
+            - key: "8310-5"
+              value: Body temperature
         - fieldName: codeCodingCodeOne
           valueType: string
           map:
@@ -653,6 +671,10 @@ measurement:
               value: "39156-5"
             - key: "41982-0"
               value: "41982-0"
+            - key: "2339-0"
+              value: "2339-0"
+            - key: "8310-5"
+              value: "8310-5"
         - fieldName: codeCodingSystemOne
           valueType: string
           map:
@@ -701,6 +723,10 @@ measurement:
             - key: "39156-5"
               value: "http://loinc.org/"
             - key: "41982-0"
+              value: "http://loinc.org/"
+            - key: "2339-0"
+              value: "http://loinc.org/"
+            - key: "8310-5"
               value: "http://loinc.org/"
         - fieldName: codeCodingDisplayOne
           valueType: string
@@ -751,6 +777,10 @@ measurement:
               value: Body mass index (BMI) [Ratio]
             - key: "41982-0"
               value: Percentage of body fat Measured
+            - key: "2339-0"
+              value: Glucose [Mass/volume] in Blood
+            - key: "8310-5"
+              value: Body temperature
     - path: measurements.cumulative
       arrayMapAll: true
       fields:

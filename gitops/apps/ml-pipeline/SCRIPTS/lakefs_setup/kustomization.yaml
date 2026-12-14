@@ -1,0 +1,10 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Argo CD application ml-lakefs-setup: the lakeFS admin (wave 1), then the repository lake-silver with its branch
+# processed (wave 2), both Sync hooks that run again on every sync (409 / "already exists" are accepted), and the
+# processed -> main commit cron.
+resources:
+  - workflow.yaml
+  - workflow-branch.yaml
+  - ../lakefs_workflows

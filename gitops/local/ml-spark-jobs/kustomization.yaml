@@ -1,0 +1,19 @@
+# Local overlay of the Spark jobs, applied by gitops/local/setup-ml-local.sh (kubectl apply -k).
+#
+# Why an overlay: the jobs must run locally exactly as in production (same code, Spark config and Secrets), but a
+# single minikube node cannot fit the production pod sizes, and the image is built into minikube instead of pulled.
+# The overlay takes the production kustomization as its base and patches only those settings, so a change to a
+# production job reaches minikube without editing two copies; test_local_overlay.py checks that nothing else differs.
+#
+# Why here and not in spark_jobs/local: kustomize refuses an overlay inside the directory of its own base, and it
+# only loads a directory (not single files) from outside the overlay's own directory.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../apps/ml-pipeline/spark_jobs
+
+patches:
+  # image pull policy and pod sizes for a single node (see the comments in the patch)
+  - target: {kind: SparkApplication}
+    path: streaming-resources.yaml

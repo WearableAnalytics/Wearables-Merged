@@ -40,8 +40,9 @@ Open `https://localhost:8080` (Username: `admin`).
 * `internal-ca`: private CA (cert-manager) and trust-manager in `cert-manager` (production only, `prune: false`). Every namespace gets the CA certificate as the `wearables-internal-ca` ConfigMap
 * `clickhouse-telemetry`: ClickHouse telemetry store in `clickhouse` (production only, `prune: false`); see `gitops/setup/clickhouse-rollout/README.md`
 * `grafana-telemetry`: patient-dashboard Grafana in `grafana-telemetry` (production only); see `gitops/setup/clickhouse-rollout/README.md`
+* `ml-*`: the ML pipeline (Argo Workflows, Postgres setup, SeaweedFS, lakeFS, Spark operator and jobs) in the `ml-pipeline-*` namespaces (production only; `prune: false` for SeaweedFS and lakeFS); see `gitops/apps/ml-pipeline/README.md`
 
-`gitops/setup/argocd/apps/` is a small Helm chart: `templates/applications.yaml` creates one Argo CD application per entry in `values.yaml`. To add or remove an application, edit the `apps` list there. Entries with `productionOnly: true` are skipped by `values-local.yaml` (`production: false`); entries with `enabled: false` are not rendered.
+`gitops/setup/argocd/apps/` is a small Helm chart: `templates/applications.yaml` creates one Argo CD application per entry in `values.yaml`. To add or remove an application, edit the `apps` list there. Entries with `productionOnly: true` are skipped by `values-local.yaml` (`production: false`); entries with `enabled: false` are not rendered. Paths are Helm charts; an entry with `kustomize: true` points to a directory with a `kustomization.yaml` instead and gets no `helm` block (no value files).
 
 The local minikube cluster uses the same chart with `values-local.yaml` (see `gitops/local/README.md`, step 16), so both setups deploy the same applications. Check what the chart renders with:
 
