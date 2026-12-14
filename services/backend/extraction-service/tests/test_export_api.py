@@ -195,7 +195,7 @@ def test_patient_window_is_retried_when_db_lord_drops_the_connection(client, db_
 
 
 CANONICAL_MAPPING = (
-    Path(__file__).parents[3] / "fhir-mapper-validator/config/mapping.yaml"
+    Path(__file__).resolve().parents[2] / "fhir-mapper-validator/config/mapping.yaml"
 )
 
 
