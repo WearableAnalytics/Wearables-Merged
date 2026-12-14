@@ -86,9 +86,13 @@ function App() {
   const navigate = useNavigate();
   const location = useLocation();
   const { isDark } = useTheme();
+<<<<<<< Updated upstream
   const isCaseDetailRoute =
     /^\/cases\/[^/]+(\/dashboard)?$/.test(location.pathname) ||
     location.pathname === '/dev/dashboard';
+=======
+  const isWideRoute = /^\/cases\/[^/]+$/.test(location.pathname) || location.pathname.startsWith('/clinical/');
+>>>>>>> Stashed changes
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -98,7 +102,7 @@ function App() {
       <Toaster position="top-right" richColors closeButton theme={isDark ? 'dark' : 'light'} />
 
       <main className="pt-24 pb-[72px] px-[clamp(16px,4vw,48px)]">
-        <div className={isCaseDetailRoute ? 'w-full' : 'mx-auto max-w-[1100px]'}>
+        <div className={isWideRoute ? 'mx-auto w-full max-w-[1600px]' : 'mx-auto max-w-[1100px]'}>
           <Routing />
         </div>
       </main>

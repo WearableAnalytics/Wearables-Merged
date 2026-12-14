@@ -1,0 +1,32 @@
+{{- if .Values.worker.enabled }}
+# Claims tasks from tasks.task_runs (SKIP LOCKED) and runs their handlers. Scales horizontally.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    {{- include "llm-worker.labels" (list . "worker") | nindent 4 }}
+spec:
+  replicas: {{ .Values.worker.replicas }}
+  selector:
+    matchLabels:
+      {{- include "llm-worker.selector" (list . "worker") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "llm-worker.selector" (list . "worker") | nindent 8 }}
+    spec:
+      terminationGracePeriodSeconds: 60   # finishes the claimed batch
+      containers:
+        - name: worker
+          {{- include "llm-worker.image" . | nindent 10 }}
+          command: ["python", "-m", "llm_worker", "run"]
+          {{- include "llm-worker.envFrom" . | nindent 10 }}
+          env:
+            {{- include "llm-worker.env" . | nindent 12 }}
+            - name: WORKER_TEMPLATES
+              value: {{ .Values.worker.templates | quote }}
+            {{- include "llm-worker.extraEnv" .Values.worker.extraEnv | nindent 12 }}
+          resources:
+            {{- toYaml .Values.worker.resources | nindent 12 }}
+{{- end }}

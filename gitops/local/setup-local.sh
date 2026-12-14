@@ -37,6 +37,7 @@ ARGOCD_APPS=(
   "mapper-validator:mapper-validator:kafka"
   "wearables-bff:wearables-bff:wearables-bff"
   "web-frontend:web:web"
+  "llm-worker:llm-worker:llm"
   "grafana:grafana:grafana"
   "grafana-proxy:grafana-proxy:monitoring"
 )
@@ -145,6 +146,13 @@ install_traefik() {
     --namespace ingress --wait --timeout "$TIMEOUT"
 }
 
+# The prod-postgres init script only runs on an empty volume. It is idempotent, so running it again creates the
+# databases added to prod-postgres values later (e.g. llm_serving) on an existing volume.
+ensure_databases() {
+  k rollout status -n prod-postgres statefulset/prod-postgres --timeout="$TIMEOUT" >/dev/null
+  k exec -n prod-postgres prod-postgres-0 -- bash /docker-entrypoint-initdb.d/init.sh
+}
+
 # Applied on every run, so dashboard changes in observability/dashboards are picked up.
 apply_grafana_dashboards() {
   ensure_namespace grafana
@@ -204,6 +212,10 @@ install_argocd() {
       --for=jsonpath='{.status.sync.status}'=Synced --timeout="$TIMEOUT" >/dev/null
     k wait applications.argoproj.io/"$app" -n argocd \
       --for=jsonpath='{.status.health.status}'=Healthy --timeout="$TIMEOUT" >/dev/null
+    # before llm-worker, whose migration needs the llm_serving database
+    if [[ "$app" == "prod-postgres" ]]; then
+      ensure_databases
+    fi
   done
 }
 
@@ -283,6 +295,7 @@ else
 
   step "Postgres and db_lord"
   install_chart prod-postgres "${APPS}/platform/prod-postgres" prod-postgres
+  ensure_databases
   install_chart db-lord "${APPS}/services/db-lord" db-lord
 
   step "Traefik"
@@ -309,6 +322,10 @@ else
 
   step "cloud-connector"
   install_chart cloud-connector "${APPS}/services/cloud-connector" cloud-connector
+
+  # chat and scheduler; the worker needs the model on the host (values-local.yaml)
+  step "llm-worker (chat, scheduler, worker)"
+  install_chart llm-worker "${APPS}/analytics/llm-worker" llm
 fi
 
 step "Done"

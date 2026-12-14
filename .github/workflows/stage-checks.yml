@@ -34,7 +34,11 @@ jobs:
       applications: ${{ steps.filter.outputs.applications }}
       mobile: ${{ steps.filter.outputs.mobile }}
       ingestion: ${{ steps.filter.outputs.ingestion }}
+<<<<<<< Updated upstream
       ml-pipeline: ${{ steps.filter.outputs.ml-pipeline }}
+=======
+      llm: ${{ steps.filter.outputs.llm }}
+>>>>>>> Stashed changes
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,6 +53,7 @@ jobs:
               - 'services/backend/db_lord/**'
             applications:
               - 'services/web/**'
+              - 'services/analytics/llm-worker/tests/fixtures/api/**'   # the clinician pages' tests load them
               - 'services/backend/grafana-proxy/**'
               - 'services/backend/extraction-service/**'
               - 'services/backend/cloud-connector/**'
@@ -58,6 +63,7 @@ jobs:
             ingestion:
               - 'services/backend/fhir-mapper-validator/**'
               - 'services/backend/importservice/**'
+<<<<<<< Updated upstream
             ml-pipeline:
               - 'gitops/apps/ml-pipeline/**'
               - 'gitops/local/ml-spark-jobs/**'
@@ -70,12 +76,23 @@ jobs:
     name: ML pipeline secrets and local overlay
     needs: changes
     if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.ml-pipeline == 'true' }}
+=======
+            llm:
+              - 'services/analytics/llm-worker/**'
+              - 'gitops/apps/analytics/llm-worker/**'
+
+  llm:
+    name: LLM task queue, worker and chart
+    needs: changes
+    if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.llm == 'true' }}
+>>>>>>> Stashed changes
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.9.28"
+<<<<<<< Updated upstream
       # prod/ and local/ hold the same Secrets and keys, and every Shared Value target exists
       - name: Sealed Secrets check
         run: ./gitops/secrets/seal.sh check
@@ -86,6 +103,19 @@ jobs:
       # kubectl is on the runner image (kustomize for the local overlay)
       - name: Secret references and local Spark overlay
         run: uv run --no-project --python 3.12 --with pytest --with pyyaml pytest -q gitops/apps/ml-pipeline
+=======
+      # testcontainers starts PostgreSQL in the runner's Docker; tests that need Ollama are deselected by default
+      - name: Tests and lint
+        working-directory: services/analytics/llm-worker
+        run: |
+          uv sync --frozen --group dev
+          uv run --frozen pytest -q
+          uv run --frozen ruff check .
+          uv run --frozen ruff format --check .
+      # helm is on the runner image
+      - name: Chart
+        run: uv run --no-project --python 3.12 --with pytest --with pyyaml pytest -q gitops/apps/analytics/llm-worker/tests
+>>>>>>> Stashed changes
 
   accounts:
     name: Persistent accounts and shared sessions
@@ -127,11 +157,13 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.9.28"
-      - name: Build web
+      - name: Build and test web
         working-directory: services/web
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm run build
+          npm run typecheck:test
+          npm test
       - name: Check Grafana proxy
         working-directory: services/backend/grafana-proxy
         run: |

@@ -1,0 +1,92 @@
+# Production (de.NBI). Local minikube: values-local.yaml on top of this file.
+
+image:
+  repository: ghcr.io/wearableanalytics/wearables-llm-worker
+  tag: "latest"                  # argocd-image-updater sets the newest X.Y.Z as a Helm parameter
+  pullPolicy: Always
+
+# Existing Secret, never created by this chart (gitops/secrets/<env>/llm/llm-worker-secrets.yaml).
+# Keys: WORKER_DSN (postgresql://llm:...@prod-postgres.prod-postgres.svc.cluster.local:5432/llm_serving),
+#       WORKER_LLM_API_KEY (token of the proxy in front of Ollama; any value for a plain Ollama),
+#       WORKER_DB_LORD_TOKEN (db_lord service token for patient names in the pages).
+secretRef: llm-worker-secrets
+
+# The two model tiers. The worker always reaches them as
+# http://llm-<tier>.<namespace>.svc.cluster.local:<port>/v1, whatever runs behind them.
+llm:
+  # external:   Services without selector + EndpointSlice -> an IPv4 address outside the cluster
+  #             (production: the GPU VM; local: Ollama on the host)
+  # in-cluster: one Ollama Deployment per tier on the GPU node
+  mode: external
+  port: 11434
+  light:
+    address: 192.0.2.10          # PLACEHOLDER (documentation range): the GPU VM's private IP
+    model: qwen2.5:7b            # PLACEHOLDER: decided with the GPU size
+  heavy:
+    address: 192.0.2.10          # PLACEHOLDER: the GPU VM's private IP (another port or host for the heavy Ollama)
+    model: qwen2.5:32b           # PLACEHOLDER
+  inCluster:                     # only for mode: in-cluster
+    image:
+      repository: ollama/ollama
+      tag: "latest"              # pin before enabling
+      pullPolicy: IfNotPresent
+    nodeSelector:
+      accelerator: nvidia
+    tolerations:
+      - key: nvidia.com/gpu
+        operator: Exists
+        effect: NoSchedule
+    # A single GPU is handed to ONE pod by the device plugin: with one GPU, enable time-slicing or run one tier.
+    gpus: 1
+    light: {numParallel: 4, contextLength: 8192}
+    heavy: {numParallel: 1, contextLength: 32768}
+    # Models are pulled on start into this volume; an existing PVC keeps them across restarts.
+    modelsClaim: ""
+    resources:
+      requests: {cpu: 500m, memory: 4Gi}
+      limits: {memory: 24Gi}
+
+# Non-secret settings for every component
+config:
+  webPort: 8000
+  schedulerPort: 8001
+  schedulerTickSeconds: 30      # the time zone of the shifts is per rule (spec.schedule.timezone)
+  # db_lord (same cluster) for patient names in the chat / scheduler pages; empty = mock labels only.
+  # The token is WORKER_DB_LORD_TOKEN in the Secret.
+  dbLordUrl: http://db-lord.db-lord.svc.cluster.local:8080
+
+migrate:
+  backoffLimit: 6                # Postgres / the llm_serving database may still be starting (Argo CD syncs in parallel)
+
+worker:
+  enabled: false                 # no model host in production yet (llm.*.address is a placeholder)
+  replicas: 1
+  templates: ""                  # WORKER_TEMPLATES: empty = all; e.g. alert_triage,shift_review for a clinical pool
+  extraEnv: {}
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+
+chat:
+  enabled: true
+  replicas: 1
+  extraEnv: {}
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {memory: 1Gi}
+
+scheduler:
+  enabled: true                  # always 1 replica (extra replicas would only skip ticks: advisory lock)
+  extraEnv: {}
+  resources:
+    requests: {cpu: 50m, memory: 192Mi}
+    limits: {memory: 512Mi}
+
+# The chat and scheduler APIs take the user name from the request (the BFF fills it in from the session), so only
+# the BFF's pods may reach them. Needs a CNI that enforces NetworkPolicy; without one the policies are ignored.
+networkPolicy:
+  enabled: true
+  from:
+    namespace: wearables-bff
+    podLabels:
+      app: wearables-bff

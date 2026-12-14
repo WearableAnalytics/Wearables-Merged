@@ -1,0 +1,547 @@
+{
+  "task_id": 103,
+  "template": "patient_explain",
+  "trigger": "chat",
+  "status": "finished",
+  "priority": 10,
+  "params": {
+    "patient_id": "00000000-0000-4000-8000-000000000014",
+    "start": "2026-03-08",
+    "end": "2026-03-14"
+  },
+  "submitted_by": "dr.weber",
+  "created_at": "2026-03-15T08:15:04+00:00",
+  "started_at": "2026-03-15T08:15:06+00:00",
+  "finished_at": "2026-03-15T08:15:18+00:00",
+  "error": null,
+  "prompt": "How has this patient been over the last week?",
+  "output": {
+    "kind": "patient_explain",
+    "patient_id": "00000000-0000-4000-8000-000000000014",
+    "start": "2026-03-08",
+    "end": "2026-03-14",
+    "timezone": "Europe/Berlin",
+    "last_complete_night": "2026-03-14",
+    "sources": [
+      {
+        "source_key": "mock:polar",
+        "label": "Polar watch",
+        "platform": "polar_flow"
+      }
+    ],
+    "days_with_data": 7,
+    "days": 7,
+    "counts": {
+      "deviates": 0,
+      "as_expected": 28,
+      "no_data": 0,
+      "not_evaluable": 21
+    },
+    "metrics": [
+      {
+        "metric": "rhr",
+        "label": "Resting heart rate",
+        "unit": "bpm",
+        "kind": "series",
+        "source_key": "mock:polar",
+        "caveat": null,
+        "days": [
+          {
+            "day": "2026-03-08",
+            "value": 64.0,
+            "z": 0.0,
+            "baseline": 64.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d6:rhr"
+          },
+          {
+            "day": "2026-03-09",
+            "value": 64.0,
+            "z": 0.0,
+            "baseline": 64.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d5:rhr"
+          },
+          {
+            "day": "2026-03-10",
+            "value": 64.0,
+            "z": 0.0,
+            "baseline": 64.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d4:rhr"
+          },
+          {
+            "day": "2026-03-11",
+            "value": 64.0,
+            "z": 0.0,
+            "baseline": 64.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d3:rhr"
+          },
+          {
+            "day": "2026-03-12",
+            "value": 64.0,
+            "z": 0.0,
+            "baseline": 64.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d2:rhr"
+          },
+          {
+            "day": "2026-03-13",
+            "value": 64.0,
+            "z": 0.0,
+            "baseline": 64.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d1:rhr"
+          },
+          {
+            "day": "2026-03-14",
+            "value": 64.0,
+            "z": 0.0,
+            "baseline": 64.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d0:rhr"
+          }
+        ]
+      },
+      {
+        "metric": "hrv_sdnn",
+        "label": "HRV (SDNN)",
+        "unit": "ms",
+        "kind": null,
+        "source_key": null,
+        "caveat": "Vendor-computed SDNN; compare only with the same device.",
+        "days": []
+      },
+      {
+        "metric": "hrv_rmssd",
+        "label": "HRV (RMSSD)",
+        "unit": "ms",
+        "kind": "summary",
+        "source_key": "mock:polar",
+        "caveat": "Vendor-computed RMSSD; compare only with the same device.",
+        "days": [
+          {
+            "day": "2026-03-08",
+            "value": 28.0,
+            "z": 0.0,
+            "baseline": 28.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d6:hrv_rmssd"
+          },
+          {
+            "day": "2026-03-09",
+            "value": 28.0,
+            "z": 0.0,
+            "baseline": 28.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d5:hrv_rmssd"
+          },
+          {
+            "day": "2026-03-10",
+            "value": 28.0,
+            "z": 0.0,
+            "baseline": 28.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d4:hrv_rmssd"
+          },
+          {
+            "day": "2026-03-11",
+            "value": 28.0,
+            "z": 0.0,
+            "baseline": 28.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d3:hrv_rmssd"
+          },
+          {
+            "day": "2026-03-12",
+            "value": 28.0,
+            "z": 0.0,
+            "baseline": 28.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d2:hrv_rmssd"
+          },
+          {
+            "day": "2026-03-13",
+            "value": 28.0,
+            "z": 0.0,
+            "baseline": 28.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d1:hrv_rmssd"
+          },
+          {
+            "day": "2026-03-14",
+            "value": 28.0,
+            "z": 0.0,
+            "baseline": 28.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d0:hrv_rmssd"
+          }
+        ]
+      },
+      {
+        "metric": "resp_rate",
+        "label": "Breathing rate",
+        "unit": "breaths/min",
+        "kind": "summary",
+        "source_key": "mock:polar",
+        "caveat": null,
+        "days": [
+          {
+            "day": "2026-03-08",
+            "value": 16.0,
+            "z": 0.0,
+            "baseline": 16.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d6:resp_rate"
+          },
+          {
+            "day": "2026-03-09",
+            "value": 16.0,
+            "z": 0.0,
+            "baseline": 16.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d5:resp_rate"
+          },
+          {
+            "day": "2026-03-10",
+            "value": 16.0,
+            "z": 0.0,
+            "baseline": 16.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d4:resp_rate"
+          },
+          {
+            "day": "2026-03-11",
+            "value": 16.0,
+            "z": 0.0,
+            "baseline": 16.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d3:resp_rate"
+          },
+          {
+            "day": "2026-03-12",
+            "value": 16.0,
+            "z": 0.0,
+            "baseline": 16.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d2:resp_rate"
+          },
+          {
+            "day": "2026-03-13",
+            "value": 16.0,
+            "z": 0.0,
+            "baseline": 16.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d1:resp_rate"
+          },
+          {
+            "day": "2026-03-14",
+            "value": 16.0,
+            "z": 0.0,
+            "baseline": 16.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d0:resp_rate"
+          }
+        ]
+      },
+      {
+        "metric": "spo2",
+        "label": "SpO2",
+        "unit": "%",
+        "kind": null,
+        "source_key": null,
+        "caveat": "Wrist SpO2 can be several points off a fingertip oximeter.",
+        "days": []
+      },
+      {
+        "metric": "skin_temp_delta",
+        "label": "Skin temperature change",
+        "unit": "°C",
+        "kind": null,
+        "source_key": null,
+        "caveat": "Relative to the device's own baseline.",
+        "days": []
+      },
+      {
+        "metric": "steps",
+        "label": "Steps",
+        "unit": "steps",
+        "kind": "summary",
+        "source_key": "mock:polar",
+        "caveat": null,
+        "days": [
+          {
+            "day": "2026-03-08",
+            "value": 4500.0,
+            "z": 0.0,
+            "baseline": 4500.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d6:steps"
+          },
+          {
+            "day": "2026-03-09",
+            "value": 4500.0,
+            "z": 0.0,
+            "baseline": 4500.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d5:steps"
+          },
+          {
+            "day": "2026-03-10",
+            "value": 4500.0,
+            "z": 0.0,
+            "baseline": 4500.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d4:steps"
+          },
+          {
+            "day": "2026-03-11",
+            "value": 4500.0,
+            "z": 0.0,
+            "baseline": 4500.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d3:steps"
+          },
+          {
+            "day": "2026-03-12",
+            "value": 4500.0,
+            "z": 0.0,
+            "baseline": 4500.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d2:steps"
+          },
+          {
+            "day": "2026-03-13",
+            "value": 4500.0,
+            "z": 0.0,
+            "baseline": 4500.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d1:steps"
+          },
+          {
+            "day": "2026-03-14",
+            "value": 4500.0,
+            "z": 0.0,
+            "baseline": 4500.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d0:steps"
+          }
+        ]
+      }
+    ],
+    "excerpts": [],
+    "evidence": [
+      {
+        "id": "d6:rhr",
+        "kind": "daily",
+        "day": "2026-03-08",
+        "text": "d6:rhr  Resting heart rate: 64 bpm  baseline 64  z=+0.0  Polar watch, own readings"
+      },
+      {
+        "id": "d5:rhr",
+        "kind": "daily",
+        "day": "2026-03-09",
+        "text": "d5:rhr  Resting heart rate: 64 bpm  baseline 64  z=+0.0  Polar watch, own readings"
+      },
+      {
+        "id": "d4:rhr",
+        "kind": "daily",
+        "day": "2026-03-10",
+        "text": "d4:rhr  Resting heart rate: 64 bpm  baseline 64  z=+0.0  Polar watch, own readings"
+      },
+      {
+        "id": "d3:rhr",
+        "kind": "daily",
+        "day": "2026-03-11",
+        "text": "d3:rhr  Resting heart rate: 64 bpm  baseline 64  z=+0.0  Polar watch, own readings"
+      },
+      {
+        "id": "d2:rhr",
+        "kind": "daily",
+        "day": "2026-03-12",
+        "text": "d2:rhr  Resting heart rate: 64 bpm  baseline 64  z=+0.0  Polar watch, own readings"
+      },
+      {
+        "id": "d1:rhr",
+        "kind": "daily",
+        "day": "2026-03-13",
+        "text": "d1:rhr  Resting heart rate: 64 bpm  baseline 64  z=+0.0  Polar watch, own readings"
+      },
+      {
+        "id": "d0:rhr",
+        "kind": "daily",
+        "day": "2026-03-14",
+        "text": "d0:rhr  Resting heart rate: 64 bpm  baseline 64  z=+0.0  Polar watch, own readings"
+      },
+      {
+        "id": "d6:hrv_rmssd",
+        "kind": "daily",
+        "day": "2026-03-08",
+        "text": "d6:hrv_rmssd  HRV (RMSSD): 28 ms  baseline 28  z=+0.0  Polar watch, vendor summary"
+      },
+      {
+        "id": "d5:hrv_rmssd",
+        "kind": "daily",
+        "day": "2026-03-09",
+        "text": "d5:hrv_rmssd  HRV (RMSSD): 28 ms  baseline 28  z=+0.0  Polar watch, vendor summary"
+      },
+      {
+        "id": "d4:hrv_rmssd",
+        "kind": "daily",
+        "day": "2026-03-10",
+        "text": "d4:hrv_rmssd  HRV (RMSSD): 28 ms  baseline 28  z=+0.0  Polar watch, vendor summary"
+      },
+      {
+        "id": "d3:hrv_rmssd",
+        "kind": "daily",
+        "day": "2026-03-11",
+        "text": "d3:hrv_rmssd  HRV (RMSSD): 28 ms  baseline 28  z=+0.0  Polar watch, vendor summary"
+      },
+      {
+        "id": "d2:hrv_rmssd",
+        "kind": "daily",
+        "day": "2026-03-12",
+        "text": "d2:hrv_rmssd  HRV (RMSSD): 28 ms  baseline 28  z=+0.0  Polar watch, vendor summary"
+      },
+      {
+        "id": "d1:hrv_rmssd",
+        "kind": "daily",
+        "day": "2026-03-13",
+        "text": "d1:hrv_rmssd  HRV (RMSSD): 28 ms  baseline 28  z=+0.0  Polar watch, vendor summary"
+      },
+      {
+        "id": "d0:hrv_rmssd",
+        "kind": "daily",
+        "day": "2026-03-14",
+        "text": "d0:hrv_rmssd  HRV (RMSSD): 28 ms  baseline 28  z=+0.0  Polar watch, vendor summary"
+      },
+      {
+        "id": "d6:resp_rate",
+        "kind": "daily",
+        "day": "2026-03-08",
+        "text": "d6:resp_rate  Breathing rate: 16 breaths/min  baseline 16  z=+0.0  Polar watch, vendor summary"
+      },
+      {
+        "id": "d5:resp_rate",
+        "kind": "daily",
+        "day": "2026-03-09",
+        "text": "d5:resp_rate  Breathing rate: 16 breaths/min  baseline 16  z=+0.0  Polar watch, vendor summary"
+      },
+      {
+        "id": "d4:resp_rate",
+        "kind": "daily",
+        "day": "2026-03-10",
+        "text": "d4:resp_rate  Breathing rate: 16 breaths/min  baseline 16  z=+0.0  Polar watch, vendor summary"
+      },
+      {
+        "id": "d3:resp_rate",
+        "kind": "daily",
+        "day": "2026-03-11",
+        "text": "d3:resp_rate  Breathing rate: 16 breaths/min  baseline 16  z=+0.0  Polar watch, vendor summary"
+      },
+      {
+        "id": "d2:resp_rate",
+        "kind": "daily",
+        "day": "2026-03-12",
+        "text": "d2:resp_rate  Breathing rate: 16 breaths/min  baseline 16  z=+0.0  Polar watch, vendor summary"
+      },
+      {
+        "id": "d1:resp_rate",
+        "kind": "daily",
+        "day": "2026-03-13",
+        "text": "d1:resp_rate  Breathing rate: 16 breaths/min  baseline 16  z=+0.0  Polar watch, vendor summary"
+      },
+      {
+        "id": "d0:resp_rate",
+        "kind": "daily",
+        "day": "2026-03-14",
+        "text": "d0:resp_rate  Breathing rate: 16 breaths/min  baseline 16  z=+0.0  Polar watch, vendor summary"
+      },
+      {
+        "id": "d6:steps",
+        "kind": "daily",
+        "day": "2026-03-08",
+        "text": "d6:steps  Steps: 4500 steps  baseline 4500  z=+0.0  Polar watch, vendor summary"
+      },
+      {
+        "id": "d5:steps",
+        "kind": "daily",
+        "day": "2026-03-09",
+        "text": "d5:steps  Steps: 4500 steps  baseline 4500  z=+0.0  Polar watch, vendor summary"
+      },
+      {
+        "id": "d4:steps",
+        "kind": "daily",
+        "day": "2026-03-10",
+        "text": "d4:steps  Steps: 4500 steps  baseline 4500  z=+0.0  Polar watch, vendor summary"
+      },
+      {
+        "id": "d3:steps",
+        "kind": "daily",
+        "day": "2026-03-11",
+        "text": "d3:steps  Steps: 4500 steps  baseline 4500  z=+0.0  Polar watch, vendor summary"
+      },
+      {
+        "id": "d2:steps",
+        "kind": "daily",
+        "day": "2026-03-12",
+        "text": "d2:steps  Steps: 4500 steps  baseline 4500  z=+0.0  Polar watch, vendor summary"
+      },
+      {
+        "id": "d1:steps",
+        "kind": "daily",
+        "day": "2026-03-13",
+        "text": "d1:steps  Steps: 4500 steps  baseline 4500  z=+0.0  Polar watch, vendor summary"
+      },
+      {
+        "id": "d0:steps",
+        "kind": "daily",
+        "day": "2026-03-14",
+        "text": "d0:steps  Steps: 4500 steps  baseline 4500  z=+0.0  Polar watch, vendor summary"
+      },
+      {
+        "id": "c:1401",
+        "kind": "context",
+        "day": null,
+        "text": "c:1401 (standing, condition) Mild osteoarthritis of the knee."
+      },
+      {
+        "id": "c:1402",
+        "kind": "context",
+        "day": "2026-03-09",
+        "text": "c:1402 (D-5, note) Walked to the market and back, knee was fine."
+      }
+    ],
+    "summary": null,
+    "note": "No value differs from this patient's own baseline on these days."
+  }
+}

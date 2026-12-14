@@ -1,0 +1,11 @@
+name: altitude_documented
+summary: Ski trip at altitude; SpO2 lower and breathing faster for several nights.
+patient: {id: 00000000-0000-4000-8000-000000000004, label: P-004, birth_year: 1979, sex: F}
+device: garmin
+baseline: {rhr: 60, hrv: 48, skin_temp_delta: 0.0, resp_rate: 14, spo2: 97, steps: 9000}
+nights:
+  2026-03-12: {spo2: 94, resp_rate: 16, rhr: 64}
+  2026-03-13: {spo2: 93, resp_rate: 17, rhr: 66}
+  2026-03-14: {spo2: 93, resp_rate: 17, rhr: 66, steps: 21000}
+context:
+  - {id: 401, kind: note, ts: 2026-03-12T10:00, text: "Arrived in Zermatt for a ski week, staying at about 1,600 m and skiing up to 3,800 m."}

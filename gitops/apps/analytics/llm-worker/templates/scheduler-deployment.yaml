@@ -1,0 +1,40 @@
+{{- if .Values.scheduler.enabled }}
+# Scheduler (`python -m llm_worker scheduler`): rules API and page, plus the tick that queues shift reviews.
+# Exactly one replica; Recreate so an upgrade never runs two ticks side by side (the advisory lock would hold anyway).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-scheduler
+  labels:
+    {{- include "llm-worker.labels" (list . "scheduler") | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "llm-worker.selector" (list . "scheduler") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "llm-worker.selector" (list . "scheduler") | nindent 8 }}
+    spec:
+      containers:
+        - name: scheduler
+          {{- include "llm-worker.image" . | nindent 10 }}
+          command: ["python", "-m", "llm_worker", "scheduler"]
+          ports:
+            - name: http
+              containerPort: {{ .Values.config.schedulerPort }}
+          {{- include "llm-worker.envFrom" . | nindent 10 }}
+          env:
+            {{- include "llm-worker.env" . | nindent 12 }}
+            - name: WORKER_SCHEDULER_HOST    # code default 127.0.0.1; the Service and probe reach the pod IP
+              value: "0.0.0.0"
+            {{- include "llm-worker.extraEnv" .Values.scheduler.extraEnv | nindent 12 }}
+          readinessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.scheduler.resources | nindent 12 }}
+{{- end }}

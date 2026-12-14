@@ -1,0 +1,10 @@
+{
+  "task_id": 104,
+  "template": "patient_explain",
+  "params": {
+    "patient_id": "00000000-0000-4000-8000-000000000010",
+    "start": "2026-03-08",
+    "end": "2026-03-14"
+  },
+  "notice": null
+}

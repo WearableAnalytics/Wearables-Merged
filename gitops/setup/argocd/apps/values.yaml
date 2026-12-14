@@ -97,6 +97,9 @@ apps:
     path: gitops/apps/web-frontend
     namespace: web
     releaseName: web          # as in setup-script.sh
+  - name: llm-worker          # chat, scheduler, worker (worker.enabled: false until a model host exists)
+    path: gitops/apps/analytics/llm-worker
+    namespace: llm
 
   # Monitoring & Visualization
   - name: grafana

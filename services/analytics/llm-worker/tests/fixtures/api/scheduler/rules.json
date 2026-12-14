@@ -1,0 +1,22 @@
+[
+  {
+    "rule_id": 1,
+    "name": "Infection watch",
+    "status": "active",
+    "current_version": 1,
+    "cohort_id": 1,
+    "muted_until": null,
+    "activated_at": "2026-03-01T09:00:00+00:00",
+    "next_slot_at": "2026-03-15T13:30:00+00:00"
+  },
+  {
+    "rule_id": 2,
+    "name": "Activity drop",
+    "status": "draft",
+    "current_version": 1,
+    "cohort_id": 1,
+    "muted_until": null,
+    "activated_at": null,
+    "next_slot_at": null
+  }
+]
