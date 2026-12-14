@@ -5,7 +5,7 @@ Parses raw line-protocol payloads into structured columns.
 import os
 from pyspark.sql import SparkSession
 from pyspark.sql.functions import (
-    array, array_compact, coalesce, col, lit, regexp_extract, regexp_replace, size, split, struct, to_date, when,
+    array, array_compact, coalesce, col, lit, nullif, regexp_extract, regexp_replace, size, split, struct, to_date, when,
 )
 
 # --- Config from environment ---
@@ -72,6 +72,16 @@ parsed_df = (
     ))
     .withColumn("event_time", (col("raw_ts") / 1_000_000_000).cast("timestamp"))
     .withColumn("event_date", to_date(col("event_time")))
+    # Added for gold. The measurement kind is already in tags.category (instantaneous, cumulative or duration).
+    # Cumulative and duration readings carry their period in the string fields period_start / period_end (UTC).
+    .withColumn("value_unit", nullif(regexp_replace(regexp_extract(
+        col("header_part"), r"(?:^|,)valueUnit=((?:[^,\s\\]|\\.)+)", 1), r"\\(.)", "$1"), lit("")))
+    .withColumn("period_start", regexp_extract(
+        col("raw_payload"), r'[ ,]period_start="((?:[^"\\]|\\.)*)"', 1).try_cast("timestamp"))
+    .withColumn("period_end", regexp_extract(
+        col("raw_payload"), r'[ ,]period_end="((?:[^"\\]|\\.)*)"', 1).try_cast("timestamp"))
+    .withColumn("source_platform", nullif(regexp_replace(regexp_extract(
+        col("raw_payload"), r'[ ,]source_platform="((?:[^"\\]|\\.)*)"', 1), r"\\(.)", "$1"), lit("")))
     # Why a row is rejected; empty means it goes to silver, otherwise to quarantine.
     .withColumn("reasons", array_compact(array(
         when(coalesce(col("device_id"), lit("")) == "", lit("missing_patient_id")),
@@ -82,7 +92,8 @@ parsed_df = (
 )
 
 silver_df = parsed_df.filter(size(col("reasons")) == 0).select(
-    "device_id", "event_date", "measurement", "value", "event_time", "tags", "ingestion_timestamp")
+    "device_id", "event_date", "measurement", "value", "event_time", "tags", "ingestion_timestamp",
+    "value_unit", "period_start", "period_end", "source_platform")
 
 # Rejected rows keep the raw line and their Kafka position, so they can be traced and parsed again.
 quarantine_df = parsed_df.filter(size(col("reasons")) > 0).select(
@@ -94,6 +105,7 @@ silver_query = (
     .format("delta")
     .outputMode("append")
     .option("checkpointLocation", SILVER_CHECKPOINT_PATH)
+    .option("mergeSchema", "true")  # adds the new nullable columns to the existing silver table
     .start(SILVER_PATH)
 )
 
