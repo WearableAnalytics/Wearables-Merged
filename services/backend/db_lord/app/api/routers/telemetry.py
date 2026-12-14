@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import AwareDatetime
 
 from app.api.dependencies import TelemetryServiceDep
@@ -17,6 +17,12 @@ from app.telemetry.constants import TELEMETRY_DEFAULT_LIMIT, TELEMETRY_MAX_LIMIT
 from app.telemetry.types import TelemetryTags
 
 router = APIRouter()
+
+
+@router.head("/ready", status_code=204, include_in_schema=False)
+async def telemetry_access_ready() -> Response:
+    """The existing telemetry boundary authenticates this request before routing."""
+    return Response(status_code=204)
 
 MeasurementQuery = Annotated[str | None, Query(description="Optional Influx measurement name to read from.")]
 BucketQuery = Annotated[str | None, Query(description="Optional Influx bucket override.")]
