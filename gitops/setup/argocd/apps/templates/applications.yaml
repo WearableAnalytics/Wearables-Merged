@@ -32,6 +32,9 @@ spec:
     repoURL: {{ $.Values.repoURL }}
     targetRevision: {{ $.Values.revision }}
     path: {{ .path }}
+    {{- /* kustomize: true leaves out the helm block, so Argo CD renders the path
+    with Kustomize (it has a kustomization.yaml instead of a Chart.yaml). */}}
+    {{- if not .kustomize }}
     helm:
       {{- with .releaseName }}
       releaseName: {{ . }}
@@ -44,6 +47,7 @@ spec:
       valuesObject:
         telemetryBackend: {{ $.Values.telemetryBackend | quote }}
       {{- end }}
+    {{- end }}
   destination:
     server: https://kubernetes.default.svc
     namespace: {{ .namespace }}

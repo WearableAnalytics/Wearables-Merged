@@ -41,7 +41,6 @@ WORKDIR /opt/spark/work-dir
 
 # Copy contents into specific subdirectories
 COPY spark_jobs/jobs/ ./jobs/
-COPY feast/feature_repo/ ./feature_repo/
 RUN find /opt/spark/work-dir -maxdepth 2
 RUN chown -R 185:185 /opt/spark/work-dir/
 USER 185

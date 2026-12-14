@@ -1,7 +1,7 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
+# The Spark jobs deploy.sh applies (kubectl apply -k spark_jobs/).
 resources:
   - raw-to-bronze-app.yaml
   - bronze-to-silver-app.yaml
-  - silver-to-prediction-app.yaml

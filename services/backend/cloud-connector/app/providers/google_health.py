@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import logging
+import math
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Mapping, Optional
@@ -22,6 +23,25 @@ from ..models import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _parse_number(value: Any) -> Optional[float]:
+    """Parses JSON numbers and Protobuf int64 numeric strings (e.g. '62') into floats"""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        num = float(value)
+        return num if math.isfinite(num) else None
+    if isinstance(value, str):
+        stripped = value.strip()
+        if not stripped:
+            return None
+        try:
+            num = float(stripped)
+            return num if math.isfinite(num) else None
+        except ValueError:
+            return None
+    return None
 
 GOOGLE_HEALTH_SCOPES = (
     "openid",
@@ -397,6 +417,55 @@ class GoogleHealthProvider(BaseCloudProvider):
                         self._parse_sleep_points,
                     ),
                     (
+                        "floors",
+                        f'floors.interval.start_time >= "{low_iso}" AND floors.interval.start_time < "{high_iso}"',
+                        use_reconcile,
+                        100,
+                        self._parse_floors_points,
+                    ),
+                    (
+                        "weight",
+                        f'weight.sample_time.physical_time >= "{low_iso}" AND weight.sample_time.physical_time < "{high_iso}"',
+                        False,
+                        100,
+                        self._parse_weight_points,
+                    ),
+                    (
+                        "body-fat",
+                        f'body_fat.sample_time.physical_time >= "{low_iso}" AND body_fat.sample_time.physical_time < "{high_iso}"',
+                        False,
+                        100,
+                        self._parse_body_fat_points,
+                    ),
+                    (
+                        "vo2-max",
+                        f'vo2_max.sample_time.physical_time >= "{low_iso}" AND vo2_max.sample_time.physical_time < "{high_iso}"',
+                        False,
+                        100,
+                        self._parse_vo2_max_points,
+                    ),
+                    (
+                        "run-vo2-max",
+                        f'run_vo2_max.sample_time.physical_time >= "{low_iso}" AND run_vo2_max.sample_time.physical_time < "{high_iso}"',
+                        False,
+                        100,
+                        self._parse_run_vo2_max_points,
+                    ),
+                    (
+                        "blood-glucose",
+                        f'blood_glucose.sample_time.physical_time >= "{low_iso}" AND blood_glucose.sample_time.physical_time < "{high_iso}"',
+                        False,
+                        100,
+                        self._parse_blood_glucose_points,
+                    ),
+                    (
+                        "core-body-temperature",
+                        f'core_body_temperature.sample_time.physical_time >= "{low_iso}" AND core_body_temperature.sample_time.physical_time < "{high_iso}"',
+                        False,
+                        100,
+                        self._parse_body_temperature_points,
+                    ),
+                    (
                         "exercise",
                         f'exercise.interval.civil_start_time >= "{low_date}" AND exercise.interval.civil_start_time < "{high_date}"',
                         False,
@@ -473,6 +542,13 @@ class GoogleHealthProvider(BaseCloudProvider):
             ("oxygen_saturation", self._parse_spo2_points),
             ("daily_oxygen_saturation", self._parse_daily_spo2_points),
             ("daily_respiratory_rate", self._parse_daily_respiratory_points),
+            ("floors", self._parse_floors_points),
+            ("weight", self._parse_weight_points),
+            ("body_fat", self._parse_body_fat_points),
+            ("vo2_max", self._parse_vo2_max_points),
+            ("run_vo2_max", self._parse_run_vo2_max_points),
+            ("blood_glucose", self._parse_blood_glucose_points),
+            ("core_body_temperature", self._parse_body_temperature_points),
             ("sleep", self._parse_sleep_points),
             ("exercise", self._parse_exercise_points),
         )
@@ -509,13 +585,13 @@ class GoogleHealthProvider(BaseCloudProvider):
             steps = pt.get("steps") or {}
             interval = steps.get("interval") or {}
             start_dt, end_dt = _parse_rfc3339(interval.get("startTime")), _parse_rfc3339(interval.get("endTime"))
-            count = steps.get("count")
-            if start_dt and end_dt and isinstance(count, (int, float)):
+            count = _parse_number(steps.get("count"))
+            if start_dt and end_dt and count is not None:
                 meta, dev = self._point_meta(pt)
                 cum.append(
                     CumulativeMeasurement(
                         type="STEPS",
-                        value=float(count),
+                        value=count,
                         unit="count",
                         periodStart=start_dt,
                         periodEnd=end_dt,
@@ -532,13 +608,13 @@ class GoogleHealthProvider(BaseCloudProvider):
             dist = pt.get("distance") or {}
             interval = dist.get("interval") or {}
             start_dt, end_dt = _parse_rfc3339(interval.get("startTime")), _parse_rfc3339(interval.get("endTime"))
-            mm = dist.get("millimeters")
-            if start_dt and end_dt and isinstance(mm, (int, float)):
+            mm = _parse_number(dist.get("millimeters"))
+            if start_dt and end_dt and mm is not None:
                 meta, dev = self._point_meta(pt)
                 cum.append(
                     CumulativeMeasurement(
                         type="DISTANCE_WALKING_RUNNING",
-                        value=round(float(mm) * 0.001, 3),
+                        value=round(mm * 0.001, 3),
                         unit="m",
                         periodStart=start_dt,
                         periodEnd=end_dt,
@@ -555,13 +631,13 @@ class GoogleHealthProvider(BaseCloudProvider):
             energy = pt.get("activeEnergyBurned") or {}
             interval = energy.get("interval") or {}
             start_dt, end_dt = _parse_rfc3339(interval.get("startTime")), _parse_rfc3339(interval.get("endTime"))
-            kcal = energy.get("kcal")
-            if start_dt and end_dt and isinstance(kcal, (int, float)):
+            kcal = _parse_number(energy.get("kcal"))
+            if start_dt and end_dt and kcal is not None:
                 meta, dev = self._point_meta(pt)
                 cum.append(
                     CumulativeMeasurement(
                         type="ACTIVE_ENERGY_BURNED",
-                        value=float(kcal),
+                        value=kcal,
                         unit="kcal",
                         periodStart=start_dt,
                         periodEnd=end_dt,
@@ -577,14 +653,14 @@ class GoogleHealthProvider(BaseCloudProvider):
         for pt in points:
             hr = pt.get("heartRate") or {}
             ts = _parse_rfc3339((hr.get("sampleTime") or {}).get("physicalTime"))
-            bpm = hr.get("beatsPerMinute")
-            if ts and isinstance(bpm, (int, float)):
+            bpm = _parse_number(hr.get("beatsPerMinute"))
+            if ts and bpm is not None:
                 meta, dev = self._point_meta(pt)
                 inst.append(
                     InstantaneousMeasurement(
                         type="HEART_RATE",
                         timestamp=ts,
-                        value=float(bpm),
+                        value=bpm,
                         unit="count/min",
                         sourceDeviceId=dev,
                         metadata=meta,
@@ -597,14 +673,14 @@ class GoogleHealthProvider(BaseCloudProvider):
         for pt in points:
             rhr = pt.get("dailyRestingHeartRate") or {}
             ts = _parse_google_date(rhr.get("date"))
-            bpm = rhr.get("beatsPerMinute")
-            if ts and isinstance(bpm, (int, float)):
+            bpm = _parse_number(rhr.get("beatsPerMinute"))
+            if ts and bpm is not None:
                 meta, dev = self._point_meta(pt)
                 inst.append(
                     InstantaneousMeasurement(
                         type="RESTING_HEART_RATE",
                         timestamp=ts,
-                        value=float(bpm),
+                        value=bpm,
                         unit="count/min",
                         sourceDeviceId=dev,
                         metadata=meta,
@@ -617,14 +693,14 @@ class GoogleHealthProvider(BaseCloudProvider):
         for pt in points:
             hrv = pt.get("heartRateVariability") or {}
             ts = _parse_rfc3339((hrv.get("sampleTime") or {}).get("physicalTime"))
-            rmssd = hrv.get("rootMeanSquareOfSuccessiveDifferencesMilliseconds")
-            if ts and isinstance(rmssd, (int, float)):
+            rmssd = _parse_number(hrv.get("rootMeanSquareOfSuccessiveDifferencesMilliseconds"))
+            if ts and rmssd is not None:
                 meta, dev = self._point_meta(pt)
                 inst.append(
                     InstantaneousMeasurement(
                         type="HEART_RATE_VARIABILITY",
                         timestamp=ts,
-                        value=float(rmssd),
+                        value=rmssd,
                         unit="ms",
                         sourceDeviceId=dev,
                         metadata=meta,
@@ -637,14 +713,14 @@ class GoogleHealthProvider(BaseCloudProvider):
         for pt in points:
             spo2 = pt.get("oxygenSaturation") or {}
             ts = _parse_rfc3339((spo2.get("sampleTime") or {}).get("physicalTime"))
-            pct = spo2.get("percentage")
-            if ts and isinstance(pct, (int, float)):
+            pct = _parse_number(spo2.get("percentage"))
+            if ts and pct is not None:
                 meta, dev = self._point_meta(pt)
                 inst.append(
                     InstantaneousMeasurement(
                         type="OXYGEN_SATURATION",
                         timestamp=ts,
-                        value=float(pct),
+                        value=pct,
                         unit="%",
                         sourceDeviceId=dev,
                         metadata=meta,
@@ -657,14 +733,14 @@ class GoogleHealthProvider(BaseCloudProvider):
         for pt in points:
             spo2 = pt.get("dailyOxygenSaturation") or {}
             ts = _parse_google_date(spo2.get("date"))
-            pct = spo2.get("averagePercentage")
-            if ts and isinstance(pct, (int, float)):
+            pct = _parse_number(spo2.get("averagePercentage"))
+            if ts and pct is not None:
                 meta, dev = self._point_meta(pt)
                 inst.append(
                     InstantaneousMeasurement(
                         type="OXYGEN_SATURATION",
                         timestamp=ts,
-                        value=float(pct),
+                        value=pct,
                         unit="%",
                         sourceDeviceId=dev,
                         metadata=meta,
@@ -677,15 +753,158 @@ class GoogleHealthProvider(BaseCloudProvider):
         for pt in points:
             resp = pt.get("dailyRespiratoryRate") or {}
             ts = _parse_google_date(resp.get("date"))
-            brpm = resp.get("breathsPerMinute")
-            if ts and isinstance(brpm, (int, float)):
+            brpm = _parse_number(resp.get("breathsPerMinute"))
+            if ts and brpm is not None:
                 meta, dev = self._point_meta(pt)
                 inst.append(
                     InstantaneousMeasurement(
                         type="RESPIRATORY_RATE",
                         timestamp=ts,
-                        value=float(brpm),
+                        value=brpm,
                         unit="breaths/min",
+                        sourceDeviceId=dev,
+                        metadata=meta,
+                    )
+                )
+        return inst, [], []
+
+    def _parse_floors_points(self, points: List[Dict[str, Any]]):
+        cum: List[CumulativeMeasurement] = []
+        for pt in points:
+            fl = pt.get("floors") or {}
+            interval = fl.get("interval") or {}
+            start_dt, end_dt = _parse_rfc3339(interval.get("startTime")), _parse_rfc3339(interval.get("endTime"))
+            count = _parse_number(fl.get("count"))
+            if start_dt and end_dt and count is not None:
+                meta, dev = self._point_meta(pt)
+                cum.append(
+                    CumulativeMeasurement(
+                        type="FLOORS_CLIMBED",
+                        value=count,
+                        unit="count",
+                        periodStart=start_dt,
+                        periodEnd=end_dt,
+                        duration=max(0, int((end_dt - start_dt).total_seconds())),
+                        sourceDeviceId=dev,
+                        metadata=meta,
+                    )
+                )
+        return [], cum, []
+
+    def _parse_weight_points(self, points: List[Dict[str, Any]]):
+        inst: List[InstantaneousMeasurement] = []
+        for pt in points:
+            wt = pt.get("weight") or {}
+            ts = _parse_rfc3339((wt.get("sampleTime") or {}).get("physicalTime"))
+            grams = _parse_number(wt.get("weightGrams"))
+            if ts and grams is not None and grams > 0:
+                meta, dev = self._point_meta(pt)
+                inst.append(
+                    InstantaneousMeasurement(
+                        type="WEIGHT",
+                        timestamp=ts,
+                        value=round(grams / 1000.0, 3),
+                        unit="kg",
+                        sourceDeviceId=dev,
+                        metadata=meta,
+                    )
+                )
+        return inst, [], []
+
+    def _parse_body_fat_points(self, points: List[Dict[str, Any]]):
+        inst: List[InstantaneousMeasurement] = []
+        for pt in points:
+            bf = pt.get("bodyFat") or {}
+            ts = _parse_rfc3339((bf.get("sampleTime") or {}).get("physicalTime"))
+            pct = _parse_number(bf.get("percentage"))
+            if ts and pct is not None and pct >= 0:
+                meta, dev = self._point_meta(pt)
+                inst.append(
+                    InstantaneousMeasurement(
+                        type="BODY_FAT_PERCENTAGE",
+                        timestamp=ts,
+                        value=pct,
+                        unit="%",
+                        sourceDeviceId=dev,
+                        metadata=meta,
+                    )
+                )
+        return inst, [], []
+
+    def _parse_vo2_max_points(self, points: List[Dict[str, Any]]):
+        inst: List[InstantaneousMeasurement] = []
+        for pt in points:
+            v = pt.get("vo2Max") or {}
+            ts = _parse_rfc3339((v.get("sampleTime") or {}).get("physicalTime"))
+            val = _parse_number(v.get("vo2Max"))
+            if ts and val is not None and val > 0:
+                meta, dev = self._point_meta(pt)
+                inst.append(
+                    InstantaneousMeasurement(
+                        type="VO2_MAX",
+                        timestamp=ts,
+                        value=val,
+                        unit="mL/kg/min",
+                        sourceDeviceId=dev,
+                        metadata=meta,
+                    )
+                )
+        return inst, [], []
+
+    def _parse_run_vo2_max_points(self, points: List[Dict[str, Any]]):
+        inst: List[InstantaneousMeasurement] = []
+        for pt in points:
+            v = pt.get("runVo2Max") or {}
+            ts = _parse_rfc3339((v.get("sampleTime") or {}).get("physicalTime"))
+            val = _parse_number(v.get("runVo2Max"))
+            if ts and val is not None and val > 0:
+                meta, dev = self._point_meta(pt, {"metric": "run_vo2_max"})
+                inst.append(
+                    InstantaneousMeasurement(
+                        type="VO2_MAX",
+                        timestamp=ts,
+                        value=val,
+                        unit="mL/kg/min",
+                        sourceDeviceId=dev,
+                        metadata=meta,
+                    )
+                )
+        return inst, [], []
+
+    def _parse_blood_glucose_points(self, points: List[Dict[str, Any]]):
+        inst: List[InstantaneousMeasurement] = []
+        for pt in points:
+            bg = pt.get("bloodGlucose") or {}
+            ts = _parse_rfc3339((bg.get("sampleTime") or {}).get("physicalTime"))
+            val = _parse_number(bg.get("bloodGlucoseMilligramsPerDeciliter"))
+            if ts and val is not None and val > 0:
+                meta, dev = self._point_meta(pt)
+                inst.append(
+                    InstantaneousMeasurement(
+                        type="BLOOD_GLUCOSE",
+                        timestamp=ts,
+                        value=val,
+                        unit="mg/dL",
+                        sourceDeviceId=dev,
+                        metadata=meta,
+                    )
+                )
+        return inst, [], []
+
+    def _parse_body_temperature_points(self, points: List[Dict[str, Any]]):
+        inst: List[InstantaneousMeasurement] = []
+        for pt in points:
+            bt = pt.get("coreBodyTemperature") or {}
+            ts = _parse_rfc3339((bt.get("sampleTime") or {}).get("physicalTime"))
+            val = _parse_number(bt.get("temperatureCelsius"))
+            if ts and val is not None:
+                meta, dev = self._point_meta(pt)
+                inst.append(
+                    InstantaneousMeasurement(
+                        type="BODY_TEMPERATURE",
+                        timestamp=ts,
+                        value=val,
+                        unit="Cel",
                         sourceDeviceId=dev,
                         metadata=meta,
                     )
@@ -705,29 +924,29 @@ class GoogleHealthProvider(BaseCloudProvider):
 
             meta, dev = self._point_meta(pt)
             summary = sleep.get("summary") or {}
-            asleep_min = summary.get("minutesAsleep")
-            total_min = float(asleep_min) if isinstance(asleep_min, (int, float)) else (end_dt - start_dt).total_seconds() / 60.0
+            asleep_min = _parse_number(summary.get("minutesAsleep"))
+            total_min = asleep_min if asleep_min is not None else (end_dt - start_dt).total_seconds() / 60.0
 
             dur.append(
                 DurationMeasurement(
                     type="SLEEP",
-                    value=round(total_min, 2),
+                    value=round(total_min, 6),
                     unit="MINUTE",
                     startTime=start_dt,
                     endTime=end_dt,
-                    durationMinutes=round(total_min, 2),
+                    durationMinutes=round(total_min, 6),
                     sourceDeviceId=dev,
                     metadata=meta,
                 )
             )
 
-            score = (sleep.get("metadata") or {}).get("efficiency") or sleep.get("sleepScore")
-            if isinstance(score, (int, float)):
+            score = _parse_number((sleep.get("metadata") or {}).get("efficiency") or sleep.get("sleepScore"))
+            if score is not None:
                 inst.append(
                     InstantaneousMeasurement(
                         type="SLEEP_SCORE",
                         timestamp=end_dt,
-                        value=float(score),
+                        value=score,
                         unit="SCORE",
                         sourceDeviceId=dev,
                         metadata=meta,
@@ -741,7 +960,7 @@ class GoogleHealthProvider(BaseCloudProvider):
                 s_start = _parse_rfc3339(stage.get("startTime"))
                 s_end = _parse_rfc3339(stage.get("endTime"))
                 if stage_type and s_start and s_end and s_end > s_start:
-                    mins = round((s_end - s_start).total_seconds() / 60.0, 2)
+                    mins = round((s_end - s_start).total_seconds() / 60.0, 6)
                     dur.append(
                         DurationMeasurement(
                             type=stage_type,
@@ -780,7 +999,7 @@ class GoogleHealthProvider(BaseCloudProvider):
 
             sport = str(ex.get("exerciseType") or "WORKOUT").upper()
             meta, dev = self._point_meta(pt, {"sport": sport})
-            mins = round((end_dt - start_dt).total_seconds() / 60.0, 2)
+            mins = round((end_dt - start_dt).total_seconds() / 60.0, 6)
             dur.append(
                 DurationMeasurement(
                     type="EXERCISE_TIME",
@@ -795,12 +1014,12 @@ class GoogleHealthProvider(BaseCloudProvider):
             )
 
             metrics = ex.get("metricsSummary") or {}
-            kcal = metrics.get("caloriesKcal")
-            if isinstance(kcal, (int, float)) and kcal > 0:
+            kcal = _parse_number(metrics.get("caloriesKcal"))
+            if kcal is not None and kcal > 0:
                 cum.append(
                     CumulativeMeasurement(
                         type="ACTIVE_ENERGY_BURNED",
-                        value=float(kcal),
+                        value=kcal,
                         unit="kcal",
                         periodStart=start_dt,
                         periodEnd=end_dt,
@@ -810,12 +1029,12 @@ class GoogleHealthProvider(BaseCloudProvider):
                     )
                 )
 
-            dist_mm = metrics.get("distanceMillimeters")
-            if isinstance(dist_mm, (int, float)) and dist_mm > 0:
+            dist_mm = _parse_number(metrics.get("distanceMillimeters"))
+            if dist_mm is not None and dist_mm > 0:
                 cum.append(
                     CumulativeMeasurement(
                         type="DISTANCE_WALKING_RUNNING",
-                        value=round(float(dist_mm) * 0.001, 3),
+                        value=round(dist_mm * 0.001, 3),
                         unit="m",
                         periodStart=start_dt,
                         periodEnd=end_dt,
@@ -825,13 +1044,13 @@ class GoogleHealthProvider(BaseCloudProvider):
                     )
                 )
 
-            avg_hr = metrics.get("averageHeartRateBeatsPerMinute")
-            if isinstance(avg_hr, (int, float)) and avg_hr > 0:
+            avg_hr = _parse_number(metrics.get("averageHeartRateBeatsPerMinute"))
+            if avg_hr is not None and avg_hr > 0:
                 inst.append(
                     InstantaneousMeasurement(
                         type="HEART_RATE",
                         timestamp=end_dt,
-                        value=float(avg_hr),
+                        value=avg_hr,
                         unit="count/min",
                         sourceDeviceId=dev,
                         metadata={**meta, "metric": "average_heart_rate"},

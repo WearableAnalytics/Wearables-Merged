@@ -750,10 +750,11 @@ def production_apps_without(disabled):
 @pytest.mark.parametrize("backend", ["influxdb", "clickhouse"])
 def test_argocd_passes_one_backend_switch_outside_the_ignored_parameters(backend):
     applications = render_apps("--set", f"telemetryBackend={backend}")
+    # Kustomize apps (kustomize: true in values.yaml) have no helm block and get no backend switch.
     switched = {
         app["metadata"]["name"]: app["spec"]["source"]["helm"]["valuesObject"]
         for app in applications
-        if "valuesObject" in app["spec"]["source"]["helm"]
+        if "valuesObject" in app["spec"]["source"].get("helm", {})
     }
     assert switched == dict.fromkeys(["db-lord", "importservice", "grafana-proxy"], {"telemetryBackend": backend})
     root = yaml.safe_load((ROOT / "gitops/setup/argocd/root-app.yaml").read_text())

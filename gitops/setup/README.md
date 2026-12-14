@@ -106,7 +106,6 @@ These are required to proceed past the Telegraf step.
 
 ### prod-postgres secrets (required)
 - PROD_POSTGRES_PASSWORD: Password for the main postgres user. `scripts/bootstrap-runtime-secrets.sh` stores it in the secret `prod-postgres-secret`; the chart does not create it. If it is not set, an existing secret is kept. Postgres only reads it on the first start (empty volume), so on an existing cluster it must be the password already set in the database (see `gitops/setup/argocd/README.md`, Secrets).
-- PROD_POSTGRES_INFISICAL_PASSWORD: Password for the infisical database user.
 - PROD_POSTGRES_DBLORD_PASSWORD: Password for the db-lord database user.
 - PROD_POSTGRES_LAKEFS_PASSWORD: Password for the lakefs database user.
 - PROD_POSTGRES_NAMESPACE: Namespace for prod-postgres. Default is prod-postgres.
