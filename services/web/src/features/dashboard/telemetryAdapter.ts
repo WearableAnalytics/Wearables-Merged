@@ -1,4 +1,4 @@
-import { getMetricConfig, getSourceColor } from './metricRegistry.ts';
+import { API_BASE_PATH } from '@/api/defaultApi';
 import type { DashboardPayload, DataPoint, MetricSeries, SleepStage, SourceInfo } from './types';
 
 type RawMeasurementPoint = {
@@ -18,9 +18,10 @@ type CaseTelemetryResponse = {
 const METRIC_ALIASES: Record<string, string> = {
   HEART_RATE: 'HEART_RATE',
   HR: 'HEART_RATE',
-  HEART_RATE_VARIABILITY: 'HRV_SDNN',
-  HEART_RATE_VARIABILITY_RMSSD: 'HRV_RMSSD',
-  HEART_RATE_VARIABILITY_SDNN: 'HRV_SDNN',
+  HEART_RATE_VARIABILITY: 'HRV',
+  HEART_RATE_VARIABILITY_RMSSD: 'HRV',
+  HEART_RATE_VARIABILITY_SDNN: 'HRV',
+  HRV_RMSSD: 'HRV',
   HRV: 'HRV',
   BLOOD_OXYGEN: 'SPO2',
   OXYGEN_SATURATION: 'SPO2',
@@ -29,9 +30,6 @@ const METRIC_ALIASES: Record<string, string> = {
   RESPIRATORY_RATE: 'RESPIRATION',
   RESPIRATION_RATE: 'RESPIRATION',
   RESPIRATION: 'RESPIRATION',
-  SLEEP_ASLEEP_DEEP: 'SLEEP_DEEP',
-  SLEEP_ASLEEP_REM: 'SLEEP_REM',
-  SLEEP_LIGHT: 'SLEEP_ASLEEP_CORE',
   SLEEP_STAGE: 'SLEEP_STAGE',
   SLEEP_STAGES: 'SLEEP_STAGE',
   SLEEP_DURATION: 'SLEEP_DURATION',
@@ -42,12 +40,12 @@ const METRIC_ALIASES: Record<string, string> = {
   ACTIVE_CALORIES: 'CALORIES',
   ACTIVE_ENERGY: 'CALORIES',
   ACTIVE_ENERGY_BURNED: 'CALORIES',
-  TOTAL_CALORIES: 'TOTAL_CALORIES',
+  TOTAL_CALORIES: 'CALORIES',
   BODY_WEIGHT: 'BODY_WEIGHT',
   WEIGHT: 'BODY_WEIGHT',
   BODY_MASS: 'BODY_WEIGHT',
   SKIN_TEMPERATURE: 'SKIN_TEMPERATURE',
-  BODY_TEMPERATURE: 'BODY_TEMPERATURE',
+  BODY_TEMPERATURE: 'SKIN_TEMPERATURE',
 };
 
 function normalizeMetricKey(raw: string): string {
@@ -56,7 +54,7 @@ function normalizeMetricKey(raw: string): string {
     .toUpperCase()
     .replace(/[^A-Z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '');
-  return Object.hasOwn(METRIC_ALIASES, upper) ? METRIC_ALIASES[upper] : upper;
+  return METRIC_ALIASES[upper] ?? upper;
 }
 
 function looksLikeOpaqueId(value: string): boolean {
@@ -111,8 +109,6 @@ function extractSource(
 ): { id: string; label?: string; deviceHint?: string } {
   const fieldPlatform = asNonEmptyString(fields?.source_platform);
   const fieldSourceName = asNonEmptyString(fields?.source_name);
-  const writer = asNonEmptyString(fields?.source_id);
-  const polarBluetooth = fieldPlatform === 'bluetooth-le' && (writer === 'polar-ble' || writer === 'polar-band-history');
   const fieldDeviceId = asNonEmptyString(fields?.source_device_id);
   const tagDeviceId = asNonEmptyString(tags?.['source-device-id']);
 
@@ -122,7 +118,6 @@ function extractSource(
 
   // platform/provider identifier
   const platformCandidates = [
-    polarBluetooth ? 'polar' : undefined,
     fieldPlatform,
     cloudConnectorMatch ? cloudConnectorMatch.slice('cloud-connector:'.length).trim() : undefined,
     asNonEmptyString(tags?.provider),
@@ -131,6 +126,8 @@ function extractSource(
     fieldSourceName,
     asNonEmptyString(tags?.['source-name']),
     asNonEmptyString(tags?.['source-label']),
+    asNonEmptyString(tags?.['source-key']),
+    asNonEmptyString(tags?.source_key),
     tagDeviceId,
   ].filter((v): v is string => Boolean(v));
 
@@ -140,7 +137,6 @@ function extractSource(
 
   // Pick most informative device/model hint
   const hintCandidates = [
-    polarBluetooth ? (writer === 'polar-ble' ? 'Bluetooth · live' : 'Bluetooth · band history') : undefined,
     asNonEmptyString(tags?.['device-model']),
     asNonEmptyString(tags?.device_model),
     asNonEmptyString(tags?.device),
@@ -181,12 +177,10 @@ function parseSleepStage(val: unknown): SleepStage | undefined {
  * Finds the latest available timestamp for a case on wearables-bff
  */
 export async function fetchLatestCaseTelemetryTimestamp(
-  apiBase: string,
   caseId: string,
-  patientId: string,
   signal?: AbortSignal,
 ): Promise<string | null> {
-  const base = apiBase.replace(/\/$/, '');
+  const base = API_BASE_PATH.replace(/\/$/, '');
   const response = await fetch(
     `${base}/cases/${encodeURIComponent(caseId)}/telemetry/latest`,
     {
@@ -198,8 +192,7 @@ export async function fetchLatestCaseTelemetryTimestamp(
   if (!response.ok) {
     throw new Error(`Failed to inspect latest telemetry (${response.status} ${response.statusText})`);
   }
-  const payload = (await response.json()) as { caseId: string; patientId: string; latestTimestamp?: string | null };
-  if (payload.caseId !== caseId || payload.patientId !== patientId) throw new Error('Unexpected latest telemetry response.');
+  const payload = (await response.json()) as { latestTimestamp?: string | null };
   return typeof payload.latestTimestamp === 'string' ? payload.latestTimestamp : null;
 }
 
@@ -207,14 +200,13 @@ export async function fetchLatestCaseTelemetryTimestamp(
  * Fetches telemetry for a case via wearables-bff (/cases/:caseId/telemetry) -> db-lord
  */
 export async function fetchCaseTelemetry(
-  apiBase: string,
   caseId: string,
   patientId: string,
   rangeDays: number,
   signal?: AbortSignal,
   customRange?: { start: Date; end: Date } | null,
 ): Promise<DashboardPayload> {
-  const base = apiBase.replace(/\/$/, '');
+  const base = API_BASE_PATH.replace(/\/$/, '');
   const endDate = customRange ? customRange.end : new Date();
   const startDate = customRange
     ? customRange.start
@@ -239,52 +231,27 @@ export async function fetchCaseTelemetry(
   }
 
   const payload = (await response.json()) as CaseTelemetryResponse;
-  if (payload.caseId !== caseId || payload.patientId !== patientId || !Array.isArray(payload.items)) {
-    throw new Error('Unexpected case telemetry response.');
-  }
-  return adaptTelemetry(payload.items, patientId, rangeDays, startDate, endDate);
-}
+  const allItems: RawMeasurementPoint[] = Array.isArray(payload.items) ? payload.items : [];
 
-function checkUnit(metric: string, unit: string | undefined) {
-  const config = getMetricConfig(metric, undefined, unit);
-  if (!unit || !config.unit || unit === config.unit) return true;
-  return ({ steps: ['1', 'count'], flights: ['1', 'count'], bpm: ['/min'], brpm: ['/min'],
-    '°C': ['Cel'], mmHg: ['mm[Hg]'] } as Record<string, string[]>)[config.unit]?.includes(unit);
-}
-
-export function adaptTelemetry(
-  allItems: RawMeasurementPoint[], patientId: string, rangeDays: number,
-  startDate: Date, endDate: Date,
-): DashboardPayload {
   const sourcesMap = new Map<string, SourceInfo>();
   const seriesMap = new Map<string, MetricSeries>();
 
-  const seen = new Map<string, string>();
   for (const item of allItems) {
-    const ms = Date.parse(item.timestamp);
-    if (!Number.isFinite(ms) || !item.measurement) throw new Error('Invalid measurement or time.');
-    if (ms < startDate.getTime() || ms >= endDate.getTime()) continue;
+    if (!item.timestamp || !item.measurement) continue;
     const metric = normalizeMetricKey(item.measurement);
-    const { id: provider, deviceHint } = extractSource(item.tags, item.fields);
-    const keyTag = asNonEmptyString(item.tags?.['source-key']) ?? asNonEmptyString(item.tags?.source_key);
-    const unidentified = !keyTag || keyTag === 'legacy';
-    // Provider names are display labels. Only the writer/device key identifies a source.
-    const sourceId = unidentified ? JSON.stringify(['legacy', provider, item.fields?.source_id,
-      item.fields?.source_device_id, item.tags?.['source-device-id']]) : keyTag;
+    const { id: sourceId, deviceHint } = extractSource(item.tags, item.fields);
 
     const existingSource = sourcesMap.get(sourceId);
     if (!existingSource) {
       sourcesMap.set(sourceId, {
         id: sourceId,
-        label: formatSourceLabel(provider),
-        color: getSourceColor(provider),
-        unidentified,
+        label: formatSourceLabel(sourceId),
         deviceHint,
-        lastReadingAt: item.timestamp,
+        lastSyncedAt: item.timestamp,
       });
     } else {
-      if (new Date(item.timestamp).getTime() > new Date(existingSource.lastReadingAt).getTime()) {
-        existingSource.lastReadingAt = item.timestamp;
+      if (new Date(item.timestamp).getTime() > new Date(existingSource.lastSyncedAt).getTime()) {
+        existingSource.lastSyncedAt = item.timestamp;
       }
       if (
         deviceHint &&
@@ -305,83 +272,55 @@ export function adaptTelemetry(
         ? parseSleepStage(item.value ?? item.fields?.stage ?? item.tags?.stage)
         : undefined;
 
-    const key = JSON.stringify([metric, sourceId]);
-    let series = seriesMap.get(key);
-    const unit = item.tags?.valueUnit || item.tags?.unit || undefined;
-    if (!series) {
-      series = { metric, sourceId, unit, points: [], unidentified };
-      seriesMap.set(key, series);
-    }
-    if (unit !== series.unit || !checkUnit(metric, unit)) series.issue = 'Mixed or unexpected units';
-    else if (!unit && getMetricConfig(metric).unit) series.issue = 'Missing unit';
-    if (primaryVal === null && !sleepStage) {
-      series.issue = 'Missing measurement value';
-      continue;
-    }
-    if (metric === 'BLOOD_PRESSURE' && secondaryVal === undefined) series.issue = 'Missing diastolic value';
-    const recordId = asNonEmptyString(item.fields?.source_record_id);
-    const periodStart = asNonEmptyString(item.fields?.period_start);
-    const periodEnd = asNonEmptyString(item.fields?.period_end);
-    const durationMinutes = parseNumeric(item.fields?.duration_minutes ?? item.fields?.duration) ?? undefined;
-    if (recordId && !unidentified) {
-      const identity = JSON.stringify([metric, sourceId, recordId]);
-      const content = JSON.stringify([item.timestamp, primaryVal, secondaryVal, unit, periodStart, periodEnd, sleepStage, durationMinutes]);
-      const previous = seen.get(identity);
-      if (previous !== undefined) {
-        if (previous !== content) series.issue = 'Conflicting source record';
-        continue;
-      }
-      seen.set(identity, content);
-    }
+    if (primaryVal === null && !sleepStage) continue;
 
     const point: DataPoint = {
-      ts: item.timestamp, periodStart, periodEnd,
+      ts: item.timestamp,
       value: primaryVal ?? 0,
       ...(secondaryVal !== undefined ? { valueSecondary: secondaryVal } : {}),
-      ...(sleepStage ? { stage: sleepStage } : {}),
-      durationMinutes,
+      ...(sleepStage ? { sleepStage } : {}),
+      ...(parseNumeric(item.fields?.duration_minutes ?? item.fields?.duration) !== null
+        ? {
+          durationMinutes:
+            parseNumeric(item.fields?.duration_minutes ?? item.fields?.duration) ?? undefined,
+        }
+        : {}),
     };
 
+    const key = `${metric}::${sourceId}`;
+    let series = seriesMap.get(key);
+    if (!series) {
+      const unit = item.tags?.valueUnit || item.tags?.unit || undefined;
+      series = {
+        metric,
+        sourceId,
+        unit,
+        points: [],
+      };
+      seriesMap.set(key, series);
+    }
     series.points.push(point);
-  }
-
-  const labels = new Map<string, SourceInfo[]>();
-  for (const source of sourcesMap.values()) {
-    if (!labels.has(source.label)) labels.set(source.label, []);
-    labels.get(source.label)!.push(source);
-  }
-  for (const matches of labels.values()) {
-    if (matches.length < 2) continue;
-    matches.sort((a, b) => a.id.localeCompare(b.id)).forEach((source, i) => {
-      source.label += ' ' + (i + 1);
-      if (i > 0) source.color = getSourceColor(source.id);
-    });
   }
 
   // Sort points per series
   for (const series of seriesMap.values()) {
-    series.points.sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts) || a.ts.localeCompare(b.ts));
+    series.points.sort((a, b) => new Date(a.ts).getTime() - new Date(b.ts).getTime());
   }
 
   // Synthesize a combined SLEEP_STAGE hypnogram series per source from individual stage segments
   const STAGE_METRIC_MAP: Record<string, SleepStage> = {
     SLEEP_DEEP: 'deep',
+    SLEEP_LIGHT: 'light',
     SLEEP_ASLEEP_CORE: 'light',
     SLEEP_REM: 'rem',
     SLEEP_AWAKE: 'awake',
   };
-  const stageErrors = new Map<string, string>();
   const stageSegmentsBySource = new Map<string, DataPoint[]>();
   for (const series of seriesMap.values()) {
     const stage = STAGE_METRIC_MAP[series.metric];
-    if (!stage || series.unidentified) continue;
-    if (series.issue) {
-      stageErrors.set(series.sourceId, series.issue);
-      continue;
-    }
+    if (!stage) continue;
     const list = stageSegmentsBySource.get(series.sourceId) ?? [];
     for (const pt of series.points) {
-      if (pt.value < 0) stageErrors.set(series.sourceId, 'Invalid sleep duration');
       if (pt.value > 0) {
         list.push({
           ts: pt.ts,
@@ -418,11 +357,8 @@ export function adaptTelemetry(
       }
     }
 
-    // Never infer sleep duration by adding overlapping stages.
-    const overlap = sessions.some(session => session.some((pt, i) => i > 0 &&
-      Date.parse(pt.ts) < Date.parse(session[i - 1].ts) + session[i - 1].value * 60_000));
     const latestSession = sessions[sessions.length - 1];
-    const existingKey = JSON.stringify(['SLEEP_STAGE', sourceId]);
+    const existingKey = `SLEEP_STAGE::${sourceId}`;
     const distinctStarts = latestSession
       ? new Set(latestSession.map((pt) => new Date(pt.ts).getTime())).size
       : 0;
@@ -431,13 +367,12 @@ export function adaptTelemetry(
         metric: 'SLEEP_STAGE',
         sourceId,
         points: latestSession,
-        issue: overlap ? 'Overlapping sleep stages' : stageErrors.get(sourceId),
       });
     }
 
     // If this source has no SLEEP_DURATION, sum asleep stages (deep + light + rem) per session in hours
-    const durKey = JSON.stringify(['SLEEP_DURATION', sourceId]);
-    const asleepKey = JSON.stringify(['SLEEP_ASLEEP', sourceId]);
+    const durKey = `SLEEP_DURATION::${sourceId}`;
+    const asleepKey = `SLEEP_ASLEEP::${sourceId}`;
     if (!seriesMap.has(durKey) && !seriesMap.has(asleepKey)) {
       const sessionPoints: DataPoint[] = sessions
         .map((session) => {
@@ -446,7 +381,7 @@ export function adaptTelemetry(
             .reduce((acc, pt) => acc + pt.value, 0);
           return {
             ts: session[0].ts,
-            value: asleepMins / 60,
+            value: Math.round((asleepMins / 60) * 100) / 100,
           };
         })
         .filter((pt) => pt.value > 0);
@@ -456,8 +391,6 @@ export function adaptTelemetry(
           sourceId,
           unit: 'h',
           points: sessionPoints,
-          unidentified: sourcesMap.get(sourceId)?.unidentified,
-          issue: overlap ? 'Overlapping sleep stages' : stageErrors.get(sourceId),
         });
       }
     }
@@ -466,17 +399,15 @@ export function adaptTelemetry(
   // Convert SLEEP_ASLEEP (minutes) into SLEEP_DURATION (hours)
   for (const [key, series] of Array.from(seriesMap.entries())) {
     if (series.metric !== 'SLEEP_ASLEEP') continue;
-    const durKey = JSON.stringify(['SLEEP_DURATION', series.sourceId]);
+    const durKey = `SLEEP_DURATION::${series.sourceId}`;
     if (!seriesMap.has(durKey)) {
       seriesMap.set(durKey, {
         metric: 'SLEEP_DURATION',
         sourceId: series.sourceId,
-        unidentified: series.unidentified,
-        issue: series.issue,
         unit: 'h',
         points: series.points.map((pt) => ({
           ...pt,
-          value: pt.value / 60,
+          value: Math.round((pt.value / 60) * 100) / 100,
         })),
       });
     }
@@ -486,8 +417,7 @@ export function adaptTelemetry(
   return {
     patientId,
     rangeDays,
-    generatedAt: endDate.toISOString(),
-    window: [startDate.getTime(), endDate.getTime()],
+    generatedAt: new Date().toISOString(),
     sources: Array.from(sourcesMap.values()),
     series: Array.from(seriesMap.values()),
   };

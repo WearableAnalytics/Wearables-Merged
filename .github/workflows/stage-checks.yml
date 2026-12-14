@@ -106,11 +106,6 @@ jobs:
           version: "0.9.28"
       - run: npm ci --ignore-scripts --no-audit --no-fund
         working-directory: services/backend/wearables-bff
-      - name: Check account and case telemetry routes
-        working-directory: services/backend/wearables-bff
-        run: |
-          npm run typecheck
-          npm test
       - run: uv sync --frozen --group dev
         working-directory: services/backend/db_lord
       - name: Unit, startup and real PostgreSQL/two-BFF checks
@@ -132,11 +127,10 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.9.28"
-      - name: Check dashboard calculations and build web
+      - name: Build web
         working-directory: services/web
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          npm test
           npm run build
       - name: Check Grafana proxy
         working-directory: services/backend/grafana-proxy

@@ -10,17 +10,11 @@ export type MetricConfig = {
 
   showKpi: boolean; // Whether to show a top KPI card when data exists
   kpiMode: 'latest' | 'mean' | 'daily_sum'; // KPI aggregation mode
-
+  higherIsBetter?: boolean; // Higher value is better
+  referenceBand?: [number, number]; // Reference band
   order: number; // Prio
   decimals?: number;
 };
-
-function variability(metric: string, label: string): MetricConfig {
-  return {
-    metric, label, shortLabel: label, unit: 'ms', category: 'vitals',
-    chartKind: 'line', showKpi: true, kpiMode: 'mean', order: 20, decimals: 0,
-  };
-}
 
 const REGISTRY: Record<string, MetricConfig> = {
   HEART_RATE: {
@@ -32,12 +26,23 @@ const REGISTRY: Record<string, MetricConfig> = {
     chartKind: 'line',
     showKpi: true,
     kpiMode: 'mean',
+    referenceBand: [50, 95],
     order: 10,
     decimals: 0,
   },
-  HRV: variability('HRV', 'HRV'),
-  HRV_RMSSD: variability('HRV_RMSSD', 'HRV (RMSSD)'),
-  HRV_SDNN: variability('HRV_SDNN', 'HRV (SDNN)'),
+  HRV: {
+    metric: 'HRV',
+    label: 'Heart Rate Variability (RMSSD)',
+    shortLabel: 'HRV',
+    unit: 'ms',
+    category: 'vitals',
+    chartKind: 'line',
+    showKpi: true,
+    kpiMode: 'mean',
+    higherIsBetter: true,
+    order: 20,
+    decimals: 0,
+  },
   SPO2: {
     metric: 'SPO2',
     label: 'Blood Oxygen (SpO₂)',
@@ -47,6 +52,8 @@ const REGISTRY: Record<string, MetricConfig> = {
     chartKind: 'line',
     showKpi: true,
     kpiMode: 'mean',
+    higherIsBetter: true,
+    referenceBand: [95, 100],
     order: 30,
     decimals: 1,
   },
@@ -59,6 +66,7 @@ const REGISTRY: Record<string, MetricConfig> = {
     chartKind: 'blood_pressure',
     showKpi: true,
     kpiMode: 'latest',
+    referenceBand: [60, 120],
     order: 35,
     decimals: 0,
   },
@@ -71,6 +79,7 @@ const REGISTRY: Record<string, MetricConfig> = {
     chartKind: 'line',
     showKpi: false,
     kpiMode: 'mean',
+    referenceBand: [12, 20],
     order: 40,
     decimals: 1,
   },
@@ -83,6 +92,7 @@ const REGISTRY: Record<string, MetricConfig> = {
     chartKind: 'line',
     showKpi: true,
     kpiMode: 'latest',
+    referenceBand: [48, 80],
     order: 15,
     decimals: 0,
   },
@@ -119,6 +129,8 @@ const REGISTRY: Record<string, MetricConfig> = {
     chartKind: 'bar',
     showKpi: true,
     kpiMode: 'mean',
+    higherIsBetter: true,
+    referenceBand: [7, 9],
     order: 55,
     decimals: 1,
   },
@@ -131,6 +143,7 @@ const REGISTRY: Record<string, MetricConfig> = {
     chartKind: 'bar',
     showKpi: true,
     kpiMode: 'latest',
+    higherIsBetter: true,
     order: 56,
     decimals: 0,
   },
@@ -155,6 +168,7 @@ const REGISTRY: Record<string, MetricConfig> = {
     chartKind: 'bar',
     showKpi: false,
     kpiMode: 'latest',
+    higherIsBetter: true,
     order: 58,
     decimals: 0,
   },
@@ -167,6 +181,7 @@ const REGISTRY: Record<string, MetricConfig> = {
     chartKind: 'bar',
     showKpi: false,
     kpiMode: 'latest',
+    higherIsBetter: true,
     order: 59,
     decimals: 0,
   },
@@ -191,6 +206,7 @@ const REGISTRY: Record<string, MetricConfig> = {
     chartKind: 'bar',
     showKpi: true,
     kpiMode: 'daily_sum',
+    higherIsBetter: true,
     order: 60,
     decimals: 0,
   },
@@ -205,11 +221,6 @@ const REGISTRY: Record<string, MetricConfig> = {
     kpiMode: 'daily_sum',
     order: 70,
     decimals: 0,
-  },
-  TOTAL_CALORIES: {
-    metric: 'TOTAL_CALORIES', label: 'Total Calories', shortLabel: 'Total Energy',
-    unit: 'kcal', category: 'activity', chartKind: 'bar', showKpi: false,
-    kpiMode: 'daily_sum', order: 71, decimals: 0,
   },
   BASAL_ENERGY_BURNED: {
     metric: 'BASAL_ENERGY_BURNED',
@@ -232,13 +243,9 @@ const REGISTRY: Record<string, MetricConfig> = {
     chartKind: 'bar',
     showKpi: false,
     kpiMode: 'daily_sum',
+    higherIsBetter: true,
     order: 74,
     decimals: 0,
-  },
-  DISTANCE_CYCLING: {
-    metric: 'DISTANCE_CYCLING', label: 'Cycling Distance', shortLabel: 'Cycling',
-    unit: 'm', category: 'activity', chartKind: 'bar', showKpi: false,
-    kpiMode: 'daily_sum', order: 75, decimals: 0,
   },
   FLIGHTS_CLIMBED: {
     metric: 'FLIGHTS_CLIMBED',
@@ -249,6 +256,7 @@ const REGISTRY: Record<string, MetricConfig> = {
     chartKind: 'bar',
     showKpi: false,
     kpiMode: 'daily_sum',
+    higherIsBetter: true,
     order: 76,
     decimals: 0,
   },
@@ -264,25 +272,16 @@ const REGISTRY: Record<string, MetricConfig> = {
     order: 80,
     decimals: 1,
   },
-  SKIN_TEMPERATURE_DEVIATION: {
-    metric: 'SKIN_TEMPERATURE_DEVIATION', label: 'Skin Temperature Deviation',
-    shortLabel: 'Skin Temp Δ', unit: '°C', category: 'body', chartKind: 'line',
-    showKpi: false, kpiMode: 'latest', order: 84, decimals: 2,
-  },
-  BODY_TEMPERATURE: {
-    metric: 'BODY_TEMPERATURE', label: 'Body Temperature', shortLabel: 'Body Temp',
-    unit: '°C', category: 'body', chartKind: 'line', showKpi: false,
-    kpiMode: 'latest', order: 86, decimals: 2,
-  },
   SKIN_TEMPERATURE: {
     metric: 'SKIN_TEMPERATURE',
-    label: 'Skin Temperature',
+    label: 'Skin Temperature Deviation',
     shortLabel: 'Skin Temp',
     unit: '°C',
     category: 'body',
     chartKind: 'line',
     showKpi: false,
     kpiMode: 'latest',
+    referenceBand: [-0.5, 0.5],
     order: 85,
     decimals: 2,
   },

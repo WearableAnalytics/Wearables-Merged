@@ -74,50 +74,6 @@ selector. Selecting All compares distinct source series. Dashboard sums are
 views of stored records; use the policy endpoint for overlap/conflict checks.
 Sleep hour displays use the stored minute unit and include canonical light sleep.
 
-## Case dashboard calculations
-
-The dashboard at `/cases/:caseId/dashboard` reads the existing case telemetry
-route with practitioner or admin permissions. The BFF checks patient identity
-after each tag lookup. A failed query or unreadable row fails the request so a
-partial response cannot become a smaller total. **Latest** looks back 30 days.
-Choose **Custom** for earlier dates. The export API, Grafana panels, ingestion
-and stored measurements are unchanged.
-
-- The cards, charts and table share one calculation per metric and source key.
-  Two writers from one provider remain separate. Use the source filter to
-  isolate one. Repeated copies with the same source record ID count once.
-  A conflict blocks that series. Older unidentified samples can show a latest
-  value, but cannot supply a source-specific total or comparison.
-- For daily sums, add only nonnegative amounts in disjoint, positive-length
-  intervals with a consistent unit. Adjacent endpoints are valid. Overlaps,
-  missing metadata and intervals crossing the window or local midnight withhold
-  the affected series and show the reason. No splitting or ranking is inferred.
-  For example, 100 and 200 consecutive steps on the watch give 300. An overlapping
-  phone reading of 90 remains a separate 90.
-- Windows include the start and exclude the end. Dates use the displayed
-  browser time zone. Daily cards show the latest reported date. A rolling
-  seven-day range can touch eight dates. Counts show dates with readings,
-  including partial dates. They cannot establish continuous wear.
-- **Compare previous 14 days** requests history only on demand through the same
-  case route. It needs one or more valid readings on each of the 14 calendar
-  dates preceding the range, with the same source, metric and unit. Each day
-  contributes its mean, last value or reported sum, depending on the metric.
-  Missing dates are never filled with zero. Partial daily totals get no change
-  indicator. Blood pressure pairs and sleep stage charts have no numeric
-  comparison. The reference is descriptive and has no clinical thresholds.
-- Source times represent the last recorded measurement in the selected window.
-  The dashboard does not infer a device sync time.
-
-### Local verification
-
-Run `npm test` in both `services/web` and `services/backend/wearables-bff`,
-then `npm run build` in the web project. Run
-`uv run --frozen --group dev pytest -q` in `services/backend/extraction-service`.
-These tests use synthetic inputs. The stage workflow runs the affected suites.
-For a visual check, run `npm run dev:web` in the web project, open
-`/dev/dashboard`, choose **Polar + Apple Health**, turn on the comparison and
-check **Table** and **Activity** before and after selecting a single source.
-
 ## Verification and integration
 
 Completed locally on 12 November 2026:

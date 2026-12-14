@@ -8,17 +8,14 @@ export type SourceInfo = {
   id: string;
   label: string;
   color?: string;
-  lastReadingAt: string;
+  lastSyncedAt: string;
   deviceHint?: string;
-  unidentified?: boolean;
 };
 
 export type DataPoint = {
   ts: string; // UTC timestamp
   value: number;
-  periodStart?: string;
-  periodEnd?: string;
-  /** Optional secondary value */
+  /** Optional secondary value*/
   valueSecondary?: number;
   /** Optional sleep stage */
   stage?: SleepStage;
@@ -34,9 +31,8 @@ export type MetricSeries = {
   unit?: string;
   sourceId: string;
   points: DataPoint[];
-  /** Missing identity cannot support a source-specific total or comparison. */
-  unidentified?: boolean;
-  issue?: string;
+  /** Optional personal 14 day baseline mean */
+  baselineMean?: number;
 };
 
 export type DashboardPayload = {
@@ -46,5 +42,4 @@ export type DashboardPayload = {
   sources: SourceInfo[];
   series: MetricSeries[];
   generatedAt: string;
-  window?: [number, number];
 };

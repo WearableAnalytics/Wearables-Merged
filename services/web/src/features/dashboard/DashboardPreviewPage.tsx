@@ -62,16 +62,13 @@ export function DashboardPreviewPage() {
   const [scenarioId, setScenarioId] = useState<SimulatorScenarioId>('multi');
   const [rangeDays, setRangeDays] = useState<number>(7);
   const [customRange, setCustomRange] = useState<{ start: Date; end: Date } | null>(null);
-  const [asOf, setAsOf] = useState(() => Date.now());
+  const [refreshTick, setRefreshTick] = useState<number>(0);
   const [notesByScenario, setNotesByScenario] = useState<Partial<Record<SimulatorScenarioId, string>>>({});
 
-  const data = useMemo(() => {
-    if (!customRange) return generateSimulatedDashboard(scenarioId, rangeDays, asOf);
-    const { start, end } = customRange;
-    // Keep the simulator bounded even if a very long custom range is selected.
-    const days = Math.min(90, Math.ceil((end.getTime() - start.getTime()) / 86400_000));
-    return generateSimulatedDashboard(scenarioId, days, end.getTime());
-  }, [scenarioId, rangeDays, asOf, customRange]);
+  const data = useMemo(
+    () => generateSimulatedDashboard(scenarioId, rangeDays),
+    [scenarioId, rangeDays, refreshTick],
+  );
 
   const activeScenario = SIMULATOR_SCENARIOS.find((s) => s.id === scenarioId);
 
@@ -84,10 +81,7 @@ export function DashboardPreviewPage() {
       <select
         aria-label="Simulator scenario"
         value={scenarioId}
-        onChange={(e) => {
-          setCustomRange(null);
-          setScenarioId(e.target.value as SimulatorScenarioId);
-        }}
+        onChange={(e) => setScenarioId(e.target.value as SimulatorScenarioId)}
         className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"
       >
         {SIMULATOR_SCENARIOS.map((sc) => (
@@ -119,20 +113,21 @@ export function DashboardPreviewPage() {
         if (ms > latestMs) latestMs = ms;
       }
     }
-    return Number.isFinite(latestMs) ? latestMs : undefined;
+    const end = Number.isFinite(latestMs) ? new Date(latestMs + 1000) : new Date();
+    const start = new Date(end.getTime() - rangeDays * 86400_000);
+    setCustomRange({ start, end });
   };
 
   return (
     <PatientDashboard
-      key={scenarioId}
       data={data}
-      onLoadHistory={async ([, end]) => generateSimulatedDashboard(scenarioId, 14, end)}
       patientMeta={activeMeta}
       rangeDays={rangeDays}
       onRangeDaysChange={setRangeDays}
+      customRange={customRange}
       onCustomRangeChange={setCustomRange}
       onJumpToLatest={handleJumpToLatest}
-      onRefresh={() => setAsOf(Date.now())}
+      onRefresh={() => setRefreshTick((t) => t + 1)}
       onSaveNotes={(nextNotes) =>
         setNotesByScenario((prev) => ({ ...prev, [scenarioId]: nextNotes }))
       }

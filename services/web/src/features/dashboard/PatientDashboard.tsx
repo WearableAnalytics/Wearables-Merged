@@ -1,7 +1,9 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { EChartsOption, SeriesOption } from 'echarts';
 import QRCode from 'qrcode';
 import {
+  ArrowDownRight,
+  ArrowUpRight,
   CalendarRange,
   Check,
   Clock,
@@ -9,7 +11,9 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Layers,
   Maximize2,
+  Minus,
   Pencil,
   // Printer,
   QrCode,
@@ -29,7 +33,6 @@ import {
   getSourceColor,
   type MetricConfig,
 } from './metricRegistry';
-import { comparisonText, dayCount, formatNum, midnight, previousFortnight, summarizeSeries, type SeriesSummary, type TimeWindow } from './measurementQuality';
 import type { DashboardPayload, MetricCategory, MetricSeries, SleepStage, SourceInfo } from './types';
 
 export type PatientSidebarMeta = {
@@ -47,13 +50,12 @@ export type PatientSidebarMeta = {
 
 type PatientDashboardProps = {
   data: DashboardPayload;
-  onLoadHistory?: (range: TimeWindow, signal: AbortSignal) => Promise<DashboardPayload>;
   patientMeta?: PatientSidebarMeta;
   rangeDays: number;
   onRangeDaysChange?: (days: number) => void;
-  pending?: boolean;
+  customRange?: { start: Date; end: Date } | null;
   onCustomRangeChange?: (range: { start: Date; end: Date } | null) => void;
-  onJumpToLatest?: () => number | undefined | Promise<number | undefined>;
+  onJumpToLatest?: () => void;
   jumpingToLatest?: boolean;
   onRefresh?: () => void;
   onSaveNotes?: (notes: string) => void;
@@ -62,8 +64,6 @@ type PatientDashboardProps = {
 };
 
 type MetricGroup = {
-  key: string;
-  summaries: SeriesSummary[];
   config: MetricConfig;
   series: MetricSeries[];
 };
@@ -87,9 +87,8 @@ const SLEEP_STAGE_META: Record<
   awake: { label: 'Awake', color: '#F97316', rowIndex: 3 },
 };
 
-function formatReadingAge(iso: string): string {
-  const diffMs = Date.now() - Date.parse(iso);
-  if (diffMs < 0) return 'future date';
+function formatRelativeSync(iso: string): string {
+  const diffMs = Math.max(0, Date.now() - new Date(iso).getTime());
   const mins = Math.round(diffMs / 60_000);
   if (mins < 2) return 'just now';
   if (mins < 60) return `${mins}m ago`;
@@ -98,9 +97,16 @@ function formatReadingAge(iso: string): string {
   return `${Math.round(hrs / 24)}d ago`;
 }
 
+function formatNum(value: number, decimals = 0): string {
+  return value.toLocaleString('en-US', {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  });
+}
+
 function formatMinutes(totalMins: number): string {
-  const h = Math.floor(Math.round(totalMins) / 60);
-  const m = Math.round(totalMins) % 60;
+  const h = Math.floor(totalMins / 60);
+  const m = Math.round(totalMins % 60);
   if (h === 0) return `${m}m`;
   return `${h}h ${m}m`;
 }
@@ -132,6 +138,10 @@ function DateTimeSplitInput({
   const activeMinRef = useRef<HTMLButtonElement | null>(null);
   const [datePart = '', timePart = '00:00'] = value.split('T');
   const [hourPart = '00', minutePart = '00'] = timePart.split(':');
+
+  useEffect(() => {
+    if (disabled) setTimeOpen(false);
+  }, [disabled]);
 
   useEffect(() => {
     if (!timeOpen) return;
@@ -197,7 +207,7 @@ function DateTimeSplitInput({
         <Clock className="h-3.5 w-3.5" />
       </button>
 
-      {timeOpen && !disabled ? (
+      {timeOpen ? (
         <div className="absolute right-0 top-full z-40 mt-1.5 w-36 rounded-lg border border-border bg-popover p-2 text-popover-foreground shadow-lg">
           <div className="mb-1 grid grid-cols-2 gap-1 text-center text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
             <span>Hr</span>
@@ -255,7 +265,7 @@ function DateTimeSplitInput({
  * Inserts null breaks for line 
  */
 function insertGapsForLine(points: Array<[number, number]>): Array<[number, number | null]> {
-  if (points.length < 2) return points;
+  if (points.length <= 2) return points;
   const diffs: number[] = [];
   for (let i = 1; i < points.length; i += 1) {
     const d = points[i][0] - points[i - 1][0];
@@ -270,12 +280,29 @@ function insertGapsForLine(points: Array<[number, number]>): Array<[number, numb
   for (let i = 1; i < points.length; i += 1) {
     const prev = points[i - 1];
     const curr = points[i];
-    if (curr[0] >= midnight(prev[0], 2) || curr[0] - prev[0] > gapThreshold) {
+    if (curr[0] - prev[0] > gapThreshold) {
       out.push([prev[0] + Math.floor((curr[0] - prev[0]) / 2), null]);
     }
     out.push(curr);
   }
   return out;
+}
+
+function combineSeriesPoints(seriesList: MetricSeries[]): Array<[number, number]> {
+  const buckets = new Map<number, { sum: number; count: number }>();
+  for (const s of seriesList) {
+    for (const pt of s.points) {
+      const ts = new Date(pt.ts).getTime();
+      const key = Math.round(ts / 1_800_000) * 1_800_000;
+      const entry = buckets.get(key) ?? { sum: 0, count: 0 };
+      entry.sum += pt.value;
+      entry.count += 1;
+      buckets.set(key, entry);
+    }
+  }
+  return Array.from(buckets.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([ts, agg]) => [ts, Number((agg.sum / agg.count).toFixed(2))]);
 }
 
 type SleepBlock = {
@@ -333,9 +360,18 @@ function computeSleepBlocks(series: MetricSeries): {
   return { blocks, totals };
 }
 
+function pickBestSleepSeries(series: MetricSeries[]): MetricSeries {
+  return (
+    series
+      .map((s) => ({ s, computed: computeSleepBlocks(s) }))
+      .sort((a, b) => b.computed.blocks.length - a.computed.blocks.length)[0]?.s ?? series[0]
+  );
+}
+
 function buildChartOption(
   group: MetricGroup,
   sourceMap: Map<string, SourceInfo>,
+  compareSources: boolean,
   isDark: boolean,
   timeWindow: [number, number],
 ): EChartsOption {
@@ -347,7 +383,7 @@ function buildChartOption(
   const tooltipText = isDark ? '#f8fafc' : '#0f172a';
 
   if (config.chartKind === 'hypnogram') {
-    const primary = series[0];
+    const primary = pickBestSleepSeries(series);
     const { blocks } = computeSleepBlocks(primary);
     const blockData = blocks.map((b, idx) => ({
       value: [
@@ -523,50 +559,72 @@ function buildChartOption(
     };
   }
 
+  const useCompare = compareSources || series.length === 1;
   const echartsSeries: SeriesOption[] = [];
 
-  for (const s of series) {
-    const src = sourceMap.get(s.sourceId);
-    const color = getSourceColor(s.sourceId, src?.color);
-    const rawPts: Array<[number, number]> = s.points
-      .map((pt): [number, number] => [new Date(pt.ts).getTime(), pt.value])
-      .sort((a, b) => a[0] - b[0]);
+  if (useCompare) {
+    for (const s of series) {
+      const src = sourceMap.get(s.sourceId);
+      const color = getSourceColor(s.sourceId, src?.color);
+      const rawPts: Array<[number, number]> = s.points
+        .map((pt): [number, number] => [new Date(pt.ts).getTime(), pt.value])
+        .sort((a, b) => a[0] - b[0]);
 
-    if (s.unidentified) {
-      echartsSeries.push({
-        name: (src?.label ?? 'Unknown') + ' · unverified', type: 'scatter',
-        itemStyle: { color }, symbolSize: 5, data: rawPts,
-      });
-    } else if (config.chartKind === 'bar') {
-      echartsSeries.push({
-        name: src?.label ?? s.sourceId,
-        type: 'bar',
-        barMaxWidth: 22,
-        itemStyle: { color, borderRadius: [4, 4, 0, 0] },
-        data: rawPts,
-      });
-    } else {
-      echartsSeries.push({
-        name: src?.label ?? s.sourceId,
-        type: 'line',
-        smooth: false,
-        connectNulls: false,
-        showSymbol: rawPts.length <= 20,
-        symbolSize: 5,
-        itemStyle: { color },
-        lineStyle: { width: 2, color },
-        areaStyle: series.length === 1 ? { color, opacity: 0.08 } : undefined,
-        data: insertGapsForLine(rawPts),
-      });
+      if (config.chartKind === 'bar') {
+        echartsSeries.push({
+          name: src?.label ?? s.sourceId,
+          type: 'bar',
+          barMaxWidth: 22,
+          itemStyle: { color, borderRadius: [4, 4, 0, 0] },
+          data: rawPts,
+        });
+      } else {
+        echartsSeries.push({
+          name: src?.label ?? s.sourceId,
+          type: 'line',
+          smooth: 0.25,
+          connectNulls: false,
+          showSymbol: rawPts.length <= 20,
+          symbolSize: 5,
+          itemStyle: { color },
+          lineStyle: { width: 2, color },
+          areaStyle: series.length === 1 ? { color, opacity: 0.08 } : undefined,
+          data: insertGapsForLine(rawPts),
+          markArea:
+            config.referenceBand && series.indexOf(s) === 0
+              ? {
+                  silent: true,
+                  itemStyle: {
+                    color: isDark ? 'rgba(34,197,94,0.06)' : 'rgba(34,197,94,0.07)',
+                  },
+                  data: [[{ yAxis: config.referenceBand[0] }, { yAxis: config.referenceBand[1] }]],
+                }
+              : undefined,
+        });
+      }
     }
+  } else {
+    const combined = combineSeriesPoints(series);
+    const primaryColor = '#0A66C2';
+    echartsSeries.push({
+      name: 'Combined',
+      type: config.chartKind === 'bar' ? 'bar' : 'line',
+      smooth: config.chartKind === 'line' ? 0.25 : undefined,
+      barMaxWidth: 24,
+      showSymbol: combined.length <= 20,
+      itemStyle: {
+        color: primaryColor,
+        borderRadius: config.chartKind === 'bar' ? [4, 4, 0, 0] : undefined,
+      },
+      lineStyle: config.chartKind === 'line' ? { width: 2.2, color: primaryColor } : undefined,
+      areaStyle: config.chartKind === 'line' ? { color: primaryColor, opacity: 0.09 } : undefined,
+      data: combined,
+    });
   }
 
   return {
     tooltip: {
       trigger: 'axis',
-      axisPointer: config.kpiMode === 'daily_sum' ? {
-        type: 'shadow', label: { formatter: ({ value }) => dayLabel(Number(value)) },
-      } : undefined,
       backgroundColor: tooltipBg,
       borderColor: tooltipBorder,
       textStyle: { color: tooltipText, fontSize: 12 },
@@ -608,41 +666,45 @@ function buildChartOption(
   };
 }
 
-function dayLabel(day: number) {
-  return new Date(day).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-}
+function summarizeGroup(group: MetricGroup) {
+  const allPoints = group.series.flatMap((s) => s.points);
+  if (allPoints.length === 0) return null;
+  const sorted = [...allPoints].sort(
+    (a, b) => new Date(a.ts).getTime() - new Date(b.ts).getTime(),
+  );
+  const values = sorted.map((p) => p.value);
+  const latest = sorted[sorted.length - 1];
+  const mean = values.reduce((a, b) => a + b, 0) / values.length;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
 
-function valueLabel(config: MetricConfig, summary: SeriesSummary) {
-  if (summary.primaryValue === undefined) return '—';
-  const value = formatNum(summary.primaryValue, config.decimals);
-  const primary = config.chartKind === 'blood_pressure' && summary.secondaryLatest !== undefined
-    ? value + '/' + formatNum(summary.secondaryLatest) : value;
-  return config.unit ? primary + ' ' + config.unit : primary;
-}
+  const baselines = group.series
+    .map((s) => s.baselineMean)
+    .filter((v): v is number => typeof v === 'number');
+  const baseline =
+    baselines.length > 0 ? baselines.reduce((a, b) => a + b, 0) / baselines.length : undefined;
 
-function methodLabel(config: MetricConfig, summary: SeriesSummary) {
-  if (summary.chart.issue) return summary.chart.issue;
-  if (summary.chart.unidentified) return 'Latest · unverified source';
-  if (config.kpiMode !== 'daily_sum') return config.kpiMode === 'latest' ? 'Latest' : 'Mean of daily averages';
-  if (summary.lastDay === undefined) return 'No readings';
-  return dayLabel(summary.lastDay) + (summary.partial ? ' · partial day' : ' · reported total');
-}
+  const primaryValue = group.config.kpiMode === 'latest' ? latest.value : mean;
+  const delta = baseline !== undefined ? primaryValue - baseline : undefined;
 
-function comparisonLabel(config: MetricConfig, summary: SeriesSummary) {
-  if (config.chartKind === 'blood_pressure' || summary.chart.issue) return '—';
-  if (summary.chart.unidentified) return 'Unknown source';
-  if (!summary.chart.unit) return 'Missing unit';
-  if (summary.baseline === undefined) return 'Insufficient history';
-  return formatNum(summary.baseline, config.decimals) + (config.unit ? ' ' + config.unit : '');
+  return {
+    primaryValue,
+    secondaryLatest: latest.valueSecondary,
+    mean,
+    min,
+    max,
+    baseline,
+    delta,
+    count: allPoints.length,
+  };
 }
 
 export function PatientDashboard({
   data,
-  onLoadHistory,
   patientMeta,
   rangeDays,
   onRangeDaysChange,
-  pending = false,
+  customRange,
   onCustomRangeChange,
   onJumpToLatest,
   jumpingToLatest = false,
@@ -652,7 +714,8 @@ export function PatientDashboard({
   sidebarFooter,
 }: PatientDashboardProps) {
   const { isDark } = useTheme();
-  const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
+  const [selectedSourceId, setSelectedSourceId] = useState<string>('all');
+  const [compareSources, setCompareSources] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
 
   // Custom date range state
@@ -664,42 +727,46 @@ export function PatientDashboard({
   const [customEndLive, setCustomEndLive] = useState<boolean>(true);
   const [liveNowMs, setLiveNowMs] = useState<number>(() => Date.now());
 
-  // Only the picker writes the range. Reflecting parent updates back into the
-  // picker used to disable live updates and could undo "Latest".
-  const customWindowMs = useMemo<TimeWindow | null>(() => {
-    if (!customRangeOpen) return null;
-    const start = Date.parse(customFrom);
-    const end = customEndLive ? liveNowMs : Date.parse(customTo);
-    return start < end ? [start, end] : null;
-  }, [customRangeOpen, customFrom, customTo, customEndLive, liveNowMs]);
+  useEffect(() => {
+    if (!customRange) return;
+    setCustomRangeOpen(true);
+    setCustomEndLive(false);
+    setCustomFrom(toDatetimeLocalInput(customRange.start));
+    setCustomTo(toDatetimeLocalInput(customRange.end));
+  }, [customRange]);
 
   useEffect(() => {
-    if (!customRangeOpen) onCustomRangeChange?.(null);
-    else if (customWindowMs) onCustomRangeChange?.({
-      start: new Date(customWindowMs[0]), end: new Date(customWindowMs[1]),
-    });
-  }, [customRangeOpen, customWindowMs, onCustomRangeChange]);
+    if (!onCustomRangeChange) return;
+    if (!customRangeOpen) {
+      if (customRange) onCustomRangeChange(null);
+      return;
+    }
+    const start = new Date(customFrom);
+    const end = customEndLive ? new Date(liveNowMs) : new Date(customTo);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start.getTime() >= end.getTime()) {
+      return;
+    }
+    if (
+      customRange &&
+      Math.abs(customRange.start.getTime() - start.getTime()) < 60_000 &&
+      Math.abs(customRange.end.getTime() - end.getTime()) < 60_000
+    ) {
+      return;
+    }
+    onCustomRangeChange({ start, end });
+  }, [customRangeOpen, customFrom, customTo, customEndLive, liveNowMs, customRange, onCustomRangeChange]);
 
   useEffect(() => {
     if (!customRangeOpen || !customEndLive) return;
-    const id = window.setInterval(() => {
+    const tick = () => {
       const now = new Date();
       setLiveNowMs(now.getTime());
       setCustomTo(toDatetimeLocalInput(now));
-    }, 60_000);
+      onRefresh?.();
+    };
+    const id = window.setInterval(tick, 60_000);
     return () => window.clearInterval(id);
-  }, [customRangeOpen, customEndLive]);
-
-  const jumpToLatest = async () => {
-    const ms = await onJumpToLatest?.();
-    if (ms === undefined) return;
-    // Include the complete final day for records timestamped at interval start.
-    const end = Math.min(midnight(ms, 1), Math.ceil(Date.now() / 60_000) * 60_000);
-    setCustomFrom(toDatetimeLocalInput(new Date(midnight(ms, 1 - rangeDays))));
-    setCustomTo(toDatetimeLocalInput(new Date(end)));
-    setCustomEndLive(false);
-    setCustomRangeOpen(true);
-  };
+  }, [customRangeOpen, customEndLive, onRefresh]);
 
   // Case Data
   const [caseModalOpen, setCaseModalOpen] = useState<boolean>(false);
@@ -739,19 +806,29 @@ export function PatientDashboard({
     return map;
   }, [data.sources]);
 
-  const invalidWindow = customRangeOpen && !customWindowMs;
+  const effectiveSourceId =
+    selectedSourceId === 'all' || sourceMap.has(selectedSourceId) ? selectedSourceId : 'all';
+
+  const customWindowMs = useMemo<[number, number] | null>(() => {
+    if (!customRangeOpen) return null;
+    const fromMs = new Date(customFrom).getTime();
+    const toMs = customEndLive ? liveNowMs : new Date(customTo).getTime();
+    if (Number.isNaN(fromMs) || Number.isNaN(toMs) || fromMs >= toMs) return null;
+    return [fromMs, toMs];
+  }, [customRangeOpen, customFrom, customTo, customEndLive, liveNowMs]);
+
   const activeTimeWindow = useMemo<[number, number]>(() => {
-    if (data.window) return data.window;
     if (customWindowMs) return customWindowMs;
     const endMs = data.generatedAt ? new Date(data.generatedAt).getTime() : Date.now();
     return [endMs - rangeDays * 86400_000, endMs];
-  }, [customWindowMs, data.window, data.generatedAt, rangeDays]);
+  }, [customWindowMs, data.generatedAt, rangeDays]);
 
   const resolvedGrafanaUrl = useMemo(() => {
     if (!grafanaUrl) return null;
     try {
       const url = new URL(grafanaUrl, window.location.origin);
-      const [fromMs, toMs] = activeTimeWindow;
+      const toMs = customWindowMs ? customWindowMs[1] : Date.now();
+      const fromMs = customWindowMs ? customWindowMs[0] : toMs - rangeDays * 86400_000;
       url.searchParams.set('from', String(fromMs));
       url.searchParams.set('to', customRangeOpen && customEndLive ? 'now' : String(toMs));
       if (isDark) {
@@ -763,52 +840,43 @@ export function PatientDashboard({
     } catch {
       return grafanaUrl;
     }
-  }, [grafanaUrl, activeTimeWindow, customRangeOpen, customEndLive, isDark]);
+  }, [grafanaUrl, customWindowMs, rangeDays, customRangeOpen, customEndLive, isDark]);
 
-  const [compare, setCompare] = useState(false);
-  const [history, setHistory] = useState<{
-    patient: string; end: number; series: MetricSeries[] | null;
-  }>();
-  const [historyStart, historyEnd] = previousFortnight(activeTimeWindow[0]);
-  const loadHistory = useEffectEvent((signal: AbortSignal) =>
-    onLoadHistory?.([historyStart, historyEnd], signal),
-  );
-  const prior = compare && history?.patient === data.patientId && history.end === historyEnd
-    ? history.series : undefined;
-  const shouldCompare = compare && prior === undefined && !invalidWindow && data.series.length > 0;
-  useEffect(() => {
-    if (!shouldCompare) return;
-    const controller = new AbortController();
-    const update = (series: MetricSeries[] | null) => {
-      if (!controller.signal.aborted) setHistory({ patient: data.patientId, end: historyEnd, series });
-    };
-    void loadHistory(controller.signal)?.then(
-      result => update(result.patientId === data.patientId ? result.series : null),
-      () => update(null),
-    );
-    return () => controller.abort();
-  }, [shouldCompare, data.patientId, historyEnd]);
-  const comparing = Boolean(prior);
-  const daysInWindow = dayCount(activeTimeWindow);
+  const filteredSeries = useMemo(() => {
+    return data.series
+      .filter((s) => effectiveSourceId === 'all' || s.sourceId === effectiveSourceId)
+      .map((s) => {
+        if (!customWindowMs || s.metric.toUpperCase() === 'SLEEP_STAGE') return s;
+        const [fromMs, toMs] = customWindowMs;
+        return {
+          ...s,
+          points: s.points.filter((pt) => {
+            const t = new Date(pt.ts).getTime();
+            return t >= fromMs && t <= toMs;
+          }),
+        };
+      })
+      .filter((s) => s.points.length > 0);
+  }, [data.series, effectiveSourceId, customWindowMs]);
+
   const metricGroups = useMemo<MetricGroup[]>(() => {
-    if (invalidWindow) return [];
-    const groups = new Map<string, MetricGroup>();
-    const historyBySeries = new Map(prior?.map(s => [JSON.stringify([s.metric, s.sourceId]), s]));
-    for (const s of data.series) {
-      if (selectedSourceId !== null && s.sourceId !== selectedSourceId) continue;
-      const config = getMetricConfig(s.metric, s.label, s.unit);
-      const summary = summarizeSeries(s, activeTimeWindow, historyBySeries.get(JSON.stringify([s.metric, s.sourceId])));
-      if (!summary.chart.points.length && !summary.chart.issue) continue;
-      // Blood pressure and sleep charts each have their own axes for a single source.
-      const separate = config.chartKind === 'blood_pressure' || config.chartKind === 'hypnogram';
-      const key = JSON.stringify([s.metric, config.unit, separate ? s.sourceId : null]);
-      const group: MetricGroup = groups.get(key) ?? { key, config, series: [], summaries: [] };
-      group.summaries.push(summary);
-      if (summary.chart.points.length) group.series.push(summary.chart);
-      groups.set(key, group);
+    const byMetric = new Map<string, MetricSeries[]>();
+    for (const s of filteredSeries) {
+      const key = s.metric.trim().toUpperCase();
+      const list = byMetric.get(key) ?? [];
+      list.push(s);
+      byMetric.set(key, list);
     }
-    return [...groups.values()].sort((a, b) => a.config.order - b.config.order);
-  }, [data.series, selectedSourceId, activeTimeWindow, prior, invalidWindow]);
+    const groups: MetricGroup[] = [];
+    for (const [metric, list] of byMetric.entries()) {
+      const first = list[0];
+      groups.push({
+        config: getMetricConfig(metric, first.label, first.unit),
+        series: list,
+      });
+    }
+    return groups.sort((a, b) => a.config.order - b.config.order);
+  }, [filteredSeries]);
 
   const availableCategories = useMemo<MetricCategory[]>(() => {
     const present = new Set(metricGroups.map((g) => g.config.category));
@@ -854,25 +922,36 @@ export function PatientDashboard({
   );
 
   const hasMultipleSources = data.sources.length > 1;
+  const hasOverlappingMetrics = useMemo(
+    () => metricGroups.some((g) => g.series.length > 1),
+    [metricGroups],
+  );
+
   const renderChartCard = (group: MetricGroup) => {
-    const option = group.series.length ? buildChartOption(group, sourceMap, isDark, activeTimeWindow) : null;
+    const option = buildChartOption(
+      group,
+      sourceMap,
+      compareSources,
+      isDark,
+      activeTimeWindow,
+    );
     const isWide = group.config.chartKind === 'hypnogram';
     const singleSource =
       group.series.length === 1
         ? sourceMap.get(group.series[0].sourceId)?.label ?? group.series[0].sourceId
         : null;
     const sleepSummary =
-      group.config.chartKind === 'hypnogram' && group.series.length
-        ? computeSleepBlocks(group.series[0])
+      group.config.chartKind === 'hypnogram'
+        ? computeSleepBlocks(pickBestSleepSeries(group.series))
         : null;
 
     return (
       <div
-        key={group.key}
+        key={group.config.metric}
         className={`surface-card p-4 ${isWide ? 'xl:col-span-2' : ''}`}
       >
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-sm font-semibold text-foreground">{group.config.label}{sleepSummary && singleSource ? ' · ' + singleSource : ''}</h3>
+          <h3 className="text-sm font-semibold text-foreground">{group.config.label}</h3>
           {sleepSummary ? (
             <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
               {(['deep', 'light', 'rem', 'awake'] as SleepStage[]).map((st) => (
@@ -889,21 +968,19 @@ export function PatientDashboard({
           ) : (
             <span className="text-[11px] text-muted-foreground">
               {group.config.unit || CATEGORY_LABELS[group.config.category]}
+              {group.config.referenceBand
+                ? ` · Ref ${group.config.referenceBand[0]}-${group.config.referenceBand[1]}`
+                : ''}
               {singleSource ? ` · ${singleSource}` : ''}
             </span>
           )}
         </div>
-        {group.summaries.filter(s => s.chart.issue).map(({ chart }) => (
-          <p key={chart.sourceId} className="mb-2 rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
-            {sourceMap.get(chart.sourceId)?.label} · {chart.issue}. Summary withheld.
-          </p>
-        ))}
-        {option && <EChartBox
+        <EChartBox
           option={option}
           height={isWide ? 220 : 250}
           group={group.config.chartKind === 'hypnogram' ? undefined : 'patient-dashboard'}
           isDark={isDark}
-        />}
+        />
       </div>
     );
   };
@@ -928,57 +1005,64 @@ export function PatientDashboard({
             </button>
           ) : null}
         </div>
-        <p className="mb-2 text-[11px] text-muted-foreground">
-          Day counts include partial dates. Totals cover only recorded intervals.
-        </p>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-border text-muted-foreground">
                 <th className="py-2 pr-4 font-medium">Metric</th>
-                <th className="py-2 pr-4 font-medium">Result</th>
-                <th className="py-2 pr-4 font-medium">Min–max</th>
-                {comparing && <th className="py-2 pr-4 font-medium">Prior 14 days</th>}
+                <th className="py-2 pr-4 font-medium">Avg/Latest</th>
+                <th className="py-2 pr-4 font-medium">Min-Max</th>
+                <th className="py-2 pr-4 font-medium">14d Baseline</th>
                 <th className="py-2 pr-4 font-medium">Source</th>
-                <th className="py-2 text-right font-medium">Days with data</th>
-                {!compact && <th className="py-2 pl-4 text-right font-medium">Readings</th>}
+                {!compact ? <th className="py-2 text-right font-medium">Samples</th> : null}
               </tr>
             </thead>
             <tbody className="divide-y divide-border/50">
-              {rows.flatMap(({ key, config, summaries }) => summaries.map(summary => {
-                const source = sourceMap.get(summary.chart.sourceId);
-                const range = summary.min === undefined || summary.max === undefined ? '—'
-                  : formatNum(summary.min, config.decimals) + '–' + formatNum(summary.max, config.decimals)
-                    + (config.chartKind === 'blood_pressure' ? ' systolic' : '');
+              {rows.map((group) => {
+                const summary = summarizeGroup(group);
+                if (!summary) return null;
+                const dec = group.config.decimals ?? 0;
+                const unit = group.config.unit ? ` ${group.config.unit}` : '';
+                const valueText =
+                  group.config.chartKind === 'blood_pressure' &&
+                  summary.secondaryLatest !== undefined
+                    ? `${formatNum(summary.primaryValue, 0)}/${formatNum(summary.secondaryLatest, 0)}`
+                    : formatNum(summary.primaryValue, dec);
                 return (
-                  <tr key={key + summary.chart.sourceId} className="text-foreground">
+                  <tr key={group.config.metric} className="text-foreground">
                     <td className="py-2 pr-4 font-medium">
                       <button
                         type="button"
-                        onClick={() => setActiveTab(config.category)}
+                        onClick={() => setActiveTab(group.config.category)}
                         className="text-left hover:text-primary hover:underline"
                       >
-                        {config.label}
+                        {group.config.label}
                       </button>
                     </td>
-                    <td className="py-2 pr-4">
-                      <span className="font-semibold">{valueLabel(config, summary)}</span>
-                      <div className="text-[11px] text-muted-foreground">{methodLabel(config, summary)}</div>
+                    <td className="py-2 pr-4 font-semibold">
+                      {valueText}
+                      {unit}
                     </td>
-                    <td className="py-2 pr-4 text-muted-foreground">{range}</td>
-                    {comparing && (
-                      <td className="py-2 pr-4 text-muted-foreground">{comparisonLabel(config, summary)}</td>
-                    )}
                     <td className="py-2 pr-4 text-muted-foreground">
-                      {source?.label ?? 'Unknown'}{source?.unidentified && ' · unverified'}
+                      {formatNum(summary.min, dec)}-{formatNum(summary.max, dec)}
+                      {unit}
                     </td>
-                    <td className="py-2 text-right tabular-nums text-muted-foreground">
-                      {summary.chart.issue ? '—' : summary.days + ' / ' + daysInWindow}
+                    <td className="py-2 pr-4 text-muted-foreground">
+                      {summary.baseline !== undefined
+                        ? `${formatNum(summary.baseline, dec)}${unit}`
+                        : '-'}
                     </td>
-                    {!compact && <td className="py-2 pl-4 text-right tabular-nums">{summary.count}</td>}
+                    <td className="py-2 pr-4 text-muted-foreground">
+                      {group.series
+                        .map((s) => sourceMap.get(s.sourceId)?.label ?? s.sourceId)
+                        .join(', ')}
+                    </td>
+                    {!compact ? (
+                      <td className="py-2 text-right text-muted-foreground">{summary.count}</td>
+                    ) : null}
                   </tr>
                 );
-              }))}
+              })}
             </tbody>
           </table>
         </div>
@@ -1118,10 +1202,10 @@ export function PatientDashboard({
               <span className="text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">
                 Data Sources
               </span>
-              {selectedSourceId !== null ? (
+              {hasMultipleSources && effectiveSourceId !== 'all' ? (
                 <button
                   type="button"
-                  onClick={() => setSelectedSourceId(null)}
+                  onClick={() => setSelectedSourceId('all')}
                   className="text-[11px] font-medium text-primary hover:underline"
                 >
                   Show all
@@ -1132,17 +1216,15 @@ export function PatientDashboard({
             <div className="space-y-1">
               {data.sources.map((src) => {
                 const color = getSourceColor(src.id, src.color);
-                const isSelected = selectedSourceId === src.id;
-                const isDimmed = selectedSourceId !== null && !isSelected;
+                const isSelected = effectiveSourceId === src.id;
+                const isDimmed = effectiveSourceId !== 'all' && !isSelected;
                 return (
                   <button
                     key={src.id}
-                    aria-pressed={isSelected}
-                    title={'Latest reading in range · ' + new Date(src.lastReadingAt).toLocaleString()}
                     type="button"
-                    disabled={!hasMultipleSources && selectedSourceId === null}
+                    disabled={!hasMultipleSources}
                     onClick={() =>
-                      setSelectedSourceId((prev) => (prev === src.id ? null : src.id))
+                      setSelectedSourceId((prev) => (prev === src.id ? 'all' : src.id))
                     }
                     className={`w-full rounded-lg px-2.5 py-2 text-left transition-colors ${
                       isSelected
@@ -1166,7 +1248,7 @@ export function PatientDashboard({
                         <Check className="h-3.5 w-3.5 shrink-0 text-primary" />
                       ) : (
                         <span className="shrink-0 text-[11px] text-muted-foreground">
-                          {formatReadingAge(src.lastReadingAt)}
+                          {formatRelativeSync(src.lastSyncedAt)}
                         </span>
                       )}
                     </div>
@@ -1180,9 +1262,23 @@ export function PatientDashboard({
               })}
             </div>
 
-            <p className="border-t border-border/60 pt-2.5 text-[11px] leading-relaxed text-muted-foreground">
-              Times show the latest reading in this range. {hasMultipleSources && 'Sources are shown separately. Select one to filter.'}
-            </p>
+            {hasMultipleSources && hasOverlappingMetrics && effectiveSourceId === 'all' ? (
+              <div className="border-t border-border/60 pt-2.5 print:hidden">
+                <button
+                  type="button"
+                  onClick={() => setCompareSources((v) => !v)}
+                  className="flex w-full items-center justify-between rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Layers className="h-3.5 w-3.5" />
+                    Overlap view
+                  </span>
+                  <span className="font-medium text-foreground">
+                    {compareSources ? 'Compare' : 'Combined'}
+                  </span>
+                </button>
+              </div>
+            ) : null}
           </div>
 
           {sidebarFooter ? <div className="print:hidden">{sidebarFooter}</div> : null}
@@ -1264,12 +1360,8 @@ export function PatientDashboard({
                       onClick={() => {
                         const next = !customRangeOpen;
                         setCustomRangeOpen(next);
-                        if (next) {
-                          const now = Date.now();
-                          setCustomFrom(toDatetimeLocalInput(new Date(now - rangeDays * 86400_000)));
-                          setCustomTo(toDatetimeLocalInput(new Date(now)));
-                          setLiveNowMs(now);
-                          setCustomEndLive(true);
+                        if (next && rangeDays < 30) {
+                          onRangeDaysChange(30);
                         }
                       }}
                       className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
@@ -1287,8 +1379,8 @@ export function PatientDashboard({
                   <button
                     type="button"
                     disabled={jumpingToLatest}
-                    onClick={() => void jumpToLatest()}
-                    title="Jump to the latest reading in the last 30 days"
+                    onClick={onJumpToLatest}
+                    title="Jump time window to the most recent recorded data"
                     className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted/30 px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <SkipForward className="h-3 w-3" />
@@ -1302,10 +1394,7 @@ export function PatientDashboard({
                     variant="ghost"
                     className="h-8 w-8"
                     title="Refresh data"
-                    onClick={() => {
-                      setHistory(undefined);
-                      onRefresh();
-                    }}
+                    onClick={onRefresh}
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
                   </Button>
@@ -1356,6 +1445,7 @@ export function PatientDashboard({
                       const now = new Date();
                       setLiveNowMs(now.getTime());
                       setCustomTo(toDatetimeLocalInput(now));
+                      onRefresh?.();
                     }
                   }}
                   className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
@@ -1375,65 +1465,82 @@ export function PatientDashboard({
             ) : null}
           </div>
 
-          {!pending && !metricGroups.length && (
-            <p role="status" className="surface-card p-4 text-sm text-muted-foreground">
-              {invalidWindow ? 'Choose an end time after the start.'
-                : selectedSourceId !== null ? 'No readings for this source in this range. Choose Show all to see other sources.'
-                : 'No readings in this range. Try Latest or a different date range.'}
-            </p>
-          )}
-          {metricGroups.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span>Local days · {Intl.DateTimeFormat().resolvedOptions().timeZone} · Missing days are excluded.</span>
-              {onLoadHistory && (
-                <button type="button" aria-pressed={compare} className="font-medium text-primary hover:underline"
-                  onClick={() => { setHistory(undefined); setCompare(value => !value); }}>
-                  {compare ? 'Hide comparison' : 'Compare previous 14 days'}
-                </button>
-              )}
-              {compare && <p role="status" className="w-full">
-                {prior === null ? 'History unavailable. Current readings are still shown.'
-                  : !prior ? 'Loading earlier readings…'
-                  : 'Baseline · ' + dayLabel(historyStart) + ' – ' + dayLabel(historyEnd - 1) +
-                    '. Requires readings on all 14 days from the same source. Each day counts equally.'}
-              </p>}
-            </div>
-          )}
           {effectiveTab === 'overview' ? (
             <div className="space-y-4">
               {kpiGroups.length > 0 ? (
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
-                  {kpiGroups.map(({ key, config, summaries }) => (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setActiveTab(config.category)}
-                      className="surface-card flex min-w-0 flex-col gap-1.5 p-3.5 text-left transition-colors hover:border-primary/40"
-                    >
-                      <span className="text-xs font-medium text-muted-foreground">{config.shortLabel}</span>
-                      {summaries.map(summary => {
-                        const id = summary.chart.sourceId;
-                        const src = sourceMap.get(id);
-                        return (
-                          <div key={id} className="w-full space-y-0.5 border-t border-border/60 pt-1.5 first-of-type:border-0 first-of-type:pt-0">
-                            <div className="text-lg font-semibold leading-tight tracking-tight tabular-nums">
-                              {valueLabel(config, summary)}
-                            </div>
-                            <div className="text-[11px] text-muted-foreground">{methodLabel(config, summary)}</div>
-                            <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                              <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: getSourceColor(id, src?.color) }} />
-                              <span className="truncate">{src?.label ?? 'Unknown'}</span>
-                            </div>
-                            {comparing && !summary.chart.issue && config.chartKind !== 'blood_pressure' && (
-                              <div className="text-[11px] text-muted-foreground">
-                                {comparisonText(summary, config.decimals)}
-                              </div>
-                            )}
+                  {kpiGroups.map((group) => {
+                    const summary = summarizeGroup(group);
+                    if (!summary) return null;
+                    const dec = group.config.decimals ?? 0;
+                    const valueText =
+                      group.config.chartKind === 'blood_pressure' &&
+                      summary.secondaryLatest !== undefined
+                        ? `${formatNum(summary.primaryValue, 0)}/${formatNum(summary.secondaryLatest, 0)}`
+                        : formatNum(summary.primaryValue, dec);
+                    const delta = summary.delta;
+                    const isNeutral = delta === undefined || Math.abs(delta) < 0.05;
+
+                    return (
+                      <button
+                        key={group.config.metric}
+                        type="button"
+                        onClick={() => setActiveTab(group.config.category)}
+                        className="surface-card p-3.5 text-left transition-colors hover:border-primary/40 flex flex-col gap-1"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="truncate text-xs font-medium text-muted-foreground">
+                            {group.config.shortLabel}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            {group.series.map((s) => (
+                              <span
+                                key={s.sourceId}
+                                title={sourceMap.get(s.sourceId)?.label ?? s.sourceId}
+                                className="inline-block h-2 w-2 rounded-full"
+                                style={{
+                                  backgroundColor: getSourceColor(
+                                    s.sourceId,
+                                    sourceMap.get(s.sourceId)?.color,
+                                  ),
+                                }}
+                              />
+                            ))}
                           </div>
-                        );
-                      })}
-                    </button>
-                  ))}
+                        </div>
+                        <div className="flex items-baseline gap-1">
+                          <span className="text-xl font-bold tracking-tight text-foreground">
+                            {valueText}
+                          </span>
+                          {group.config.unit ? (
+                            <span className="text-xs text-muted-foreground">
+                              {group.config.unit}
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                          {isNeutral ? (
+                            <>
+                              <Minus className="h-3 w-3" />
+                              <span>on baseline</span>
+                            </>
+                          ) : (
+                            <>
+                              {delta > 0 ? (
+                                <ArrowUpRight className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                              ) : (
+                                <ArrowDownRight className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                              )}
+                              <span>
+                                {delta > 0 ? '+' : ''}
+                                {formatNum(delta, dec)} vs. 14d
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               ) : null}
 

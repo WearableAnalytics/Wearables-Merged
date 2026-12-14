@@ -305,15 +305,17 @@ class DatabaseApiClient {
       ['device-id-reference', `Patient/${patientId}`],
     ];
 
-    // Without an explicit lower bound both stores search just the last 24h.
-    // Use the longest dashboard preset, with the same bounds for all aliases.
+    // Keep db-lord's default 24-hour window fixed as next_end moves backwards.
+    // Both telemetry stores use TelemetryReader._requested_time_bounds.
     const now = Date.now();
-    const start = new Date(now - 30 * 86_400_000).toISOString();
+    const start = new Date(now - 86_400_000).toISOString();
     const end = new Date(now).toISOString();
     const timestamps = await Promise.all(
       tagFilters.map(async ([tagKey, tagValue]) => {
         const params = new URLSearchParams({
-          start, end, limit: '1',
+          start,
+          end,
+          limit: '1',
           [tagKey]: tagValue,
         });
         const controller = new AbortController();
@@ -338,7 +340,9 @@ class DatabaseApiClient {
             };
             const match = body.items.find(p => belongsToPatient(p.tags, patientId));
             if (match) {
-              if (!Number.isFinite(Date.parse(match.timestamp))) throw new DatabaseApiError('Invalid telemetry time', 502);
+              if (!Number.isFinite(Date.parse(match.timestamp))) {
+                throw new DatabaseApiError('Invalid telemetry time', 502);
+              }
               return match.timestamp;
             }
             if (!body.has_more) return null;
@@ -451,7 +455,8 @@ class DatabaseApiClient {
         const dedupeKey = JSON.stringify([
           pt.measurement, pt.timestamp, cleanTags['source-key'] ?? cleanTags.source_key,
           cleanTags.provider, cleanTags.source, cleanTags['source-device-id'],
-          cleanTags.valueUnit ?? cleanTags.unit, Object.entries(cleanFields).sort(([a], [b]) => a.localeCompare(b)),
+          cleanTags.valueUnit ?? cleanTags.unit,
+          Object.entries(cleanFields).sort(([a], [b]) => a.localeCompare(b)),
         ]);
         if (seen.has(dedupeKey)) continue;
         seen.add(dedupeKey);
