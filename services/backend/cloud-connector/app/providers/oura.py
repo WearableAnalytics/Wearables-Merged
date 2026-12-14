@@ -192,16 +192,20 @@ class OuraProvider(BaseCloudProvider):
             headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
             start_date_str = start.strftime("%Y-%m-%d")
             end_date_str = end.strftime("%Y-%m-%d")
-            start_dt_str = start.strftime("%Y-%m-%dT%H:%M:%S")
-            end_dt_str = end.strftime("%Y-%m-%dT%H:%M:%S")
+            start_dt_str = start.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            end_dt_str = end.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
             async with httpx.AsyncClient(timeout=15.0) as client:
                 # Sleep data (sleep periods & stages)
                 try:
-                    sleep_url = f"{self.base_url.rstrip('/')}/usercollection/sleep?start_date={start_date_str}&end_date={end_date_str}"
-                    sleep_resp = await client.get(sleep_url, headers=headers)
-                    if sleep_resp.status_code == 200:
-                        inst, dur = self._parse_sleep(sleep_resp.json())
+                    sleep_data = await self._fetch_paginated(
+                        client,
+                        f"{self.base_url.rstrip('/')}/usercollection/sleep",
+                        {"start_date": start_date_str, "end_date": end_date_str},
+                        headers,
+                    )
+                    if sleep_data is not None:
+                        inst, dur = self._parse_sleep(sleep_data)
                         instantaneous_list.extend(inst)
                         duration_list.extend(dur)
                 except Exception as e:
@@ -209,30 +213,42 @@ class OuraProvider(BaseCloudProvider):
 
                 # Daily Readiness & Daily Sleep score
                 try:
-                    readiness_url = f"{self.base_url.rstrip('/')}/usercollection/daily_readiness?start_date={start_date_str}&end_date={end_date_str}"
-                    readiness_resp = await client.get(readiness_url, headers=headers)
-                    if readiness_resp.status_code == 200:
-                        inst = self._parse_daily_readiness(readiness_resp.json())
+                    readiness_data = await self._fetch_paginated(
+                        client,
+                        f"{self.base_url.rstrip('/')}/usercollection/daily_readiness",
+                        {"start_date": start_date_str, "end_date": end_date_str},
+                        headers,
+                    )
+                    if readiness_data is not None:
+                        inst = self._parse_daily_readiness(readiness_data)
                         instantaneous_list.extend(inst)
                 except Exception as e:
                     logger.warning("Failed to fetch Oura readiness: %s", e)
 
                 # Continuous Heart Rate
                 try:
-                    hr_url = f"{self.base_url.rstrip('/')}/usercollection/heartrate?start_datetime={start_dt_str}&end_datetime={end_dt_str}"
-                    hr_resp = await client.get(hr_url, headers=headers)
-                    if hr_resp.status_code == 200:
-                        inst = self._parse_heart_rate(hr_resp.json())
+                    hr_data = await self._fetch_paginated(
+                        client,
+                        f"{self.base_url.rstrip('/')}/usercollection/heartrate",
+                        {"start_datetime": start_dt_str, "end_datetime": end_dt_str},
+                        headers,
+                    )
+                    if hr_data is not None:
+                        inst = self._parse_heart_rate(hr_data)
                         instantaneous_list.extend(inst)
                 except Exception as e:
                     logger.warning("Failed to fetch Oura heart rate: %s", e)
 
                 # Workouts
                 try:
-                    workout_url = f"{self.base_url.rstrip('/')}/usercollection/workout?start_date={start_date_str}&end_date={end_date_str}"
-                    workout_resp = await client.get(workout_url, headers=headers)
-                    if workout_resp.status_code == 200:
-                        cum, dur = self._parse_workouts(workout_resp.json())
+                    workout_data = await self._fetch_paginated(
+                        client,
+                        f"{self.base_url.rstrip('/')}/usercollection/workout",
+                        {"start_date": start_date_str, "end_date": end_date_str},
+                        headers,
+                    )
+                    if workout_data is not None:
+                        cum, dur = self._parse_workouts(workout_data)
                         cumulative_list.extend(cum)
                         duration_list.extend(dur)
                 except Exception as e:
@@ -240,10 +256,14 @@ class OuraProvider(BaseCloudProvider):
 
                 # SpO2
                 try:
-                    spo2_url = f"{self.base_url.rstrip('/')}/usercollection/daily_spo2?start_date={start_date_str}&end_date={end_date_str}"
-                    spo2_resp = await client.get(spo2_url, headers=headers)
-                    if spo2_resp.status_code == 200:
-                        inst = self._parse_spo2(spo2_resp.json())
+                    spo2_data = await self._fetch_paginated(
+                        client,
+                        f"{self.base_url.rstrip('/')}/usercollection/daily_spo2",
+                        {"start_date": start_date_str, "end_date": end_date_str},
+                        headers,
+                    )
+                    if spo2_data is not None:
+                        inst = self._parse_spo2(spo2_data)
                         instantaneous_list.extend(inst)
                 except Exception as e:
                     logger.warning("Failed to fetch Oura SpO2: %s", e)
@@ -283,6 +303,36 @@ class OuraProvider(BaseCloudProvider):
             participantId=patient_id,
             timestamp=now,
         )
+
+    async def _fetch_paginated(
+        self,
+        client: httpx.AsyncClient,
+        base_endpoint: str,
+        params: Dict[str, str],
+        headers: Dict[str, str],
+        max_pages: int = 50,
+    ) -> Optional[Dict[str, Any]]:
+        """Follow Oura next_token pagination for large ranges (e.g. >1000 HR points)"""
+        items: List[Any] = []
+        next_token: Optional[str] = None
+        for _ in range(max_pages):
+            query = dict(params)
+            if next_token:
+                query["next_token"] = next_token
+            resp = await client.get(f"{base_endpoint}?{urlencode(query)}", headers=headers)
+            if resp.status_code != 200:
+                if not items:
+                    logger.warning("Oura %s returned %s", base_endpoint, resp.status_code)
+                    return None
+                break
+            body = resp.json()
+            if not isinstance(body, dict):
+                return body if not items else {"data": items}
+            items.extend(body.get("data") or [])
+            next_token = body.get("next_token")
+            if not next_token:
+                break
+        return {"data": items}
 
     def _parse_oura_bundle(
         self, bundle: Dict[str, Any]
