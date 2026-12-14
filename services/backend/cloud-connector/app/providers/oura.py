@@ -72,7 +72,7 @@ class OuraProvider(BaseCloudProvider):
     ) -> str:
         client_id, _ = self._get_client_credentials()
         effective_redirect = redirect_uri or get_settings().oauth_redirect_uri
-        scopes = ["daily", "heartrate", "personal", "session", "sleep", "workout", "email"]
+        scopes = ["daily", "heart_health", "heartrate", "personal", "ring_configuration", "session", "sleep", "spo2", "workout", "email"]
         params = {
             "client_id": client_id,
             "response_type": "code",
@@ -267,6 +267,32 @@ class OuraProvider(BaseCloudProvider):
                         instantaneous_list.extend(inst)
                 except Exception as e:
                     logger.warning("Failed to fetch Oura SpO2: %s", e)
+
+                # Daily Activity (Steps)
+                try:
+                    activity_data = await self._fetch_paginated(
+                        client,
+                        f"{self.base_url.rstrip('/')}/usercollection/daily_activity",
+                        {"start_date": start_date_str, "end_date": end_date_str},
+                        headers,
+                    )
+                    if activity_data is not None:
+                        cumulative_list.extend(self._parse_daily_activity(activity_data))
+                except Exception as e:
+                    logger.warning("Failed to fetch Oura daily activity: %s", e)
+
+                # VO2 Max
+                try:
+                    vo2_data = await self._fetch_paginated(
+                        client,
+                        f"{self.base_url.rstrip('/')}/usercollection/vO2_max",
+                        {"start_date": start_date_str, "end_date": end_date_str},
+                        headers,
+                    )
+                    if vo2_data is not None:
+                        instantaneous_list.extend(self._parse_vo2_max(vo2_data))
+                except Exception as e:
+                    logger.warning("Failed to fetch Oura VO2 max: %s", e)
 
                 # Ring Configuration
                 try:
@@ -691,6 +717,65 @@ class OuraProvider(BaseCloudProvider):
                     )
                 )
 
+        return inst
+
+    def _parse_daily_activity(self, data: Any) -> List[CumulativeMeasurement]:
+        cum: List[CumulativeMeasurement] = []
+        items = data.get("data", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            day_str = item.get("day")
+            steps = item.get("steps")
+            if not day_str or not isinstance(steps, (int, float)) or steps <= 0:
+                continue
+            try:
+                p_start = datetime.fromisoformat(f"{day_str}T00:00:00+00:00")
+            except Exception:
+                continue
+            p_end = p_start + timedelta(days=1)
+            cum.append(
+                CumulativeMeasurement(
+                    type="STEPS",
+                    value=float(steps),
+                    unit="count",
+                    periodStart=p_start,
+                    periodEnd=p_end,
+                    duration=86400,
+                    metadata={"provider": "oura"},
+                )
+            )
+        return cum
+
+    def _parse_vo2_max(self, data: Any) -> List[InstantaneousMeasurement]:
+        inst: List[InstantaneousMeasurement] = []
+        items = data.get("data", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            val = item.get("vo2_max")
+            if not isinstance(val, (int, float)) or val <= 0:
+                continue
+            ts_raw = item.get("timestamp")
+            day_str = item.get("day")
+            try:
+                if ts_raw:
+                    ts = datetime.fromisoformat(str(ts_raw).replace("Z", "+00:00"))
+                elif day_str:
+                    ts = datetime.fromisoformat(f"{day_str}T12:00:00+00:00")
+                else:
+                    continue
+            except Exception:
+                continue
+            inst.append(
+                InstantaneousMeasurement(
+                    type="VO2_MAX",
+                    timestamp=ts,
+                    value=float(val),
+                    unit="mL/kg/min",
+                    metadata={"provider": "oura"},
+                )
+            )
         return inst
 
     def parse_webhook_payload(
