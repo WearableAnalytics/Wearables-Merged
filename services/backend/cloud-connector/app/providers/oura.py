@@ -404,62 +404,68 @@ class OuraProvider(BaseCloudProvider):
                 )
             )
 
-            # Sleep stages
-            deep_sec = item.get("deep_sleep_duration")
-            if isinstance(deep_sec, (int, float)) and deep_sec > 0:
-                dur.append(
-                    DurationMeasurement(
-                        type="SLEEP_DEEP",
-                        value=round(float(float(deep_sec)) / 60.0, 2),
-                        unit="MINUTE",
-                        startTime=start_dt,
-                        endTime=end_dt,
-                        durationMinutes=round(float(float(deep_sec)) / 60.0, 2),
-                        metadata=meta,
-                    )
-                )
+            # Sleep stages -> Oura timeline strings (30s or 5m) for hypnograms
+            phase_str, step_sec = "", 0
+            for field, sec_per_char in (
+                ("sleep_phase_30_sec", 30),
+                ("sleep_phase_5_min", 300),
+                ("sleep_phase_5_minute", 300),
+            ):
+                candidate = str(item.get(field) or "").strip()
+                if candidate:
+                    phase_str, step_sec = candidate, sec_per_char
+                    break
+            phase_map = {"1": "SLEEP_DEEP", "2": "SLEEP_LIGHT", "3": "SLEEP_REM", "4": "SLEEP_AWAKE"}
+            added_stage_blocks = False
+            if phase_str:
+                idx = 0
+                n = len(phase_str)
+                while idx < n:
+                    ch = phase_str[idx]
+                    end_idx = idx + 1
+                    while end_idx < n and phase_str[end_idx] == ch:
+                        end_idx += 1
+                    stage_type = phase_map.get(ch)
+                    if stage_type:
+                        b_start = start_dt + timedelta(seconds=step_sec * idx)
+                        b_end = min(end_dt, start_dt + timedelta(seconds=step_sec * end_idx))
+                        if b_end > b_start:
+                            mins = round((b_end - b_start).total_seconds() / 60.0, 6)
+                            dur.append(
+                                DurationMeasurement(
+                                    type=stage_type,
+                                    value=mins,
+                                    unit="MINUTE",
+                                    startTime=b_start,
+                                    endTime=b_end,
+                                    durationMinutes=mins,
+                                    metadata=meta,
+                                )
+                            )
+                            added_stage_blocks = True
+                    idx = end_idx
 
-            light_sec = item.get("light_sleep_duration")
-            if isinstance(light_sec, (int, float)) and light_sec > 0:
-                dur.append(
-                    DurationMeasurement(
-                        type="SLEEP_LIGHT",
-                        value=round(float(float(light_sec)) / 60.0, 2),
-                        unit="MINUTE",
-                        startTime=start_dt,
-                        endTime=end_dt,
-                        durationMinutes=round(float(float(light_sec)) / 60.0, 2),
-                        metadata=meta,
-                    )
-                )
-
-            rem_sec = item.get("rem_sleep_duration")
-            if isinstance(rem_sec, (int, float)) and rem_sec > 0:
-                dur.append(
-                    DurationMeasurement(
-                        type="SLEEP_REM",
-                        value=round(float(float(rem_sec)) / 60.0, 2),
-                        unit="MINUTE",
-                        startTime=start_dt,
-                        endTime=end_dt,
-                        durationMinutes=round(float(float(rem_sec)) / 60.0, 2),
-                        metadata=meta,
-                    )
-                )
-
-            awake_sec = item.get("awake_time")
-            if isinstance(awake_sec, (int, float)) and awake_sec > 0:
-                dur.append(
-                    DurationMeasurement(
-                        type="SLEEP_AWAKE",
-                        value=round(float(float(awake_sec)) / 60.0, 2),
-                        unit="MINUTE",
-                        startTime=start_dt,
-                        endTime=end_dt,
-                        durationMinutes=round(float(float(awake_sec)) / 60.0, 2),
-                        metadata=meta,
-                    )
-                )
+            if not added_stage_blocks:
+                for field, stage_type in (
+                    ("deep_sleep_duration", "SLEEP_DEEP"),
+                    ("light_sleep_duration", "SLEEP_LIGHT"),
+                    ("rem_sleep_duration", "SLEEP_REM"),
+                    ("awake_time", "SLEEP_AWAKE"),
+                ):
+                    sec = item.get(field)
+                    if isinstance(sec, (int, float)) and sec > 0:
+                        mins = round(float(sec) / 60.0, 6)
+                        dur.append(
+                            DurationMeasurement(
+                                type=stage_type,
+                                value=mins,
+                                unit="MINUTE",
+                                startTime=start_dt,
+                                endTime=end_dt,
+                                durationMinutes=mins,
+                                metadata=meta,
+                            )
+                        )
 
             # Sleep score and efficiency
             score = item.get("score") or item.get("efficiency")
