@@ -1,3 +1,5 @@
+import { getMetricConfig } from './metricRegistry.ts';
+import { midnight } from './measurementQuality.ts';
 import type { DashboardPayload, DataPoint, MetricSeries, SleepStage, SourceInfo } from './types';
 
 export type SimulatorScenarioId = 'multi' | 'garmin_only' | 'polar_apple' | 'withings_home';
@@ -39,10 +41,6 @@ function seededRandom(seed: number): () => number {
   };
 }
 
-function isoHoursAgo(nowMs: number, hoursAgo: number): string {
-  return new Date(nowMs - hoursAgo * 3600_000).toISOString();
-}
-
 function buildHourlySeries(
   nowMs: number,
   rangeDays: number,
@@ -52,7 +50,7 @@ function buildHourlySeries(
 ): DataPoint[] {
   const totalHours = rangeDays * 24;
   const points: DataPoint[] = [];
-  for (let h = totalHours; h >= 0; h -= stepHours) {
+  for (let h = totalHours; h > 0; h -= stepHours) {
     const dt = new Date(nowMs - h * 3600_000);
     const val = fn(h, dt.getUTCHours(), (rand() - 0.5) * 2);
     if (val !== null) {
@@ -70,8 +68,9 @@ function buildDailySeries(
 ): DataPoint[] {
   const points: DataPoint[] = [];
   for (let d = rangeDays - 1; d >= 0; d -= 1) {
-    const dt = new Date(nowMs - d * 86400_000);
-    dt.setUTCHours(12, 0, 0, 0);
+    const dt = new Date(midnight(nowMs - 1, -d));
+    dt.setHours(12);
+    if (dt.getTime() >= nowMs) dt.setTime(nowMs - 1);
     points.push({
       ts: dt.toISOString(),
       value: Number(fn(d, (rand() - 0.5) * 2).toFixed(2)),
@@ -115,12 +114,12 @@ function buildLatestNightHypnogram(nowMs: number, offsetMinutes: number): DataPo
 export function generateSimulatedDashboard(
   scenarioId: SimulatorScenarioId,
   rangeDays: number,
+  nowMs = Date.now(),
 ): DashboardPayload {
-  const nowMs = Date.now();
   const stepHours = rangeDays <= 1 ? 0.5 : rangeDays <= 7 ? 2 : 6;
   const rand = seededRandom(scenarioId.length * 997 + rangeDays * 31);
 
-  const sources: SourceInfo[] = [];
+  const sources: Omit<SourceInfo, 'lastReadingAt'>[] = [];
   const series: MetricSeries[] = [];
 
   if (scenarioId === 'multi') {
@@ -128,19 +127,16 @@ export function generateSimulatedDashboard(
       {
         id: 'garmin',
         label: 'Garmin Connect',
-        lastSyncedAt: isoHoursAgo(nowMs, 0.2),
         deviceHint: 'Forerunner 265',
       },
       {
         id: 'oura',
         label: 'Oura Ring',
-        lastSyncedAt: isoHoursAgo(nowMs, 0.6),
         deviceHint: 'Gen 4',
       },
       {
         id: 'withings',
         label: 'Withings',
-        lastSyncedAt: isoHoursAgo(nowMs, 5.5),
         deviceHint: 'Body Scan & BPM',
       },
     );
@@ -149,7 +145,6 @@ export function generateSimulatedDashboard(
     series.push({
       metric: 'HEART_RATE',
       sourceId: 'garmin',
-      baselineMean: 66,
       points: buildHourlySeries(nowMs, rangeDays, stepHours, rand, (h, hour, n) => {
         if (h >= 12 && h <= 18) return null; // simulated charging/outage gap
         const circadian = hour >= 0 && hour < 6 ? -11 : hour >= 16 && hour <= 18 ? 16 : 2;
@@ -160,7 +155,6 @@ export function generateSimulatedDashboard(
     series.push({
       metric: 'HEART_RATE',
       sourceId: 'oura',
-      baselineMean: 64,
       points: buildHourlySeries(nowMs, rangeDays, stepHours, rand, (_h, hour, n) => {
         const circadian = hour >= 0 && hour < 6 ? -12 : hour >= 16 && hour <= 18 ? 11 : 1;
         return Math.max(45, 63 + circadian + n * 3.5);
@@ -171,13 +165,11 @@ export function generateSimulatedDashboard(
     series.push({
       metric: 'HRV',
       sourceId: 'garmin',
-      baselineMean: 54,
       points: buildDailySeries(nowMs, rangeDays, rand, (d, n) => 56 - d * 0.15 + n * 7),
     });
     series.push({
       metric: 'HRV',
       sourceId: 'oura',
-      baselineMean: 58,
       points: buildDailySeries(nowMs, rangeDays, rand, (d, n) => 60 - d * 0.1 + n * 6),
     });
 
@@ -185,7 +177,6 @@ export function generateSimulatedDashboard(
     series.push({
       metric: 'SPO2',
       sourceId: 'garmin',
-      baselineMean: 97.6,
       points: buildDailySeries(nowMs, rangeDays, rand, (_d, n) => Math.min(100, 97.5 + n * 1.1)),
     });
 
@@ -193,7 +184,6 @@ export function generateSimulatedDashboard(
     series.push({
       metric: 'BLOOD_PRESSURE',
       sourceId: 'withings',
-      baselineMean: 121,
       points: buildDailySeries(nowMs, rangeDays, rand, (_d, n) => 122 + n * 6).map((pt) => ({
         ...pt,
         valueSecondary: Number((77 + (rand() - 0.5) * 8).toFixed(0)),
@@ -209,13 +199,11 @@ export function generateSimulatedDashboard(
     series.push({
       metric: 'SLEEP_DURATION',
       sourceId: 'oura',
-      baselineMean: 7.4,
       points: buildDailySeries(nowMs, rangeDays, rand, (_d, n) => Math.max(5.2, 7.5 + n * 0.9)),
     });
     series.push({
       metric: 'SLEEP_DURATION',
       sourceId: 'garmin',
-      baselineMean: 7.2,
       points: buildDailySeries(nowMs, rangeDays, rand, (_d, n) => Math.max(5.0, 7.2 + n * 0.9)),
     });
 
@@ -223,7 +211,6 @@ export function generateSimulatedDashboard(
     series.push({
       metric: 'STEPS',
       sourceId: 'garmin',
-      baselineMean: 7600,
       points: buildDailySeries(nowMs, rangeDays, rand, (_d, n) =>
         Math.max(1800, Math.round(8100 + n * 3100)),
       ),
@@ -233,14 +220,12 @@ export function generateSimulatedDashboard(
     series.push({
       metric: 'BODY_WEIGHT',
       sourceId: 'withings',
-      baselineMean: 74.6,
       points: buildDailySeries(nowMs, rangeDays, rand, (d, n) => 74.2 + d * 0.03 + n * 0.35),
     });
   } else if (scenarioId === 'garmin_only') {
     sources.push({
       id: 'garmin',
       label: 'Garmin Connect',
-      lastSyncedAt: isoHoursAgo(nowMs, 0.15),
       deviceHint: 'Venu 3',
     });
 
@@ -248,7 +233,6 @@ export function generateSimulatedDashboard(
       {
         metric: 'HEART_RATE',
         sourceId: 'garmin',
-        baselineMean: 68,
         points: buildHourlySeries(nowMs, rangeDays, stepHours, rand, (_h, hour, n) => {
           const circadian = hour < 6 ? -10 : hour >= 17 && hour <= 19 ? 18 : 2;
           return Math.max(48, 67 + circadian + n * 5);
@@ -257,7 +241,6 @@ export function generateSimulatedDashboard(
       {
         metric: 'HRV',
         sourceId: 'garmin',
-        baselineMean: 49,
         points: buildDailySeries(nowMs, rangeDays, rand, (_d, n) => 51 + n * 6),
       },
       {
@@ -268,13 +251,11 @@ export function generateSimulatedDashboard(
       {
         metric: 'SLEEP_DURATION',
         sourceId: 'garmin',
-        baselineMean: 7.1,
         points: buildDailySeries(nowMs, rangeDays, rand, (_d, n) => 7.0 + n * 0.8),
       },
       {
         metric: 'STEPS',
         sourceId: 'garmin',
-        baselineMean: 8400,
         points: buildDailySeries(nowMs, rangeDays, rand, (_d, n) => Math.round(8900 + n * 2800)),
       },
       // Unknown/custom metric
@@ -283,7 +264,6 @@ export function generateSimulatedDashboard(
         label: 'VO₂ Max Estimate',
         unit: 'mL/kg/min',
         sourceId: 'garmin',
-        baselineMean: 44.0,
         points: buildDailySeries(nowMs, rangeDays, rand, (d, n) => 44.8 - d * 0.04 + n * 0.3),
       },
     );
@@ -292,13 +272,11 @@ export function generateSimulatedDashboard(
       {
         id: 'polar',
         label: 'Polar 360',
-        lastSyncedAt: isoHoursAgo(nowMs, 0.4),
-        deviceHint: 'Bluetooth + Flow',
+        deviceHint: 'Bluetooth',
       },
       {
         id: 'apple_health',
         label: 'Apple Health',
-        lastSyncedAt: isoHoursAgo(nowMs, 0.9),
         deviceHint: 'iPhone 16',
       },
     );
@@ -307,7 +285,6 @@ export function generateSimulatedDashboard(
       {
         metric: 'HEART_RATE',
         sourceId: 'polar',
-        baselineMean: 62,
         points: buildHourlySeries(nowMs, rangeDays, stepHours, rand, (_h, hour, n) => {
           const circadian = hour < 6 ? -10 : hour >= 12 && hour <= 14 ? 10 : 1;
           return Math.max(46, 62 + circadian + n * 4);
@@ -316,31 +293,26 @@ export function generateSimulatedDashboard(
       {
         metric: 'HRV',
         sourceId: 'polar',
-        baselineMean: 61,
         points: buildDailySeries(nowMs, rangeDays, rand, (_d, n) => 63 + n * 7),
       },
       {
-        metric: 'SKIN_TEMPERATURE',
+        metric: 'SKIN_TEMPERATURE_DEVIATION',
         sourceId: 'polar',
-        baselineMean: 0.0,
         points: buildDailySeries(nowMs, rangeDays, rand, (_d, n) => n * 0.42),
       },
       {
         metric: 'SLEEP_DURATION',
         sourceId: 'polar',
-        baselineMean: 7.6,
         points: buildDailySeries(nowMs, rangeDays, rand, (_d, n) => 7.7 + n * 0.7),
       },
       {
         metric: 'STEPS',
         sourceId: 'polar',
-        baselineMean: 6900,
         points: buildDailySeries(nowMs, rangeDays, rand, (_d, n) => Math.round(7100 + n * 2400)),
       },
       {
         metric: 'STEPS',
         sourceId: 'apple_health',
-        baselineMean: 6500,
         points: buildDailySeries(nowMs, rangeDays, rand, (_d, n) => Math.round(6600 + n * 2200)),
       },
     );
@@ -349,7 +321,6 @@ export function generateSimulatedDashboard(
     sources.push({
       id: 'withings',
       label: 'Withings',
-      lastSyncedAt: isoHoursAgo(nowMs, 2.2),
       deviceHint: 'Body Comp + BPM Connect',
     });
 
@@ -357,7 +328,6 @@ export function generateSimulatedDashboard(
       {
         metric: 'BLOOD_PRESSURE',
         sourceId: 'withings',
-        baselineMean: 128,
         points: buildDailySeries(nowMs, rangeDays, rand, (d, n) => 124 + d * 0.25 + n * 5).map(
           (pt) => ({
             ...pt,
@@ -368,23 +338,39 @@ export function generateSimulatedDashboard(
       {
         metric: 'HEART_RATE',
         sourceId: 'withings',
-        baselineMean: 71,
         points: buildDailySeries(nowMs, rangeDays, rand, (_d, n) => 70 + n * 4),
       },
       {
         metric: 'BODY_WEIGHT',
         sourceId: 'withings',
-        baselineMean: 82.4,
         points: buildDailySeries(nowMs, rangeDays, rand, (d, n) => 81.9 + d * 0.04 + n * 0.3),
       },
     );
+  }
+
+  // Use the same calendar-day and comparison logic as a connected case.
+  for (const s of series) {
+    s.unit ??= getMetricConfig(s.metric).unit;
+    if (s.metric !== 'STEPS') continue;
+    for (const p of s.points) {
+      const day = midnight(Date.parse(p.ts));
+      p.ts = p.periodStart = new Date(day).toISOString();
+      p.periodEnd = new Date(Math.min(midnight(day, 1), nowMs)).toISOString();
+    }
+  }
+
+  const latest = new Map<string, string>();
+  for (const { sourceId, points } of series) {
+    for (const { ts } of points) {
+      if (Date.parse(ts) < nowMs && ts > (latest.get(sourceId) ?? '')) latest.set(sourceId, ts);
+    }
   }
 
   return {
     patientId: `demo-${scenarioId}`,
     patientLabel: 'Demo Case #042 (Local Prototype)',
     rangeDays,
-    sources,
+    sources: sources.map(s => ({ ...s, lastReadingAt: latest.get(s.id)! })),
     series,
     generatedAt: new Date(nowMs).toISOString(),
   };
