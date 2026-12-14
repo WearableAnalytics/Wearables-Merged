@@ -55,5 +55,60 @@ Remove the `ml-*` entries from `gitops/setup/argocd/apps/values.yaml`. Productio
 1. Run the Postgres teardown Workflow while Argo Workflows still runs; it drops the lakefs and seaweedfs users and databases: `kubectl create -f SCRIPTS/teardown/teardown-postgres_setup-workflow.yaml`, and wait until it has `Succeeded` (`kubectl get workflows -n prod-postgres`).
 2. Delete the namespaces `ml-pipeline-*`.
 
+## Gold layer (v1)
+
+`spark_jobs/jobs/silver_to_gold.py` is a batch job. It reads silver (lakeFS `lake-silver`, branch `main`) and recomputes three Delta tables in lakeFS `lake-gold`, branch `processed`: `gold_daily`, `gold_weekly` and `gold_baseline`. The cron `SCRIPTS/lakefs_workflows/gold_commit_and_merge_cron.yaml` commits `processed` and merges it into `main`. Every row has `patient_id`, `source_platform` (the platforms its data came from, sorted and comma separated) and `gold_run_at` (the start of the run, UTC). Clock times are local to `GOLD_TIMEZONE` (default UTC). Windows use each patient's own dates, never today's date.
+
+**Inputs.** The job reads these silver rows:
+- `steps` (cumulative): counted in the clock hour its period starts.
+- `heart-rate` (bpm): averaged per clock hour.
+- Asleep intervals: `sleep-asleep`, `sleep`, `sleep-light`, `sleep-deep`, `sleep-rem`, `sleep-asleep-core`, `sleep-asleep-deep`, `sleep-asleep-rem`.
+- In-bed intervals: `sleep-in-bed`.
+
+Duplicates count once. Overlapping intervals are merged. Old silver rows without `period_end` use start + value minutes as the end.
+
+**Terms.**
+- **Worn hour:** an hour with steps > 0 or a heart rate.
+- **Valid day:** 10 or more worn hours. On a valid day, an hour without steps counts as 0 steps, because sources send no zero-step hours. The activity features are null on other days.
+- **Asleep hour:** an hour with 30 or more asleep minutes.
+- **Sleep day D:** runs from 12:00 on D-1 to 12:00 on D, the night that ends on the morning of D. Intervals that cross noon are split there.
+
+### gold_daily (patient × day D)
+
+| Feature | Definition | Unit | Valid when |
+|---|---|---|---|
+| `wear_hours` | worn hours of calendar day D (quality flag) | h | D has steps or HR |
+| `steps_total` | sum of hourly steps of D | steps | valid day |
+| `active_hours` | hours of D with ≥ 250 steps | h | valid day |
+| `sedentary_wake_hours` | hours 06:00–22:00 of D that are worn, have < 250 steps and are not asleep hours | h | valid day |
+| `night_steps` | steps 00:00–05:00 of D | steps | valid day |
+| `acrophase_hour` | peak of a 24 h cosine fitted by least squares to the 24 hourly steps (hour midpoints): atan2(Σx·sin, Σx·cos)·24/2π | clock hour [0, 24) | valid day, steps not all 0 |
+| `iv_steps` | intradaily variability: (Σ(x_h − x_{h−1})²/23) / (Σ(x_h − mean)²/24) over the 24 hours | – | valid day, steps not constant |
+| `sleep_minutes` | minutes in asleep intervals in sleep day D | min | any asleep record (else null, not 0) |
+| `inbed_minutes` | minutes in in-bed or asleep intervals in sleep day D | min | any in-bed record |
+| `sleep_efficiency` | sleep_minutes / inbed_minutes | 0–1 | both present |
+| `bedtime`, `wake_time` | start and end of the main sleep episode (asleep intervals joined across gaps ≤ 60 min; the longest), as hours from 00:00 of D: −1.5 = 22:30 the evening before | h | any asleep record |
+| `sleep_midpoint` | (bedtime + wake_time) / 2 | h from 00:00 of D | any asleep record |
+| `resting_hr` | lowest hourly mean HR over the asleep hours of sleep day D | bpm | an asleep hour with HR |
+
+### gold_weekly (patient × day D, window D−6..D)
+
+| Feature | Definition | Unit | Valid when |
+|---|---|---|---|
+| `valid_days` | valid days in the window | days | always |
+| `is_steps` | interdaily stability: var(p_h) / var(x), where p_h is the mean steps of hour h over the valid days and x is all their hourly steps (population variances) | 0–1 | ≥ 4 valid days |
+| `l5`, `m10` | mean steps per hour of the least active 5 / most active 10 consecutive hours of p (wrapping around midnight) | steps/h | ≥ 4 valid days |
+| `ra` | (m10 − l5) / (m10 + l5) | 0–1 | ≥ 4 valid days, m10 + l5 > 0 |
+| `sleep_midpoint_sd` | sample standard deviation of sleep_midpoint | h | ≥ 3 values |
+| `resting_hr_rmssd` | √mean((resting_hr(d) − resting_hr(d−1))²) over consecutive days both in the window | bpm | ≥ 3 pairs |
+
+### gold_baseline (patient × day D, baseline D−28..D−1)
+
+For every gold_daily feature except `wear_hours`, the table has:
+- `<feature>_diff`: feature(D) − baseline mean.
+- `<feature>_z`: `_diff` / baseline sample standard deviation. Null when the standard deviation is 0.
+
+Both need a value on D and at least 14 values in the baseline. `acrophase_hour` is treated as a plain number.
+
 ## Further Reading
 - [`project_architecture.md`](project_architecture.md) — Folder structure, Kubernetes namespaces, secret management, and detailed architecture overview

@@ -1,0 +1,393 @@
+"""
+Batch: Delta Silver -> three Delta Gold tables (via LakeFS). Recomputes everything on every run (the data is small).
+
+Input: silver (lake-silver, branch main: the committed state). Output: lake-gold, branch processed, merged to main by
+SCRIPTS/lakefs_workflows/gold_commit_and_merge_cron.yaml. The feature logic is in pure functions on DataFrames
+(build_gold), so it can be tested without S3; main() only reads and writes.
+
+Every gold row has patient_id (silver device_id), source_platform (the platforms its data came from, sorted and
+comma separated, null if unknown) and gold_run_at (start of the job run, UTC). All clock times are local times in the
+time zone GOLD_TIMEZONE (default UTC: silver holds UTC and OpenMHC times carry no zone). All windows are based on each
+patient's own dates, never on today's date.
+
+Silver rows used (measurement names from fhir-mapper-validator mapping.yaml):
+  steps          cumulative step count; counted in the clock hour its period starts (v1 expects periods of at most 1 h)
+  heart-rate     instantaneous, bpm; averaged per clock hour
+  asleep         duration, one of ASLEEP below; an interval from period_start to period_end
+  in bed         duration, sleep-in-bed
+Duplicates (same patient, measurement, time, period end and platform) count once: the last ingested row. Rows from
+before silver had period_start / period_end use event_time as the start and, for durations, start + value minutes
+as the end. Overlapping sleep intervals are merged first, so no minute is counted twice.
+
+Hours and days
+  hour h of day D   the clock hour [h:00, h+1:00) of calendar day D; steps(h) = sum of steps, hr(h) = mean heart rate
+  worn hour         steps(h) > 0 or hr(h) present. A missing steps(h) cannot be told from "no steps" (sources send no
+                    zero-step hours), so on a valid day an hour without steps counts as 0 steps
+  valid day         wear_hours >= MIN_WEAR_HOURS (10); the activity features are null on other days
+  asleep hour       an hour with >= 30 minutes inside asleep intervals
+  sleep day D       from 12:00 on D-1 to 12:00 on D (noon to noon): the night that ends on the morning of D. Intervals
+                    crossing noon are split there
+
+gold_daily (one row per patient and day D; activity features use calendar day D, sleep features sleep day D)
+  wear_hours            hours of D that are worn (0-24). Quality flag, always filled when D has steps or heart rate
+  steps_total           sum of steps(h) over D. Steps. Valid day only
+  active_hours          hours of D with steps(h) >= ACTIVE_STEPS (250). Hours. Valid day only
+  sedentary_wake_hours  hours 06:00-22:00 of D that are worn, have steps(h) < 250 and are not asleep hours. Valid day only
+  night_steps           sum of steps(h) for 00:00-05:00 of D (hours 0-4). Steps. Valid day only
+  acrophase_hour        time of the peak of a 24 h cosine fitted by least squares to the 24 hourly steps of D (hour
+                        midpoints h+0.5): atan2(sum x*sin, sum x*cos) * 24 / 2pi, in [0, 24). Clock hours. Valid day
+                        with any steps only
+  iv_steps              intradaily variability of the 24 hourly steps x_0..x_23 of D:
+                        (sum_{h=1..23} (x_h - x_{h-1})^2 / 23) / (sum_h (x_h - mean)^2 / 24). ~0 smooth, ~2 random.
+                        Valid day with non-constant steps only
+  sleep_minutes         minutes inside asleep intervals in sleep day D. Null if D has no asleep record (not 0)
+  inbed_minutes         minutes inside in-bed or asleep intervals in sleep day D. Null if D has no in-bed record
+  sleep_efficiency      sleep_minutes / inbed_minutes, 0-1. Null if either is null
+  bedtime, wake_time    start and end of the main sleep episode of sleep day D, as hours from 00:00 of D: -1.5 is
+                        22:30 the evening before, 7.25 is 07:15. Episode: asleep intervals with gaps of at most
+                        EPISODE_GAP_MINUTES (60) joined; the main one is the longest (start to end)
+  sleep_midpoint        (bedtime + wake_time) / 2, same unit
+  resting_hr            lowest hr(h) over the asleep hours of sleep day D. Bpm. Null if none has heart rate
+
+gold_weekly (one row per patient and day D with a gold_daily row; the window is the 7 days D-6..D)
+  valid_days            valid days in the window. is_steps, l5, m10 and ra need >= MIN_WEEK_DAYS (4)
+  is_steps              interdaily stability over the hourly steps x of the valid days: var(p_h) / var(x), with p_h the
+                        mean of hour h over those days (population variances). 0-1, 1 = same pattern every day
+  l5, m10               mean steps per hour of the least active 5 / most active 10 consecutive hours of the profile p
+                        (wrapping around midnight). Steps per hour
+  ra                    relative amplitude (m10 - l5) / (m10 + l5), 0-1. Null if m10 + l5 = 0
+  sleep_midpoint_sd     sample standard deviation of sleep_midpoint over the window. Hours. Needs >= 3 values
+  resting_hr_rmssd      root mean square of the day-to-day changes resting_hr(d) - resting_hr(d-1), for pairs of
+                        calendar-consecutive days both inside the window. Bpm. Needs >= 3 pairs
+
+gold_baseline (one row per patient and day D with a gold_daily row; the baseline is the 28 days D-28..D-1)
+  <feature>_diff        feature(D) - mean of the feature over the baseline days. Needs >= MIN_BASELINE_DAYS (14)
+                        values in the baseline and a value on D
+  <feature>_z           <feature>_diff / sample standard deviation over the baseline days. Same minimum; null if the
+                        deviation is 0
+  for every feature in BASELINE_FEATURES (all gold_daily features except the quality flag wear_hours). acrophase_hour
+  is treated as a plain number (a change from 23.5 to 0.5 counts as -23).
+"""
+import math
+import os
+from datetime import datetime, timezone
+
+from pyspark.sql import Column, DataFrame, SparkSession, Window
+from pyspark.sql import functions as F
+
+STEPS = "steps"
+HEART_RATE = "heart-rate"
+ASLEEP = ("sleep-asleep", "sleep", "sleep-light", "sleep-deep", "sleep-rem",
+          "sleep-asleep-core", "sleep-asleep-deep", "sleep-asleep-rem")
+IN_BED = ("sleep-in-bed",)
+
+ACTIVE_STEPS = 250
+MIN_WEAR_HOURS = 10
+ASLEEP_HOUR_MINUTES = 30
+EPISODE_GAP_MINUTES = 60
+WAKE_HOURS = (6, 22)
+NIGHT_HOURS = (0, 5)
+MIN_WEEK_DAYS = 4
+MIN_MIDPOINTS = 3
+MIN_RHR_PAIRS = 3
+BASELINE_DAYS = 28
+MIN_BASELINE_DAYS = 14
+
+BASELINE_FEATURES = [
+    "steps_total", "active_hours", "sedentary_wake_hours", "night_steps", "acrophase_hour", "iv_steps",
+    "sleep_minutes", "inbed_minutes", "sleep_efficiency", "bedtime", "wake_time", "sleep_midpoint", "resting_hr",
+]
+DAILY_COLUMNS = ["patient_id", "day", "source_platform", "gold_run_at", "wear_hours", *BASELINE_FEATURES]
+WEEKLY_COLUMNS = ["patient_id", "day", "source_platform", "gold_run_at", "valid_days",
+                  "is_steps", "l5", "m10", "ra", "sleep_midpoint_sd", "resting_hr_rmssd"]
+
+
+# --- small helpers -------------------------------------------------------------------------------------------------
+def _minutes(start: Column, end: Column) -> Column:
+    return (F.unix_micros(end) - F.unix_micros(start)) / 60_000_000
+
+
+def _hours_from_midnight(ts: Column, day: Column) -> Column:
+    return (F.unix_micros(ts) - F.unix_micros(day.cast("timestamp"))) / 3_600_000_000
+
+
+def _sleep_day(ts: Column) -> Column:
+    """The sleep day (noon to noon) a moment belongs to: the date of the following noon."""
+    return F.date_add(F.to_date(ts - F.expr("INTERVAL 12 HOURS")), 1)
+
+
+def _noon(day: Column) -> Column:
+    return F.to_timestamp(F.concat(day.cast("string"), F.lit(" 12:00:00")))
+
+
+def _platforms(c: Column) -> Column:
+    """Sorted, comma-separated distinct platforms of an array column; null if none."""
+    return F.nullif(F.concat_ws(",", F.array_sort(F.array_distinct(c))), F.lit(""))
+
+
+def _merge(intervals: DataFrame, keys: list, gap_minutes: float = 0, sum_col: str | None = None) -> DataFrame:
+    """Joins intervals (start, end) per key that overlap or are at most gap_minutes apart."""
+    order = Window.partitionBy(*keys).orderBy("start", "end")
+    prev_end = F.max("end").over(order.rowsBetween(Window.unboundedPreceding, -1))
+    flagged = intervals.withColumn(
+        "_new", F.when(prev_end.isNull() | (_minutes(prev_end, F.col("start")) > gap_minutes), 1).otherwise(0))
+    grouped = flagged.withColumn("_grp", F.sum("_new").over(order.rowsBetween(Window.unboundedPreceding, 0)))
+    aggs = [F.min("start").alias("start"), F.max("end").alias("end")]
+    if sum_col:
+        aggs.append(F.sum(sum_col).alias(sum_col))
+    return grouped.groupBy(*keys, "_grp").agg(*aggs).drop("_grp")
+
+
+def _split_by_sleep_day(intervals: DataFrame) -> DataFrame:
+    """One row per interval and sleep day it touches, cut at noon; adds sleep_day and minutes."""
+    last = F.col("end") - F.expr("INTERVAL 1 MICROSECOND")
+    return (
+        intervals
+        .withColumn("sleep_day", F.explode(F.sequence(_sleep_day(F.col("start")), _sleep_day(last))))
+        .withColumn("start", F.greatest("start", _noon(F.date_sub("sleep_day", 1))))
+        .withColumn("end", F.least("end", _noon(F.col("sleep_day"))))
+        .filter(F.col("end") > F.col("start"))
+        .withColumn("minutes", _minutes(F.col("start"), F.col("end")))
+    )
+
+
+# --- feature steps ---------------------------------------------------------------------------------------------------
+def events(silver: DataFrame) -> DataFrame:
+    """Silver -> deduplicated readings: patient_id, measurement, start, end, value, source_platform."""
+    for c in ("period_start", "period_end", "source_platform"):  # silver written before these columns existed
+        if c not in silver.columns:
+            silver = silver.withColumn(c, F.lit(None).cast("string" if c == "source_platform" else "timestamp"))
+    latest = Window.partitionBy("device_id", "measurement", "event_time", "period_end", "source_platform") \
+        .orderBy(F.col("ingestion_timestamp").desc())
+    start = F.coalesce("period_start", "event_time")
+    return (
+        silver
+        .filter((F.coalesce("device_id", F.lit("")) != "") & F.col("value").isNotNull())
+        .withColumn("_rn", F.row_number().over(latest)).filter("_rn = 1")
+        .select(
+            F.col("device_id").alias("patient_id"), "measurement", start.alias("start"),
+            F.coalesce("period_end", F.timestamp_seconds(F.unix_micros(start) / 1_000_000 + F.col("value") * 60))
+            .alias("end"),
+            "value", "source_platform",
+        )
+    )
+
+
+def sleep_intervals(ev: DataFrame, measurements) -> DataFrame:
+    """Merged intervals of the given measurements, split by sleep day."""
+    rows = ev.filter(F.col("measurement").isin(*measurements) & (F.col("end") > F.col("start")))
+    return _split_by_sleep_day(_merge(rows.select("patient_id", "start", "end"), ["patient_id"]))
+
+
+def hourly_grid(ev: DataFrame, asleep: DataFrame) -> DataFrame:
+    """24 rows per patient and calendar day with steps or heart rate: day, hod, steps, hr, asleep_min, worn, x."""
+    def per_hour(name, agg):
+        return (ev.filter(F.col("measurement") == name)
+                .groupBy("patient_id", F.to_date("start").alias("day"), F.hour("start").alias("hod")).agg(agg))
+
+    steps = per_hour(STEPS, F.sum("value").alias("steps"))
+    hr = per_hour(HEART_RATE, F.avg("value").alias("hr"))
+    hours = F.sequence(F.date_trunc("hour", "start"), F.col("end") - F.expr("INTERVAL 1 MICROSECOND"),
+                       F.expr("INTERVAL 1 HOUR"))
+    asleep_h = (
+        asleep.withColumn("h", F.explode(hours))
+        .withColumn("m", _minutes(F.greatest("start", "h"), F.least("end", F.col("h") + F.expr("INTERVAL 1 HOUR"))))
+        .groupBy("patient_id", F.to_date("h").alias("day"), F.hour("h").alias("hod")).agg(F.sum("m").alias("asleep_min"))
+    )
+    days = steps.select("patient_id", "day").union(hr.select("patient_id", "day")).distinct()
+    return (
+        days.withColumn("hod", F.explode(F.sequence(F.lit(0), F.lit(23))))
+        .join(steps, ["patient_id", "day", "hod"], "left")
+        .join(hr, ["patient_id", "day", "hod"], "left")
+        .join(asleep_h, ["patient_id", "day", "hod"], "left")
+        .withColumn("asleep_min", F.coalesce("asleep_min", F.lit(0.0)))
+        .withColumn("worn", (F.col("steps") > 0) | F.col("hr").isNotNull())
+        .withColumn("x", F.coalesce("steps", F.lit(0.0)))
+    )
+
+
+def activity_daily(grid: DataFrame) -> DataFrame:
+    by_hod = Window.partitionBy("patient_id", "day").orderBy("hod")
+    t = (F.col("hod") + 0.5) * (2 * math.pi / 24)
+    wake = (F.col("hod") >= WAKE_HOURS[0]) & (F.col("hod") < WAKE_HOURS[1])
+    sedentary = wake & F.col("worn") & (F.col("x") < ACTIVE_STEPS) & (F.col("asleep_min") < ASLEEP_HOUR_MINUTES)
+    night = (F.col("hod") >= NIGHT_HOURS[0]) & (F.col("hod") < NIGHT_HOURS[1])
+    a = (
+        grid.withColumn("d2", F.pow(F.col("x") - F.lag("x").over(by_hod), 2))
+        .groupBy("patient_id", "day").agg(
+            F.sum(F.col("worn").cast("int")).alias("wear_hours"),
+            F.sum("x").alias("steps_total"),
+            F.sum((F.col("x") >= ACTIVE_STEPS).cast("int")).alias("active_hours"),
+            F.sum(sedentary.cast("int")).alias("sedentary_wake_hours"),
+            F.sum(F.when(night, F.col("x")).otherwise(0.0)).alias("night_steps"),
+            F.sum(F.col("x") * F.cos(t)).alias("_c"), F.sum(F.col("x") * F.sin(t)).alias("_s"),
+            F.sum("d2").alias("_d2"), F.var_pop("x").alias("_var"),
+        )
+    )
+    valid = F.col("wear_hours") >= MIN_WEAR_HOURS
+    acrophase = F.pmod(F.atan2("_s", "_c") * (24 / (2 * math.pi)), F.lit(24.0))
+    return a.select(
+        "patient_id", "day", "wear_hours",
+        *[F.when(valid, F.col(c)).alias(c) for c in ("steps_total", "active_hours", "sedentary_wake_hours", "night_steps")],
+        F.when(valid & ((F.col("_c") != 0) | (F.col("_s") != 0)), acrophase).alias("acrophase_hour"),
+        F.when(valid & (F.col("_var") > 0), (F.col("_d2") / 23) / F.col("_var")).alias("iv_steps"),
+    )
+
+
+def sleep_daily(asleep: DataFrame, in_bed: DataFrame, bed_or_asleep: DataFrame, grid: DataFrame) -> DataFrame:
+    keys = ["patient_id", "sleep_day"]
+    minutes = asleep.groupBy(*keys).agg(F.sum("minutes").alias("sleep_minutes"))
+    inbed = (bed_or_asleep.groupBy(*keys).agg(F.sum("minutes").alias("inbed_minutes"))
+             .join(in_bed.select(*keys).distinct(), keys))
+    episodes = _merge(asleep.select(*keys, "start", "end", "minutes"), keys, EPISODE_GAP_MINUTES, "minutes")
+    longest = Window.partitionBy(*keys).orderBy(_minutes(F.col("start"), F.col("end")).desc(), "start")
+    main = (episodes.withColumn("_rn", F.row_number().over(longest)).filter("_rn = 1")
+            .select(*keys, _hours_from_midnight(F.col("start"), F.col("sleep_day")).alias("bedtime"),
+                    _hours_from_midnight(F.col("end"), F.col("sleep_day")).alias("wake_time")))
+    rhr = (grid.filter((F.col("asleep_min") >= ASLEEP_HOUR_MINUTES) & F.col("hr").isNotNull())
+           .withColumn("sleep_day", F.when(F.col("hod") >= 12, F.date_add("day", 1)).otherwise(F.col("day")))
+           .groupBy(*keys).agg(F.min("hr").alias("resting_hr")))
+    return (
+        minutes.join(inbed, keys, "full").join(main, keys, "full").join(rhr, keys, "full")
+        .withColumn("sleep_efficiency", F.col("sleep_minutes") / F.col("inbed_minutes"))
+        .withColumn("sleep_midpoint", (F.col("bedtime") + F.col("wake_time")) / 2)
+        .withColumnRenamed("sleep_day", "day")
+    )
+
+
+def daily_platforms(ev: DataFrame) -> DataFrame:
+    sleep_rows = F.col("measurement").isin(*ASLEEP, *IN_BED)
+    day = F.when(sleep_rows, _sleep_day(F.col("start"))).otherwise(F.to_date("start"))
+    return (ev.filter(F.col("source_platform").isNotNull())
+            .groupBy("patient_id", day.alias("day")).agg(F.collect_set("source_platform").alias("_p")))
+
+
+def gold_daily(ev: DataFrame, run_at: datetime) -> tuple[DataFrame, DataFrame]:
+    """(gold_daily, hourly grid)."""
+    asleep = sleep_intervals(ev, ASLEEP)
+    grid = hourly_grid(ev, asleep)
+    sleep = sleep_daily(asleep, sleep_intervals(ev, IN_BED), sleep_intervals(ev, ASLEEP + IN_BED), grid)
+    daily = (
+        activity_daily(grid).join(sleep, ["patient_id", "day"], "full")
+        .join(daily_platforms(ev), ["patient_id", "day"], "left")
+        .withColumn("source_platform", _platforms(F.col("_p")))
+        .withColumn("gold_run_at", F.lit(run_at).cast("timestamp"))
+    )
+    return daily.select(*DAILY_COLUMNS), grid
+
+
+def _day_number(day: Column) -> Column:
+    return F.datediff(day, F.lit("1970-01-01").cast("date"))
+
+
+def gold_weekly(daily: DataFrame, grid: DataFrame) -> DataFrame:
+    anchors = daily.select("patient_id", F.col("day").alias("anchor"))
+    valid_days = daily.filter(F.col("wear_hours") >= MIN_WEAR_HOURS).select("patient_id", "day")
+    rows = (grid.join(valid_days, ["patient_id", "day"])
+            .withColumn("anchor", F.explode(F.sequence(F.col("day"), F.date_add("day", 6))))
+            .join(anchors, ["patient_id", "anchor"]))
+    keys = ["patient_id", "anchor"]
+    profile = rows.groupBy(*keys, "hod").agg(F.avg("x").alias("p"))
+    window_sum = lambda n: (  # noqa: E731  mean of n consecutive profile hours, wrapping, for every start hour
+        f"transform(sequence(0, 23), s -> aggregate(sequence(0, {n - 1}), 0D, (acc, k) -> acc + p[(s + k) % 24]) / {n})")
+    rhythm = (
+        profile.groupBy(*keys).agg(
+            F.var_pop("p").alias("_var_p"),
+            F.transform(F.array_sort(F.collect_list(F.struct("hod", "p"))), lambda e: e["p"]).alias("p"))
+        .join(rows.groupBy(*keys).agg(F.countDistinct("day").alias("valid_days"), F.var_pop("x").alias("_var_x")), keys)
+        .withColumn("l5", F.array_min(F.expr(window_sum(5))))
+        .withColumn("m10", F.array_max(F.expr(window_sum(10))))
+    )
+    enough = F.col("valid_days") >= MIN_WEEK_DAYS
+    rhythm = rhythm.select(
+        *keys, "valid_days",
+        F.when(enough & (F.col("_var_x") > 0), F.col("_var_p") / F.col("_var_x")).alias("is_steps"),
+        F.when(enough, F.col("l5")).alias("l5"), F.when(enough, F.col("m10")).alias("m10"),
+        F.when(enough & (F.col("m10") + F.col("l5") > 0),
+               (F.col("m10") - F.col("l5")) / (F.col("m10") + F.col("l5"))).alias("ra"),
+    ).withColumnRenamed("anchor", "day")
+
+    prev = daily.select("patient_id", F.date_add("day", 1).alias("day"), F.col("resting_hr").alias("_prev_rhr"))
+    by_day = Window.partitionBy("patient_id").orderBy(_day_number(F.col("day")))
+    week, pairs = by_day.rangeBetween(-6, 0), by_day.rangeBetween(-5, 0)  # a pair (d-1, d) is inside if d-1 >= D-6
+    sq = F.pow(F.col("resting_hr") - F.col("_prev_rhr"), 2)
+    return (
+        daily.join(prev, ["patient_id", "day"], "left")
+        .withColumn("source_platform", _platforms(F.flatten(F.collect_list(
+            F.coalesce(F.split("source_platform", ","), F.array().cast("array<string>"))).over(week))))
+        .withColumn("sleep_midpoint_sd", F.when(F.count("sleep_midpoint").over(week) >= MIN_MIDPOINTS,
+                                                F.stddev_samp("sleep_midpoint").over(week)))
+        .withColumn("resting_hr_rmssd", F.when(F.count(sq).over(pairs) >= MIN_RHR_PAIRS, F.sqrt(F.avg(sq).over(pairs))))
+        .join(rhythm, ["patient_id", "day"], "left")
+        .withColumn("valid_days", F.coalesce("valid_days", F.lit(0)))
+        .select(*WEEKLY_COLUMNS)
+    )
+
+
+def gold_baseline(daily: DataFrame) -> DataFrame:
+    base = Window.partitionBy("patient_id").orderBy(_day_number(F.col("day"))).rangeBetween(-BASELINE_DAYS, -1)
+    out = daily
+    for f in BASELINE_FEATURES:
+        enough = (F.count(f).over(base) >= MIN_BASELINE_DAYS) & F.col(f).isNotNull()
+        diff = F.col(f) - F.avg(f).over(base)
+        sd = F.stddev_samp(f).over(base)
+        out = (out.withColumn(f"{f}_diff", F.when(enough, diff))
+               .withColumn(f"{f}_z", F.when(enough & (sd > 0), diff / sd)))
+    return out.select("patient_id", "day", "source_platform", "gold_run_at",
+                      *[c for f in BASELINE_FEATURES for c in (f"{f}_diff", f"{f}_z")])
+
+
+def build_gold(silver: DataFrame, run_at: datetime) -> dict[str, DataFrame]:
+    daily, grid = gold_daily(events(silver), run_at)
+    return {"gold_daily": daily, "gold_weekly": gold_weekly(daily, grid), "gold_baseline": gold_baseline(daily)}
+
+
+def main() -> None:
+    # --- Config from environment ---
+    lakefs_endpoint = os.environ["LAKEFS_ENDPOINT"]
+    lakefs_access_key = os.environ["LAKEFS_ACCESS_KEY"]
+    lakefs_secret_key = os.environ["LAKEFS_SECRET_KEY"]
+    silver_repo = os.environ.get("SILVER_LAKEFS_REPO", "lake-silver")
+    silver_branch = os.environ.get("SILVER_READ_BRANCH", "main")
+    gold_repo = os.environ.get("GOLD_LAKEFS_REPO", "lake-gold")
+    gold_branch = os.environ.get("GOLD_LAKEFS_BRANCH", "processed")
+    time_zone = os.environ.get("GOLD_TIMEZONE", "UTC")
+    silver_path = f"s3a://{silver_repo}/{silver_branch}/silver_datalake"
+
+    # --- Spark Session ---
+    spark = SparkSession.builder \
+        .appName("SILVER_TO_GOLD_BATCH") \
+        .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension") \
+        .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog") \
+        .config("spark.delta.logStore.class", "org.apache.spark.sql.delta.storage.S3SingleDriverLogStore") \
+        .config("spark.sql.session.timeZone", time_zone) \
+        .getOrCreate()
+
+    # --- S3A config: both repositories are on LakeFS ---
+    settings = {
+        "fs.s3a.aws.credentials.provider": "org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider",
+        "fs.s3a.path.style.access": "true",
+        "fs.s3a.connection.ssl.enabled": "false",
+        "fs.s3a.endpoint.region": "us-east-1",
+    }
+    for repo in (silver_repo, gold_repo):
+        settings[f"fs.s3a.bucket.{repo}.endpoint"] = lakefs_endpoint
+        settings[f"fs.s3a.bucket.{repo}.access.key"] = lakefs_access_key
+        settings[f"fs.s3a.bucket.{repo}.secret.key"] = lakefs_secret_key
+    hadoop_conf = spark.sparkContext._jsc.hadoopConfiguration()
+    for k, v in settings.items():
+        spark.conf.set(f"spark.hadoop.{k}", v)
+        hadoop_conf.set(k, v)
+
+    # --- Read Silver, write Gold (full recompute) ---
+    run_at = datetime.now(timezone.utc)
+    silver = spark.read.format("delta").load(silver_path)
+    for name, df in build_gold(silver, run_at).items():
+        df.write.format("delta").mode("overwrite").option("overwriteSchema", "true") \
+            .save(f"s3a://{gold_repo}/{gold_branch}/{name}")
+
+    spark.stop()
+
+
+if __name__ == "__main__":
+    main()
