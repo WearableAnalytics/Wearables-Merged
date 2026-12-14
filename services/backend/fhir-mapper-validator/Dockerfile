@@ -1,8 +1,11 @@
 FROM maven:3.9-eclipse-temurin-17 AS build
 WORKDIR /app
 
-# Copy source code
+# Cache Maven dependencies separately from changes
 COPY pom.xml .
+RUN mvn -B -ntp dependency:go-offline
+
+# Copy source code
 COPY src ./src
 COPY config ./config
 

@@ -930,11 +930,11 @@ class GoogleHealthProvider(BaseCloudProvider):
             dur.append(
                 DurationMeasurement(
                     type="SLEEP",
-                    value=round(total_min, 2),
+                    value=round(total_min, 6),
                     unit="MINUTE",
                     startTime=start_dt,
                     endTime=end_dt,
-                    durationMinutes=round(total_min, 2),
+                    durationMinutes=round(total_min, 6),
                     sourceDeviceId=dev,
                     metadata=meta,
                 )
@@ -960,7 +960,7 @@ class GoogleHealthProvider(BaseCloudProvider):
                 s_start = _parse_rfc3339(stage.get("startTime"))
                 s_end = _parse_rfc3339(stage.get("endTime"))
                 if stage_type and s_start and s_end and s_end > s_start:
-                    mins = round((s_end - s_start).total_seconds() / 60.0, 2)
+                    mins = round((s_end - s_start).total_seconds() / 60.0, 6)
                     dur.append(
                         DurationMeasurement(
                             type=stage_type,
@@ -999,7 +999,7 @@ class GoogleHealthProvider(BaseCloudProvider):
 
             sport = str(ex.get("exerciseType") or "WORKOUT").upper()
             meta, dev = self._point_meta(pt, {"sport": sport})
-            mins = round((end_dt - start_dt).total_seconds() / 60.0, 2)
+            mins = round((end_dt - start_dt).total_seconds() / 60.0, 6)
             dur.append(
                 DurationMeasurement(
                     type="EXERCISE_TIME",
