@@ -391,7 +391,9 @@ function buildChartOption(
         b.startMs,
         b.endMs,
         b.durationMins,
-        idx + 1 < blocks.length ? blocks[idx + 1].rowIndex : -1,
+        idx + 1 < blocks.length && blocks[idx + 1].startMs - b.endMs <= 120_000
+          ? blocks[idx + 1].rowIndex
+          : -1,
       ],
       stage: b.stage,
       itemStyle: { color: SLEEP_STAGE_META[b.stage].color },
