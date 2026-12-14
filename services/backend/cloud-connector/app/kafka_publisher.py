@@ -9,6 +9,9 @@ from .config import get_settings
 logger = logging.getLogger(__name__)
 
 
+_MAX_KAFKA_PAYLOAD_BYTES = 700_000
+
+
 class CloudKafkaPublisher:
     """Publishes normalized IngestPayloads from cloud providers to Kafka 'wearables-raw'"""
 
@@ -55,6 +58,52 @@ class CloudKafkaPublisher:
             return [CloudKafkaPublisher._normalize_for_fhir_mapper(value) for value in obj]
         return obj
 
+    @staticmethod
+    def _split_payload(payload: Dict[str, Any], max_bytes: int = _MAX_KAFKA_PAYLOAD_BYTES) -> List[Dict[str, Any]]:
+        """Split oversized IngestPayloads by measurement items to prevent MSG_SIZE_TOO_LARGE"""
+        raw = json.dumps(payload, default=str).encode("utf-8")
+        if len(raw) <= max_bytes:
+            return [payload]
+        measurements = payload.get("measurements")
+        if not isinstance(measurements, dict):
+            return [payload]
+
+        categories = [k for k, v in measurements.items() if isinstance(v, list) and v]
+        if not categories:
+            return [payload]
+
+        def make_chunk(items_by_cat: Dict[str, List[Any]]) -> Dict[str, Any]:
+            chunk = dict(payload)
+            new_m = {k: ([] if isinstance(v, list) else v) for k, v in measurements.items()}
+            total = 0
+            for cat, arr in items_by_cat.items():
+                new_m[cat] = arr
+                total += len(arr)
+            chunk["measurements"] = new_m
+            if isinstance(payload.get("batchInfo"), dict):
+                bi = dict(payload["batchInfo"])
+                bi["dataPointCount"] = total
+                chunk["batchInfo"] = bi
+            return chunk
+
+        chunks: List[Dict[str, Any]] = []
+        cur_items: Dict[str, List[Any]] = {}
+        cur_bytes = len(json.dumps(make_chunk({}), default=str).encode("utf-8"))
+
+        for cat in categories:
+            for item in measurements[cat]:
+                item_bytes = len(json.dumps(item, default=str).encode("utf-8")) + 2
+                if cur_items and cur_bytes + item_bytes > max_bytes:
+                    chunks.append(make_chunk(cur_items))
+                    cur_items = {}
+                    cur_bytes = len(json.dumps(make_chunk({}), default=str).encode("utf-8"))
+                cur_items.setdefault(cat, []).append(item)
+                cur_bytes += item_bytes
+
+        if cur_items:
+            chunks.append(make_chunk(cur_items))
+        return chunks or [payload]
+
     def _produce_one(self, payload: Dict[str, Any], on_delivery) -> None:
         normalized = self._normalize_for_fhir_mapper(payload)
         # Send JSON object for fhir-mapper-validator
@@ -97,15 +146,26 @@ class CloudKafkaPublisher:
             return 0
 
         try:
-            acknowledged = [False] * len(payloads)
-            for index, payload in enumerate(payloads):
-                def on_delivery(error, message, position=index):
-                    acknowledged[position] = error is None
-                self._produce_one(payload, on_delivery)
+            chunk_groups = [self._split_payload(p) for p in payloads]
+            remaining = [len(g) for g in chunk_groups]
+            failed = [False] * len(payloads)
+
+            for index, chunks in enumerate(chunk_groups):
+                for chunk in chunks:
+                    def on_delivery(error, message, position=index):
+                        if error is not None:
+                            failed[position] = True
+                        remaining[position] -= 1
+
+                    self._produce_one(chunk, on_delivery)
+
             self.producer.poll(0)
             self.producer.flush(timeout=flush_timeout)
             # Callers queue the remaining suffix. Never skip an unconfirmed message.
-            return next((i for i, ok in enumerate(acknowledged) if not ok), len(payloads))
+            return next(
+                (i for i in range(len(payloads)) if failed[i] or remaining[i] > 0),
+                len(payloads),
+            )
         except Exception as e:
             logger.error("Failed to publish batch to Kafka: %s", e)
             return 0
