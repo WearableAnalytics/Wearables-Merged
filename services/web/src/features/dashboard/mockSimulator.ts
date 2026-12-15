@@ -80,13 +80,17 @@ function buildDailySeries(
   return points;
 }
 
-function buildLatestNightHypnogram(nowMs: number, offsetMinutes: number): DataPoint[] {
-  const nightStart = new Date(nowMs);
-  nightStart.setUTCHours(23, 0, 0, 0);
-  if (nightStart.getTime() > nowMs - 8 * 3600_000) {
-    nightStart.setTime(nightStart.getTime() - 86400_000);
+function buildMultiNightHypnogram(
+  nowMs: number,
+  rangeDays: number,
+  offsetMinutes: number,
+): DataPoint[] {
+  const latestStart = new Date(nowMs);
+  latestStart.setUTCHours(23, 0, 0, 0);
+  if (latestStart.getTime() > nowMs - 8 * 3600_000) {
+    latestStart.setTime(latestStart.getTime() - 86400_000);
   }
-  const baseMs = nightStart.getTime() + offsetMinutes * 60_000;
+  const nights = Math.min(30, Math.max(1, Math.round(rangeDays)));
   const pattern: Array<{ mins: number; stage: SleepStage }> = [
     { mins: 0, stage: 'awake' },
     { mins: 15, stage: 'light' },
@@ -105,11 +109,19 @@ function buildLatestNightHypnogram(nowMs: number, offsetMinutes: number): DataPo
     { mins: 455, stage: 'awake' },
   ];
   const stageNum: Record<SleepStage, number> = { deep: 1, light: 2, rem: 3, awake: 4 };
-  return pattern.map((entry) => ({
-    ts: new Date(baseMs + entry.mins * 60_000).toISOString(),
-    value: stageNum[entry.stage],
-    stage: entry.stage,
-  }));
+  const allPoints: DataPoint[] = [];
+  for (let d = nights - 1; d >= 0; d -= 1) {
+    const jitterMins = ((d * 17) % 35) - 15;
+    const baseMs = latestStart.getTime() - d * 86400_000 + (offsetMinutes + jitterMins) * 60_000;
+    for (const entry of pattern) {
+      allPoints.push({
+        ts: new Date(baseMs + entry.mins * 60_000).toISOString(),
+        value: stageNum[entry.stage],
+        stage: entry.stage,
+      });
+    }
+  }
+  return allPoints;
 }
 
 export function generateSimulatedDashboard(
@@ -204,7 +216,7 @@ export function generateSimulatedDashboard(
     series.push({
       metric: 'SLEEP_STAGE',
       sourceId: 'oura',
-      points: buildLatestNightHypnogram(nowMs, 0),
+      points: buildMultiNightHypnogram(nowMs, rangeDays, 0),
     });
     series.push({
       metric: 'SLEEP_DURATION',
@@ -263,7 +275,7 @@ export function generateSimulatedDashboard(
       {
         metric: 'SLEEP_STAGE',
         sourceId: 'garmin',
-        points: buildLatestNightHypnogram(nowMs, 15),
+        points: buildMultiNightHypnogram(nowMs, rangeDays, 15),
       },
       {
         metric: 'SLEEP_DURATION',

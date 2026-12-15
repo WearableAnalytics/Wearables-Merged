@@ -690,16 +690,15 @@ function buildDashboardPayloadFromItems(
       }
     }
 
-    const latestSession = sessions[sessions.length - 1];
+    const validSessions = sessions.filter(
+      (s) => new Set(s.map((pt) => new Date(pt.ts).getTime())).size >= 2,
+    );
     const existingKey = `SLEEP_STAGE::${sourceId}`;
-    const distinctStarts = latestSession
-      ? new Set(latestSession.map((pt) => new Date(pt.ts).getTime())).size
-      : 0;
-    if (!seriesMap.has(existingKey) && latestSession && distinctStarts >= 2) {
+    if (!seriesMap.has(existingKey) && validSessions.length > 0) {
       seriesMap.set(existingKey, {
         metric: 'SLEEP_STAGE',
         sourceId,
-        points: latestSession,
+        points: validSessions.flat(),
       });
     }
 

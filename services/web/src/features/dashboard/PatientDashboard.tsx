@@ -347,6 +347,35 @@ type SleepBlock = {
   durationMins: number;
 };
 
+function splitSleepSessions(series: MetricSeries): MetricSeries[] {
+  const SESSION_GAP_MS = 3 * 3600_000;
+  const pts = [...series.points].sort(
+    (a, b) => new Date(a.ts).getTime() - new Date(b.ts).getTime(),
+  );
+  if (pts.length === 0) return [];
+  const sessions: MetricSeries[] = [];
+  let current: typeof pts = [pts[0]];
+  for (let i = 1; i < pts.length; i += 1) {
+    const prev = current[current.length - 1];
+    const prevStart = new Date(prev.ts).getTime();
+    const prevDurMs =
+      typeof prev.durationMinutes === 'number' && prev.durationMinutes > 0
+        ? prev.durationMinutes * 60_000
+        : 0;
+    const curStart = new Date(pts[i].ts).getTime();
+    if (curStart - (prevStart + prevDurMs) > SESSION_GAP_MS) {
+      sessions.push({ ...series, points: current });
+      current = [pts[i]];
+    } else {
+      current.push(pts[i]);
+    }
+  }
+  if (current.length > 0) {
+    sessions.push({ ...series, points: current });
+  }
+  return sessions;
+}
+
 function computeSleepBlocks(series: MetricSeries): {
   blocks: SleepBlock[];
   totals: Record<SleepStage, number>;
@@ -825,6 +854,7 @@ export function PatientDashboard({
     toDatetimeLocalInput(customRange?.end ?? new Date()),
   );
   const [customEndLive, setCustomEndLive] = useState<boolean>(false);
+  const [selectedSleepNightIdx, setSelectedSleepNightIdx] = useState<number | null>(null);
 
   // User-defined range presets & sliding window step
   const [customPresets, setCustomPresets] = useState<RangePreset[]>(() => loadCustomRangePresets());
@@ -1035,7 +1065,7 @@ export function PatientDashboard({
     return data.series
       .filter((s) => effectiveSourceId === 'all' || s.sourceId === effectiveSourceId)
       .map((s) => {
-        if (!customWindowMs || s.metric.toUpperCase() === 'SLEEP_STAGE') return s;
+        if (!customWindowMs) return s;
         const [fromMs, toMs] = customWindowMs;
         return {
           ...s,
@@ -1117,22 +1147,54 @@ export function PatientDashboard({
   );
 
   const renderChartCard = (group: MetricGroup) => {
+    const isWide = group.config.chartKind === 'hypnogram';
+    const bestSleepSeries = isWide ? pickBestSleepSeries(group.series) : null;
+    const sleepSessions = bestSleepSeries ? splitSleepSessions(bestSleepSeries) : [];
+    const activeSleepIdx =
+      sleepSessions.length > 0
+        ? Math.min(
+            sleepSessions.length - 1,
+            Math.max(0, selectedSleepNightIdx ?? sleepSessions.length - 1),
+          )
+        : 0;
+    const activeSleepSeries = sleepSessions[activeSleepIdx] ?? bestSleepSeries;
+    const effectiveGroup: MetricGroup =
+      isWide && activeSleepSeries ? { ...group, series: [activeSleepSeries] } : group;
+
     const option = buildChartOption(
-      group,
+      effectiveGroup,
       sourceMap,
       compareSources,
       isDark,
       activeTimeWindow,
     );
-    const isWide = group.config.chartKind === 'hypnogram';
     const singleSource =
       group.series.length === 1
         ? sourceMap.get(group.series[0].sourceId)?.label ?? group.series[0].sourceId
         : null;
-    const sleepSummary =
-      group.config.chartKind === 'hypnogram'
-        ? computeSleepBlocks(pickBestSleepSeries(group.series))
+    const sleepSummary = activeSleepSeries ? computeSleepBlocks(activeSleepSeries) : null;
+    const sleepNightLabel = (() => {
+      if (!sleepSummary || sleepSummary.blocks.length === 0) return null;
+      const startDt = new Date(sleepSummary.blocks[0].startMs);
+      const endDt = new Date(sleepSummary.blocks[sleepSummary.blocks.length - 1].endMs);
+      const fmtDate = (d: Date) =>
+        d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+      const fmtTime = (d: Date) =>
+        d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+      const sameDay =
+        startDt.getFullYear() === endDt.getFullYear() &&
+        startDt.getMonth() === endDt.getMonth() &&
+        startDt.getDate() === endDt.getDate();
+      const rangeStr = sameDay
+        ? `${fmtDate(startDt)} ${fmtTime(startDt)}-${fmtTime(endDt)}`
+        : `${fmtDate(startDt)} ${fmtTime(startDt)} - ${fmtDate(endDt)} ${fmtTime(endDt)}`;
+      const srcLabel = activeSleepSeries
+        ? sourceMap.get(activeSleepSeries.sourceId)?.label ?? activeSleepSeries.sourceId
         : null;
+      return srcLabel ? `${rangeStr} · ${srcLabel}` : rangeStr;
+    })();
+    const cardTitle =
+      isWide && sleepSessions.length > 1 ? 'Sleep Stages' : group.config.label;
 
     return (
       <div
@@ -1140,7 +1202,45 @@ export function PatientDashboard({
         className={`surface-card p-4 ${isWide ? 'xl:col-span-2' : ''}`}
       >
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-sm font-semibold text-foreground">{group.config.label}</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-semibold text-foreground">{cardTitle}</h3>
+            {isWide && sleepSessions.length > 1 ? (
+              <div className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/30 px-1 py-0.5 text-[11px] text-muted-foreground">
+                <button
+                  type="button"
+                  disabled={activeSleepIdx <= 0}
+                  onClick={() => setSelectedSleepNightIdx(Math.max(0, activeSleepIdx - 1))}
+                  title="Previous night"
+                  className="inline-flex h-4 w-4 items-center justify-center rounded hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-35"
+                >
+                  <ChevronLeft className="h-3 w-3" />
+                </button>
+                <span className="px-1 font-medium text-foreground">
+                  {sleepNightLabel}
+                </span>
+                <span className="text-[10px] opacity-70">
+                  ({activeSleepIdx + 1}/{sleepSessions.length})
+                </span>
+                <button
+                  type="button"
+                  disabled={activeSleepIdx >= sleepSessions.length - 1}
+                  onClick={() =>
+                    setSelectedSleepNightIdx(
+                      Math.min(sleepSessions.length - 1, activeSleepIdx + 1),
+                    )
+                  }
+                  title="Next night"
+                  className="inline-flex h-4 w-4 items-center justify-center rounded hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-35"
+                >
+                  <ChevronRight className="h-3 w-3" />
+                </button>
+              </div>
+            ) : sleepNightLabel ? (
+              <span className="text-xs font-normal text-muted-foreground">
+                {sleepNightLabel}
+              </span>
+            ) : null}
+          </div>
           {sleepSummary ? (
             <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
               {(['deep', 'light', 'rem', 'awake'] as SleepStage[]).map((st) => (
@@ -1948,7 +2048,34 @@ export function PatientDashboard({
                   );
                 })()}
               </div>
-            ) : null}
+            ) : (
+              <div className="flex items-center justify-end gap-1.5 text-[11px] text-muted-foreground">
+                <Clock className="h-3 w-3 opacity-70" />
+                <span>
+                  {new Date(activeTimeWindow[0]).toLocaleDateString('en-GB', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                  })}{' '}
+                  {new Date(activeTimeWindow[0]).toLocaleTimeString('en-GB', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: false,
+                  })}{' '}
+                  -{' '}
+                  {new Date(activeTimeWindow[1]).toLocaleDateString('en-GB', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                  })}{' '}
+                  {new Date(activeTimeWindow[1]).toLocaleTimeString('en-GB', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: false,
+                  })}
+                </span>
+              </div>
+            )}
           </div>
 
           {effectiveTab === 'overview' ? (

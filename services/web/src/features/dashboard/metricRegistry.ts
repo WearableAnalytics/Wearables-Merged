@@ -149,7 +149,7 @@ const REGISTRY: Record<string, MetricConfig> = {
   },
   SLEEP_STAGE: {
     metric: 'SLEEP_STAGE',
-    label: 'Sleep Stages (Latest Night)',
+    label: 'Sleep Stages',
     shortLabel: 'Sleep Stages',
     unit: '',
     category: 'sleep',
