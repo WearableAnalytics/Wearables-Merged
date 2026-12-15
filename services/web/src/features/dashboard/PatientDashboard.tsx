@@ -69,6 +69,8 @@ type PatientDashboardProps = {
   onCustomRangeChange?: (range: { start: Date; end: Date } | null) => void;
   onJumpToLatest?: () => void;
   jumpingToLatest?: boolean;
+  liveMode?: boolean;
+  onLiveModeChange?: (live: boolean) => void;
   onRefresh?: () => void;
   onSaveNotes?: (notes: string) => void;
   grafanaUrl?: string;
@@ -811,6 +813,8 @@ export function PatientDashboard({
   onCustomRangeChange,
   onJumpToLatest,
   jumpingToLatest = false,
+  liveMode = false,
+  onLiveModeChange,
   onRefresh,
   onSaveNotes,
   grafanaUrl,
@@ -1915,6 +1919,25 @@ export function PatientDashboard({
                     {jumpingToLatest ? 'Finding…' : 'Latest'}
                   </button>
                 ) : null}
+                {onLiveModeChange ? (
+                  <button
+                    type="button"
+                    onClick={() => onLiveModeChange(!liveMode)}
+                    title={liveMode ? 'Live updates active' : 'Enable live updates'}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      liveMode
+                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                        : 'border-border bg-muted/30 text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        liveMode ? 'bg-emerald-500 animate-pulse' : 'bg-muted-foreground/40'
+                      }`}
+                    />
+                    Live
+                  </button>
+                ) : null}
                 {onRefresh ? (
                   <Button
                     type="button"
@@ -1992,27 +2015,15 @@ export function PatientDashboard({
                 <button
                   type="button"
                   onClick={() => {
-                    const next = !customEndLive;
-                    setCustomEndLive(next);
-                    if (next) {
-                      const now = new Date();
-                      const nextTo = toDatetimeLocalInput(now);
-                      setCustomTo(nextTo);
-                      applyCustomRange(customFrom, nextTo, true);
-                    }
+                    const nextTo = toDatetimeLocalInput(new Date());
+                    setCustomEndLive(false);
+                    setCustomTo(nextTo);
                   }}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
-                    customEndLive
-                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                      : 'border-border text-muted-foreground hover:text-foreground'
-                  }`}
+                  title="Set Until to current local time"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
                 >
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      customEndLive ? 'bg-emerald-500 animate-pulse' : 'bg-muted-foreground/40'
-                    }`}
-                  />
-                  {customEndLive ? 'Live (Now, 1m)' : 'Set to Now'}
+                  <Clock className="h-3 w-3" />
+                  Set to Now
                 </button>
                 {(() => {
                   const appliedFrom = toDatetimeLocalInput(new Date(activeTimeWindow[0]));

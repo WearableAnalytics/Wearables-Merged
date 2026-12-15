@@ -19,6 +19,7 @@ import {
   hospitalCaseService,
 } from './services/index.js';
 import { databaseApiClient } from './clients/databaseApi.js';
+import { liveTelemetryBus } from './services/liveTelemetryBus.js';
 import type {
   CasesFromHospitalCasePostRequest,
   CasesVerifyTokenPostRequest,
@@ -166,6 +167,66 @@ app.get(route('/cases/:caseId/telemetry/latest'), async (req, res) => {
   } catch (error) {
     logger.error('Error fetching latest case telemetry timestamp', error as Error);
     return sendError(res, 502, 'Unable to load telemetry from db-lord');
+  }
+});
+
+app.post(route('/internal/telemetry-notify'), (req, res) => {
+  const token = req.header('X-Legacy-Operator-Token');
+  if (!token || token !== config.databaseOperatorToken) {
+    return sendError(res, 401, 'Unauthorized', 'UNAUTHORIZED');
+  }
+  const body = (req.body ?? {}) as {
+    patientId?: string;
+    patientIds?: string[];
+    latestTimestamp?: string;
+  };
+  const ids = [
+    ...(typeof body.patientId === 'string' ? [body.patientId] : []),
+    ...(Array.isArray(body.patientIds)
+      ? body.patientIds.filter((id): id is string => typeof id === 'string')
+      : []),
+  ];
+  const ts =
+    typeof body.latestTimestamp === 'string' && body.latestTimestamp.trim()
+      ? body.latestTimestamp
+      : new Date().toISOString();
+  for (const pid of ids) {
+    liveTelemetryBus.notifyPatient(pid, ts, true);
+  }
+  return res.status(204).end();
+});
+
+app.get(route('/cases/:caseId/telemetry/live'), async (req, res) => {
+  try {
+    const caseRecord = await caseService.getCase(req.params.caseId);
+    if (!caseRecord) {
+      return sendError(res, 404, 'Case not found', 'NOT_FOUND');
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+    res.write(': connected\n\n');
+
+    const unsubscribe = liveTelemetryBus.subscribe(caseRecord.patientId, res);
+
+    const keepalive = setInterval(() => {
+      if (!res.writableEnded) {
+        res.write(': ping\n\n');
+      }
+    }, 25_000);
+
+    req.on('close', () => {
+      clearInterval(keepalive);
+      unsubscribe();
+    });
+  } catch (error) {
+    logger.error('Error opening live telemetry SSE stream', error as Error);
+    if (!res.headersSent) {
+      return sendError(res, 502, 'Unable to start live telemetry stream');
+    }
   }
 });
 

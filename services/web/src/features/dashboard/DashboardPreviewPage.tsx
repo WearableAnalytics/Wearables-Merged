@@ -85,7 +85,22 @@ export function DashboardPreviewPage() {
     setCustomRange(loadCaseCustomRange(`preview-${scenarioId}`));
   }, [scenarioId]);
   const [refreshTick, setRefreshTick] = useState<number>(0);
+  const [liveMode, setLiveMode] = useState<boolean>(false);
   const [notesByScenario, setNotesByScenario] = useState<Partial<Record<SimulatorScenarioId, string>>>({});
+
+  useEffect(() => {
+    if (!liveMode) return;
+    const id = window.setInterval(() => {
+      setRefreshTick((t) => t + 1);
+      setCustomRange((prev) => {
+        if (!prev) return null;
+        const widthMs = Math.max(60_000, prev.end.getTime() - prev.start.getTime());
+        const nextEnd = new Date();
+        return { start: new Date(nextEnd.getTime() - widthMs), end: nextEnd };
+      });
+    }, 5_000);
+    return () => window.clearInterval(id);
+  }, [liveMode]);
 
   const effectiveSimDays = useMemo(() => {
     let needed = Math.max(1, Math.ceil(rangeDays));
@@ -161,6 +176,8 @@ export function DashboardPreviewPage() {
       customRange={customRange}
       onCustomRangeChange={setCustomRange}
       onJumpToLatest={handleJumpToLatest}
+      liveMode={liveMode}
+      onLiveModeChange={setLiveMode}
       onRefresh={() => setRefreshTick((t) => t + 1)}
       onSaveNotes={(nextNotes) =>
         setNotesByScenario((prev) => ({ ...prev, [scenarioId]: nextNotes }))

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { defaultApi } from '@/api/defaultApi';
+import { API_BASE_PATH, defaultApi } from '@/api/defaultApi';
 import type { Case, Patient } from '@/api/openapi-client';
 import { ResponseError } from '@/api/openapi-client/runtime';
 import { appRuntimeConfig } from '@/config/runtimeConfig';
@@ -57,6 +57,7 @@ export function CaseDashboardPage() {
     loadCaseCustomRange(caseId),
   );
   const [jumpingToLatest, setJumpingToLatest] = useState<boolean>(false);
+  const [liveMode, setLiveMode] = useState<boolean>(false);
   const [latestNotice, setLatestNotice] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState<number>(0);
   const [notes, setNotes] = useState<string>('');
@@ -170,6 +171,45 @@ export function CaseDashboardPage() {
     return () => controller.abort();
   }, [caseData?.caseId, caseData?.patientId, rangeDays, customRange, refreshTick]);
 
+  // Live SSE stream
+  useEffect(() => {
+    const activeCaseId = caseData?.caseId;
+    if (!liveMode || !activeCaseId) return;
+
+    const base = API_BASE_PATH.replace(/\/$/, '');
+    const es = new EventSource(
+      `${base}/cases/${encodeURIComponent(activeCaseId)}/telemetry/live`,
+      { withCredentials: true },
+    );
+
+    const onTelemetry = (ev: MessageEvent) => {
+      try {
+        const parsed = JSON.parse(String(ev.data)) as { latestTimestamp?: string };
+        const latestMs = parsed.latestTimestamp
+          ? new Date(parsed.latestTimestamp).getTime()
+          : Date.now();
+        if (Number.isNaN(latestMs)) return;
+
+        setCustomRange((prev) => {
+          const widthMs = prev
+            ? Math.max(60_000, prev.end.getTime() - prev.start.getTime())
+            : rangeDays * 86400_000;
+          const nextEnd = new Date(Math.max(latestMs + 1000, Date.now()));
+          const nextStart = new Date(nextEnd.getTime() - widthMs);
+          return { start: nextStart, end: nextEnd };
+        });
+      } catch {
+        // ignore false SSE payload
+      }
+    };
+
+    es.addEventListener('telemetry', onTelemetry as EventListener);
+    return () => {
+      es.removeEventListener('telemetry', onTelemetry as EventListener);
+      es.close();
+    };
+  }, [liveMode, caseData?.caseId, rangeDays]);
+
   const handleJumpToLatest = async () => {
     const activeCaseId = caseData?.caseId;
     if (!activeCaseId || jumpingToLatest) return;
@@ -263,6 +303,8 @@ export function CaseDashboardPage() {
         onCustomRangeChange={setCustomRange}
         onJumpToLatest={() => void handleJumpToLatest()}
         jumpingToLatest={jumpingToLatest}
+        liveMode={liveMode}
+        onLiveModeChange={setLiveMode}
         onRefresh={() => {
           clearCaseTelemetryCache(caseData.caseId);
           setRefreshTick((t) => t + 1);
