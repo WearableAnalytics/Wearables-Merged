@@ -300,13 +300,15 @@ class DatabaseApiClient {
       tagFilters.map(async ([tagKey, tagValue]) => {
         const params = new URLSearchParams({
           limit: '1',
+          // db-lord defaults to the last 24h, search from Unix epoch to locate older historical data as well
+          start: '1970-01-01T00:00:00.000Z',
           [tagKey]: tagValue,
         });
         const url = `${this.baseUrl}/telemetry/?${params.toString()}`;
         const controller = new AbortController();
         const timeoutId = setTimeout(
           () => controller.abort(),
-          Math.max(this.timeout, 15_000),
+          Math.max(this.timeout, 30_000),
         );
         try {
           const response = await fetch(url, {
