@@ -329,7 +329,33 @@ type CaseTelemetryCacheEntry = {
 
 const MAX_CACHED_CASES = 5;
 const LIVE_TAIL_TOLERANCE_MS = 15_000;
+const INITIAL_FAST_CHUNK_MS = 24 * 3600_000;
+const BACKGROUND_CHUNK_MS = 3 * 24 * 3600_000;
+const PROGRESSIVE_SPLIT_THRESHOLD_MS = 36 * 3600_000;
 const telemetryRangeCache = new Map<string, CaseTelemetryCacheEntry>();
+
+function splitIntervalsProgressive(intervals: Array<[number, number]>): Array<[number, number]> {
+  const sortedDesc = intervals.slice().sort((a, b) => b[1] - a[1]);
+  const chunks: Array<[number, number]> = [];
+  for (const [start, end] of sortedDesc) {
+    const span = end - start;
+    if (span <= PROGRESSIVE_SPLIT_THRESHOLD_MS) {
+      chunks.push([start, end]);
+      continue;
+    }
+    let cursorEnd = end;
+    const firstStart = Math.max(start, cursorEnd - INITIAL_FAST_CHUNK_MS);
+    chunks.push([firstStart, cursorEnd]);
+    cursorEnd = firstStart;
+
+    while (cursorEnd > start) {
+      const nextStart = Math.max(start, cursorEnd - BACKGROUND_CHUNK_MS);
+      chunks.push([nextStart, cursorEnd]);
+      cursorEnd = nextStart;
+    }
+  }
+  return chunks;
+}
 
 export function clearCaseTelemetryCache(caseId?: string): void {
   if (caseId) {
@@ -415,9 +441,15 @@ async function fetchRawTelemetrySlice(
   return Array.isArray(payload.items) ? payload.items : [];
 }
 
+export type TelemetryProgressInfo = {
+  loadedChunks: number;
+  totalChunks: number;
+};
+
 /**
  * Fetches telemetry for a case via wearables-bff (/cases/:caseId/telemetry) -> db-lord
- * Uses an in-memory interval cache per caseId for sliding or narrowing the window only fetches uncovered edge slices
+ * Uses an in-memory interval cache per caseId, sliding or narrowing the window only fetches uncovered edge slices
+ * For larger windows (>36h), loads newest 24h first and backfills older 3 day chunks in the background via onProgress
  */
 export async function fetchCaseTelemetry(
   caseId: string,
@@ -425,6 +457,7 @@ export async function fetchCaseTelemetry(
   rangeDays: number,
   signal?: AbortSignal,
   customRange?: { start: Date; end: Date } | null,
+  onProgress?: (payload: DashboardPayload, progress: TelemetryProgressInfo) => void,
 ): Promise<DashboardPayload> {
   const base = API_BASE_PATH.replace(/\/$/, '');
   const endDate = customRange ? customRange.end : new Date();
@@ -450,28 +483,53 @@ export async function fetchCaseTelemetry(
     missing = missing.filter(([s, e]) => !(e === reqEndMs && e - s <= LIVE_TAIL_TOLERANCE_MS));
   }
 
+  const sliceCachedPayload = (): DashboardPayload => {
+    const items: RawMeasurementPoint[] = [];
+    for (const { tsMs, item } of entry.itemsByKey.values()) {
+      if (tsMs >= reqStartMs && tsMs <= reqEndMs) {
+        items.push(item);
+      }
+    }
+    return buildDashboardPayloadFromItems(patientId, rangeDays, items);
+  };
+
   if (missing.length > 0) {
-    const fetchedSlices = await Promise.all(
-      missing.map(([s, e]) => fetchRawTelemetrySlice(base, caseId, s, e, signal)),
-    );
-    for (const slice of fetchedSlices) {
+    const chunks = splitIntervalsProgressive(missing);
+    const totalChunks = chunks.length;
+
+    if (onProgress && entry.itemsByKey.size > 0 && totalChunks > 1) {
+      onProgress(sliceCachedPayload(), { loadedChunks: 0, totalChunks });
+    }
+
+    for (let i = 0; i < chunks.length; i += 1) {
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      const [chunkStart, chunkEnd] = chunks[i];
+      const slice = await fetchRawTelemetrySlice(base, caseId, chunkStart, chunkEnd, signal);
       for (const item of slice) {
         if (!item.timestamp || !item.measurement) continue;
         const tsMs = new Date(item.timestamp).getTime();
         if (Number.isNaN(tsMs)) continue;
         entry.itemsByKey.set(rawItemCacheKey(item), { tsMs, item });
       }
-    }
-    entry.covered = mergeIntervals([...entry.covered, ...missing]);
-  }
+      entry.covered = mergeIntervals([...entry.covered, [chunkStart, chunkEnd]]);
 
-  const allItems: RawMeasurementPoint[] = [];
-  for (const { tsMs, item } of entry.itemsByKey.values()) {
-    if (tsMs >= reqStartMs && tsMs <= reqEndMs) {
-      allItems.push(item);
+      const loadedChunks = i + 1;
+      if (onProgress && loadedChunks < totalChunks && !signal?.aborted) {
+        onProgress(sliceCachedPayload(), { loadedChunks, totalChunks });
+      }
     }
   }
 
+  return sliceCachedPayload();
+}
+
+function buildDashboardPayloadFromItems(
+  patientId: string,
+  rangeDays: number,
+  allItems: RawMeasurementPoint[],
+): DashboardPayload {
   const sourcesMap = new Map<string, SourceInfo>();
   const seriesMap = new Map<string, MetricSeries>();
 

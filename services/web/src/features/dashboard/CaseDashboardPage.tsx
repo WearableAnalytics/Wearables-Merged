@@ -17,6 +17,7 @@ import {
   clearCaseTelemetryCache,
   fetchCaseTelemetry,
   fetchLatestCaseTelemetryTimestamp,
+  type TelemetryProgressInfo,
 } from './telemetryAdapter';
 import type { DashboardPayload } from './types';
 
@@ -46,6 +47,7 @@ export function CaseDashboardPage() {
   const [telemetry, setTelemetry] = useState<DashboardPayload | null>(null);
   const [loadingCase, setLoadingCase] = useState(true);
   const [loadingTelemetry, setLoadingTelemetry] = useState(false);
+  const [telemetryProgress, setTelemetryProgress] = useState<TelemetryProgressInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [telemetryError, setTelemetryError] = useState<string | null>(null);
   const [rangeDays, setRangeDays] = useState<number>(() =>
@@ -124,9 +126,22 @@ export function CaseDashboardPage() {
 
     const controller = new AbortController();
     setLoadingTelemetry(true);
+    setTelemetryProgress(null);
     setTelemetryError(null);
 
-    void fetchCaseTelemetry(activeCaseId, patientId, rangeDays, controller.signal, customRange)
+    void fetchCaseTelemetry(
+      activeCaseId,
+      patientId,
+      rangeDays,
+      controller.signal,
+      customRange,
+      (partialPayload, progress) => {
+        if (!controller.signal.aborted) {
+          setTelemetry(partialPayload);
+          setTelemetryProgress(progress);
+        }
+      },
+    )
       .then((payload) => {
         if (!controller.signal.aborted) {
           setTelemetry(payload);
@@ -148,6 +163,7 @@ export function CaseDashboardPage() {
       .finally(() => {
         if (!controller.signal.aborted) {
           setLoadingTelemetry(false);
+          setTelemetryProgress(null);
         }
       });
 
@@ -227,7 +243,9 @@ export function CaseDashboardPage() {
     <div className="space-y-3">
       {loadingTelemetry ? (
         <div className="rounded-lg border border-border bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground">
-          Loading telemetry measurements...
+          {telemetryProgress && telemetryProgress.totalChunks > 1
+            ? `Loading older telemetry in background (${telemetryProgress.loadedChunks}/${telemetryProgress.totalChunks})...`
+            : 'Loading telemetry measurements...'}
         </div>
       ) : null}
       {telemetryError ? (

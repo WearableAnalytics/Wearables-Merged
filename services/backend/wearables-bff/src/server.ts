@@ -170,6 +170,14 @@ app.get(route('/cases/:caseId/telemetry/latest'), async (req, res) => {
 });
 
 app.get(route('/cases/:caseId/telemetry'), async (req, res) => {
+  const abortController = new AbortController();
+  const handleClose = () => {
+    if (!res.writableEnded) {
+      abortController.abort();
+    }
+  };
+  res.on('close', handleClose);
+
   try {
     const caseRecord = await caseService.getCase(req.params.caseId);
     if (!caseRecord) {
@@ -198,7 +206,12 @@ app.get(route('/cases/:caseId/telemetry'), async (req, res) => {
       caseRecord.patientId,
       rawStart.toISOString(),
       rawEnd.toISOString(),
+      abortController.signal,
     );
+
+    if (abortController.signal.aborted || res.writableEnded) {
+      return;
+    }
 
     return res.json({
       caseId: caseRecord.caseId,
@@ -208,8 +221,13 @@ app.get(route('/cases/:caseId/telemetry'), async (req, res) => {
       items,
     });
   } catch (error) {
+    if (abortController.signal.aborted) {
+      return;
+    }
     logger.error('Error fetching case telemetry', error as Error);
     return sendError(res, 502, 'Unable to load telemetry from db-lord');
+  } finally {
+    res.off('close', handleClose);
   }
 });
 
