@@ -468,9 +468,10 @@ function buildChartOption(
           type: 'inside' as const,
           xAxisIndex: 0,
           filterMode: 'none' as const,
-          zoomOnMouseWheel: true,
+          zoomOnMouseWheel: 'ctrl',
           moveOnMouseMove: true,
           moveOnMouseWheel: false,
+          minValueSpan: 1000,
         },
       ],
     };
@@ -593,9 +594,10 @@ function buildChartOption(
           type: 'inside' as const,
           xAxisIndex: 0,
           filterMode: 'none' as const,
-          zoomOnMouseWheel: true,
+          zoomOnMouseWheel: 'ctrl',
           moveOnMouseMove: true,
           moveOnMouseWheel: false,
+          minValueSpan: 1000,
         },
       ],
       tooltip: {
@@ -717,9 +719,10 @@ function buildChartOption(
         type: 'inside' as const,
         xAxisIndex: 0,
         filterMode: 'none' as const,
-        zoomOnMouseWheel: true,
+        zoomOnMouseWheel: 'ctrl',
         moveOnMouseMove: true,
         moveOnMouseWheel: false,
+        minValueSpan: 1000,
       },
     ],
     tooltip: {
@@ -855,6 +858,7 @@ export function PatientDashboard({
   );
   const [customEndLive, setCustomEndLive] = useState<boolean>(false);
   const [selectedSleepNightIdx, setSelectedSleepNightIdx] = useState<number | null>(null);
+  const [showZoomControls, setShowZoomControls] = useState<boolean>(false);
 
   // User-defined range presets & sliding window step
   const [customPresets, setCustomPresets] = useState<RangePreset[]>(() => loadCustomRangePresets());
@@ -1269,6 +1273,7 @@ export function PatientDashboard({
           height={isWide ? 220 : 250}
           group={group.config.chartKind === 'hypnogram' ? undefined : 'patient-dashboard'}
           isDark={isDark}
+          showZoomControls={showZoomControls}
         />
       </div>
     );
@@ -2049,9 +2054,24 @@ export function PatientDashboard({
                 })()}
               </div>
             ) : (
-              <div className="flex items-center justify-end gap-1.5 text-[11px] text-muted-foreground">
-                <Clock className="h-3 w-3 opacity-70" />
-                <span>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                <div className="inline-flex items-center gap-2">
+                  <span className="opacity-70">Ctrl + Scroll to zoom · Double-click to reset</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowZoomControls((v) => !v)}
+                    className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+                      showZoomControls
+                        ? 'border-primary/40 bg-primary/15 text-primary'
+                        : 'border-border/40 text-muted-foreground/70 hover:text-muted-foreground'
+                    }`}
+                  >
+                    Zoom controls
+                  </button>
+                </div>
+                <div className="inline-flex items-center gap-1.5">
+                  <Clock className="h-3 w-3 opacity-70" />
+                  <span>
                   {new Date(activeTimeWindow[0]).toLocaleDateString('en-GB', {
                     day: '2-digit',
                     month: 'short',
@@ -2073,7 +2093,8 @@ export function PatientDashboard({
                     minute: '2-digit',
                     hour12: false,
                   })}
-                </span>
+                  </span>
+                </div>
               </div>
             )}
           </div>
