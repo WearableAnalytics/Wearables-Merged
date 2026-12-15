@@ -322,8 +322,102 @@ export async function fetchLatestCaseTelemetryTimestamp(
   return typeof payload.latestTimestamp === 'string' ? payload.latestTimestamp : null;
 }
 
+type CaseTelemetryCacheEntry = {
+  covered: Array<[number, number]>;
+  itemsByKey: Map<string, { tsMs: number; item: RawMeasurementPoint }>;
+};
+
+const MAX_CACHED_CASES = 5;
+const LIVE_TAIL_TOLERANCE_MS = 15_000;
+const telemetryRangeCache = new Map<string, CaseTelemetryCacheEntry>();
+
+export function clearCaseTelemetryCache(caseId?: string): void {
+  if (caseId) {
+    telemetryRangeCache.delete(caseId);
+  } else {
+    telemetryRangeCache.clear();
+  }
+}
+
+function mergeIntervals(intervals: Array<[number, number]>): Array<[number, number]> {
+  if (intervals.length <= 1) return intervals.slice();
+  const sorted = intervals
+    .filter(([s, e]) => Number.isFinite(s) && Number.isFinite(e) && s < e)
+    .sort((a, b) => a[0] - b[0]);
+  if (sorted.length === 0) return [];
+  const merged: Array<[number, number]> = [sorted[0]];
+  for (let i = 1; i < sorted.length; i += 1) {
+    const [s, e] = sorted[i];
+    const last = merged[merged.length - 1];
+    if (s <= last[1] + 1000) {
+      last[1] = Math.max(last[1], e);
+    } else {
+      merged.push([s, e]);
+    }
+  }
+  return merged;
+}
+
+function subtractIntervals(
+  target: [number, number],
+  covered: Array<[number, number]>,
+): Array<[number, number]> {
+  let remaining: Array<[number, number]> = [target];
+  for (const [cs, ce] of covered) {
+    const next: Array<[number, number]> = [];
+    for (const [rs, re] of remaining) {
+      if (ce <= rs || cs >= re) {
+        next.push([rs, re]);
+      } else {
+        if (rs < cs) next.push([rs, cs]);
+        if (ce < re) next.push([ce, re]);
+      }
+    }
+    remaining = next;
+    if (remaining.length === 0) break;
+  }
+  return remaining.filter(([s, e]) => e - s > 1000);
+}
+
+function rawItemCacheKey(item: RawMeasurementPoint): string {
+  const source =
+    item.tags?.source ??
+    item.tags?.provider ??
+    item.tags?.device ??
+    (typeof item.fields?.source === 'string' ? item.fields.source : '');
+  const val = item.value !== undefined ? String(item.value) : '';
+  return `${item.timestamp}|${item.measurement}|${source}|${val}`;
+}
+
+async function fetchRawTelemetrySlice(
+  base: string,
+  caseId: string,
+  startMs: number,
+  endMs: number,
+  signal?: AbortSignal,
+): Promise<RawMeasurementPoint[]> {
+  const params = new URLSearchParams({
+    start: new Date(startMs).toISOString(),
+    end: new Date(endMs).toISOString(),
+  });
+  const response = await fetch(
+    `${base}/cases/${encodeURIComponent(caseId)}/telemetry?${params.toString()}`,
+    {
+      credentials: 'include',
+      headers: { Accept: 'application/json' },
+      signal,
+    },
+  );
+  if (!response.ok) {
+    throw new Error(`Failed to load telemetry (${response.status} ${response.statusText})`);
+  }
+  const payload = (await response.json()) as CaseTelemetryResponse;
+  return Array.isArray(payload.items) ? payload.items : [];
+}
+
 /**
  * Fetches telemetry for a case via wearables-bff (/cases/:caseId/telemetry) -> db-lord
+ * Uses an in-memory interval cache per caseId for sliding or narrowing the window only fetches uncovered edge slices
  */
 export async function fetchCaseTelemetry(
   caseId: string,
@@ -338,26 +432,45 @@ export async function fetchCaseTelemetry(
     ? customRange.start
     : new Date(endDate.getTime() - rangeDays * 86400_000);
 
-  const params = new URLSearchParams({
-    start: startDate.toISOString(),
-    end: endDate.toISOString(),
-  });
+  const reqStartMs = startDate.getTime();
+  const reqEndMs = endDate.getTime();
 
-  const response = await fetch(
-    `${base}/cases/${encodeURIComponent(caseId)}/telemetry?${params.toString()}`,
-    {
-      credentials: 'include',
-      headers: { Accept: 'application/json' },
-      signal,
-    },
-  );
-
-  if (!response.ok) {
-    throw new Error(`Failed to load telemetry (${response.status} ${response.statusText})`);
+  let entry = telemetryRangeCache.get(caseId);
+  if (!entry) {
+    if (telemetryRangeCache.size >= MAX_CACHED_CASES) {
+      const oldestKey = telemetryRangeCache.keys().next().value;
+      if (oldestKey) telemetryRangeCache.delete(oldestKey);
+    }
+    entry = { covered: [], itemsByKey: new Map() };
+    telemetryRangeCache.set(caseId, entry);
   }
 
-  const payload = (await response.json()) as CaseTelemetryResponse;
-  const allItems: RawMeasurementPoint[] = Array.isArray(payload.items) ? payload.items : [];
+  let missing = subtractIntervals([reqStartMs, reqEndMs], entry.covered);
+  if (!customRange && missing.length > 0) {
+    missing = missing.filter(([s, e]) => !(e === reqEndMs && e - s <= LIVE_TAIL_TOLERANCE_MS));
+  }
+
+  if (missing.length > 0) {
+    const fetchedSlices = await Promise.all(
+      missing.map(([s, e]) => fetchRawTelemetrySlice(base, caseId, s, e, signal)),
+    );
+    for (const slice of fetchedSlices) {
+      for (const item of slice) {
+        if (!item.timestamp || !item.measurement) continue;
+        const tsMs = new Date(item.timestamp).getTime();
+        if (Number.isNaN(tsMs)) continue;
+        entry.itemsByKey.set(rawItemCacheKey(item), { tsMs, item });
+      }
+    }
+    entry.covered = mergeIntervals([...entry.covered, ...missing]);
+  }
+
+  const allItems: RawMeasurementPoint[] = [];
+  for (const { tsMs, item } of entry.itemsByKey.values()) {
+    if (tsMs >= reqStartMs && tsMs <= reqEndMs) {
+      allItems.push(item);
+    }
+  }
 
   const sourcesMap = new Map<string, SourceInfo>();
   const seriesMap = new Map<string, MetricSeries>();

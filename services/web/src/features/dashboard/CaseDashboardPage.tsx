@@ -7,7 +7,17 @@ import { appRuntimeConfig } from '@/config/runtimeConfig';
 import { formatDateDayMonthYear } from '@/lib/date';
 import { useMessageToast } from '@/lib/toast';
 import { PatientDashboard, type PatientSidebarMeta } from './PatientDashboard';
-import { fetchCaseTelemetry, fetchLatestCaseTelemetryTimestamp } from './telemetryAdapter';
+import {
+  loadCaseCustomRange,
+  loadSessionValue,
+  saveCaseCustomRange,
+  saveSessionValue,
+} from './dashboardSession';
+import {
+  clearCaseTelemetryCache,
+  fetchCaseTelemetry,
+  fetchLatestCaseTelemetryTimestamp,
+} from './telemetryAdapter';
 import type { DashboardPayload } from './types';
 
 const GENERAL_GRAFANA_UID = 'wearables-health-real';
@@ -38,8 +48,12 @@ export function CaseDashboardPage() {
   const [loadingTelemetry, setLoadingTelemetry] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [telemetryError, setTelemetryError] = useState<string | null>(null);
-  const [rangeDays, setRangeDays] = useState<number>(7);
-  const [customRange, setCustomRange] = useState<{ start: Date; end: Date } | null>(null);
+  const [rangeDays, setRangeDays] = useState<number>(() =>
+    loadSessionValue<number>('wearables.dashboard.rangeDays', 7),
+  );
+  const [customRange, setCustomRange] = useState<{ start: Date; end: Date } | null>(() =>
+    loadCaseCustomRange(caseId),
+  );
   const [jumpingToLatest, setJumpingToLatest] = useState<boolean>(false);
   const [latestNotice, setLatestNotice] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState<number>(0);
@@ -48,6 +62,18 @@ export function CaseDashboardPage() {
   useMessageToast('error', 'case-dashboard-error', error);
   useMessageToast('error', 'case-dashboard-telemetry-error', telemetryError);
   useMessageToast('info', 'case-dashboard-latest-info', latestNotice);
+
+  useEffect(() => {
+    saveSessionValue('wearables.dashboard.rangeDays', rangeDays);
+  }, [rangeDays]);
+
+  useEffect(() => {
+    saveCaseCustomRange(caseId, customRange);
+  }, [caseId, customRange]);
+
+  useEffect(() => {
+    setCustomRange(loadCaseCustomRange(caseId));
+  }, [caseId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -212,13 +238,17 @@ export function CaseDashboardPage() {
       <PatientDashboard
         data={dashboardData}
         patientMeta={patientMeta}
+        storageScope={caseId}
         rangeDays={rangeDays}
         onRangeDaysChange={setRangeDays}
         customRange={customRange}
         onCustomRangeChange={setCustomRange}
         onJumpToLatest={() => void handleJumpToLatest()}
         jumpingToLatest={jumpingToLatest}
-        onRefresh={() => setRefreshTick((t) => t + 1)}
+        onRefresh={() => {
+          clearCaseTelemetryCache(caseData.caseId);
+          setRefreshTick((t) => t + 1);
+        }}
         onSaveNotes={setNotes}
         grafanaUrl={grafanaUrl}
       />
