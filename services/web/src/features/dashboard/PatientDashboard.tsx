@@ -399,7 +399,21 @@ function buildChartOption(
       itemStyle: { color: SLEEP_STAGE_META[b.stage].color },
     }));
 
+    const chartZoomOption = {
+      dataZoom: [
+        {
+          type: 'inside' as const,
+          xAxisIndex: 0,
+          filterMode: 'none' as const,
+          zoomOnMouseWheel: true,
+          moveOnMouseMove: true,
+          moveOnMouseWheel: false,
+        },
+      ],
+    };
+
     return {
+      ...chartZoomOption,
       tooltip: {
         trigger: 'item',
         backgroundColor: tooltipBg,
@@ -511,6 +525,16 @@ function buildChartOption(
       .filter((pt) => typeof pt.valueSecondary === 'number')
       .map((pt) => [new Date(pt.ts).getTime(), pt.valueSecondary as number]);
     return {
+      dataZoom: [
+        {
+          type: 'inside' as const,
+          xAxisIndex: 0,
+          filterMode: 'none' as const,
+          zoomOnMouseWheel: true,
+          moveOnMouseMove: true,
+          moveOnMouseWheel: false,
+        },
+      ],
       tooltip: {
         trigger: 'axis',
         backgroundColor: tooltipBg,
@@ -625,6 +649,16 @@ function buildChartOption(
   }
 
   return {
+    dataZoom: [
+      {
+        type: 'inside' as const,
+        xAxisIndex: 0,
+        filterMode: 'none' as const,
+        zoomOnMouseWheel: true,
+        moveOnMouseMove: true,
+        moveOnMouseWheel: false,
+      },
+    ],
     tooltip: {
       trigger: 'axis',
       backgroundColor: tooltipBg,
@@ -720,14 +754,17 @@ export function PatientDashboard({
   const [compareSources, setCompareSources] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
 
-  // Custom date range state
-  const [customRangeOpen, setCustomRangeOpen] = useState<boolean>(false);
+  // Custom date range state (does not fetch until explicitly applied)
+  const [customRangeOpen, setCustomRangeOpen] = useState<boolean>(Boolean(customRange));
   const [customFrom, setCustomFrom] = useState<string>(() =>
-    toDatetimeLocalInput(new Date(Date.now() - 7 * 86400_000)),
+    toDatetimeLocalInput(
+      customRange?.start ?? new Date(Date.now() - rangeDays * 86400_000),
+    ),
   );
-  const [customTo, setCustomTo] = useState<string>(() => toDatetimeLocalInput(new Date()));
-  const [customEndLive, setCustomEndLive] = useState<boolean>(true);
-  const [liveNowMs, setLiveNowMs] = useState<number>(() => Date.now());
+  const [customTo, setCustomTo] = useState<string>(() =>
+    toDatetimeLocalInput(customRange?.end ?? new Date()),
+  );
+  const [customEndLive, setCustomEndLive] = useState<boolean>(false);
 
   useEffect(() => {
     if (!customRange) return;
@@ -737,38 +774,26 @@ export function PatientDashboard({
     setCustomTo(toDatetimeLocalInput(customRange.end));
   }, [customRange]);
 
-  useEffect(() => {
-    if (!onCustomRangeChange) return;
-    if (!customRangeOpen) {
-      if (customRange) onCustomRangeChange(null);
-      return;
-    }
-    const start = new Date(customFrom);
-    const end = customEndLive ? new Date(liveNowMs) : new Date(customTo);
+  const applyCustomRange = (fromStr = customFrom, toStr = customTo, live = customEndLive) => {
+    const start = new Date(fromStr);
+    const end = live ? new Date() : new Date(toStr);
     if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start.getTime() >= end.getTime()) {
       return;
     }
-    if (
-      customRange &&
-      Math.abs(customRange.start.getTime() - start.getTime()) < 60_000 &&
-      Math.abs(customRange.end.getTime() - end.getTime()) < 60_000
-    ) {
-      return;
-    }
-    onCustomRangeChange({ start, end });
-  }, [customRangeOpen, customFrom, customTo, customEndLive, liveNowMs, customRange, onCustomRangeChange]);
+    onCustomRangeChange?.({ start, end });
+  };
 
   useEffect(() => {
     if (!customRangeOpen || !customEndLive) return;
     const tick = () => {
       const now = new Date();
-      setLiveNowMs(now.getTime());
-      setCustomTo(toDatetimeLocalInput(now));
-      onRefresh?.();
+      const nextTo = toDatetimeLocalInput(now);
+      setCustomTo(nextTo);
+      applyCustomRange(customFrom, nextTo, true);
     };
     const id = window.setInterval(tick, 60_000);
     return () => window.clearInterval(id);
-  }, [customRangeOpen, customEndLive, onRefresh]);
+  }, [customRangeOpen, customEndLive, customFrom]);
 
   // Case Data
   const [caseModalOpen, setCaseModalOpen] = useState<boolean>(false);
@@ -812,12 +837,12 @@ export function PatientDashboard({
     selectedSourceId === 'all' || sourceMap.has(selectedSourceId) ? selectedSourceId : 'all';
 
   const customWindowMs = useMemo<[number, number] | null>(() => {
-    if (!customRangeOpen) return null;
-    const fromMs = new Date(customFrom).getTime();
-    const toMs = customEndLive ? liveNowMs : new Date(customTo).getTime();
+    if (!customRange) return null;
+    const fromMs = customRange.start.getTime();
+    const toMs = customRange.end.getTime();
     if (Number.isNaN(fromMs) || Number.isNaN(toMs) || fromMs >= toMs) return null;
     return [fromMs, toMs];
-  }, [customRangeOpen, customFrom, customTo, customEndLive, liveNowMs]);
+  }, [customRange]);
 
   const activeTimeWindow = useMemo<[number, number]>(() => {
     if (customWindowMs) return customWindowMs;
@@ -1363,10 +1388,17 @@ export function PatientDashboard({
                     <button
                       type="button"
                       onClick={() => {
-                        const next = !customRangeOpen;
-                        setCustomRangeOpen(next);
-                        if (next && rangeDays < 30) {
-                          onRangeDaysChange(30);
+                        if (!customRangeOpen) {
+                          const baseEnd = customRange?.end ?? (data.generatedAt ? new Date(data.generatedAt) : new Date());
+                          const baseStart = customRange?.start ?? new Date(baseEnd.getTime() - rangeDays * 86400_000);
+                          setCustomFrom(toDatetimeLocalInput(baseStart));
+                          setCustomTo(toDatetimeLocalInput(baseEnd));
+                          setCustomEndLive(false);
+                          setCustomRangeOpen(true);
+                        } else {
+                          setCustomRangeOpen(false);
+                          setCustomEndLive(false);
+                          if (customRange) onCustomRangeChange?.(null);
                         }
                       }}
                       className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
@@ -1448,9 +1480,9 @@ export function PatientDashboard({
                     setCustomEndLive(next);
                     if (next) {
                       const now = new Date();
-                      setLiveNowMs(now.getTime());
-                      setCustomTo(toDatetimeLocalInput(now));
-                      onRefresh?.();
+                      const nextTo = toDatetimeLocalInput(now);
+                      setCustomTo(nextTo);
+                      applyCustomRange(customFrom, nextTo, true);
                     }
                   }}
                   className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
@@ -1466,6 +1498,14 @@ export function PatientDashboard({
                   />
                   {customEndLive ? 'Live (Now, 1m)' : 'Set to Now'}
                 </button>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-7 px-3 text-xs"
+                  onClick={() => applyCustomRange(customFrom, customTo, customEndLive)}
+                >
+                  Apply
+                </Button>
               </div>
             ) : null}
           </div>
