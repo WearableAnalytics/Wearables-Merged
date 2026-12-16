@@ -16,7 +16,7 @@ Node.js/Express Backend-for-Frontend for accounts, magic-link login, study cases
 
 ### Current Setup
 
-Currently, `gitops/secrets/prod/wearables-bff/wearables-bff-secrets.yaml` holds sealed `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, and `SMTP_PASS` values for a temporary Gmail relay (`smtp.gmail.com:587`), plus a temporary `MAILER_FROM_EMAIL` override (`secretRef` overrides `configMapRef` in `deployment.yaml`)
+Outbound SMTP (ports 587 and 465) is blocked by the cluster firewall. `gitops/secrets/prod/wearables-bff/wearables-bff-secrets.yaml` seals `BREVO_API_KEY` (HTTPS over port 443) and a temporary `MAILER_FROM_EMAIL` override (`secretRef` overrides `configMapRef` in `deployment.yaml`)
 
 ### Switching to Charité SMTP
 
