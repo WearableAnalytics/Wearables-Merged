@@ -19,7 +19,12 @@ spec:
         - alias: app
           imageName: {{ .image | quote }}
           manifestTargets:
+            {{- if .kustomize }}
+            kustomize:
+              name: {{ .kustomize.name | default .image | quote }}
+            {{- else }}
             helm:
               name: {{ (.helm).name | default "image.repository" }}
               tag: {{ (.helm).tag | default "image.tag" }}
+            {{- end }}
     {{- end }}

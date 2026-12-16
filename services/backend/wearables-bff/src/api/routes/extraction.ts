@@ -1,6 +1,7 @@
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import { Readable } from 'stream';
+import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as WebReadableStream } from 'stream/web';
 import config from '../../config.js';
 import { logger } from '../../logger.js';
@@ -109,14 +110,15 @@ router.get(
         res.end();
         return;
       }
-      Readable.fromWeb(upstream.body as WebReadableStream).pipe(res);
+      // Propagate an incomplete upstream body to the client and handle the stream error here.
+      await pipeline(Readable.fromWeb(upstream.body as WebReadableStream), res);
     } catch (error) {
-      if (abort.signal.aborted) return;
+      if (abort.signal.aborted || res.destroyed) return;
       logger.error('Extraction API request failed', error as Error);
       if (!res.headersSent) {
         res.status(502).json({ error: 'Extraction API unavailable' });
       } else {
-        res.end();
+        res.destroy();
       }
     }
   },

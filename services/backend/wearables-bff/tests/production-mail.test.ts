@@ -249,3 +249,130 @@ test('operator login retains approval, hashed database proofs, rate limits and s
   assert.equal(result.status, 0, result.stderr);
   assert.doesNotMatch(result.stdout, /token=|staff@example.test/);
 });
+
+test('SMTP config enables delivery, sets defaults, and disables operator log mode', () => {
+  const defaultPort = run(`
+    import assert from 'node:assert/strict';
+    const { config } = await import('./src/config.ts');
+    assert.equal(config.emailDeliveryEnabled, true);
+    assert.equal(config.operatorMagicLinkLogging, false);
+    assert.deepEqual(config.smtp, {
+      host: 'smtp.example.test',
+      port: 587,
+      secure: false,
+      user: undefined,
+      pass: undefined,
+    });
+  `, {
+    ALLOW_OPERATOR_MAGIC_LINK_LOGGING: 'true',
+    SMTP_HOST: 'smtp.example.test',
+    MAILER_FROM_NAME: 'Synthetic',
+    MAILER_FROM_EMAIL: 'sender@example.test',
+  });
+  assert.equal(defaultPort.status, 0, defaultPort.stderr);
+
+  const tlsPort = run(`
+    import assert from 'node:assert/strict';
+    const { config } = await import('./src/config.ts');
+    assert.equal(config.smtp?.port, 465);
+    assert.equal(config.smtp?.secure, true);
+  `, {
+    SMTP_HOST: 'smtp.example.test',
+    SMTP_PORT: '465',
+    MAILER_FROM_NAME: 'Synthetic',
+    MAILER_FROM_EMAIL: 'sender@example.test',
+  });
+  assert.equal(tlsPort.status, 0, tlsPort.stderr);
+
+  const disabled = run(`
+    import assert from 'node:assert/strict';
+    const { config } = await import('./src/config.ts');
+    assert.equal(config.emailDeliveryEnabled, false);
+    assert.equal(config.smtp, undefined);
+  `, { SMTP_HOST: 'disabled' });
+  assert.equal(disabled.status, 0, disabled.stderr);
+});
+
+test('SMTP config validates auth pairs and required sender', () => {
+  for (const changes of [
+    { SMTP_HOST: 'smtp.example.test', SMTP_USER: 'only-user', MAILER_FROM_NAME: 'Synthetic', MAILER_FROM_EMAIL: 'sender@example.test' },
+    { SMTP_HOST: 'smtp.example.test', SMTP_PASS: 'only-pass', MAILER_FROM_NAME: 'Synthetic', MAILER_FROM_EMAIL: 'sender@example.test' },
+  ]) {
+    const result = run("await import('./src/config.ts')", changes);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /SMTP_USER and SMTP_PASS must both be set/);
+  }
+
+  const missingSender = run("await import('./src/config.ts')", { SMTP_HOST: 'smtp.example.test' });
+  assert.notEqual(missingSender.status, 0);
+  assert.match(missingSender.stderr, /MAILER_FROM_NAME is required/);
+});
+
+test('configured SMTP delivery sends magic link without logging token or recipient', () => {
+  const result = run(`
+    import assert from 'node:assert/strict';
+    import net from 'node:net';
+
+    let receivedData = '';
+    const server = net.createServer((socket) => {
+      let buffer = '';
+      let inData = false;
+      socket.write('220 localhost ESMTP\\r\\n');
+      socket.on('data', (chunk) => {
+        buffer += chunk.toString('utf8');
+        if (inData) {
+          const endIdx = buffer.indexOf('\\r\\n.\\r\\n');
+          if (endIdx !== -1) {
+            receivedData += buffer.slice(0, endIdx);
+            buffer = buffer.slice(endIdx + 5);
+            inData = false;
+            socket.write('250 OK\\r\\n');
+          }
+          return;
+        }
+        let nl;
+        while ((nl = buffer.indexOf('\\r\\n')) !== -1) {
+          const line = buffer.slice(0, nl);
+          buffer = buffer.slice(nl + 2);
+          const cmd = line.toUpperCase();
+          if (cmd.startsWith('EHLO') || cmd.startsWith('HELO')) {
+            socket.write('250-localhost\\r\\n250 OK\\r\\n');
+          } else if (cmd.startsWith('MAIL FROM:') || cmd.startsWith('RCPT TO:')) {
+            socket.write('250 OK\\r\\n');
+          } else if (cmd === 'DATA') {
+            inData = true;
+            socket.write('354 End data with <CR><LF>.<CR><LF>\\r\\n');
+            break;
+          } else if (cmd === 'QUIT') {
+            socket.write('221 Bye\\r\\n');
+            socket.end();
+          } else {
+            socket.write('250 OK\\r\\n');
+          }
+        }
+      });
+    });
+
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    process.env.SMTP_PORT = String(address.port);
+
+    try {
+      const token = 'c'.repeat(64);
+      const { sendMagicLinkEmail } = await import('./src/services/mailer.ts');
+      await sendMagicLinkEmail('recipient@example.test', token);
+      const normalized = receivedData.replace(/=\\r?\\n/g, '').replace(/=3D/g, '=');
+      assert.ok(normalized.includes('To: recipient@example.test'));
+      assert.ok(normalized.includes('token=' + token));
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  `, {
+    SMTP_HOST: '127.0.0.1',
+    SMTP_SECURE: 'false',
+    MAILER_FROM_NAME: 'Synthetic',
+    MAILER_FROM_EMAIL: 'sender@example.test',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stdout + result.stderr, /token=|c{64}|recipient@example.test/);
+});

@@ -35,8 +35,8 @@ env:
   TOKEN_ISSUER: "wearables-bff"
   # Existing cluster services use private HTTP. This does not provide transport encryption.
   ALLOW_PRIVATE_AUTHORITY_HTTP: "true"
-  # Temporary operator workflow while Brevo is disabled; restrict access to BFF logs.
-  # A configured Brevo key disables log-link delivery. Remove this flag when email is restored.
+  # Temporary operator workflow while email delivery is disabled; restrict access to BFF logs.
+  # Setting SMTP_HOST or BREVO_API_KEY disables log-link delivery. Remove this flag when email is restored.
   ALLOW_OPERATOR_MAGIC_LINK_LOGGING: "true"
   DATABASE_API_URL: "http://db-lord.db-lord.svc.cluster.local:8080"
   DATABASE_API_TIMEOUT: "30000"
@@ -55,8 +55,10 @@ env:
   COOKIE_SECURE: "true"
 
 # Operator-managed Secret: JWT_SECRET, CONTROL_WRITE_TOKEN,
-# API_TOKEN_SERVICE_TOKEN and DATABASE_OPERATOR_TOKEN. BREVO_API_KEY is optional:
-# missing/disabled uses the explicit temporary operator log-link mode above.
+# API_TOKEN_SERVICE_TOKEN and DATABASE_OPERATOR_TOKEN.
+# Email delivery (optional): set SMTP_HOST (plus optional SMTP_PORT, SMTP_SECURE,
+# SMTP_USER, SMTP_PASS) or BREVO_API_KEY in wearables-bff-secrets/env. When neither
+# is set, the explicit temporary operator log-link mode above is used.
 secret:
   enabled: true
   create: false

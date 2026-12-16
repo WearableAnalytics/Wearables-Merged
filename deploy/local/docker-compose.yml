@@ -173,6 +173,11 @@ services:
       # Case tokens are issued by wearables-bff, so the issuer must match TOKEN_ISSUER there.
       JWT_ISSUER: wearables-bff
       UVICORN_WORKERS: 2
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json, sys, urllib.request as u; sys.exit(json.load(u.urlopen('http://127.0.0.1:8000/ready', timeout=2)).get('acceptanceGuarantee') != 'postgres-archive')"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
     depends_on:
       kafka-init:
         condition: service_completed_successfully
@@ -343,6 +348,11 @@ services:
 
   extraction-service:
     build: ../../services/backend/extraction-service
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8010/ready', timeout=3).close()"]
+      interval: 3s
+      timeout: 4s
+      retries: 30
     environment:
       DB_LORD_BASE_URL: http://db-lord:8000
       DB_LORD_OPERATOR_TOKEN: ${DATABASE_OPERATOR_TOKEN:?Run python3 init_env.py first}

@@ -5,3 +5,6 @@ kind: Kustomization
 resources:
   - raw-to-bronze-app.yaml
   - bronze-to-silver-app.yaml
+
+configurations:
+  - kustomizeconfig.yaml

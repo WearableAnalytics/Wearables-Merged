@@ -152,6 +152,13 @@ async def health():
     return {"status": "ok"}
 
 
+@app.get("/ready", include_in_schema=False)
+async def ready(api: DbLordDep):
+    if not await api.has_telemetry_access():
+        raise HTTPException(503, "Telemetry access unavailable")
+    return {"status": "ok"}
+
+
 @app.get("/v1/measurements/reconciled", tags=["measurements"],
          summary="Compare sources or select one source for a measurement")
 async def get_reconciled_measurements(

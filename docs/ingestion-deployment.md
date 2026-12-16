@@ -127,6 +127,8 @@ The hook does not create Kubernetes Secrets or database login passwords. It
 contains no archive, JWT, signing or InfluxDB credential references. Keep
 migration authority unavailable to the normal importer Pod.
 
+The [deployment smoke test](deployment-smoke-test.md) verifies one synthetic reading through storage and the protected CSV export.
+
 ## Release order and mobile compatibility
 
 1. Review the parent account and reliable-ingestion changes. Provision the
