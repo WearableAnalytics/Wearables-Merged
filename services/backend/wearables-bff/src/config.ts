@@ -209,7 +209,36 @@ const mailerFromEmail = optionalEnv('MAILER_FROM_EMAIL');
 const brevoApiKeyRaw = optionalEnv('BREVO_API_KEY');
 const brevoApiKey =
   brevoApiKeyRaw && brevoApiKeyRaw !== 'disabled' ? brevoApiKeyRaw : undefined;
-const emailDeliveryEnabled = isProduction && Boolean(brevoApiKey);
+const smtpHostRaw = optionalEnv('SMTP_HOST');
+const smtpHost =
+  smtpHostRaw && smtpHostRaw !== 'disabled' ? smtpHostRaw : undefined;
+const smtpPort =
+  smtpHost && optionalEnv('SMTP_PORT') !== undefined
+    ? requirePositiveIntEnv('SMTP_PORT')
+    : 587;
+const smtpSecureRaw = optionalEnv('SMTP_SECURE');
+const smtpSecure =
+  smtpSecureRaw === undefined
+    ? smtpPort === 465
+    : parseBooleanStrict(smtpSecureRaw.toLowerCase(), 'SMTP_SECURE');
+const smtpUser = optionalEnv('SMTP_USER');
+const smtpPass = optionalEnv('SMTP_PASS');
+if (smtpHost && Boolean(smtpUser) !== Boolean(smtpPass)) {
+  throw new Error(
+    'SMTP_USER and SMTP_PASS must both be set when using SMTP authentication',
+  );
+}
+const smtp = smtpHost
+  ? {
+      host: smtpHost,
+      port: smtpPort,
+      secure: smtpSecure,
+      user: smtpUser,
+      pass: smtpPass,
+    }
+  : undefined;
+const emailDeliveryEnabled =
+  isProduction && (Boolean(smtp) || Boolean(brevoApiKey));
 const operatorMagicLinkLogging = isProduction && !emailDeliveryEnabled &&
   parseBooleanStrict(optionalEnv('ALLOW_OPERATOR_MAGIC_LINK_LOGGING') ?? 'false', 'ALLOW_OPERATOR_MAGIC_LINK_LOGGING');
 // Log readers can use an unused link. Bound this temporary delivery mode to five minutes.
@@ -303,6 +332,7 @@ export const config = {
   logLevel,
   mailerFromName,
   mailerFromEmail,
+  smtp,
   brevoApiKey,
   emailDeliveryEnabled,
   operatorMagicLinkLogging,
