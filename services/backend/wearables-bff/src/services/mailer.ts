@@ -1,9 +1,33 @@
+import nodemailer, { type Transporter } from 'nodemailer';
 import config from '../config.js';
 import { logger } from '../logger.js';
 
 type Sender = { name: string; email: string };
 
 const shouldLogOnly = !config.emailDeliveryEnabled;
+
+let smtpTransporter: Transporter | undefined;
+
+function getSmtpTransporter(): Transporter {
+  if (!config.smtp) {
+    throw new Error('SMTP is not configured.');
+  }
+  if (!smtpTransporter) {
+    smtpTransporter = nodemailer.createTransport({
+      host: config.smtp.host,
+      port: config.smtp.port,
+      secure: config.smtp.secure,
+      auth:
+        config.smtp.user && config.smtp.pass
+          ? { user: config.smtp.user, pass: config.smtp.pass }
+          : undefined,
+      connectionTimeout: 5000,
+      greetingTimeout: 5000,
+      socketTimeout: 10000,
+    });
+  }
+  return smtpTransporter;
+}
 
 function getBackendUrl(): string {
   return config.backendUrl;
@@ -43,6 +67,16 @@ async function sendEmail(to: string, subject: string, htmlContent: string) {
     name: config.mailerFromName!,
     email: config.mailerFromEmail!,
   };
+
+  if (config.smtp) {
+    await getSmtpTransporter().sendMail({
+      from: { name: sender.name, address: sender.email },
+      to,
+      subject,
+      html: htmlContent,
+    });
+    return;
+  }
 
   const response = await fetch('https://api.brevo.com/v3/smtp/email', {
     method: 'POST',
