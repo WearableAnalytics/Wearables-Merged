@@ -178,12 +178,12 @@ export async function sendApprovalEmail(email: string) {
 
 function renderActionButton(href: string, label: string): string {
   return `
-    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;">
+    <table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;">
       <tr>
-        <td align="center" bgcolor="#1A3F6E" style="border-radius:8px;">
+        <td align="center" bgcolor="#1A3F6E" style="border-radius:8px;padding:13px 28px;">
           <a href="${href}"
              target="_blank"
-             style="display:inline-block;padding:13px 28px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;font-size:15px;font-weight:600;color:#FFFFFF;text-decoration:none;border-radius:8px;">
+             style="display:inline-block;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;font-size:15px;font-weight:600;color:#FFFFFF;text-decoration:none;">
             ${label}
           </a>
         </td>
