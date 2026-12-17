@@ -1,0 +1,49 @@
+/* Verdict colours for the clinician pages, from the team palette (styles/tailwind.css). Each verdict also has a
+   glyph and a word, so colour is never the only signal. */
+:root {
+  --verdict-deviates: var(--red-600);
+  --verdict-no-data: var(--amber-600);
+  --verdict-as-expected: var(--green-600);
+  --verdict-not-evaluable: var(--slate-500);
+  --verdict-deviates-wash: var(--red-000);
+  --verdict-no-data-wash: var(--amber-000);
+  --verdict-as-expected-wash: var(--green-000);
+}
+.dark {
+  --verdict-deviates: var(--red-400);
+  --verdict-no-data: var(--amber-400);
+  --verdict-as-expected: var(--green-400);
+  --verdict-not-evaluable: var(--slate-600);
+  --verdict-deviates-wash: var(--red-900);
+  --verdict-no-data-wash: var(--amber-900);
+  --verdict-as-expected-wash: var(--green-900);
+}
+
+.verdict-glyph::before { display: inline-block; width: 1em; text-align: center; }
+.v-deviates .verdict-glyph::before { content: '▲'; color: hsl(var(--verdict-deviates)); }
+.v-no_data .verdict-glyph::before { content: '◌'; color: hsl(var(--verdict-no-data)); }
+.v-not_evaluable .verdict-glyph::before { content: '—'; color: hsl(var(--verdict-not-evaluable)); }
+.v-as_expected .verdict-glyph::before { content: '●'; color: hsl(var(--verdict-as-expected)); }
+
+.obs-cell.v-deviates { background: hsl(var(--verdict-deviates-wash)); box-shadow: inset 3px 0 0 hsl(var(--verdict-deviates)); }
+.obs-cell.v-no_data { background: repeating-linear-gradient(135deg, transparent 0 4px, hsl(var(--verdict-no-data-wash)) 4px 8px); }
+.obs-cell[data-cited='true'], .cited-target[data-cited='true'] { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
+
+.night { border: 1px solid hsl(var(--border)); }
+.night.v-deviates { background: hsl(var(--verdict-deviates)); border-color: hsl(var(--verdict-deviates)); color: hsl(var(--slate-000)); font-weight: 700; }
+.night.v-no_data { border: 1px dashed hsl(var(--verdict-no-data)); background: repeating-linear-gradient(135deg, transparent 0 3px, hsl(var(--verdict-no-data-wash)) 3px 6px); }
+.night.v-as_expected { background: hsl(var(--verdict-as-expected-wash)); border-color: hsl(var(--verdict-as-expected)); }
+.night.v-not_evaluable { border-color: transparent; color: hsl(var(--muted-foreground)); }
+
+.headline-deviates { border-left: 4px solid hsl(var(--verdict-deviates)); }
+.headline-stable { border-left: 4px solid hsl(var(--verdict-as-expected)); }
+
+.series-band { fill: hsl(var(--info) / 0.18); }
+.series-line { fill: none; stroke: hsl(var(--info)); stroke-width: 1.5; }
+.series-baseline { stroke: hsl(var(--muted-foreground)); stroke-dasharray: 4 3; }
+.series-grid { stroke: hsl(var(--border)); }
+.series-text { fill: hsl(var(--muted-foreground)); font-size: 11px; font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .obs-cell, .cited-target { transition: outline-color 0.2s; }
+}

@@ -12,6 +12,7 @@ import {
   isGuestRoute,
 } from './lib/authSession';
 import { getDocumentTitle } from './lib/documentTitle';
+import { getPageWidth, PAGE_WIDTH_CLASS } from './lib/pageWidth';
 
 function SessionMonitor() {
   const location = useLocation();
@@ -86,9 +87,6 @@ function App() {
   const navigate = useNavigate();
   const location = useLocation();
   const { isDark } = useTheme();
-  const isCaseDetailRoute =
-    /^\/cases\/[^/]+(\/dashboard)?$/.test(location.pathname) ||
-    location.pathname === '/dev/dashboard';
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -98,7 +96,7 @@ function App() {
       <Toaster position="top-right" richColors closeButton theme={isDark ? 'dark' : 'light'} />
 
       <main className="pt-24 pb-[72px] px-[clamp(16px,4vw,48px)]">
-        <div className={isCaseDetailRoute ? 'w-full' : 'mx-auto max-w-[1100px]'}>
+        <div className={PAGE_WIDTH_CLASS[getPageWidth(location.pathname)]}>
           <Routing />
         </div>
       </main>
