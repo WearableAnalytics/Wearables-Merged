@@ -187,27 +187,28 @@ def test_hourly_phone_and_watch_channels_and_units(spark):
          .add("active-energy-burned", at(1, 8), at(1, 9), 30)
          .hr(1, {8: 60}).add("heart-rate", at(1, 8.75), None, 90, period=False))
     r = hourly(spark, s)[("p1", day(1))]
-    assert r.values[8][:7] == [100, 80, 3, 300, 250, 75 / 60, 30 * 1000 / 60]
-    assert r.mask[8][:7] == [1] * 7
+    assert [r.values[c][8] for c in range(7)] == [100, 80, 3, 300, 250, 75 / 60, 30 * 1000 / 60]
+    assert [r.mask[c][8] for c in range(7)] == [0] * 7  # 0 = observed
 
 
-def test_hourly_mask_marks_missing_cells_as_nan(spark):
+def test_hourly_openmhc_layout_mask_1_is_missing_filled_with_0(spark):
     r = hourly(spark, Silver().hr(1, {3: 70, 4: 72}))[("p1", day(1))]
-    assert len(r.values) == len(r.mask) == 24 and all(len(row) == 19 for row in r.values + r.mask)
-    observed = {(h, c) for h in range(24) for c in range(19) if r.mask[h][c] == 1}
-    assert observed == {(3, 5), (4, 5)}
-    assert all(math.isnan(r.values[h][c]) == ((h, c) not in observed) for h in range(24) for c in range(19))
-    assert all(r.mask[h][c] == 0 for h in range(24) for c in range(9, 19))  # workouts: never observed
+    assert len(r.values) == len(r.mask) == 19 and all(len(row) == 24 for row in r.values + r.mask)
+    observed = {(c, h) for c in range(19) for h in range(24) if r.mask[c][h] == 0}
+    assert observed == {(5, 3), (5, 4)}
+    assert all(r.values[c][h] == 0.0 for c in range(19) for h in range(24) if (c, h) not in observed)
+    assert not any(math.isnan(v) for row in r.values for v in row)
+    assert all(r.mask[c][h] == 1 for c in range(9, 19) for h in range(24))  # workouts: never observed
 
 
 def test_hourly_sleep_split_into_hours_across_midnight(spark):
     g_ = hourly(spark, Silver().sleep(at(1, 22.5), at(2, 6)).sleep(at(1, 22), at(2, 6.25), "sleep-in-bed"))
     d1, d2 = g_[("p1", day(1))], g_[("p1", day(2))]
-    assert [d1.values[h][7] for h in range(24)] == [0.0] * 22 + [1.0, 1.0]
-    assert [d2.values[h][7] for h in range(24)] == [1.0] * 6 + [0.0] * 18
-    assert [d2.values[h][8] for h in range(24)] == [1.0] * 7 + [0.0] * 17
-    assert all(d1.mask[h][c] == 1 for h in range(24) for c in (7, 8))  # the channel is observed all day
-    assert all(d1.mask[h][c] == 0 for h in range(24) for c in range(7))
+    assert d1.values[7] == [0.0] * 22 + [1.0, 1.0]
+    assert d2.values[7] == [1.0] * 6 + [0.0] * 18
+    assert d2.values[8] == [1.0] * 7 + [0.0] * 17
+    assert all(d1.mask[c][h] == 0 for c in (7, 8) for h in range(24))  # the channel is observed all day
+    assert all(d1.mask[c][h] == 1 for c in range(7) for h in range(24))
 
 
 def test_hourly_wear_hours_count_only_heart_rate_hours(spark):

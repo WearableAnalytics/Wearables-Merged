@@ -112,9 +112,9 @@ Both need a value on D and at least 14 values in the baseline. `acrophase_hour` 
 
 ### gold_hourly (patient × calendar day D, OpenMHC layout)
 
-One row per patient and day with any observed cell, in the hourly representation of OpenMHC, so OpenMHC models and their normalization statistics work unchanged:
-- `values`: 24 × 19 doubles, `values[hour][channel]`, NaN where not observed.
-- `mask`: 24 × 19, **1 = observed, 0 = missing**.
+One row per patient and day with any observed cell, stored exactly like OpenMHC's `daily_hourly_hf` (shape, channel order, units, mask and fill), so OpenMHC models and their normalization statistics work unchanged:
+- `values`: 19 × 24 doubles, `values[channel][hour]`, 0.0 where not observed (never NaN).
+- `mask`: 19 × 24, **1 = missing, 0 = observed** (OpenMHC's convention).
 - `wear_hours`: hours of D with at least one heart-rate reading. Unlike `gold_daily.wear_hours`, steps do not count.
 
 A reading counts as phone when its `source_device_id` (a silver column) contains "phone", in any case; otherwise, and when the id is missing, it counts as watch. Cumulative readings fall in the hour they start.
@@ -130,7 +130,7 @@ A reading counts as phone when its `source_device_id` (a silver column) contains
 | 6 | hk_watch ActiveEnergyBurned | `active-energy-burned` (kcal) | kcal × 1000 / 60 (cal/min) | a reading |
 | 7 | sleep:asleep | asleep intervals | 1 if any minute of the hour is in an interval, else 0 | every hour of a day the intervals touch |
 | 8 | sleep:inbed | `sleep-in-bed` | same | same |
-| 9–18 | workout:* | none: silver has no workout type | NaN | never |
+| 9–18 | workout:* | none: silver has no workout type | 0.0 (mask 1) | never |
 
 OpenMHC stores heart rate in beats per second (although the channel is labelled bpm) and hourly active energy in calories per minute; the means in its `normalization_stats_hourly.json` agree.
 

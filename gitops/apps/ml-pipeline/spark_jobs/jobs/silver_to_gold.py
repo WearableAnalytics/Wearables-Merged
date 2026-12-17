@@ -69,10 +69,11 @@ gold_baseline (one row per patient and day D with a gold_daily row; the baseline
   for every feature in BASELINE_FEATURES (all gold_daily features except the quality flag wear_hours). acrophase_hour
   is treated as a plain number (a change from 23.5 to 0.5 counts as -23).
 
-gold_hourly (one row per patient and calendar day D with any observed cell; OpenMHC layout and units, so OpenMHC
-models and their normalization stats apply unchanged)
-  values      24 x 19 doubles, values[hour][channel] (OpenMHC (T, 19) order); NaN where not observed
-  mask        24 x 19 tinyints: 1 = observed, 0 = missing. One convention, the same for every channel
+gold_hourly (one row per patient and calendar day D with any observed cell; stored exactly like OpenMHC's
+daily_hourly_hf: same shape, channel order, units, mask and fill, so OpenMHC models and their normalization stats
+apply unchanged)
+  values      19 x 24 doubles, values[channel][hour]; 0.0 where not observed (never NaN)
+  mask        19 x 24 tinyints: 1 = missing, 0 = observed (OpenMHC's convention). The same for every channel
   wear_hours  hours of D with at least one heart-rate reading (0-24). Unlike gold_daily.wear_hours, steps do not count
   A reading counts as phone when its source_device_id contains "phone" (any case), otherwise as watch (also when
   the id is missing). Cumulative readings fall in the hour they start, like gold_daily.
@@ -88,7 +89,7 @@ models and their normalization stats apply unchanged)
   8    sleep:inbed                         IN_BED                          is in an interval, else 0    a day the
                                                                                                         channel's
                                                                                                         intervals touch
-  9-18 workout:*                           none: silver has no workout type, so always missing (mask 0, NaN)
+  9-18 workout:*                           none: silver has no workout type, so always missing (mask 1, 0.0)
   (*) The OpenMHC release stores heart rate in beats per second (although the channel says bpm) and hourly active
   energy as calories per minute; its normalization_stats_hourly.json means (1.24, ~380) agree.
 """
@@ -406,21 +407,24 @@ def gold_hourly(ev: DataFrame, run_at: datetime) -> DataFrame:
         _platforms(F.flatten(F.collect_list("_p"))).alias("source_platform"),
     )
 
-    def matrix(cell):  # 24 x 19 array of cell(value of that hour and channel, null if not observed)
-        return F.transform(F.sequence(F.lit(0), F.lit(OPENMHC_HOURS - 1)), lambda h: F.transform(
-            F.sequence(F.lit(0), F.lit(OPENMHC_CHANNELS - 1)),
-            lambda c: cell(F.try_element_at(F.col("_m"), h * OPENMHC_CHANNELS + c))))
+    def matrix(cell):  # 19 x 24 array (OpenMHC order) of cell(value of that channel and hour, null if not observed)
+        return F.transform(F.sequence(F.lit(0), F.lit(OPENMHC_CHANNELS - 1)), lambda c: F.transform(
+            F.sequence(F.lit(0), F.lit(OPENMHC_HOURS - 1)),
+            lambda h: cell(F.try_element_at(F.col("_m"), h * OPENMHC_CHANNELS + c))))
 
     return (by_day
-            .withColumn("values", matrix(lambda v: F.coalesce(v, F.lit(float("nan")))))
-            .withColumn("mask", matrix(lambda v: v.isNotNull().cast("tinyint")))
+            .withColumn("values", matrix(lambda v: F.coalesce(v, F.lit(0.0))))
+            .withColumn("mask", matrix(lambda v: v.isNull().cast("tinyint")))
             .withColumn("gold_run_at", F.lit(run_at).cast("timestamp"))
             .select(*HOURLY_COLUMNS))
 
 
 def build_gold(silver: DataFrame, run_at: datetime) -> dict[str, DataFrame]:
-    ev = events(silver)
+    # The four tables share ev, grid and daily. Cached, the first write computes them once and the other writes
+    # reuse them instead of reading and shuffling silver again (Spark matches cached plans inside later queries).
+    ev = events(silver).persist()
     daily, grid = gold_daily(ev, run_at)
+    grid, daily = grid.persist(), daily.persist()
     return {"gold_daily": daily, "gold_weekly": gold_weekly(daily, grid), "gold_baseline": gold_baseline(daily),
             "gold_hourly": gold_hourly(ev, run_at)}
 
