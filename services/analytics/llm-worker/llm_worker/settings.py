@@ -29,9 +29,6 @@ class Settings(BaseSettings):
     llm_heavy_base_url: str | None = None
     llm_heavy_model: str | None = None
 
-    # Patient directory: names for the UI from db_lord's GraphQL API; unset = mock labels only
-    db_lord_url: str | None = None
-    db_lord_token: str = ""
     scenarios_dir: str | None = None  # `load-mock` input; default: the scenarios bundled in llm_worker/mock/scenarios
     # Watch rules for a worker running without the scheduler (testing.fakes.InMemoryRuleSource.from_yaml);
     # unset = the scheduler tables
