@@ -564,7 +564,7 @@ brew install ollama                 # once
 ./gitops/local/local-llm.sh         # starts Ollama if needed, pulls qwen2.5:3b, checks that a pod reaches it
 ```
 
-The script prints the address pods use for the host. If it differs from `llm.*.address` in `values-local.yaml`, add `--set llm.light.address=<ip> --set llm.heavy.address=<ip>` below.
+The chart points both tiers at `host.minikube.internal` (an ExternalName Service), which minikube's cluster DNS resolves to the host.
 
 The `llm_serving` database is created by the Postgres init script, which only runs on an empty volume. On an existing volume `setup-local.sh` runs it again (it is idempotent); by hand:
 

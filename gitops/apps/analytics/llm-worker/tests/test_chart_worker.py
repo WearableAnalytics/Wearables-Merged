@@ -55,15 +55,26 @@ def test_the_worker_reaches_the_two_tiers_by_their_service_names():
     assert e["WORKER_TEMPLATES"] == ""
 
 
-def test_external_endpoints_point_at_the_configured_address():
+def test_locally_the_tiers_reach_ollama_on_the_host_by_name():
+    # Argo CD does not apply EndpointSlices (excluded by default), so an Argo CD install needs ExternalName Services.
     docs = local()
+
+    for tier in ("light", "heavy"):
+        service = docs[("Service", f"llm-{tier}")]
+        assert service["spec"]["type"] == "ExternalName"
+        assert service["spec"]["externalName"] == "host.minikube.internal"
+        assert ("EndpointSlice", f"llm-{tier}") not in docs
+
+
+def test_external_endpoints_point_at_the_configured_address():
+    docs = local(set_=("llm.mode=external", "llm.light.address=10.0.0.5", "llm.heavy.address=10.0.0.5"))
 
     for tier in ("light", "heavy"):
         service = docs[("Service", f"llm-{tier}")]
         assert "selector" not in service["spec"]
         slice_ = docs[("EndpointSlice", f"llm-{tier}")]
         assert slice_["metadata"]["labels"]["kubernetes.io/service-name"] == f"llm-{tier}"
-        assert slice_["endpoints"][0]["addresses"] == ["192.168.65.254"]
+        assert slice_["endpoints"][0]["addresses"] == ["10.0.0.5"]
         assert slice_["ports"][0]["port"] == 11434
 
 
@@ -89,7 +100,7 @@ def test_in_cluster_mode_runs_one_ollama_per_tier_on_a_gpu_node():
 @pytest.mark.parametrize(
     "setting, message",
     [
-        ("llm.light.address=gpu-vm.example", "IPv4"),
+        ("llm.mode=external,llm.light.address=gpu-vm.example", "IPv4"),
         ("llm.mode=cloud", "external, service or in-cluster"),
         ("llm.mode=service,llm.light.host=", "llm.light.host"),
     ],

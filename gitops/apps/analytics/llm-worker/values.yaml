@@ -23,9 +23,10 @@ database:
 # The two model tiers. The worker always reaches them as
 # http://llm-<tier>.<namespace>.svc.cluster.local:<port>/v1, whatever runs behind them.
 llm:
-  # external:   Services without selector + EndpointSlice -> an IPv4 address outside the cluster
-  #             (e.g. a GPU VM; local: Ollama on the host)
-  # service:    ExternalName Services -> the DNS name of a model Service in another namespace (same port)
+  # service:    ExternalName Services -> a DNS name on the same port: a model Service in another namespace
+  #             (production), or the host (local)
+  # external:   Services without selector + EndpointSlice -> an IPv4 address outside the cluster (e.g. a GPU VM).
+  #             Helm installs only: Argo CD does not apply EndpointSlices (excluded by default)
   # in-cluster: one Ollama Deployment per tier on the GPU node
   mode: service
   port: 11434
