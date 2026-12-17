@@ -1,12 +1,33 @@
 {{- /*
 llm-light / llm-heavy: the only names the worker knows.
 external: Service without selector + an EndpointSlice with the address (ExternalName cannot change the port).
+service: ExternalName Service -> the DNS name of a model Service in another namespace, on the same port
+         (an EndpointSlice must not point at another Service's ClusterIP).
 in-cluster: Service selecting the Ollama Deployment of the tier (ollama-deployment.yaml).
 Only with the worker: nothing else calls a model.
 */}}
 {{- if .Values.worker.enabled }}
 {{- range $tier := list "light" "heavy" }}
 {{- $t := index $.Values.llm $tier }}
+{{- if eq $.Values.llm.mode "service" }}
+{{- if not $t.host }}
+{{- fail (printf "llm.%s.host must be a DNS name for llm.mode=service" $tier) }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm-{{ $tier }}
+  labels:
+    {{- include "llm-worker.labels" (list $ (printf "llm-%s" $tier)) | nindent 4 }}
+spec:
+  type: ExternalName
+  externalName: {{ $t.host | quote }}
+  ports:
+    - name: http
+      port: {{ $.Values.llm.port }}
+      protocol: TCP
+{{- else }}
 ---
 apiVersion: v1
 kind: Service
@@ -48,7 +69,8 @@ endpoints:
   - addresses:
       - {{ $t.address | quote }}
 {{- else if ne $.Values.llm.mode "in-cluster" }}
-{{- fail (printf "llm.mode must be external or in-cluster, got %q" $.Values.llm.mode) }}
+{{- fail (printf "llm.mode must be external, service or in-cluster, got %q" $.Values.llm.mode) }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}

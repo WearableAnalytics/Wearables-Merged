@@ -97,7 +97,7 @@ apps:
     path: gitops/apps/web-frontend
     namespace: web
     releaseName: web          # as in setup-script.sh
-  - name: llm-worker          # chat, scheduler, worker (worker.enabled: false until a model host exists)
+  - name: llm-worker          # chat, scheduler, worker, migration Job
     path: gitops/apps/analytics/llm-worker
     namespace: llm
 
