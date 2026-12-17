@@ -24,7 +24,7 @@ http://llm-{{ index . 1 }}.{{ $.Release.Namespace }}.svc.cluster.local:{{ $.Valu
 
 {{/* Environment of every component. Secrets come from envFrom only: WORKER_DSN refers to the password there. */}}
 {{- define "llm-worker.env" -}}
-{{- with .Values.database }}
+{{- with .Values.database -}}
 - name: WORKER_DSN
   value: {{ printf "postgresql://%s:$(WORKER_DB_PASSWORD)@%s:%v/%s" .user .host .port .name | quote }}
 {{- end }}
