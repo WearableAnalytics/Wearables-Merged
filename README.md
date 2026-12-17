@@ -34,21 +34,17 @@ This repository contains the Wearables platform end-to-end:
 - Kubernetes/GitOps deployment assets
 - benchmarking and architecture artifacts
 ## Platform Flow
-```mermaid
-flowchart LR
-  A[Mobile App] --> B[Import Service]
-  B --> C[Kafka wearables-raw]
-  C --> D[FHIR Mapper + Validator]
-  D --> E[Kafka wearables-lp]
-  E --> F[Telegraf Kafka Consumer]
-  F --> G[InfluxDB]
-  G --> H[db_lord]
-  H --> I[Wearables BFF]
-  H --> J[Extraction Service]
-  K[Web Frontend] --> I
-  K --> L[Grafana Proxy]
-  L --> M[Grafana]
-```
+
+<a href="https://wearableanalytics.github.io/Wearables-Merged/#platform-architecture--data-flow">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://wearableanalytics.github.io/Wearables-Merged/assets/architecture-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="https://wearableanalytics.github.io/Wearables-Merged/assets/architecture-light.png" />
+    <img alt="Wearables platform end-to-end architecture and data flow" src="https://wearableanalytics.github.io/Wearables-Merged/assets/architecture-light.png" />
+  </picture>
+</a>
+
+> Open the [interactive architecture diagram](https://wearableanalytics.github.io/Wearables-Merged/#platform-architecture--data-flow) in the docs
+
 Notes:
 - Receipt-backed ingestion adds an encrypted PostgreSQL archive/delivery journal and a mapper result topic before forwarding points to Telegraf. See [reliable ingestion](docs/reliable-ingestion.md) for the exact flow, API guarantees, compatibility limits and checks.
 - `wearables-bff` integrates with `db_lord` through `DATABASE_API_URL` (`services/backend/wearables-bff/src/clients/databaseApi.ts`).
