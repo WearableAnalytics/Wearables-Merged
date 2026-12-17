@@ -35,6 +35,7 @@ Open `https://localhost:8080` (Username: `admin`).
 * `wearables-bff`: Backend-for-Frontend & Auth
 * `mapper-validator`: FHIR Mapping & Validation
 * `web-frontend`: Clinical Web UI (Helm release `web`, as in `setup-script.sh`)
+* `llm-worker`: chat and scheduler APIs behind the clinician pages, and the worker that runs their tasks with a model
 * `argocd-image-updater`: Updates the images built by `publish-images.yml` (production only, see below)
 * `sealed-secrets`: Sealed Secrets controller in `kube-system` (production only, `prune: false`). It decrypts the SealedSecrets of the runtime secrets with the cluster's single key (`keyrenewperiod: "0"`, no automatic key renewal)
 * `internal-ca`: private CA (cert-manager) and trust-manager in `cert-manager` (production only, `prune: false`). Every namespace gets the CA certificate as the `wearables-internal-ca` ConfigMap

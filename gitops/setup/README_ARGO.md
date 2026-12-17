@@ -53,6 +53,7 @@ This README explains how the setup fits together, which parts are still manual, 
 | `importservice` | `gitops/apps/services/importservice` | `importservice` |
 | `wearables-bff` | `gitops/apps/services/wearables-bff` | `wearables-bff` |
 | `web-frontend` | `gitops/apps/web-frontend` (release `web`) | `web` |
+| `llm-worker` | `gitops/apps/analytics/llm-worker` | `llm` |
 | `grafana` | `gitops/apps/monitoring/grafana` | `grafana` |
 | `grafana-proxy` | `gitops/apps/monitoring/grafana-proxy` | `monitoring` |
 
