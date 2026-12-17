@@ -26,7 +26,7 @@ With `--argocd`, Argo CD deploys the applications from GitHub instead of Helm, a
 
 | Layer | Script | Contains | You need it for |
 |---|---|---|---|
-| 1. Platform | `setup-local.sh` | Kafka, mapper, InfluxDB, Postgres + db_lord, Traefik, importservice, BFF, web, Grafana, extraction-service, Prometheus, cloud-connector | any work on the app, ingestion or the platform services |
+| 1. Platform | `setup-local.sh` | Kafka, mapper, InfluxDB, Postgres + db_lord, Traefik, importservice, BFF, web, Grafana, extraction-service, Prometheus, cloud-connector, llm-worker (model on the host, step 15a) | any work on the app, ingestion or the platform services |
 | 2. ML pipeline | `setup-ml-local.sh` (step 17) | Argo Workflows, SeaweedFS, lakeFS, Spark operator, streaming jobs raw → bronze → silver | real (generated) data in bronze and silver |
 
 Layer 2 builds on layer 1 and needs a bigger cluster (step 17).
@@ -553,9 +553,42 @@ md = AdminClient({'bootstrap.servers':'kafka-kafka-bootstrap.kafka.svc.cluster.l
 print('wearables-raw' in md.topics)"   # True
 ```
 
+## 15a. llm-worker (chat, scheduler, worker)
+
+The clinician pages' backend ([chart](../apps/analytics/llm-worker/README.md)): the chat and scheduler APIs that the BFF proxies at `/api/clinical`, and the worker that runs their tasks with a model. Needs Postgres (step 6; the `llm_serving` database), the BFF (step 9) for the pages, and the image from step 2 (`./gitops/local/build-local-images.sh llm-worker`).
+
+The model runs on the host, outside minikube: one Ollama serving one small model for both tiers.
+
+```bash
+brew install ollama                 # once
+./gitops/local/local-llm.sh         # starts Ollama if needed, pulls qwen2.5:3b, checks that a pod reaches it
+```
+
+The chart points both tiers at `host.minikube.internal` (an ExternalName Service), which minikube's cluster DNS resolves to the host.
+
+The `llm_serving` database is created by the Postgres init script, which only runs on an empty volume. On an existing volume `setup-local.sh` runs it again (it is idempotent); by hand:
+
+```bash
+kubectl exec -n prod-postgres prod-postgres-0 -- bash /docker-entrypoint-initdb.d/init.sh
+helm upgrade --install llm-worker gitops/apps/analytics/llm-worker \
+  -f gitops/apps/analytics/llm-worker/values.yaml \
+  -f gitops/apps/analytics/llm-worker/values-local.yaml \
+  --namespace llm --create-namespace
+```
+
+A migration Job runs before every install and upgrade. The serving tables start empty; load the mock patients (generated wearable data, not real people) and check the APIs:
+
+```bash
+kubectl exec -n llm deploy/llm-worker-chat -- python -m llm_worker load-mock --end-night yesterday
+kubectl port-forward -n llm svc/chat 8000 &
+curl -s localhost:8000/api/patients | head -c 300   # the mock patients
+```
+
+Then open http://wearables.localhost as `admin@example.com` (step 9): the navigation shows Ask and Handover once the BFF and web include the clinician pages. Ask a question about a patient; the answer appears when the worker has finished the task (`kubectl logs -n llm deploy/llm-worker -f`).
+
 ## 16. Argo CD mode (optional)
 
-Production deploys the applications with Argo CD (`gitops/setup/argocd/`): the secrets (`gitops/secrets`), Postgres, InfluxDB, Kafka, db_lord, extraction-service, cloud-connector, importservice, mapper-validator, wearables-bff, the web frontend, Grafana and grafana-proxy. To try the same locally:
+Production deploys the applications with Argo CD (`gitops/setup/argocd/`): the secrets (`gitops/secrets`), Postgres, InfluxDB, Kafka, db_lord, extraction-service, cloud-connector, importservice, mapper-validator, wearables-bff, the web frontend, llm-worker, Grafana and grafana-proxy. To try the same locally:
 
 ```bash
 ./gitops/local/setup-local.sh --argocd --revision feat/my-branch   # default revision: main

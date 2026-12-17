@@ -1,0 +1,17 @@
+{{- if .Values.scheduler.enabled }}
+# scheduler.<namespace>.svc:8001. kubectl port-forward svc/scheduler 8001.
+apiVersion: v1
+kind: Service
+metadata:
+  name: scheduler
+  labels:
+    {{- include "llm-worker.labels" (list . "scheduler") | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "llm-worker.selector" (list . "scheduler") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.config.schedulerPort }}
+      targetPort: http
+{{- end }}

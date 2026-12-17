@@ -1,0 +1,30 @@
+# Local minikube: only the differences to values.yaml.
+# llm-worker-secrets is a Dev Secret in gitops/secrets/local/llm.
+
+image:
+  repository: wearables-local/llm-worker
+  tag: dev
+  pullPolicy: Never              # built into minikube by gitops/local/build-local-images.sh
+
+# One Ollama on the host, outside minikube, serving one model for both tiers (gitops/local/local-llm.sh).
+# minikube's cluster DNS resolves host.minikube.internal to the host.
+llm:
+  mode: service
+  light: {host: host.minikube.internal, model: qwen2.5:3b}
+  heavy: {host: host.minikube.internal, model: qwen2.5:3b}
+
+worker:
+  enabled: true                  # the model runs on the host (gitops/local/local-llm.sh)
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 1Gi}        # as in production: importing lotus alone takes ~0.6 GB (semantic tasks)
+
+chat:
+  resources:
+    requests: {cpu: 25m, memory: 128Mi}
+    limits: {memory: 512Mi}
+
+scheduler:
+  resources:
+    requests: {cpu: 25m, memory: 128Mi}
+    limits: {memory: 256Mi}
