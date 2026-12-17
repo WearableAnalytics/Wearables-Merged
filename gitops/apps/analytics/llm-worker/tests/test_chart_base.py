@@ -38,8 +38,17 @@ def test_images():
 def test_secrets_come_from_the_secret_only():
     job = prod()[MIGRATE]
     assert container(job)["envFrom"] == [{"secretRef": {"name": "llm-worker-secrets"}}]
-    assert not {"WORKER_DSN", "WORKER_LLM_API_KEY", "WORKER_DB_LORD_TOKEN"} & set(env(job))
+    assert not {"WORKER_DB_PASSWORD", "WORKER_LLM_API_KEY", "WORKER_DB_LORD_TOKEN"} & set(env(job))
     assert not [k for k in local() if k[0] == "Secret"]  # the chart never creates one
+
+
+def test_the_dsn_is_built_from_the_password_in_the_secret():
+    # Only the password is secret, so it can be a Shared Value with prod-postgres (gitops/secrets/shared-values.yaml).
+    # Kubernetes expands $(WORKER_DB_PASSWORD) from envFrom when the container starts.
+    for docs in (prod(), local()):
+        assert env(docs[MIGRATE])["WORKER_DSN"] == (
+            "postgresql://llm:$(WORKER_DB_PASSWORD)@prod-postgres.prod-postgres.svc.cluster.local:5432/llm_serving"
+        )
 
 
 def test_env_every_process_gets():

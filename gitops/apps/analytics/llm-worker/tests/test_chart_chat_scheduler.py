@@ -46,4 +46,6 @@ def test_secrets_come_from_the_existing_secret(render):
     for name in ("llm-worker-chat", "llm-worker-scheduler"):
         c = container(deployments(render())[name])
         assert c["envFrom"] == [{"secretRef": {"name": "llm-worker-secrets"}}]
-        assert not any(k.endswith(("DSN", "TOKEN", "API_KEY")) for k in env(deployments(render())[name]))
+        e = env(deployments(render())[name])
+        assert not any(k.endswith(("PASSWORD", "TOKEN", "API_KEY")) for k in e)
+        assert "$(WORKER_DB_PASSWORD)" in e["WORKER_DSN"]  # only a reference to the Secret

@@ -16,7 +16,7 @@ databases:
     passwordKey: LAKEFS_PASSWORD
   - name: llm_serving                # llm-worker: tasks, scheduler, vitals (gold), patient_context
     user: llm
-    passwordKey: LLM_SERVING_PASSWORD   # same value as the password in WORKER_DSN of llm-worker-secrets
+    passwordKey: LLM_SERVING_PASSWORD   # Shared Value LLM_SERVING_DB_PASSWORD (gitops/secrets/shared-values.yaml)
 
 image:
   repository: postgres
