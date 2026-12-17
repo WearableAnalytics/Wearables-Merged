@@ -1,0 +1,54 @@
+{{- /*
+llm-light / llm-heavy: the only names the worker knows.
+external: Service without selector + an EndpointSlice with the address (ExternalName cannot change the port).
+in-cluster: Service selecting the Ollama Deployment of the tier (ollama-deployment.yaml).
+Only with the worker: nothing else calls a model.
+*/}}
+{{- if .Values.worker.enabled }}
+{{- range $tier := list "light" "heavy" }}
+{{- $t := index $.Values.llm $tier }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm-{{ $tier }}
+  labels:
+    {{- include "llm-worker.labels" (list $ (printf "llm-%s" $tier)) | nindent 4 }}
+spec:
+  type: ClusterIP
+  {{- if eq $.Values.llm.mode "in-cluster" }}
+  selector:
+    {{- include "llm-worker.selector" (list $ (printf "ollama-%s" $tier)) | nindent 4 }}
+  {{- end }}
+  ports:
+    - name: http
+      port: {{ $.Values.llm.port }}
+      protocol: TCP
+      targetPort: {{ $.Values.llm.port }}
+{{- if eq $.Values.llm.mode "external" }}
+{{- if not (regexMatch "^([0-9]{1,3}\\.){3}[0-9]{1,3}$" (toString $t.address)) }}
+{{- fail (printf "llm.%s.address must be an IPv4 address for llm.mode=external (EndpointSlice), got %q" $tier (toString $t.address)) }}
+{{- end }}
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: llm-{{ $tier }}
+  labels:
+    kubernetes.io/service-name: llm-{{ $tier }}
+    # not the EndpointSlice controller's: it leaves a slice alone that it does not manage
+    endpointslice.kubernetes.io/managed-by: {{ $.Release.Name }}.helm
+    {{- include "llm-worker.labels" (list $ (printf "llm-%s" $tier)) | nindent 4 }}
+addressType: IPv4
+ports:
+  - name: http
+    port: {{ $.Values.llm.port }}
+    protocol: TCP
+endpoints:
+  - addresses:
+      - {{ $t.address | quote }}
+{{- else if ne $.Values.llm.mode "in-cluster" }}
+{{- fail (printf "llm.mode must be external or in-cluster, got %q" $.Values.llm.mode) }}
+{{- end }}
+{{- end }}
+{{- end }}
