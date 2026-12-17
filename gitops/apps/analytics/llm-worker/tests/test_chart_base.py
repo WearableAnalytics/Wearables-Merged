@@ -38,8 +38,15 @@ def test_images():
 def test_secrets_come_from_the_secret_only():
     job = prod()[MIGRATE]
     assert container(job)["envFrom"] == [{"secretRef": {"name": "llm-worker-secrets"}}]
-    assert not {"WORKER_DB_PASSWORD", "WORKER_LLM_API_KEY", "WORKER_DB_LORD_TOKEN"} & set(env(job))
+    assert not {"WORKER_DB_PASSWORD", "WORKER_LLM_API_KEY"} & set(env(job))
     assert not [k for k in local() if k[0] == "Secret"]  # the chart never creates one
+
+
+def test_nothing_points_the_worker_at_db_lord():
+    # Patient names and access stay with the BFF; the worker never calls db_lord.
+    for docs in (prod(), local()):
+        assert not [k for k in env(docs[MIGRATE]) if "DB_LORD" in k]
+    assert not [k for k in values() if "dbLord" in str(values()[k])]
 
 
 def test_the_dsn_is_built_from_the_password_in_the_secret():

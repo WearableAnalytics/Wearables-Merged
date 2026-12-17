@@ -47,11 +47,6 @@ http://llm-{{ index . 1 }}.{{ $.Release.Namespace }}.svc.cluster.local:{{ $.Valu
   value: {{ .Values.config.schedulerPort | quote }}
 - name: WORKER_TICK_SECONDS
   value: {{ .Values.config.schedulerTickSeconds | quote }}
-{{- with .Values.config.dbLordUrl }}
-# patient names for the UI; the token is WORKER_DB_LORD_TOKEN in the Secret
-- name: WORKER_DB_LORD_URL
-  value: {{ . | quote }}
-{{- end }}
 {{- end }}
 
 {{- define "llm-worker.extraEnv" -}}
