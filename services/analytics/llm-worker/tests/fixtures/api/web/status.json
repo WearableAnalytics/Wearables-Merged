@@ -1,0 +1,44 @@
+{
+  "today": "2026-03-14",
+  "templates": [
+    "patient_explain",
+    "shift_review"
+  ],
+  "signals": [
+    {
+      "signal": "rhr",
+      "label": "Resting heart rate",
+      "unit": "bpm"
+    },
+    {
+      "signal": "hrv_sdnn",
+      "label": "HRV (SDNN)",
+      "unit": "ms"
+    },
+    {
+      "signal": "hrv_rmssd",
+      "label": "HRV (RMSSD)",
+      "unit": "ms"
+    },
+    {
+      "signal": "resp_rate",
+      "label": "Breathing rate",
+      "unit": "breaths/min"
+    },
+    {
+      "signal": "spo2",
+      "label": "SpO2",
+      "unit": "%"
+    },
+    {
+      "signal": "skin_temp_delta",
+      "label": "Skin temperature change",
+      "unit": "°C"
+    },
+    {
+      "signal": "steps",
+      "label": "Steps",
+      "unit": "steps"
+    }
+  ]
+}

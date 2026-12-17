@@ -1,0 +1,9 @@
+name: alcohol_documented
+summary: Several glasses of wine before bed; one night of high resting HR and low HRV, temperature normal.
+patient: {id: 00000000-0000-4000-8000-000000000003, label: P-003, birth_year: 1985, sex: M}
+device: whoop
+baseline: {rhr: 58, hrv: 52, skin_temp_delta: 0.0, resp_rate: 14, spo2: 97, steps: 9500}
+nights:
+  2026-03-14: {rhr: 67, hrv: 31, skin_temp_delta: 0.1, resp_rate: 15}
+context:
+  - {id: 301, kind: note, ts: 2026-03-14T23:10, text: "Birthday party tonight, had four glasses of wine before going to bed."}

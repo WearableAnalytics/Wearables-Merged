@@ -1,0 +1,240 @@
+{
+  "$defs": {
+    "Expect": {
+      "additionalProperties": false,
+      "properties": {
+        "match": {
+          "default": "any",
+          "enum": [
+            "any",
+            "all"
+          ],
+          "title": "Match",
+          "type": "string"
+        },
+        "conditions": {
+          "items": {
+            "$ref": "#/$defs/WatchCondition"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "title": "Conditions",
+          "type": "array"
+        },
+        "min_coverage": {
+          "default": 0.6,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Min Coverage",
+          "type": "number"
+        }
+      },
+      "required": [
+        "conditions"
+      ],
+      "title": "Expect",
+      "type": "object"
+    },
+    "Outputs": {
+      "additionalProperties": false,
+      "properties": {
+        "report": {
+          "default": true,
+          "title": "Report",
+          "type": "boolean"
+        },
+        "chart": {
+          "default": true,
+          "title": "Chart",
+          "type": "boolean"
+        },
+        "notify": {
+          "default": true,
+          "title": "Notify",
+          "type": "boolean"
+        }
+      },
+      "title": "Outputs",
+      "type": "object"
+    },
+    "Schedule": {
+      "additionalProperties": false,
+      "properties": {
+        "timezone": {
+          "title": "Timezone",
+          "type": "string"
+        },
+        "shifts": {
+          "items": {
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Shifts",
+          "type": "array"
+        },
+        "lead_minutes": {
+          "default": 30,
+          "maximum": 180,
+          "minimum": 0,
+          "title": "Lead Minutes",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "timezone",
+        "shifts"
+      ],
+      "title": "Schedule",
+      "type": "object"
+    },
+    "WatchCondition": {
+      "additionalProperties": false,
+      "description": "`signal` compared by `op` with its z against the personal baseline, or with an absolute value.",
+      "properties": {
+        "signal": {
+          "enum": [
+            "rhr",
+            "hrv_sdnn",
+            "hrv_rmssd",
+            "resp_rate",
+            "spo2",
+            "skin_temp_delta",
+            "steps"
+          ],
+          "title": "Signal",
+          "type": "string"
+        },
+        "op": {
+          "enum": [
+            ">=",
+            "<="
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "z": {
+          "anyOf": [
+            {
+              "maximum": 10,
+              "minimum": -10,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Z"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        },
+        "persistence_nights": {
+          "default": 1,
+          "maximum": 14,
+          "minimum": 1,
+          "title": "Persistence Nights",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "signal",
+        "op"
+      ],
+      "title": "WatchCondition",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "const": "watch_rule",
+      "title": "Kind",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "name": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "cohort_id": {
+      "minimum": 1,
+      "title": "Cohort Id",
+      "type": "integer"
+    },
+    "window_nights": {
+      "default": 3,
+      "maximum": 14,
+      "minimum": 1,
+      "title": "Window Nights",
+      "type": "integer"
+    },
+    "metrics": {
+      "items": {
+        "enum": [
+          "rhr",
+          "hrv_sdnn",
+          "hrv_rmssd",
+          "resp_rate",
+          "spo2",
+          "skin_temp_delta",
+          "steps"
+        ],
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Metrics",
+      "type": "array"
+    },
+    "expect": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Expect"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "outputs": {
+      "$ref": "#/$defs/Outputs"
+    },
+    "schedule": {
+      "$ref": "#/$defs/Schedule"
+    },
+    "cooldown_hours": {
+      "default": 12,
+      "maximum": 168,
+      "minimum": 0,
+      "title": "Cooldown Hours",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "kind",
+    "schema_version",
+    "name",
+    "cohort_id",
+    "metrics",
+    "schedule"
+  ],
+  "title": "RuleSpec",
+  "type": "object"
+}

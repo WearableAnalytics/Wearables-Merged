@@ -1,0 +1,144 @@
+[
+  {
+    "notification_id": 31,
+    "task_id": 201,
+    "rule_id": 1,
+    "patient_id": "00000000-0000-4000-8000-000000000010",
+    "night_date": "2026-03-14",
+    "verdict": "deviates",
+    "explanation": "Resting heart rate at least 2 SD above the patient's own baseline on 2 consecutive nights (2026-03-12, 2026-03-13, 2026-03-14); Skin temperature change at least 0.5 on 1 consecutive night (2026-03-12, 2026-03-13, 2026-03-14); SpO2 at most 92 on 1 consecutive night (2026-03-14)",
+    "slot_at": "2026-03-15T05:30:00+00:00",
+    "reasons": [
+      {
+        "signal": "rhr",
+        "op": ">=",
+        "z": 2.0,
+        "value": null,
+        "persistence_nights": 2,
+        "days": [
+          "2026-03-12",
+          "2026-03-13",
+          "2026-03-14"
+        ],
+        "values": [
+          71.0,
+          77.0,
+          84.0
+        ],
+        "zs": [
+          4.5,
+          7.5,
+          11.0
+        ],
+        "text": "Resting heart rate at least 2 SD above the patient's own baseline on 2 consecutive nights"
+      },
+      {
+        "signal": "skin_temp_delta",
+        "op": ">=",
+        "z": null,
+        "value": 0.5,
+        "persistence_nights": 1,
+        "days": [
+          "2026-03-12",
+          "2026-03-13",
+          "2026-03-14"
+        ],
+        "values": [
+          0.8,
+          1.2,
+          1.6
+        ],
+        "zs": [
+          4.0,
+          5.999999999999999,
+          8.0
+        ],
+        "text": "Skin temperature change at least 0.5 on 1 consecutive night"
+      },
+      {
+        "signal": "spo2",
+        "op": "<=",
+        "z": null,
+        "value": 92.0,
+        "persistence_nights": 1,
+        "days": [
+          "2026-03-14"
+        ],
+        "values": [
+          92.0
+        ],
+        "zs": [
+          -4.0
+        ],
+        "text": "SpO2 at most 92 on 1 consecutive night"
+      }
+    ],
+    "created_at": "2026-03-15T05:30:03+00:00"
+  },
+  {
+    "notification_id": 32,
+    "task_id": 201,
+    "rule_id": 1,
+    "patient_id": "00000000-0000-4000-8000-000000000007",
+    "night_date": "2026-03-14",
+    "verdict": "deviates",
+    "explanation": "Skin temperature change at least 0.5 on 1 consecutive night (2026-03-14)",
+    "slot_at": "2026-03-15T05:30:00+00:00",
+    "reasons": [
+      {
+        "signal": "skin_temp_delta",
+        "op": ">=",
+        "z": null,
+        "value": 0.5,
+        "persistence_nights": 1,
+        "days": [
+          "2026-03-14"
+        ],
+        "values": [
+          0.7
+        ],
+        "zs": [
+          3.4999999999999996
+        ],
+        "text": "Skin temperature change at least 0.5 on 1 consecutive night"
+      }
+    ],
+    "created_at": "2026-03-15T05:30:03+00:00"
+  },
+  {
+    "notification_id": 33,
+    "task_id": 201,
+    "rule_id": 1,
+    "patient_id": "00000000-0000-4000-8000-000000000004",
+    "night_date": "2026-03-14",
+    "verdict": "deviates",
+    "explanation": "Resting heart rate at least 2 SD above the patient's own baseline on 2 consecutive nights (2026-03-12, 2026-03-13, 2026-03-14)",
+    "slot_at": "2026-03-15T05:30:00+00:00",
+    "reasons": [
+      {
+        "signal": "rhr",
+        "op": ">=",
+        "z": 2.0,
+        "value": null,
+        "persistence_nights": 2,
+        "days": [
+          "2026-03-12",
+          "2026-03-13",
+          "2026-03-14"
+        ],
+        "values": [
+          64.0,
+          66.0,
+          66.0
+        ],
+        "zs": [
+          2.0,
+          3.0,
+          3.0
+        ],
+        "text": "Resting heart rate at least 2 SD above the patient's own baseline on 2 consecutive nights"
+      }
+    ],
+    "created_at": "2026-03-15T05:30:03+00:00"
+  }
+]
