@@ -20,11 +20,11 @@ llm:
   mode: external
   port: 11434
   light:
-    address: 192.0.2.10          # PLACEHOLDER (documentation range): the GPU VM's private IP
-    model: qwen2.5:7b            # PLACEHOLDER: decided with the GPU size
+    address: 10.240.18.153       # ollama.bayes-llm.svc.cluster.local ClusterIP
+    model: gemma4:26b-a4b
   heavy:
-    address: 192.0.2.10          # PLACEHOLDER: the GPU VM's private IP (another port or host for the heavy Ollama)
-    model: qwen2.5:32b           # PLACEHOLDER
+    address: 10.240.18.153       # ollama.bayes-llm.svc.cluster.local ClusterIP
+    model: gemma4:26b-a4b
   inCluster:                     # only for mode: in-cluster
     image:
       repository: ollama/ollama
@@ -59,7 +59,7 @@ migrate:
   backoffLimit: 6                # Postgres / the llm_serving database may still be starting (Argo CD syncs in parallel)
 
 worker:
-  enabled: false                 # no model host in production yet (llm.*.address is a placeholder)
+  enabled: true
   replicas: 1
   templates: ""                  # WORKER_TEMPLATES: empty = all; e.g. alert_triage,shift_review for a clinical pool
   extraEnv: {}
