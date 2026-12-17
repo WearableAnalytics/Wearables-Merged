@@ -5,15 +5,12 @@ set -euo pipefail
 # one Ollama on the host (its GPU / Apple Metal), outside minikube, serving one model for both tiers (llm-light / llm-heavy).
 #   1. starts `ollama serve` if nothing answers on :11434 (OLLAMA_KEEP_ALIVE=-1, OLLAMA_CONTEXT_LENGTH=16384)
 #   2. pulls the model and loads it
-#   3. checks that a pod reaches it at host.minikube.internal:11434, and prints the IP the chart's EndpointSlices
-#      need (llm.light.address / llm.heavy.address in gitops/apps/analytics/llm-worker/values-local.yaml)
+#   3. checks that a pod reaches it at host.minikube.internal:11434 (the name values-local.yaml points the tiers at)
 #   4. if the chart is installed: checks the path the worker uses, http://llm-<tier>.llm.svc.cluster.local:11434
 
 MODEL="${MODEL:-qwen2.5:3b}"
 PORT=11434
 CONTEXT="minikube"
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-VALUES_LOCAL="${REPO_ROOT}/gitops/apps/analytics/llm-worker/values-local.yaml"
 START=true
 
 usage() {
@@ -103,12 +100,6 @@ Ollama listens on 127.0.0.1 by default. Restart it on all interfaces:
 That makes it reachable from your local network too (Ollama has no auth): use a trusted network or the macOS firewall.
 HINT
   exit 1
-fi
-
-configured="$(sed -n 's/^  light: {address: \([0-9.]*\),.*/\1/p' "$VALUES_LOCAL")"
-if [[ "$configured" != "$ip" ]]; then
-  echo "note: values-local.yaml points the EndpointSlices at ${configured:-?}; this minikube needs ${ip}. Install with"
-  echo "  --set llm.light.address=${ip} --set llm.heavy.address=${ip}"
 fi
 
 if k get service llm-light -n llm >/dev/null 2>&1; then

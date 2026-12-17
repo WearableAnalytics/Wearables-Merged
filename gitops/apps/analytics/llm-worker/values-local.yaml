@@ -6,12 +6,12 @@ image:
   tag: dev
   pullPolicy: Never              # built into minikube by gitops/local/build-local-images.sh
 
-# One Ollama on the host, outside minikube, serving one model for both tiers.
-# 192.168.65.254 is what host.minikube.internal resolves to with Docker Desktop; gitops/local/local-llm.sh prints yours.
+# One Ollama on the host, outside minikube, serving one model for both tiers (gitops/local/local-llm.sh).
+# minikube's cluster DNS resolves host.minikube.internal to the host.
 llm:
-  mode: external
-  light: {address: 192.168.65.254, model: qwen2.5:3b}
-  heavy: {address: 192.168.65.254, model: qwen2.5:3b}
+  mode: service
+  light: {host: host.minikube.internal, model: qwen2.5:3b}
+  heavy: {host: host.minikube.internal, model: qwen2.5:3b}
 
 worker:
   enabled: true                  # the model runs on the host (gitops/local/local-llm.sh)

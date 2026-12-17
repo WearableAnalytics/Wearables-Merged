@@ -14,16 +14,16 @@ Neither page is exposed outside the cluster: `kubectl port-forward -n llm svc/ch
 
 ## Model endpoints (`llm.mode`)
 
-- `service` (production): ExternalName Services pointing at `llm.<tier>.host`, the DNS name of a model Service in another namespace on the same port (the cluster's shared Ollama, `ollama.bayes-llm.svc.cluster.local`). An EndpointSlice cannot point at another Service's ClusterIP, so this mode exists for that case.
-- `external` (local): Services without a selector plus an EndpointSlice pointing at `llm.<tier>.address`, an IPv4 address outside the cluster (Ollama on the host, or a GPU VM).
+- `service` (production and local): ExternalName Services pointing at `llm.<tier>.host`, a DNS name on the same port: in production the cluster's shared Ollama (`ollama.bayes-llm.svc.cluster.local`), locally the host (`host.minikube.internal`).
+- `external`: Services without a selector plus an EndpointSlice pointing at `llm.<tier>.address`, an IPv4 address outside the cluster (e.g. a GPU VM). Helm installs only: Argo CD excludes EndpointSlices by default and never applies them. An EndpointSlice also must not point at another Service's ClusterIP.
 - `in-cluster`: one Ollama Deployment per tier on a GPU node (`llm.inCluster`). Not used yet.
 
 ## Values to set
 
 | Value | Production | Local (`values-local.yaml`) |
 |---|---|---|
-| `llm.mode` | `service` | `external` |
-| `llm.light/heavy.host` / `.address` | host `ollama.bayes-llm.svc.cluster.local` | address: host IP from `gitops/local/local-llm.sh` |
+| `llm.mode` | `service` | `service` |
+| `llm.light/heavy.host` | `ollama.bayes-llm.svc.cluster.local` | `host.minikube.internal` |
 | `llm.light/heavy.model` | `gemma4:26b-a4b` for both | `qwen2.5:3b` for both |
 | `secretRef` | `llm-worker-secrets`: `WORKER_DSN`, `WORKER_LLM_API_KEY`, `WORKER_DB_LORD_TOKEN` | Dev Secret in `gitops/secrets/local/llm` |
 | `worker.templates` | empty = all; set it to split a clinical pool from a chat pool | – |
