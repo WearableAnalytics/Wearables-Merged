@@ -25,7 +25,7 @@ Neither page is exposed outside the cluster: `kubectl port-forward -n llm svc/ch
 | `llm.mode` | `service` | `service` |
 | `llm.light/heavy.host` | `ollama.bayes-llm.svc.cluster.local` | `host.minikube.internal` |
 | `llm.light/heavy.model` | `gemma4:26b-a4b` for both | `qwen2.5:3b` for both |
-| `secretRef` | `llm-worker-secrets`: `WORKER_DSN`, `WORKER_LLM_API_KEY`, `WORKER_DB_LORD_TOKEN` | Dev Secret in `gitops/secrets/local/llm` |
+| `secretRef` | `llm-worker-secrets`: `WORKER_DB_PASSWORD` (the chart builds `WORKER_DSN` from it and `database`), `WORKER_LLM_API_KEY` | Dev Secret in `gitops/secrets/local/llm` |
 | `worker.templates` | empty = all; set it to split a clinical pool from a chat pool | – |
 | `networkPolicy` | on: only `wearables-bff` pods reach `chat` and `scheduler` (they trust the user name the BFF sends); needs a CNI that enforces it | same |
 

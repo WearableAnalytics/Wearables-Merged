@@ -87,7 +87,7 @@ Other files here:
 | `importservice/importservice-secrets` | `JWT_SECRET` | importservice | `deployment/importservice -n importservice` | sealed |
 | `cloud-connector/cloud-connector-secrets` | `JWT_SECRET`, `GARMIN_CLIENT_ID/SECRET`, `POLAR_CLIENT_ID/SECRET`, `GOOGLE_HEALTH_CLIENT_ID/SECRET`, `OURA_CLIENT_ID/SECRET`, `WHOOP_CLIENT_ID/SECRET`, `WITHINGS_CLIENT_ID/SECRET` | cloud-connector | `deployment/cloud-connector -n cloud-connector` | sealed |
 | `extraction-service/extraction-service-secrets` | `DB_LORD_OPERATOR_TOKEN` | extraction-service | `deployment/extraction-service -n extraction-service` | sealed |
-| `llm/llm-worker-secrets` | `WORKER_DB_PASSWORD`, `WORKER_LLM_API_KEY`, `WORKER_DB_LORD_TOKEN` | llm-worker (chat, scheduler, worker, migration hook) | `deployment/llm-worker-chat`, `deployment/llm-worker-scheduler`, `deployment/llm-worker -n llm` | sealed |
+| `llm/llm-worker-secrets` | `WORKER_DB_PASSWORD`, `WORKER_LLM_API_KEY` | llm-worker (chat, scheduler, worker, migration hook) | `deployment/llm-worker-chat`, `deployment/llm-worker-scheduler`, `deployment/llm-worker -n llm` | sealed |
 | `importservice/ingestion-signing` | `INGEST_SIGNING_KEY` | importservice | `deployment/importservice -n importservice` | sealed |
 | `kafka/ingestion-signing` | `INGEST_SIGNING_KEY` | mapper-validator | `deployment/mapper-validator -n kafka` | sealed |
 | `importservice/importservice-ingestion` | `INGEST_DATABASE_URL`, `INGEST_ARCHIVE_KEY`, `INFLUXDB_TOKEN`, optional `INGEST_ARCHIVE_OLD_KEYS` | importservice (all `optional: true`) | `deployment/importservice -n importservice` | **not created yet** (reliable-ingestion rollout) |

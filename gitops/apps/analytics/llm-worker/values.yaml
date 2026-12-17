@@ -8,8 +8,7 @@ image:
 # Existing Secret, never created by this chart (gitops/secrets/<env>/llm/llm-worker-secrets.yaml).
 # Keys: WORKER_DB_PASSWORD (the database user's password; a Shared Value with prod-postgres' LLM_SERVING_PASSWORD,
 #                           URL-safe because it goes into WORKER_DSN),
-#       WORKER_LLM_API_KEY (token of the proxy in front of Ollama; any value for a plain Ollama),
-#       WORKER_DB_LORD_TOKEN (db_lord service token for patient names in the pages).
+#       WORKER_LLM_API_KEY (the API key sent to the OpenAI-compatible model endpoint; any value for a plain Ollama).
 secretRef: llm-worker-secrets
 
 # The llm_serving database in prod-postgres (gitops/apps/platform/prod-postgres). WORKER_DSN is built from these and
@@ -62,9 +61,6 @@ config:
   webPort: 8000
   schedulerPort: 8001
   schedulerTickSeconds: 30      # the time zone of the shifts is per rule (spec.schedule.timezone)
-  # db_lord (same cluster) for patient names in the chat / scheduler pages; empty = mock labels only.
-  # The token is WORKER_DB_LORD_TOKEN in the Secret.
-  dbLordUrl: http://db-lord.db-lord.svc.cluster.local:8080
 
 migrate:
   backoffLimit: 6                # Postgres / the llm_serving database may still be starting (Argo CD syncs in parallel)
