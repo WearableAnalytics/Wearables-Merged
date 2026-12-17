@@ -71,6 +71,9 @@ type PatientDashboardProps = {
   jumpingToLatest?: boolean;
   liveMode?: boolean;
   onLiveModeChange?: (live: boolean) => void;
+  onZoomRangeChange?: (range: [number, number] | null) => void;
+  fullResolution?: boolean;
+  onFullResolutionChange?: (full: boolean) => void;
   onRefresh?: () => void;
   onSaveNotes?: (notes: string) => void;
   grafanaUrl?: string;
@@ -815,6 +818,9 @@ export function PatientDashboard({
   jumpingToLatest = false,
   liveMode = false,
   onLiveModeChange,
+  onZoomRangeChange,
+  fullResolution = false,
+  onFullResolutionChange,
   onRefresh,
   onSaveNotes,
   grafanaUrl,
@@ -1278,6 +1284,9 @@ export function PatientDashboard({
           group={group.config.chartKind === 'hypnogram' ? undefined : 'patient-dashboard'}
           isDark={isDark}
           showZoomControls={showZoomControls}
+          onZoomRangeChange={
+            group.config.chartKind === 'hypnogram' ? undefined : onZoomRangeChange
+          }
         />
       </div>
     );
@@ -2080,7 +2089,8 @@ export function PatientDashboard({
                     Zoom controls
                   </button>
                 </div>
-                <div className="inline-flex items-center gap-1.5">
+                <div className="inline-flex items-center gap-2">
+                  <div className="inline-flex items-center gap-1.5">
                   <Clock className="h-3 w-3 opacity-70" />
                   <span>
                   {new Date(activeTimeWindow[0]).toLocaleDateString('en-GB', {
@@ -2105,6 +2115,21 @@ export function PatientDashboard({
                     hour12: false,
                   })}
                   </span>
+                  </div>
+                  {onFullResolutionChange ? (
+                    <button
+                      type="button"
+                      onClick={() => onFullResolutionChange(!fullResolution)}
+                      title="Show all raw points without downsampling (may be slower for large ranges)"
+                      className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+                        fullResolution
+                          ? 'border-primary/40 bg-primary/15 text-primary'
+                          : 'border-border/40 text-muted-foreground/70 hover:text-muted-foreground'
+                      }`}
+                    >
+                      Full res
+                    </button>
+                  ) : null}
                 </div>
               </div>
             )}

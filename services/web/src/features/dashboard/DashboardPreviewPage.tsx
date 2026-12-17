@@ -86,7 +86,14 @@ export function DashboardPreviewPage() {
   }, [scenarioId]);
   const [refreshTick, setRefreshTick] = useState<number>(0);
   const [liveMode, setLiveMode] = useState<boolean>(false);
+  const [fullResolution, setFullResolution] = useState<boolean>(() =>
+    loadSessionValue<boolean>('wearables.dashboard.fullResolution', false),
+  );
   const [notesByScenario, setNotesByScenario] = useState<Partial<Record<SimulatorScenarioId, string>>>({});
+
+  useEffect(() => {
+    saveSessionValue('wearables.dashboard.fullResolution', fullResolution);
+  }, [fullResolution]);
 
   useEffect(() => {
     if (!liveMode) return;
@@ -178,6 +185,8 @@ export function DashboardPreviewPage() {
       onJumpToLatest={handleJumpToLatest}
       liveMode={liveMode}
       onLiveModeChange={setLiveMode}
+      fullResolution={fullResolution}
+      onFullResolutionChange={setFullResolution}
       onRefresh={() => setRefreshTick((t) => t + 1)}
       onSaveNotes={(nextNotes) =>
         setNotesByScenario((prev) => ({ ...prev, [scenarioId]: nextNotes }))

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { API_BASE_PATH, defaultApi } from '@/api/defaultApi';
 import type { Case, Patient } from '@/api/openapi-client';
@@ -16,6 +16,7 @@ import {
 import {
   clearCaseTelemetryCache,
   fetchCaseTelemetry,
+  fetchHighResZoomSlice,
   fetchLatestCaseTelemetryTimestamp,
   type TelemetryProgressInfo,
 } from './telemetryAdapter';
@@ -58,9 +59,13 @@ export function CaseDashboardPage() {
   );
   const [jumpingToLatest, setJumpingToLatest] = useState<boolean>(false);
   const [liveMode, setLiveMode] = useState<boolean>(false);
+  const [fullResolution, setFullResolution] = useState<boolean>(() =>
+    loadSessionValue<boolean>('wearables.dashboard.fullResolution', false),
+  );
   const [latestNotice, setLatestNotice] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState<number>(0);
   const [notes, setNotes] = useState<string>('');
+  const zoomAbortRef = useRef<AbortController | null>(null);
 
   useMessageToast('error', 'case-dashboard-error', error);
   useMessageToast('error', 'case-dashboard-telemetry-error', telemetryError);
@@ -69,6 +74,10 @@ export function CaseDashboardPage() {
   useEffect(() => {
     saveSessionValue('wearables.dashboard.rangeDays', rangeDays);
   }, [rangeDays]);
+
+  useEffect(() => {
+    saveSessionValue('wearables.dashboard.fullResolution', fullResolution);
+  }, [fullResolution]);
 
   useEffect(() => {
     saveCaseCustomRange(caseId, customRange);
@@ -142,6 +151,7 @@ export function CaseDashboardPage() {
           setTelemetryProgress(progress);
         }
       },
+      fullResolution,
     )
       .then((payload) => {
         if (!controller.signal.aborted) {
@@ -169,7 +179,7 @@ export function CaseDashboardPage() {
       });
 
     return () => controller.abort();
-  }, [caseData?.caseId, caseData?.patientId, rangeDays, customRange, refreshTick]);
+  }, [caseData?.caseId, caseData?.patientId, rangeDays, customRange, refreshTick, fullResolution]);
 
   // Live SSE stream
   useEffect(() => {
@@ -236,6 +246,52 @@ export function CaseDashboardPage() {
       setJumpingToLatest(false);
     }
   };
+
+  const handleZoomRangeChange = useCallback(
+    (zoomRange: [number, number] | null) => {
+      const activeCaseId = caseData?.caseId;
+      const patientId = caseData?.patientId;
+      if (!zoomRange || !activeCaseId || !patientId) return;
+
+      const [zStart, zEnd] = zoomRange;
+      if (zEnd - zStart > 48 * 3600_000) return;
+
+      const activeEndMs = customRange
+        ? customRange.end.getTime()
+        : telemetry?.generatedAt
+          ? new Date(telemetry.generatedAt).getTime()
+          : Date.now();
+      const activeStartMs = customRange
+        ? customRange.start.getTime()
+        : activeEndMs - rangeDays * 86400_000;
+
+      if (activeEndMs - activeStartMs <= 48 * 3600_000) return;
+
+      zoomAbortRef.current?.abort();
+      const controller = new AbortController();
+      zoomAbortRef.current = controller;
+
+      void fetchHighResZoomSlice(
+        activeCaseId,
+        patientId,
+        rangeDays,
+        zStart,
+        zEnd,
+        activeStartMs,
+        activeEndMs,
+        controller.signal,
+      )
+        .then((enriched) => {
+          if (enriched && !controller.signal.aborted) {
+            setTelemetry(enriched);
+          }
+        })
+        .catch(() => {
+          // 
+        });
+    },
+    [caseData?.caseId, caseData?.patientId, customRange, rangeDays, telemetry?.generatedAt],
+  );
 
   if (loadingCase) {
     return (
@@ -305,6 +361,9 @@ export function CaseDashboardPage() {
         jumpingToLatest={jumpingToLatest}
         liveMode={liveMode}
         onLiveModeChange={setLiveMode}
+        onZoomRangeChange={handleZoomRangeChange}
+        fullResolution={fullResolution}
+        onFullResolutionChange={setFullResolution}
         onRefresh={() => {
           clearCaseTelemetryCache(caseData.caseId);
           setRefreshTick((t) => t + 1);

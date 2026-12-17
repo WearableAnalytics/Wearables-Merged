@@ -18,7 +18,7 @@ import {
   caseService,
   hospitalCaseService,
 } from './services/index.js';
-import { databaseApiClient } from './clients/databaseApi.js';
+import { databaseApiClient, type TelemetryPoint } from './clients/databaseApi.js';
 import { liveTelemetryBus } from './services/liveTelemetryBus.js';
 import type {
   CasesFromHospitalCasePostRequest,
@@ -230,6 +230,148 @@ app.get(route('/cases/:caseId/telemetry/live'), async (req, res) => {
   }
 });
 
+const DENSE_CONTINUOUS_METRICS = new Set([
+  'HEART_RATE',
+  'HR',
+  'HRV_RMSSD',
+  'HRV_SDNN',
+  'HRV',
+  'HEART_RATE_VARIABILITY',
+  'HEART_RATE_VARIABILITY_RMSSD',
+  'HEART_RATE_VARIABILITY_SDNN',
+  'SPO2',
+  'BLOOD_OXYGEN',
+  'OXYGEN_SATURATION',
+  'RESPIRATION',
+  'RESPIRATION_RATE',
+  'RESPIRATORY_RATE',
+  'SKIN_TEMPERATURE',
+  'BODY_TEMPERATURE',
+  'STRESS_LEVEL',
+]);
+
+function extractNumericPointValue(pt: TelemetryPoint): number | null {
+  const candidates = [
+    pt.fields?.value,
+    pt.fields?.bpm,
+    pt.fields?.hr,
+    pt.fields?.hrv,
+    pt.fields?.rmssd,
+    pt.fields?.sdnn,
+    pt.fields?.spo2,
+    pt.fields?.temperature,
+    pt.fields?.stress,
+  ];
+  for (const c of candidates) {
+    if (typeof c === 'number' && Number.isFinite(c)) return c;
+  }
+  for (const v of Object.values(pt.fields ?? {})) {
+    if (typeof v === 'number' && Number.isFinite(v)) return v;
+  }
+  return null;
+}
+
+/**
+ * Min-Max (M4) bucket decimation for dense continuous telemetry series.
+ * Preserves local minima and maxima (with original timestamps) in every bucket so
+ * curve shape and outliers remain intact while shrinking large multi-day payloads.
+ */
+function downsampleTelemetryMinMax(
+  items: TelemetryPoint[],
+  startMs: number,
+  endMs: number,
+  maxPoints: number,
+): TelemetryPoint[] {
+  const bucketCount = Math.max(1, Math.floor(maxPoints / 2));
+  const spanMs = Math.max(1, endMs - startMs);
+  const grouped = new Map<string, TelemetryPoint[]>();
+  const passthrough: TelemetryPoint[] = [];
+
+  for (const pt of items) {
+    const metricKey = pt.measurement.trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+    if (!DENSE_CONTINUOUS_METRICS.has(metricKey)) {
+      passthrough.push(pt);
+      continue;
+    }
+    const sourceKey =
+      pt.tags?.['source-key'] ??
+      pt.tags?.source_key ??
+      pt.tags?.provider ??
+      pt.tags?.source ??
+      'default';
+    const key = `${metricKey}::${sourceKey}`;
+    const list = grouped.get(key);
+    if (list) {
+      list.push(pt);
+    } else {
+      grouped.set(key, [pt]);
+    }
+  }
+
+  const downsampled: TelemetryPoint[] = [];
+  for (const series of grouped.values()) {
+    if (series.length <= maxPoints) {
+      downsampled.push(...series);
+      continue;
+    }
+
+    const buckets = new Map<
+      number,
+      { minPt: TelemetryPoint; minVal: number; minTs: number; maxPt: TelemetryPoint; maxVal: number; maxTs: number }
+    >();
+
+    for (const pt of series) {
+      const tsMs = new Date(pt.timestamp).getTime();
+      const val = extractNumericPointValue(pt);
+      if (Number.isNaN(tsMs) || val === null) {
+        downsampled.push(pt);
+        continue;
+      }
+      const idx = Math.min(
+        bucketCount - 1,
+        Math.max(0, Math.floor(((tsMs - startMs) / spanMs) * bucketCount)),
+      );
+      const b = buckets.get(idx);
+      if (!b) {
+        buckets.set(idx, {
+          minPt: pt,
+          minVal: val,
+          minTs: tsMs,
+          maxPt: pt,
+          maxVal: val,
+          maxTs: tsMs,
+        });
+      } else {
+        if (val < b.minVal) {
+          b.minVal = val;
+          b.minPt = pt;
+          b.minTs = tsMs;
+        }
+        if (val > b.maxVal) {
+          b.maxVal = val;
+          b.maxPt = pt;
+          b.maxTs = tsMs;
+        }
+      }
+    }
+
+    const sortedBuckets = Array.from(buckets.entries()).sort((a, b) => a[0] - b[0]);
+    for (const [, b] of sortedBuckets) {
+      if (b.minPt === b.maxPt) {
+        downsampled.push(b.minPt);
+      } else if (b.minTs <= b.maxTs) {
+        downsampled.push(b.minPt, b.maxPt);
+      } else {
+        downsampled.push(b.maxPt, b.minPt);
+      }
+    }
+  }
+
+  return [...passthrough, ...downsampled].sort(
+    (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
+  );
+}
+
 app.get(route('/cases/:caseId/telemetry'), async (req, res) => {
   const abortController = new AbortController();
   const handleClose = () => {
@@ -263,7 +405,16 @@ app.get(route('/cases/:caseId/telemetry'), async (req, res) => {
       return sendError(res, 400, 'Invalid start/end time range');
     }
 
-    const items = await databaseApiClient.getPatientTelemetry(
+    const rawMaxPoints =
+      typeof req.query.maxPoints === 'string' && req.query.maxPoints.trim()
+        ? Number.parseInt(req.query.maxPoints, 10)
+        : null;
+    const maxPoints =
+      rawMaxPoints !== null && Number.isFinite(rawMaxPoints) && rawMaxPoints > 0
+        ? Math.min(5000, Math.max(200, rawMaxPoints))
+        : null;
+
+    const rawItems = await databaseApiClient.getPatientTelemetry(
       caseRecord.patientId,
       rawStart.toISOString(),
       rawEnd.toISOString(),
@@ -273,6 +424,11 @@ app.get(route('/cases/:caseId/telemetry'), async (req, res) => {
     if (abortController.signal.aborted || res.writableEnded) {
       return;
     }
+
+    const items =
+      maxPoints !== null
+        ? downsampleTelemetryMinMax(rawItems, rawStart.getTime(), rawEnd.getTime(), maxPoints)
+        : rawItems;
 
     return res.json({
       caseId: caseRecord.caseId,
