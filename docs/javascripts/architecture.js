@@ -62,9 +62,9 @@
       subtitle: "Line-protocol topic",
       path: "gitops/apps/platform/kafka",
       inputs: "FHIR Mapper + Validator",
-      outputs: "Telegraf, ML Pipeline (Spark Structured Streaming)",
+      outputs: "ClickHouse, Telegraf, ML Pipeline (Spark Structured Streaming)",
       description:
-        "Kafka topic with normalized line-protocol data consumed by Telegraf and the ML pipeline.",
+        "Kafka topic with normalized line-protocol data consumed by ClickHouse, Telegraf and the ML pipeline.",
     },
     telegraf: {
       title: "Telegraf",
@@ -80,9 +80,19 @@
       subtitle: "Spark Streaming · SeaweedFS/LakeFS · Feast · MLflow · KServe",
       path: "gitops/apps/ml-pipeline",
       inputs: "Kafka wearables-lp",
-      outputs: "SeaweedFS/LakeFS (Delta Lake), InfluxDB (ml_predictions)",
+      outputs: "SeaweedFS/LakeFS (Delta Lake), ClickHouse/InfluxDB (ml_predictions)",
       description:
-        "Reads wearables-lp via Spark Streaming into Delta tables, serves features via Feast, runs MLflow models and writes predictions to InfluxDB.",
+        "Reads wearables-lp via Spark Streaming into Delta tables, serves features via Feast, runs MLflow models and writes predictions.",
+    },
+    clickhouse: {
+      title: "ClickHouse",
+      badge: "active",
+      subtitle: "Columnar telemetry store",
+      path: "gitops/apps/platform/clickhouse-telemetry",
+      inputs: "Kafka wearables-lp, ML Pipeline",
+      outputs: "db_lord, Grafana",
+      description:
+        "High-throughput telemetry store ingesting wearables-lp directly via Kafka engine and serving db_lord and Grafana.",
     },
     influxdb: {
       title: "InfluxDB",
@@ -92,7 +102,7 @@
       inputs: "Telegraf, ML Pipeline",
       outputs: "Grafana, db_lord",
       description:
-        "Stores wearable measurements and ML predictions. Planned to be replaced.",
+        "Legacy time-series store for wearable measurements and ML predictions. Being replaced by ClickHouse.",
     },
     postgres: {
       title: "PostgreSQL",
@@ -107,7 +117,7 @@
       title: "db_lord",
       subtitle: "FastAPI · Storage API (REST & GraphQL)",
       path: "services/backend/db_lord",
-      inputs: "InfluxDB, PostgreSQL",
+      inputs: "ClickHouse, InfluxDB, PostgreSQL",
       outputs: "Wearables BFF, Extraction Service",
       description:
         "Database API serving case metadata and time-series queries for Wearables BFF and Extraction Service.",
@@ -116,7 +126,7 @@
       title: "Grafana",
       subtitle: "Dashboards",
       path: "gitops/apps/monitoring/grafana",
-      inputs: "InfluxDB/InfluxQL, Prometheus",
+      inputs: "ClickHouse, InfluxDB/InfluxQL, Prometheus",
       outputs: "Grafana Proxy",
       description:
         "Displays general health, 6-minute walk test, AI Insights and cluster dashboards.",
@@ -171,7 +181,7 @@
   const FLOWS = {
     all: null,
     mobile: {
-      nodes: ["mobile", "importservice", "kafka-raw", "mapper", "kafka-lp", "telegraf", "influxdb", "postgres"],
+      nodes: ["mobile", "importservice", "kafka-raw", "mapper", "kafka-lp", "telegraf", "clickhouse", "influxdb", "postgres"],
       edges: [
         "mobile->importservice",
         "importservice->kafka-raw",
@@ -179,11 +189,12 @@
         "kafka-raw->mapper",
         "mapper->kafka-lp",
         "kafka-lp->telegraf",
+        "kafka-lp->clickhouse",
         "telegraf->influxdb",
       ],
     },
     cloud: {
-      nodes: ["mobile", "providers", "cloudconnector", "kafka-raw", "mapper", "kafka-lp", "telegraf", "influxdb"],
+      nodes: ["mobile", "providers", "cloudconnector", "kafka-raw", "mapper", "kafka-lp", "telegraf", "clickhouse", "influxdb"],
       edges: [
         "mobile->cloudconnector",
         "providers->cloudconnector",
@@ -191,24 +202,29 @@
         "kafka-raw->mapper",
         "mapper->kafka-lp",
         "kafka-lp->telegraf",
+        "kafka-lp->clickhouse",
         "telegraf->influxdb",
       ],
     },
     ml: {
-      nodes: ["kafka-lp", "ml", "influxdb", "grafana", "grafanaproxy", "web"],
+      nodes: ["kafka-lp", "ml", "clickhouse", "influxdb", "grafana", "grafanaproxy", "web"],
       edges: [
         "kafka-lp->ml",
+        "ml->clickhouse",
         "ml->influxdb",
+        "clickhouse->grafana",
         "influxdb->grafana",
         "grafana->grafanaproxy",
         "grafanaproxy->web",
       ],
     },
     web: {
-      nodes: ["influxdb", "postgres", "dblord", "bff", "extraction", "grafana", "grafanaproxy", "web", "researchers"],
+      nodes: ["clickhouse", "influxdb", "postgres", "dblord", "bff", "extraction", "grafana", "grafanaproxy", "web", "researchers"],
       edges: [
+        "clickhouse->dblord",
         "influxdb->dblord",
         "postgres->dblord",
+        "clickhouse->grafana",
         "influxdb->grafana",
         "dblord->bff",
         "dblord->extraction",
@@ -222,12 +238,27 @@
     },
   };
 
-  function initArchitectureDiagram() {
+  async function initArchitectureDiagram() {
     const root = document.querySelector("[data-wearables-arch]");
     if (!root || root.dataset.archInit === "1") return;
     root.dataset.archInit = "1";
 
-    const svg = root.querySelector("svg.arch-svg");
+    let svg = root.querySelector("svg.arch-svg");
+    if (!svg) {
+      const wrap = root.querySelector("[data-arch-svg]");
+      const svgUrl = wrap ? wrap.getAttribute("data-arch-svg") : null;
+      if (!wrap || !svgUrl) return;
+      try {
+        const res = await fetch(new URL(svgUrl, window.location.href).href);
+        if (!res.ok) return;
+        wrap.innerHTML = await res.text();
+        svg = wrap.querySelector("svg.arch-svg") || wrap.querySelector("svg");
+      } catch (_) {
+        return;
+      }
+    }
+    if (!svg) return;
+
     const inspector = root.querySelector(".arch-inspector");
     const filterButtons = Array.from(root.querySelectorAll(".arch-filter-btn"));
     const nodeEls = Array.from(svg.querySelectorAll("[data-node]"));
