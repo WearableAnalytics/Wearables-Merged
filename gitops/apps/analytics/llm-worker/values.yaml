@@ -15,15 +15,16 @@ secretRef: llm-worker-secrets
 # http://llm-<tier>.<namespace>.svc.cluster.local:<port>/v1, whatever runs behind them.
 llm:
   # external:   Services without selector + EndpointSlice -> an IPv4 address outside the cluster
-  #             (production: the GPU VM; local: Ollama on the host)
+  #             (e.g. a GPU VM; local: Ollama on the host)
+  # service:    ExternalName Services -> the DNS name of a model Service in another namespace (same port)
   # in-cluster: one Ollama Deployment per tier on the GPU node
-  mode: external
+  mode: service
   port: 11434
   light:
-    address: 10.240.18.153       # ollama.bayes-llm.svc.cluster.local ClusterIP
+    host: ollama.bayes-llm.svc.cluster.local   # the cluster's shared Ollama
     model: gemma4:26b-a4b
   heavy:
-    address: 10.240.18.153       # ollama.bayes-llm.svc.cluster.local ClusterIP
+    host: ollama.bayes-llm.svc.cluster.local
     model: gemma4:26b-a4b
   inCluster:                     # only for mode: in-cluster
     image:

@@ -9,6 +9,7 @@ image:
 # One Ollama on the host, outside minikube, serving one model for both tiers.
 # 192.168.65.254 is what host.minikube.internal resolves to with Docker Desktop; gitops/local/local-llm.sh prints yours.
 llm:
+  mode: external
   light: {address: 192.168.65.254, model: qwen2.5:3b}
   heavy: {address: 192.168.65.254, model: qwen2.5:3b}
 
