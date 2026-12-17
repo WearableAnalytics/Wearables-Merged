@@ -1,0 +1,78 @@
+{{- /*
+Models on a GPU node inside the cluster, only for llm.mode=in-cluster; off today (production uses mode external).
+One Ollama per tier, one model each, kept loaded (OLLAMA_KEEP_ALIVE=-1, OLLAMA_MAX_LOADED_MODELS=1); the model is
+pulled after start. Both must fit: weights + KV (context x parallel) of light and heavy + ~10% < VRAM.
+*/}}
+{{- if and .Values.worker.enabled (eq .Values.llm.mode "in-cluster") }}
+{{- $c := .Values.llm.inCluster }}
+{{- range $tier := list "light" "heavy" }}
+{{- $t := index $.Values.llm $tier }}
+{{- $p := index $c $tier }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ollama-{{ $tier }}
+  labels:
+    {{- include "llm-worker.labels" (list $ (printf "ollama-%s" $tier)) | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate               # the GPU is not shared between an old and a new pod
+  selector:
+    matchLabels:
+      {{- include "llm-worker.selector" (list $ (printf "ollama-%s" $tier)) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "llm-worker.selector" (list $ (printf "ollama-%s" $tier)) | nindent 8 }}
+    spec:
+      nodeSelector:
+        {{- toYaml $c.nodeSelector | nindent 8 }}
+      tolerations:
+        {{- toYaml $c.tolerations | nindent 8 }}
+      containers:
+        - name: ollama
+          image: "{{ $c.image.repository }}:{{ $c.image.tag }}"
+          imagePullPolicy: {{ $c.image.pullPolicy }}
+          env:
+            - name: OLLAMA_HOST
+              value: "0.0.0.0:{{ $.Values.llm.port }}"
+            - name: OLLAMA_KEEP_ALIVE
+              value: "-1"
+            - name: OLLAMA_MAX_LOADED_MODELS
+              value: "1"
+            - name: OLLAMA_NUM_PARALLEL
+              value: {{ $p.numParallel | quote }}
+            - name: OLLAMA_CONTEXT_LENGTH
+              value: {{ $p.contextLength | quote }}
+          ports:
+            - name: http
+              containerPort: {{ $.Values.llm.port }}
+          lifecycle:
+            postStart:
+              exec:
+                command: ["/bin/sh", "-c", "until ollama list >/dev/null 2>&1; do sleep 1; done; ollama pull {{ $t.model }}"]
+          readinessProbe:
+            exec:
+              command: ["ollama", "show", {{ $t.model | quote }}]
+            periodSeconds: 15
+          resources:
+            requests:
+              {{- toYaml $c.resources.requests | nindent 14 }}
+            limits:
+              {{- toYaml $c.resources.limits | nindent 14 }}
+              nvidia.com/gpu: {{ $c.gpus }}
+          volumeMounts:
+            - name: models
+              mountPath: /root/.ollama
+      volumes:
+        - name: models
+          {{- if $c.modelsClaim }}
+          persistentVolumeClaim:
+            claimName: {{ $c.modelsClaim }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+{{- end }}
+{{- end }}

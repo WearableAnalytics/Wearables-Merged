@@ -1,0 +1,8 @@
+apiVersion: v2
+name: llm-worker
+description: >-
+  Semantic task worker (services/analytics/llm-worker): migrate hook, worker, chat and scheduler from one image, and
+  the llm-light / llm-heavy model endpoints. See README.md.
+type: application
+version: 0.1.0
+appVersion: "0.1"

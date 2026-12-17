@@ -1,0 +1,37 @@
+{{- if .Values.chat.enabled }}
+# Chat API and page (`python -m llm_worker web`): submits and reads tasks; the worker runs them.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-chat
+  labels:
+    {{- include "llm-worker.labels" (list . "chat") | nindent 4 }}
+spec:
+  replicas: {{ .Values.chat.replicas }}
+  selector:
+    matchLabels:
+      {{- include "llm-worker.selector" (list . "chat") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "llm-worker.selector" (list . "chat") | nindent 8 }}
+    spec:
+      containers:
+        - name: chat
+          {{- include "llm-worker.image" . | nindent 10 }}
+          command: ["python", "-m", "llm_worker", "web"]
+          ports:
+            - name: http
+              containerPort: {{ .Values.config.webPort }}
+          {{- include "llm-worker.envFrom" . | nindent 10 }}
+          env:
+            {{- include "llm-worker.env" . | nindent 12 }}
+            - name: WORKER_WEB_HOST
+              value: "0.0.0.0"
+            {{- include "llm-worker.extraEnv" .Values.chat.extraEnv | nindent 12 }}
+          readinessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.chat.resources | nindent 12 }}
+{{- end }}
