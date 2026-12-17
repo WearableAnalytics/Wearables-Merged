@@ -363,8 +363,9 @@ class DatabaseApiClient {
     startIso: string,
     endIso: string,
     signal?: AbortSignal,
+    maxPoints?: number | null,
   ): Promise<TelemetryPoint[]> {
-    const flightKey = `${patientId}|${startIso}|${endIso}`;
+    const flightKey = `${patientId}|${startIso}|${endIso}|${maxPoints ?? ''}`;
     let flight = this.inFlightTelemetry.get(flightKey);
 
     if (!flight) {
@@ -374,6 +375,7 @@ class DatabaseApiClient {
         startIso,
         endIso,
         controller.signal,
+        maxPoints,
       ).finally(() => {
         if (this.inFlightTelemetry.get(flightKey)?.controller === controller) {
           this.inFlightTelemetry.delete(flightKey);
@@ -411,6 +413,7 @@ class DatabaseApiClient {
     startIso: string,
     endIso: string,
     signal: AbortSignal,
+    maxPoints?: number | null,
   ): Promise<TelemetryPoint[]> {
     const allTagFilters: Array<[string, string]> = [
       ['patient-id', patientId],
@@ -433,6 +436,9 @@ class DatabaseApiClient {
           end: endIso,
           [tagKey]: tagValue,
         });
+        if (typeof maxPoints === 'number' && maxPoints > 0) {
+          params.set('max_points', String(Math.round(maxPoints)));
+        }
         const url = `${this.baseUrl}/telemetry/stream?${params.toString()}`;
         const controller = new AbortController();
         const onUpstreamAbort = () => controller.abort();

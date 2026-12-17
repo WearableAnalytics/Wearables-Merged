@@ -230,25 +230,18 @@ app.get(route('/cases/:caseId/telemetry/live'), async (req, res) => {
   }
 });
 
-const DENSE_CONTINUOUS_METRICS = new Set([
-  'HEART_RATE',
-  'HR',
-  'HRV_RMSSD',
-  'HRV_SDNN',
-  'HRV',
-  'HEART_RATE_VARIABILITY',
-  'HEART_RATE_VARIABILITY_RMSSD',
-  'HEART_RATE_VARIABILITY_SDNN',
-  'SPO2',
-  'BLOOD_OXYGEN',
-  'OXYGEN_SATURATION',
-  'RESPIRATION',
-  'RESPIRATION_RATE',
-  'RESPIRATORY_RATE',
-  'SKIN_TEMPERATURE',
-  'BODY_TEMPERATURE',
-  'STRESS_LEVEL',
-]);
+function isNonDownsampledMetric(metricKey: string): boolean {
+  return (
+    metricKey.startsWith('SLEEP') ||
+    metricKey === 'BLOOD_PRESSURE' ||
+    metricKey.startsWith('STEP') ||
+    metricKey.includes('CALORIE') ||
+    metricKey.startsWith('ACTIVE_ENERGY') ||
+    metricKey.startsWith('DISTANCE') ||
+    metricKey.startsWith('FLOOR') ||
+    metricKey.startsWith('WORKOUT')
+  );
+}
 
 function extractNumericPointValue(pt: TelemetryPoint): number | null {
   const candidates = [
@@ -289,7 +282,7 @@ function downsampleTelemetryMinMax(
 
   for (const pt of items) {
     const metricKey = pt.measurement.trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_');
-    if (!DENSE_CONTINUOUS_METRICS.has(metricKey)) {
+    if (isNonDownsampledMetric(metricKey)) {
       passthrough.push(pt);
       continue;
     }
@@ -419,6 +412,7 @@ app.get(route('/cases/:caseId/telemetry'), async (req, res) => {
       rawStart.toISOString(),
       rawEnd.toISOString(),
       abortController.signal,
+      maxPoints,
     );
 
     if (abortController.signal.aborted || res.writableEnded) {

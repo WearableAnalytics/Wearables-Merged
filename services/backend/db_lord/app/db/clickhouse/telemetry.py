@@ -28,6 +28,16 @@ MICROSECOND = "intDiv(storage_time_ns, 1000) - (storage_time_ns % 1000 < 0)"
 CHUNK_INITIAL_NS = 86_400 * 10**9
 CHUNK_MAX_NS = 7 * 86_400 * 10**9
 CHUNK_GROWTH = 4
+NON_DOWNSAMPLED_SQL = (
+    "(startsWith(upper(measurement), 'SLEEP') "
+    "OR upper(measurement) = 'BLOOD_PRESSURE' "
+    "OR startsWith(upper(measurement), 'STEP') "
+    "OR positionCaseInsensitive(measurement, 'CALORIE') > 0 "
+    "OR startsWith(upper(measurement), 'ACTIVE_ENERGY') "
+    "OR startsWith(upper(measurement), 'DISTANCE') "
+    "OR startsWith(upper(measurement), 'FLOOR') "
+    "OR startsWith(upper(measurement), 'WORKOUT'))"
+)
 
 
 def ns(value: datetime) -> int:
@@ -143,7 +153,19 @@ class ClickHouseTelemetryRepo:
             row = await anext(rows)
         return int(row["latest"]) if int(row["points"]) else None
 
-    async def _stream(self, raw, measurement, start, end, tags, fields, limit, bucket, window=False):
+    async def _stream(
+        self,
+        raw,
+        measurement,
+        start,
+        end,
+        tags,
+        fields,
+        limit,
+        bucket,
+        window=False,
+        only_non_downsampled=False,
+    ):
         """Yield points, or their fields with raw=True, newest first.
 
         Reads one time chunk per query, newest first, so memory stays bounded by the chunk.
@@ -158,6 +180,8 @@ class ClickHouseTelemetryRepo:
             return
         dataset = await self.dataset(bucket)
         conditions, params = self._filters(measurement, tags, fields)
+        if only_non_downsampled:
+            conditions.append(NON_DOWNSAMPLED_SQL)
         selected = "mapFilter((k, v) -> has(JSONExtract({fields:String}, 'Array(String)'), k), fields)"
         projection = f"storage_time_ns, measurement, point_id, point_tags, {selected if fields else 'fields'} AS fields"
         order = "storage_time_ns DESC, measurement, point_id"
@@ -221,13 +245,134 @@ class ClickHouseTelemetryRepo:
                     return
                 upper = (latest // 1_000 + 1) * 1_000
 
+    async def _stream_downsampled_dense(
+        self,
+        measurement,
+        start,
+        end,
+        tags,
+        fields,
+        bucket,
+        max_points: int,
+    ):
+        """Stream min-max decimated dense continuous series directly via ClickHouse SQL."""
+        start, end = TelemetryReader._requested_time_bounds(start, end)
+        if start >= end:
+            return
+        lower, upper = max(ns(start), -(2**63)), min(ns(end), 2**63)
+        bucket_ns = max(1_000_000_000, (upper - lower) // max(1, max_points // 2))
+        dataset = await self.dataset(bucket)
+        conditions, params = self._filters(measurement, tags, fields)
+        conditions.extend(
+            [
+                "storage_time_ns >= {lower:Int64}",
+                "storage_time_ns < {upper:Int128}",
+                f"NOT {NON_DOWNSAMPLED_SQL}",
+            ]
+        )
+        val_expr = (
+            "coalesce("
+            "toFloat64OrNull(fields['value']), "
+            "toFloat64OrNull(fields['bpm']), "
+            "toFloat64OrNull(fields['hr']), "
+            "toFloat64OrNull(fields['spo2']), "
+            "toFloat64OrNull(fields['rmssd']), "
+            "toFloat64OrNull(fields['sdnn'])"
+            ")"
+        )
+        conditions.append(f"{val_expr} IS NOT NULL")
+        selected = "mapFilter((k, v) -> has(JSONExtract({fields:String}, 'Array(String)'), k), fields)"
+        fields_expr = selected if fields else "fields"
+        projection = (
+            "measurement, "
+            "intDiv(storage_time_ns, {bucket_ns:Int64}) AS bucket_idx, "
+            f"argMin(storage_time_ns, {val_expr}) AS min_ts, "
+            f"argMin(point_tags, {val_expr}) AS min_tags, "
+            f"argMin({fields_expr}, {val_expr}) AS min_fields, "
+            f"argMax(storage_time_ns, {val_expr}) AS max_ts, "
+            f"argMax(point_tags, {val_expr}) AS max_tags, "
+            f"argMax({fields_expr}, {val_expr}) AS max_fields"
+        )
+        suffix = (
+            "GROUP BY measurement, point_tags['source'], bucket_idx "
+            "ORDER BY bucket_idx DESC, measurement"
+        )
+        rows = self.select(
+            projection,
+            None,
+            conditions,
+            suffix,
+            dataset=dataset,
+            lower=str(lower),
+            upper=str(upper),
+            bucket_ns=str(bucket_ns),
+            **params,
+        )
+        async with aclosing(rows):
+            async for row in rows:
+                min_ts = int(row["min_ts"])
+                max_ts = int(row["max_ts"])
+                min_fields = {k: json.loads(v) for k, v in sorted(row["min_fields"].items())}
+                max_fields = {k: json.loads(v) for k, v in sorted(row["max_fields"].items())}
+                if min_ts == max_ts and min_fields == max_fields:
+                    yield StructuredTelemetryItem(
+                        timestamp=timestamp(min_ts),
+                        measurement=row["measurement"],
+                        tags=row["min_tags"],
+                        fields=min_fields,
+                    )
+                else:
+                    pts = sorted(
+                        [
+                            (max_ts, row["max_tags"], max_fields),
+                            (min_ts, row["min_tags"], min_fields),
+                        ],
+                        key=lambda item: item[0],
+                        reverse=True,
+                    )
+                    for ts_ns, pt_tags, pt_fields in pts:
+                        yield StructuredTelemetryItem(
+                            timestamp=timestamp(ts_ns),
+                            measurement=row["measurement"],
+                            tags=pt_tags,
+                            fields=pt_fields,
+                        )
+
     def stream_raw(self, measurement=None, start=None, end=None, tags=None, fields=None, limit=None, bucket=None):
         return self._stream(True, measurement, start, end, tags, fields, limit, bucket)
 
-    def stream_structured(
-        self, measurement=None, start=None, end=None, tags=None, fields=None, limit=None, bucket=None
+    async def stream_structured(
+        self,
+        measurement=None,
+        start=None,
+        end=None,
+        tags=None,
+        fields=None,
+        limit=None,
+        bucket=None,
+        max_points: int | None = None,
     ):
-        return self._stream(False, measurement, start, end, tags, fields, limit, bucket)
+        if max_points is not None and limit is None:
+            async for item in self._stream_downsampled_dense(
+                measurement, start, end, tags, fields, bucket, max_points
+            ):
+                yield item
+            async for item in self._stream(
+                False,
+                measurement,
+                start,
+                end,
+                tags,
+                fields,
+                limit,
+                bucket,
+                only_non_downsampled=True,
+            ):
+                yield item
+            return
+
+        async for item in self._stream(False, measurement, start, end, tags, fields, limit, bucket):
+            yield item
 
     async def _window(self, raw, measurement, start, end, tags, fields, limit, bucket):
         if not 1 <= limit <= TELEMETRY_MAX_LIMIT:
@@ -244,6 +389,8 @@ class ClickHouseTelemetryRepo:
         # The query stopped at the end of the last timestamp, past the limit; older rows may remain.
         start, _ = TelemetryReader._requested_time_bounds(start, end)
         conditions, params = self._filters(measurement, tags, fields)
+        if only_non_downsampled:
+            conditions.append(NON_DOWNSAMPLED_SQL)
         older = await self._latest_before(
             await self.dataset(bucket), conditions, params, max(ns(start), -(2**63)), ns(page[-1]["timestamp"])
         )

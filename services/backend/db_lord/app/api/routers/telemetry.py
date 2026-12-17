@@ -45,6 +45,14 @@ StreamLimitQuery = Annotated[
         description="Optional hard cap for streamed items. Omit to stream the full requested range.",
     ),
 ]
+MaxPointsQuery = Annotated[
+    int | None,
+    Query(
+        ge=200,
+        le=5000,
+        description="Optional target max points per dense series for SQL min-max downsampling (ClickHouse).",
+    ),
+]
 
 
 @router.post(
@@ -138,9 +146,11 @@ async def stream_telemetry(
     start: StartQuery = None,
     end: EndQuery = None,
     limit: StreamLimitQuery = None,
+    max_points: MaxPointsQuery = None,
 ):
     return stream_as_ndjson(
-        service.stream_structured(measurement, start, end, tags, fields, limit, bucket), TelemetryPointResponse
+        service.stream_structured(measurement, start, end, tags, fields, limit, bucket, max_points=max_points),
+        TelemetryPointResponse,
     )
 
 

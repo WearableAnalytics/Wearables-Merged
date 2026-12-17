@@ -92,7 +92,10 @@ class TelemetryRepo:
         fields: list[str] | None = None,
         limit: int | None = None,
         bucket: str | None = None,
+        max_points: int | None = None,
     ) -> AsyncIterator[StructuredTelemetryItem]:
+        # InfluxDB fallback
+        _ = max_points
         return self._reader.stream_structured(
             measurement=measurement,
             start=start,
