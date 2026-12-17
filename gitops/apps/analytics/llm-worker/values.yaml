@@ -6,10 +6,19 @@ image:
   pullPolicy: Always
 
 # Existing Secret, never created by this chart (gitops/secrets/<env>/llm/llm-worker-secrets.yaml).
-# Keys: WORKER_DSN (postgresql://llm:...@prod-postgres.prod-postgres.svc.cluster.local:5432/llm_serving),
+# Keys: WORKER_DB_PASSWORD (the database user's password; a Shared Value with prod-postgres' LLM_SERVING_PASSWORD,
+#                           URL-safe because it goes into WORKER_DSN),
 #       WORKER_LLM_API_KEY (token of the proxy in front of Ollama; any value for a plain Ollama),
 #       WORKER_DB_LORD_TOKEN (db_lord service token for patient names in the pages).
 secretRef: llm-worker-secrets
+
+# The llm_serving database in prod-postgres (gitops/apps/platform/prod-postgres). WORKER_DSN is built from these and
+# the password in the Secret.
+database:
+  host: prod-postgres.prod-postgres.svc.cluster.local
+  port: 5432
+  name: llm_serving
+  user: llm
 
 # The two model tiers. The worker always reaches them as
 # http://llm-<tier>.<namespace>.svc.cluster.local:<port>/v1, whatever runs behind them.

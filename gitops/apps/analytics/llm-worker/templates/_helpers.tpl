@@ -22,8 +22,12 @@ imagePullPolicy: {{ .Values.image.pullPolicy }}
 http://llm-{{ index . 1 }}.{{ $.Release.Namespace }}.svc.cluster.local:{{ $.Values.llm.port }}/v1
 {{- end }}
 
-{{/* Environment of every component. Secrets come from envFrom only. */}}
+{{/* Environment of every component. Secrets come from envFrom only: WORKER_DSN refers to the password there. */}}
 {{- define "llm-worker.env" -}}
+{{- with .Values.database }}
+- name: WORKER_DSN
+  value: {{ printf "postgresql://%s:$(WORKER_DB_PASSWORD)@%s:%v/%s" .user .host .port .name | quote }}
+{{- end }}
 - name: WORKER_LLM_LIGHT_BASE_URL
   value: {{ include "llm-worker.llmUrl" (list . "light") | quote }}
 - name: WORKER_LLM_LIGHT_MODEL

@@ -80,13 +80,14 @@ Other files here:
 
 | Namespace / Secret | Keys | Read by | Restart after a change | State |
 |---|---|---|---|---|
-| `prod-postgres/prod-postgres-secret` | `POSTGRES_PASSWORD`, `DBLORD_PASSWORD`, (`LAKEFS_PASSWORD`, not set) | prod-postgres, **only on an empty volume** | none; a new password also needs `ALTER USER` (section 4) | sealed |
+| `prod-postgres/prod-postgres-secret` | `POSTGRES_PASSWORD`, `DBLORD_PASSWORD`, `LLM_SERVING_PASSWORD`, (`LAKEFS_PASSWORD`, not set) | prod-postgres, **only on an empty volume** | none; a new password also needs `ALTER USER` (section 4) | sealed |
 | `db-lord/db-lord-secrets` | `POSTGRES_SERVER`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `INFLUX_URL`, `INFLUX_ORG`, `INFLUX_BUCKET`, `INFLUX_TOKEN`, `CONTROL_WRITE_TOKEN`, `API_TOKEN_SERVICE_TOKEN`, `LEGACY_OPERATOR_TOKEN`, `CONTROL_BOOTSTRAP_ADMIN_EMAILS` | db-lord (Deployment and migration hook), db-stats-exporter | `deployment/db-lord -n db-lord`, `deployment/db-stats-exporter -n db-lord` | sealed |
 | `wearables-bff/wearables-bff-secrets` | `JWT_SECRET`, `BREVO_API_KEY`, `CONTROL_WRITE_TOKEN`, `API_TOKEN_SERVICE_TOKEN`, `DATABASE_OPERATOR_TOKEN`, `ADMIN_EMAILS` | wearables-bff | `deployment/wearables-bff -n wearables-bff` | sealed |
 | `monitoring/grafana-auth-secrets` | `APP_JWT_SECRET`, `GRAFANA_JWT_PRIVATE_KEY` | grafana-proxy | `deployment/grafana-proxy -n monitoring` | sealed |
 | `importservice/importservice-secrets` | `JWT_SECRET` | importservice | `deployment/importservice -n importservice` | sealed |
 | `cloud-connector/cloud-connector-secrets` | `JWT_SECRET`, `GARMIN_CLIENT_ID/SECRET`, `POLAR_CLIENT_ID/SECRET`, `GOOGLE_HEALTH_CLIENT_ID/SECRET`, `OURA_CLIENT_ID/SECRET`, `WHOOP_CLIENT_ID/SECRET`, `WITHINGS_CLIENT_ID/SECRET` | cloud-connector | `deployment/cloud-connector -n cloud-connector` | sealed |
 | `extraction-service/extraction-service-secrets` | `DB_LORD_OPERATOR_TOKEN` | extraction-service | `deployment/extraction-service -n extraction-service` | sealed |
+| `llm/llm-worker-secrets` | `WORKER_DB_PASSWORD`, `WORKER_LLM_API_KEY`, `WORKER_DB_LORD_TOKEN` | llm-worker (chat, scheduler, worker, migration hook) | `deployment/llm-worker-chat`, `deployment/llm-worker-scheduler`, `deployment/llm-worker -n llm` | sealed |
 | `importservice/ingestion-signing` | `INGEST_SIGNING_KEY` | importservice | `deployment/importservice -n importservice` | sealed |
 | `kafka/ingestion-signing` | `INGEST_SIGNING_KEY` | mapper-validator | `deployment/mapper-validator -n kafka` | sealed |
 | `importservice/importservice-ingestion` | `INGEST_DATABASE_URL`, `INGEST_ARCHIVE_KEY`, `INFLUXDB_TOKEN`, optional `INGEST_ARCHIVE_OLD_KEYS` | importservice (all `optional: true`) | `deployment/importservice -n importservice` | **not created yet** (reliable-ingestion rollout) |
@@ -110,6 +111,7 @@ A Shared Value is one secret value that must be identical in several Runtime Sec
 | `LEGACY_OPERATOR_TOKEN` | db-lord `LEGACY_OPERATOR_TOKEN`, wearables-bff `DATABASE_OPERATOR_TOKEN`, extraction-service `DB_LORD_OPERATOR_TOKEN` |
 | `INGEST_SIGNING_KEY` | importservice and kafka `ingestion-signing` |
 | `DBLORD_DB_PASSWORD` | prod-postgres `DBLORD_PASSWORD`, db-lord `POSTGRES_PASSWORD` |
+| `LLM_SERVING_DB_PASSWORD` | prod-postgres `LLM_SERVING_PASSWORD`, llm-worker `WORKER_DB_PASSWORD` (URL-safe: the chart puts it into `WORKER_DSN`) |
 
 Always change them with `seal.sh shared <NAME>`: it seals the value into every target at once. `seal.sh set` refuses a key that belongs to a Shared Value, because changing one target alone breaks the services that compare them. `seal.sh check` reports a target that is missing in `prod/` or `local/`.
 
@@ -150,6 +152,7 @@ Changing a value always takes the same steps. **Rotating** a secret means replac
 | `LEGACY_OPERATOR_TOKEN` (Shared) | `openssl rand -base64 48` | – | db-lord, wearables-bff, extraction-service together | as above |
 | `INGEST_SIGNING_KEY` (Shared) | `openssl rand -base64 48` | – | importservice and mapper-validator together | there is no list of old keys: batches signed with the old key and not yet validated are rejected. Rotate at a quiet time. |
 | `DBLORD_DB_PASSWORD` (Shared) | `openssl rand -hex 24` | `ALTER USER dblord` in prod-postgres (below) | db-lord, db-stats-exporter | new database connections of db-lord fail between `ALTER USER` and the restart |
+| `LLM_SERVING_DB_PASSWORD` (Shared) | `openssl rand -hex 24` | `ALTER USER llm` in prod-postgres (below) | the three llm-worker deployments | new database connections of the llm-worker fail between `ALTER USER` and the restart |
 | `prod-postgres-secret` `POSTGRES_PASSWORD` | `openssl rand -hex 24` | `ALTER USER postgres` in prod-postgres (below) | none | the Secret is only read on an empty volume |
 | `INFLUX_TOKEN` | a new token in InfluxDB (UI: *Load Data → API Tokens*, read/write on the bucket) | delete the old token in InfluxDB after the restart | db-lord, db-stats-exporter | – |
 | `BREVO_API_KEY` | a new key in the Brevo dashboard | delete the old key in Brevo after the restart | wearables-bff | – |
