@@ -39,7 +39,7 @@ ARGOCD_APPS=(
   "web-frontend:web:web"
   "grafana:grafana:grafana"
   "grafana-proxy:grafana-proxy:monitoring"
-  "db-stats-exporter:db_stats_exporter:db-lord"
+  "db-stats-exporter:db-stats-exporter:db-lord"
 )
 
 SKIP_BUILD=false
