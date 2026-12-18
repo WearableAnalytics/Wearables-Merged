@@ -1,13 +1,14 @@
 import base64
 import hashlib
+import hmac
 import logging
 import secrets
 from datetime import datetime, timezone, timedelta
-from typing import Dict, Any, Optional, List, Callable
+from typing import Dict, Any, Optional, List, Callable, Mapping
 from urllib.parse import urlencode
 import httpx
 
-from .base import BaseCloudProvider, attach_source_device_id, extract_device_model
+from .base import BaseCloudProvider, WebhookPullTarget, attach_source_device_id, extract_device_model
 from ..models import (
     IngestPayload,
     DeviceInfo,
@@ -777,6 +778,67 @@ class OuraProvider(BaseCloudProvider):
                 )
             )
         return inst
+
+    def verify_webhook_request(self, headers: Mapping[str, str], raw_body: bytes) -> None:
+        if not raw_body:
+            return
+        lowered = {str(k).lower(): str(v) for k, v in headers.items()}
+        signature = lowered.get("x-oura-signature", "").strip()
+        timestamp = lowered.get("x-oura-timestamp", "").strip()
+        settings = get_settings()
+        if not settings.oura_webhook_verification_token.strip() and not signature:
+            return
+        if not signature or not timestamp:
+            raise PermissionError("Missing Oura webhook signature or timestamp headers")
+        secret = settings.oura_client_secret.strip()
+        if not secret:
+            raise PermissionError("OURA_CLIENT_SECRET is not configured for webhook verification")
+        expected = hmac.new(
+            secret.encode("utf-8"),
+            timestamp.encode("utf-8") + raw_body,
+            hashlib.sha256,
+        ).hexdigest().upper()
+        if not hmac.compare_digest(expected, signature.upper()):
+            raise PermissionError("Invalid Oura webhook signature")
+
+    def handle_webhook_handshake(
+        self,
+        data: Any,
+        headers: Mapping[str, str],
+        query_params: Mapping[str, str],
+    ) -> Optional[Dict[str, Any]]:
+        challenge = query_params.get("challenge")
+        if not challenge:
+            return None
+        expected_token = get_settings().oura_webhook_verification_token.strip()
+        if expected_token:
+            provided_token = str(query_params.get("verification_token") or "")
+            if not hmac.compare_digest(provided_token, expected_token):
+                raise PermissionError("Invalid Oura webhook verification_token")
+        return {"challenge": challenge}
+
+    def extract_webhook_pull_targets(self, data: Any) -> List[WebhookPullTarget]:
+        items = data if isinstance(data, list) else ([data] if isinstance(data, dict) else [])
+        targets: List[WebhookPullTarget] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            user_id = str(item.get("user_id") or "").strip()
+            if not user_id:
+                continue
+            event_type = str(item.get("event_type") or "").strip().lower()
+            operation = "DELETE" if event_type == "delete" else "UPSERT"
+            data_type = item.get("data_type")
+            targets.append(
+                WebhookPullTarget(
+                    provider_user_id=user_id,
+                    start_time=None,
+                    end_time=None,
+                    data_types=[str(data_type)] if data_type else None,
+                    operation=operation,
+                )
+            )
+        return targets
 
     def parse_webhook_payload(
         self,

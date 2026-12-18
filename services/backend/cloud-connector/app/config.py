@@ -75,6 +75,21 @@ class Settings:
             0, int(os.getenv("CLOUD_CONNECTOR_PERIODIC_SYNC_OVERLAP_MINUTES", "15"))
         )
     )
+    periodic_sync_gap_fill_threshold_minutes: int = field(
+        default_factory=lambda: max(
+            1, int(os.getenv("CLOUD_CONNECTOR_PERIODIC_SYNC_GAP_FILL_THRESHOLD_MINUTES", "30"))
+        )
+    )
+    periodic_sync_reconcile_interval_hours: float = field(
+        default_factory=lambda: max(
+            0.0, float(os.getenv("CLOUD_CONNECTOR_PERIODIC_SYNC_RECONCILE_INTERVAL_HOURS", "12.0"))
+        )
+    )
+    periodic_sync_reconcile_lookback_days: int = field(
+        default_factory=lambda: max(
+            1, int(os.getenv("CLOUD_CONNECTOR_PERIODIC_SYNC_RECONCILE_LOOKBACK_DAYS", "90"))
+        )
+    )
 
     # Central public base URL for all OAuth callbacks
     public_base_url: str = field(
@@ -228,6 +243,9 @@ class Settings:
         default_factory=lambda: os.getenv(
             "OURA_API_BASE_URL", "https://api.ouraring.com/v2"
         )
+    )
+    oura_webhook_verification_token: str = field(
+        default_factory=lambda: os.getenv("OURA_WEBHOOK_VERIFICATION_TOKEN", "")
     )
 
     # Whoop Developer OAuth 2.0 PKCE & API settings

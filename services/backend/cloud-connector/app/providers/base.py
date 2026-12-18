@@ -2,7 +2,7 @@ import asyncio
 import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Awaitable, Dict, Any, Mapping, Optional, List, Callable
 import httpx
 from ..models import IngestPayload
@@ -31,6 +31,20 @@ def iter_time_chunks(
 def _payload_measurement_count(payload: IngestPayload) -> int:
     m = payload.measurements
     return len(m.instantaneous) + len(m.cumulative) + len(m.duration) + len(m.waveforms)
+
+
+def payload_latest_timestamp(payload: IngestPayload) -> Optional[datetime]:
+    """Returns the latest UTC timestamp across all measurements in IngestPayload"""
+    m = payload.measurements
+    latest: Optional[datetime] = None
+    for item in (*m.instantaneous, *m.cumulative, *m.duration, *m.waveforms):
+        for attr in ("timestamp", "endTime", "startTime"):
+            val = getattr(item, attr, None)
+            if isinstance(val, datetime):
+                utc_val = val.astimezone(timezone.utc) if val.tzinfo is not None else val.replace(tzinfo=timezone.utc)
+                if latest is None or utc_val > latest:
+                    latest = utc_val
+    return latest
 
 
 @dataclass(frozen=True)
@@ -243,6 +257,7 @@ class BaseCloudProvider(ABC):
         auth_failed = False
         rate_limited = False
         records_published = 0
+        latest_data_ts: Optional[datetime] = None
 
         if not chunks:
             return {
@@ -254,6 +269,7 @@ class BaseCloudProvider(ABC):
                 "auth_failed": False,
                 "rate_limited": False,
                 "records_published": 0,
+                "latest_data_at": None,
             }
 
         any_synced = False
@@ -281,9 +297,13 @@ class BaseCloudProvider(ABC):
                     end_time=chunk_end,
                 )
                 count = _payload_measurement_count(payload)
-                if count > 0 and publish_payload is not None:
-                    await publish_payload(payload)
+                if count > 0:
+                    if publish_payload is not None:
+                        await publish_payload(payload)
                     records_published += count
+                    payload_ts = payload_latest_timestamp(payload)
+                    if payload_ts is not None and (latest_data_ts is None or payload_ts > latest_data_ts):
+                        latest_data_ts = payload_ts
                 if record_window is not None:
                     record_window(
                         window_key,
@@ -359,6 +379,7 @@ class BaseCloudProvider(ABC):
             "auth_failed": auth_failed,
             "rate_limited": rate_limited,
             "records_published": records_published,
+            "latest_data_at": latest_data_ts.isoformat() if latest_data_ts else None,
         }
 
     def parse_webhook_payload(

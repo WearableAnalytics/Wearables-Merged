@@ -22,7 +22,7 @@ from .models import (
 )
 from .polar_events import accept_notification, publish_readings, run_polar_worker
 from .providers import get_provider, get_provider_aliases, list_available_providers
-from .providers.base import WebhookPullTarget, _payload_measurement_count
+from .providers.base import WebhookPullTarget, _payload_measurement_count, payload_latest_timestamp
 from .kafka_publisher import get_publisher, CloudKafkaPublisher
 from .outbox import OutboxFullError, OutboxQueue, OutboxWorker, get_outbox
 from .storage import get_store, ConnectionStore
@@ -92,6 +92,16 @@ async def _publish_or_enqueue_payload(
     await asyncio.to_thread(outbox.enqueue, batches[published:])
     outbox_worker.notify()
     return True
+
+
+def _parse_utc_iso(raw: Optional[str]) -> Optional[datetime]:
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    return dt.astimezone(timezone.utc) if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
 
 
 async def run_periodic_sync_once(
@@ -196,6 +206,64 @@ async def run_periodic_sync_once(
                 if provider_name == "polar":
                     _check_polar_link(active_store, patient_id, conn)
                 active_store.update_last_synced_at(provider_name, patient_id, effective_now)
+
+                active_token = (
+                    refreshed.get("access_token")
+                    if result.get("auth_failed") is False and "refreshed" in locals() and refreshed.get("access_token")
+                    else fresh_conn["access_token"]
+                )
+                last_data_dt = _parse_utc_iso(fresh_conn.get("last_data_at") or conn.get("last_data_at"))
+                gap_filled = False
+
+                if result.get("records_published", 0) > 0:
+                    threshold = timedelta(minutes=runtime_settings.periodic_sync_gap_fill_threshold_minutes)
+                    if last_data_dt is not None and (effective_start - last_data_dt) > threshold:
+                        gap_start = max(last_data_dt - overlap, min_allowed)
+                        if gap_start < effective_start:
+                            await provider.request_backfill(
+                                patient_id=patient_id,
+                                access_token=active_token,
+                                start_time=gap_start,
+                                end_time=effective_start,
+                                chunk_days=provider.backfill_chunk_days,
+                                delay_seconds=runtime_settings.garmin_backfill_delay_seconds,
+                                max_attempts=runtime_settings.garmin_sync_max_attempts,
+                                publish_payload=_publish_one,
+                            )
+                            gap_filled = True
+                    latest_ts = _parse_utc_iso(result.get("latest_data_at")) or effective_now
+                    active_store.update_last_data_at(provider_name, patient_id, latest_ts)
+
+                reconcile_hours = runtime_settings.periodic_sync_reconcile_interval_hours
+                if reconcile_hours > 0:
+                    last_reconciled_dt = _parse_utc_iso(
+                        fresh_conn.get("last_reconciled_at")
+                        or conn.get("last_reconciled_at")
+                        or conn.get("linked_at")
+                    )
+                    if last_reconciled_dt is None or (effective_now - last_reconciled_dt) >= timedelta(hours=reconcile_hours):
+                        reconcile_cap = effective_now - timedelta(days=runtime_settings.periodic_sync_reconcile_lookback_days)
+                        reconcile_start = max(
+                            last_data_dt - overlap if last_data_dt is not None else reconcile_cap,
+                            reconcile_cap,
+                            min_allowed,
+                        )
+                        if not gap_filled and reconcile_start < effective_start:
+                            reconcile_result = await provider.request_backfill(
+                                patient_id=patient_id,
+                                access_token=active_token,
+                                start_time=reconcile_start,
+                                end_time=effective_start,
+                                chunk_days=provider.backfill_chunk_days,
+                                delay_seconds=runtime_settings.garmin_backfill_delay_seconds,
+                                max_attempts=runtime_settings.garmin_sync_max_attempts,
+                                publish_payload=_publish_one,
+                            )
+                            if reconcile_result.get("records_published", 0) > 0:
+                                rec_ts = _parse_utc_iso(reconcile_result.get("latest_data_at")) or effective_start
+                                active_store.update_last_data_at(provider_name, patient_id, rec_ts)
+                        active_store.update_last_reconciled_at(provider_name, patient_id, effective_now)
+
                 synced += 1
             elif result.get("status") == "skipped":
                 skipped += 1
@@ -1161,11 +1229,16 @@ async def _process_webhook_pull_targets(
         stored_provider = (conn.get("provider") or provider_name).lower()
         patient_id = conn["patient_id"]
         effective_end = _to_utc_datetime(target.end_time, now) if target.end_time else now
-        effective_start = (
-            _to_utc_datetime(target.start_time, effective_end - timedelta(hours=1))
-            if target.start_time
-            else effective_end - timedelta(hours=1)
-        )
+        if target.start_time is not None:
+            effective_start = _to_utc_datetime(target.start_time, effective_end - timedelta(hours=1))
+        else:
+            last_data_dt = _parse_utc_iso(conn.get("last_data_at"))
+            if last_data_dt is not None:
+                overlap = timedelta(minutes=get_settings().periodic_sync_overlap_minutes)
+                min_allowed = effective_end - timedelta(days=max(1, int(provider.max_backfill_days)))
+                effective_start = max(last_data_dt - overlap, min_allowed)
+            else:
+                effective_start = effective_end - timedelta(hours=24)
         if effective_start >= effective_end:
             effective_start = effective_end - timedelta(minutes=15)
 
@@ -1212,6 +1285,11 @@ async def _process_webhook_pull_targets(
             count = _payload_measurement_count(payload)
             if count > 0:
                 await _publish_or_enqueue_payload(payload, publisher, outbox)
+                store.update_last_data_at(
+                    stored_provider,
+                    patient_id,
+                    payload_latest_timestamp(payload) or effective_end,
+                )
             store.update_last_synced_at(stored_provider, patient_id, effective_end)
             logger.info(
                 "Processed notify-only webhook pull for %s patient='%s' dataTypes=%s (%d measurements)",
@@ -1242,10 +1320,10 @@ async def provider_webhook_verify(
 
     try:
         provider.verify_webhook_request(request.headers, b"")
+        handshake = provider.handle_webhook_handshake(None, request.headers, request.query_params)
     except PermissionError as exc:
         raise HTTPException(status_code=401, detail=str(exc))
 
-    handshake = provider.handle_webhook_handshake(None, request.headers, request.query_params)
     if handshake is not None:
         return handshake
     raise HTTPException(status_code=400, detail=f"No GET webhook verification handler for '{provider_name}'")

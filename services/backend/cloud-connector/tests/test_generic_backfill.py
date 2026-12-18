@@ -218,3 +218,98 @@ def test_sync_preferences_persisted_and_returned_with_connections(isolated_app):
     r2 = client.get("/connections", headers=headers)
     assert r2.status_code == 200
     assert r2.json()["preferences"]["local_health_sync_enabled"] is False
+
+
+@pytest.mark.asyncio
+async def test_periodic_sync_gap_fill_and_reconcile(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app.config import get_settings
+    from app.main import run_periodic_sync_once
+    from app.storage import ConnectionStore
+
+    monkeypatch.setenv("CLOUD_CONNECTOR_PERIODIC_SYNC_OVERLAP_MINUTES", "15")
+    monkeypatch.setenv("CLOUD_CONNECTOR_PERIODIC_SYNC_GAP_FILL_THRESHOLD_MINUTES", "30")
+    monkeypatch.setenv("CLOUD_CONNECTOR_PERIODIC_SYNC_RECONCILE_INTERVAL_HOURS", "12")
+    monkeypatch.setenv("CLOUD_CONNECTOR_PERIODIC_SYNC_RECONCILE_LOOKBACK_DAYS", "7")
+    get_settings.cache_clear()
+
+    try:
+        store = ConnectionStore(str(tmp_path / "conn.json"))
+        now = datetime(2026, 12, 17, 18, 0, tzinfo=timezone.utc)
+        last_data = now - timedelta(hours=6)
+        last_synced = now - timedelta(minutes=15)
+        store.save_connection(
+            provider="oura",
+            patient_id="p-gap-1",
+            access_token="tok-1",
+            refresh_token="ref-1",
+            expires_in=7200,
+        )
+        store.update_last_synced_at("oura", "p-gap-1", last_synced)
+        store.update_last_data_at("oura", "p-gap-1", last_data)
+        store.update_last_reconciled_at("oura", "p-gap-1", now - timedelta(hours=1))
+
+        calls = []
+
+        class FakeProvider:
+            supports_periodic_sync = True
+            max_backfill_days = 90
+            backfill_chunk_days = 7
+
+            async def request_backfill(self, **kwargs):
+                calls.append((kwargs["start_time"], kwargs["end_time"]))
+                # First call
+                if len(calls) == 1:
+                    return {
+                        "status": "synced",
+                        "records_published": 1,
+                        "latest_data_at": now.isoformat(),
+                    }
+                return {"status": "synced", "records_published": 5, "latest_data_at": None}
+
+        class FakePublisher:
+            pass
+
+        class FakeOutbox:
+            pass
+
+        monkeypatch.setattr("app.main.get_provider", lambda _name: FakeProvider())
+
+        stats = await run_periodic_sync_once(
+            store=store,
+            publisher=FakePublisher(),
+            outbox=FakeOutbox(),
+            now=now,
+        )
+        assert stats["synced"] == 1
+        assert len(calls) == 2
+        # Gap fill start should be last_data - 15m, end should be fast poll effective_start (last_synced - 15m)
+        assert calls[1][0] == last_data - timedelta(minutes=15)
+        assert calls[1][1] == last_synced - timedelta(minutes=15)
+
+        # Second: 0 records -> no gap-fill, no loop, but reconciliation triggers after 12h
+        calls.clear()
+        store.update_last_reconciled_at("oura", "p-gap-1", now - timedelta(hours=13))
+
+        class EmptyFastPollProvider:
+            supports_periodic_sync = True
+            max_backfill_days = 90
+            backfill_chunk_days = 7
+
+            async def request_backfill(self, **kwargs):
+                calls.append((kwargs["start_time"], kwargs["end_time"]))
+                return {"status": "synced", "records_published": 0, "latest_data_at": None}
+
+        monkeypatch.setattr("app.main.get_provider", lambda _name: EmptyFastPollProvider())
+        later = now + timedelta(minutes=15)
+        stats2 = await run_periodic_sync_once(
+            store=store,
+            publisher=FakePublisher(),
+            outbox=FakeOutbox(),
+            now=later,
+        )
+        assert stats2["synced"] == 1
+        # Fast poll + 1 daily reconciliation call
+        assert len(calls) == 2
+    finally:
+        get_settings.cache_clear()

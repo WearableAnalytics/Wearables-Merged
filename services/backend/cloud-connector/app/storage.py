@@ -352,6 +352,42 @@ class ConnectionStore:
             self._persist()
             return conn
 
+    def update_last_data_at(
+        self, provider: str, patient_id: str, data_at: datetime
+    ) -> Optional[Dict[str, Any]]:
+        """Updates last_data_at when a newer measurement timestamp arrives"""
+        with self._lock:
+            conn = self._connections.get(self._key(provider, patient_id))
+            if not conn:
+                return None
+            target = data_at if data_at.tzinfo is not None else data_at.replace(tzinfo=timezone.utc)
+            existing_raw = conn.get("last_data_at")
+            if existing_raw:
+                try:
+                    existing_dt = datetime.fromisoformat(existing_raw)
+                    if existing_dt.tzinfo is None:
+                        existing_dt = existing_dt.replace(tzinfo=timezone.utc)
+                    if target <= existing_dt:
+                        return conn
+                except ValueError:
+                    pass
+            conn["last_data_at"] = target.isoformat()
+            conn["updated_at"] = datetime.now(timezone.utc).isoformat()
+            self._persist()
+            return conn
+
+    def update_last_reconciled_at(
+        self, provider: str, patient_id: str, reconciled_at: datetime
+    ) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            conn = self._connections.get(self._key(provider, patient_id))
+            if not conn:
+                return None
+            conn["last_reconciled_at"] = reconciled_at.isoformat()
+            conn["updated_at"] = datetime.now(timezone.utc).isoformat()
+            self._persist()
+            return conn
+
     def iter_connections_with_tokens(
         self, provider: Optional[str] = None
     ) -> List[Dict[str, Any]]:
