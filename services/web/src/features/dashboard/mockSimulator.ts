@@ -212,11 +212,16 @@ export function generateSimulatedDashboard(
       })),
     });
 
-    // Sleep stages (Oura)
+    // Sleep stages (Oura + Garmin offset)
     series.push({
       metric: 'SLEEP_STAGE',
       sourceId: 'oura',
       points: buildMultiNightHypnogram(nowMs, rangeDays, 0),
+    });
+    series.push({
+      metric: 'SLEEP_STAGE',
+      sourceId: 'garmin',
+      points: buildMultiNightHypnogram(nowMs, rangeDays, 20),
     });
     series.push({
       metric: 'SLEEP_DURATION',

@@ -436,6 +436,323 @@ function pickBestSleepSeries(series: MetricSeries[]): MetricSeries {
   );
 }
 
+type SleepDurationViewMode = 'stages' | 'schedule' | 'total';
+
+type SleepNightSummary = {
+  label: string;
+  startMs: number;
+  endMs: number;
+  totals: Record<SleepStage, number>;
+  asleepMins: number;
+  totalBedMins: number;
+  startClockHour: number;
+  endClockHour: number;
+};
+
+function toNoonShiftedHour(ms: number): number {
+  const d = new Date(ms);
+  const h = d.getHours() + d.getMinutes() / 60;
+  return h < 12 ? h + 24 : h;
+}
+
+function formatClockHourLabel(shiftedHour: number): string {
+  const h = ((Math.floor(shiftedHour) % 24) + 24) % 24;
+  return `${String(h).padStart(2, '0')}:00`;
+}
+
+function extractSleepNightSummaries(sleepStageSeries: MetricSeries): SleepNightSummary[] {
+  const sessions = splitSleepSessions(sleepStageSeries);
+  const rawNights: Array<Omit<SleepNightSummary, 'label'> & { baseDate: string }> = [];
+
+  for (const session of sessions) {
+    const { blocks, totals } = computeSleepBlocks(session);
+    if (blocks.length === 0) continue;
+    const startMs = blocks[0].startMs;
+    const endMs = blocks[blocks.length - 1].endMs;
+    const asleepMins = totals.deep + totals.light + totals.rem;
+    const totalBedMins = asleepMins + totals.awake;
+    if (totalBedMins <= 0) continue;
+
+    const startClockHour = toNoonShiftedHour(startMs);
+    const durationHours = (endMs - startMs) / 3600_000;
+    const endClockHour = startClockHour + Math.max(0.25, durationHours);
+    const baseDate = new Date(endMs).toLocaleDateString('en-GB', {
+      day: '2-digit',
+      month: 'short',
+    });
+
+    rawNights.push({
+      baseDate,
+      startMs,
+      endMs,
+      totals,
+      asleepMins,
+      totalBedMins,
+      startClockHour,
+      endClockHour,
+    });
+  }
+
+  rawNights.sort((a, b) => a.startMs - b.startMs);
+  const dateCounts = new Map<string, number>();
+  for (const n of rawNights) {
+    dateCounts.set(n.baseDate, (dateCounts.get(n.baseDate) ?? 0) + 1);
+  }
+
+  return rawNights.map((n) => {
+    const isDup = (dateCounts.get(n.baseDate) ?? 0) > 1;
+    const timeSuffix = isDup
+      ? ` ${new Date(n.startMs).toLocaleTimeString('en-GB', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        })}`
+      : '';
+    return {
+      label: `${n.baseDate}${timeSuffix}`,
+      startMs: n.startMs,
+      endMs: n.endMs,
+      totals: n.totals,
+      asleepMins: n.asleepMins,
+      totalBedMins: n.totalBedMins,
+      startClockHour: n.startClockHour,
+      endClockHour: n.endClockHour,
+    };
+  });
+}
+
+function buildSleepStagesStackedOption(
+  nights: SleepNightSummary[],
+  isDark: boolean,
+  referenceBand?: [number, number],
+): EChartsOption {
+  const axisColor = isDark ? '#94a3b8' : '#64748b';
+  const splitLineColor = isDark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.08)';
+  const tooltipBg = isDark ? '#0f172a' : '#ffffff';
+  const tooltipBorder = isDark ? '#334155' : '#e2e8f0';
+  const tooltipText = isDark ? '#f8fafc' : '#0f172a';
+  const stageOrder: SleepStage[] = ['deep', 'light', 'rem', 'awake'];
+
+  return {
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      backgroundColor: tooltipBg,
+      borderColor: tooltipBorder,
+      textStyle: { color: tooltipText, fontSize: 12 },
+      formatter: (params: unknown) => {
+        const list = Array.isArray(params) ? params : [];
+        const idx = (list[0] as { dataIndex?: number } | undefined)?.dataIndex ?? -1;
+        const night = nights[idx];
+        if (!night) return '';
+        const fmt = (ms: number) =>
+          new Date(ms).toLocaleTimeString('en-GB', {
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false,
+          });
+        const rows = stageOrder
+          .map((st) => {
+            const mins = night.totals[st];
+            const pct =
+              night.totalBedMins > 0 ? Math.round((mins / night.totalBedMins) * 100) : 0;
+            const meta = SLEEP_STAGE_META[st];
+            return `<div style="display:flex;justify-content:space-between;gap:14px;">
+              <span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${meta.color};margin-right:6px;"></span>${meta.label}</span>
+              <span><strong>${formatMinutes(mins)}</strong> (${pct}%)</span>
+            </div>`;
+          })
+          .join('');
+        return `<div style="min-width:170px">
+          <div style="font-weight:600;margin-bottom:2px">${night.label} · ${fmt(night.startMs)}–${fmt(night.endMs)}</div>
+          <div style="font-size:11px;opacity:0.75;margin-bottom:6px">Asleep: ${formatMinutes(night.asleepMins)} · In bed: ${formatMinutes(night.totalBedMins)}</div>
+          ${rows}
+        </div>`;
+      },
+    },
+    legend: {
+      top: 0,
+      right: 0,
+      itemWidth: 10,
+      itemHeight: 10,
+      textStyle: { color: axisColor, fontSize: 11 },
+    },
+    grid: { top: 28, right: 14, bottom: 26, left: 42 },
+    xAxis: {
+      type: 'category',
+      data: nights.map((n) => n.label),
+      axisLabel: { color: axisColor, fontSize: 11 },
+      axisLine: { lineStyle: { color: splitLineColor } },
+    },
+    yAxis: {
+      type: 'value',
+      name: 'h',
+      nameTextStyle: { color: axisColor, fontSize: 10 },
+      axisLabel: { color: axisColor, fontSize: 11 },
+      splitLine: { lineStyle: { color: splitLineColor } },
+    },
+    series: stageOrder.map((stage, i) => ({
+      name: SLEEP_STAGE_META[stage].label,
+      type: 'bar',
+      stack: 'sleep',
+      barMaxWidth: 28,
+      itemStyle: {
+        color: SLEEP_STAGE_META[stage].color,
+        borderRadius: stage === 'awake' ? [4, 4, 0, 0] : [0, 0, 0, 0],
+      },
+      data: nights.map((n) => Number((n.totals[stage] / 60).toFixed(2))),
+      markArea:
+        i === 0 && referenceBand
+          ? {
+              silent: true,
+              itemStyle: {
+                color: isDark ? 'rgba(34,197,94,0.06)' : 'rgba(34,197,94,0.07)',
+              },
+              data: [[{ yAxis: referenceBand[0] }, { yAxis: referenceBand[1] }]],
+            }
+          : undefined,
+    })),
+  };
+}
+
+type SleepStageSourceEntry = {
+  sourceId: string;
+  label: string;
+  color: string;
+  nights: SleepNightSummary[];
+};
+
+function buildSleepScheduleOption(
+  entries: SleepStageSourceEntry[],
+  isDark: boolean,
+): EChartsOption {
+  const axisColor = isDark ? '#94a3b8' : '#64748b';
+  const splitLineColor = isDark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.08)';
+  const tooltipBg = isDark ? '#0f172a' : '#ffffff';
+  const tooltipBorder = isDark ? '#334155' : '#e2e8f0';
+  const tooltipText = isDark ? '#f8fafc' : '#0f172a';
+  const fallbackBarColor = isDark ? '#818cf8' : '#4f46e5';
+
+  const labelStartMs = new Map<string, number>();
+  const allNights: SleepNightSummary[] = [];
+  for (const entry of entries) {
+    for (const n of entry.nights) {
+      allNights.push(n);
+      const prev = labelStartMs.get(n.label);
+      if (prev === undefined || n.startMs < prev) {
+        labelStartMs.set(n.label, n.startMs);
+      }
+    }
+  }
+  const labels = Array.from(labelStartMs.entries())
+    .sort((a, b) => a[1] - b[1])
+    .map(([label]) => label);
+  const labelIndex = new Map(labels.map((l, i) => [l, i]));
+
+  const minHour = Math.floor(Math.min(...allNights.map((n) => n.startClockHour))) - 1;
+  const maxHour = Math.ceil(Math.max(...allNights.map((n) => n.endClockHour))) + 1;
+  const multi = entries.length > 1;
+
+  return {
+    tooltip: {
+      trigger: 'item',
+      backgroundColor: tooltipBg,
+      borderColor: tooltipBorder,
+      textStyle: { color: tooltipText, fontSize: 12 },
+      formatter: (params: unknown) => {
+        const p = params as { seriesIndex?: number; data?: { night?: SleepNightSummary } };
+        const entry = entries[p.seriesIndex ?? 0];
+        const night = p.data?.night;
+        if (!entry || !night) return '';
+        const fmt = (ms: number) =>
+          new Date(ms).toLocaleTimeString('en-GB', {
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false,
+          });
+        const header = multi
+          ? `<div style="font-weight:600;margin-bottom:4px"><span style="display:inline-block;width:8px;height:8px;border-radius:999px;background:${entry.color};margin-right:6px;"></span>${entry.label} · ${night.label}</div>`
+          : `<div style="font-weight:600;margin-bottom:4px">${night.label}</div>`;
+        return `<div>
+          ${header}
+          <div>Bedtime: <strong>${fmt(night.startMs)}</strong></div>
+          <div>Wake time: <strong>${fmt(night.endMs)}</strong></div>
+          <div style="margin-top:4px;font-size:11px;opacity:0.8">Asleep: ${formatMinutes(night.asleepMins)} · In bed: ${formatMinutes(night.totalBedMins)}</div>
+        </div>`;
+      },
+    },
+    legend: multi
+      ? {
+          top: 0,
+          right: 0,
+          itemWidth: 10,
+          itemHeight: 10,
+          textStyle: { color: axisColor, fontSize: 11 },
+        }
+      : undefined,
+    grid: { top: multi ? 28 : 16, right: 16, bottom: 26, left: 48 },
+    xAxis: {
+      type: 'category',
+      data: labels,
+      axisLabel: { color: axisColor, fontSize: 11 },
+      axisLine: { lineStyle: { color: splitLineColor } },
+    },
+    yAxis: {
+      type: 'value',
+      inverse: true,
+      min: minHour,
+      max: maxHour,
+      interval: 2,
+      axisLabel: {
+        color: axisColor,
+        fontSize: 11,
+        formatter: (v: number) => formatClockHourLabel(v),
+      },
+      splitLine: { lineStyle: { color: splitLineColor } },
+    },
+    series: entries.map((entry, srcIdx) => {
+      const color = multi ? entry.color : entry.color || fallbackBarColor;
+      return {
+        name: entry.label,
+        type: 'custom' as const,
+        itemStyle: { color },
+        renderItem: (_params, api) => {
+          const catIndex = api.value(0) as number;
+          const startCoord = api.coord([catIndex, api.value(1)]);
+          const endCoord = api.coord([catIndex, api.value(2)]);
+          const slotWidth = (api.size?.([1, 0]) as number[] | undefined)?.[0] ?? 24;
+          const bandWidth = multi
+            ? Math.min(18, Math.max(7, (slotWidth * 0.65) / entries.length))
+            : Math.min(28, Math.max(10, slotWidth * 0.45));
+          const offsetX = multi
+            ? (srcIdx - (entries.length - 1) / 2) * (bandWidth + 3)
+            : 0;
+          const topY = Math.min(startCoord[1], endCoord[1]);
+          const height = Math.max(4, Math.abs(endCoord[1] - startCoord[1]));
+          return {
+            type: 'rect' as const,
+            shape: {
+              x: startCoord[0] + offsetX - bandWidth / 2,
+              y: topY,
+              width: bandWidth,
+              height,
+              r: 5,
+            },
+            style: {
+              fill: color,
+              opacity: 0.88,
+            },
+          };
+        },
+        data: entry.nights.map((n) => ({
+          value: [labelIndex.get(n.label) ?? 0, n.startClockHour, n.endClockHour],
+          night: n,
+        })),
+      };
+    }),
+  };
+}
+
 function buildChartOption(
   group: MetricGroup,
   sourceMap: Map<string, SourceInfo>,
@@ -868,6 +1185,8 @@ export function PatientDashboard({
   );
   const [customEndLive, setCustomEndLive] = useState<boolean>(false);
   const [selectedSleepNightIdx, setSelectedSleepNightIdx] = useState<number | null>(null);
+  const [sleepDurationView, setSleepDurationView] = useState<SleepDurationViewMode>('stages');
+  const [selectedSleepStageSourceId, setSelectedSleepStageSourceId] = useState<string | null>(null);
   const [showZoomControls, setShowZoomControls] = useState<boolean>(false);
 
   // User-defined range presets & sliding window step
@@ -1160,6 +1479,29 @@ export function PatientDashboard({
     [metricGroups],
   );
 
+  const sleepStageSourceEntries = useMemo<SleepStageSourceEntry[]>(() => {
+    const sleepStageGroup = metricGroups.find((g) => g.config.metric === 'SLEEP_STAGE');
+    if (!sleepStageGroup || sleepStageGroup.series.length === 0) return [];
+    const best = pickBestSleepSeries(sleepStageGroup.series);
+    const ordered = [best, ...sleepStageGroup.series.filter((s) => s !== best)];
+    return ordered
+      .map((s) => {
+        const src = sourceMap.get(s.sourceId);
+        return {
+          sourceId: s.sourceId,
+          label: src?.label ?? s.sourceId,
+          color: getSourceColor(s.sourceId, src?.color),
+          nights: extractSleepNightSummaries(s),
+        };
+      })
+      .filter((entry) => entry.nights.length > 0);
+  }, [metricGroups, sourceMap]);
+
+  const activeSleepStageEntry =
+    sleepStageSourceEntries.find((e) => e.sourceId === selectedSleepStageSourceId) ??
+    sleepStageSourceEntries[0] ??
+    null;
+
   const renderChartCard = (group: MetricGroup) => {
     const isWide = group.config.chartKind === 'hypnogram';
     const bestSleepSeries = isWide ? pickBestSleepSeries(group.series) : null;
@@ -1175,13 +1517,33 @@ export function PatientDashboard({
     const effectiveGroup: MetricGroup =
       isWide && activeSleepSeries ? { ...group, series: [activeSleepSeries] } : group;
 
-    const option = buildChartOption(
-      effectiveGroup,
-      sourceMap,
-      compareSources,
-      isDark,
-      activeTimeWindow,
-    );
+    const hasSleepDurationModes =
+      group.config.metric === 'SLEEP_DURATION' && activeSleepStageEntry !== null;
+    const isCategorySleepDuration = hasSleepDurationModes && sleepDurationView !== 'total';
+
+    const option =
+      hasSleepDurationModes && sleepDurationView === 'stages' && activeSleepStageEntry
+        ? buildSleepStagesStackedOption(
+            activeSleepStageEntry.nights,
+            isDark,
+            group.config.referenceBand,
+          )
+        : hasSleepDurationModes && sleepDurationView === 'schedule'
+          ? buildSleepScheduleOption(
+              compareSources
+                ? sleepStageSourceEntries
+                : activeSleepStageEntry
+                  ? [activeSleepStageEntry]
+                  : [],
+              isDark,
+            )
+          : buildChartOption(
+              effectiveGroup,
+              sourceMap,
+              compareSources,
+              isDark,
+              activeTimeWindow,
+            );
     const singleSource =
       group.series.length === 1
         ? sourceMap.get(group.series[0].sourceId)?.label ?? group.series[0].sourceId
@@ -1218,6 +1580,59 @@ export function PatientDashboard({
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-semibold text-foreground">{cardTitle}</h3>
+            {hasSleepDurationModes ? (
+              <>
+                <div className="inline-flex items-center rounded-md border border-border bg-muted/30 p-0.5 text-[11px]">
+                  {(
+                    [
+                      { id: 'stages', label: 'Stages' },
+                      { id: 'schedule', label: 'Schedule' },
+                      { id: 'total', label: 'Total' },
+                    ] as const
+                  ).map((mode) => (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => setSleepDurationView(mode.id)}
+                      className={`rounded px-2 py-0.5 font-medium transition-colors ${
+                        sleepDurationView === mode.id
+                          ? 'bg-primary text-primary-foreground'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {mode.label}
+                    </button>
+                  ))}
+                </div>
+                {sleepStageSourceEntries.length > 1 &&
+                (sleepDurationView === 'stages' ||
+                  (sleepDurationView === 'schedule' && !compareSources)) ? (
+                  <div className="inline-flex items-center gap-0.5 rounded-md border border-border bg-muted/30 p-0.5 text-[11px]">
+                    {sleepStageSourceEntries.map((entry) => {
+                      const active = activeSleepStageEntry?.sourceId === entry.sourceId;
+                      return (
+                        <button
+                          key={entry.sourceId}
+                          type="button"
+                          onClick={() => setSelectedSleepStageSourceId(entry.sourceId)}
+                          className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium transition-colors ${
+                            active
+                              ? 'bg-muted text-foreground'
+                              : 'text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          <span
+                            className="h-2 w-2 rounded-full"
+                            style={{ backgroundColor: entry.color }}
+                          />
+                          {entry.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </>
+            ) : null}
             {isWide && sleepSessions.length > 1 ? (
               <div className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/30 px-1 py-0.5 text-[11px] text-muted-foreground">
                 <button
@@ -1281,11 +1696,17 @@ export function PatientDashboard({
         <EChartBox
           option={option}
           height={isWide ? 220 : 250}
-          group={group.config.chartKind === 'hypnogram' ? undefined : 'patient-dashboard'}
+          group={
+            group.config.chartKind === 'hypnogram' || isCategorySleepDuration
+              ? undefined
+              : 'patient-dashboard'
+          }
           isDark={isDark}
           showZoomControls={showZoomControls}
           onZoomRangeChange={
-            group.config.chartKind === 'hypnogram' ? undefined : onZoomRangeChange
+            group.config.chartKind === 'hypnogram' || isCategorySleepDuration
+              ? undefined
+              : onZoomRangeChange
           }
         />
       </div>
