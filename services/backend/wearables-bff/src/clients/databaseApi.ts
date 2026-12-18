@@ -71,6 +71,15 @@ export interface TelemetryPoint {
   fields: Record<string, unknown>;
 }
 
+// Match extraction-service TelemetryPoint.patient_id. A legacy device tag may
+// still match the query after the explicit patient identity has changed.
+function belongsToPatient(tags: TelemetryPoint['tags'], patientId: string): boolean {
+  const ref = tags['device-id-reference'];
+  const owner = tags['patient-id'] || tags.patient_id ||
+    (ref?.startsWith('Patient/') ? ref.slice('Patient/'.length) : tags['device-id']);
+  return owner === patientId;
+}
+
 export class DatabaseApiError extends Error {
   constructor(
     message: string,
@@ -296,34 +305,54 @@ class DatabaseApiClient {
       ['device-id-reference', `Patient/${patientId}`],
     ];
 
+    // Keep db-lord's default 24-hour window fixed as next_end moves backwards.
+    // Both telemetry stores use TelemetryReader._requested_time_bounds.
+    const now = Date.now();
+    const start = new Date(now - 86_400_000).toISOString();
+    const end = new Date(now).toISOString();
     const timestamps = await Promise.all(
       tagFilters.map(async ([tagKey, tagValue]) => {
         const params = new URLSearchParams({
+          start,
+          end,
           limit: '1',
           [tagKey]: tagValue,
         });
-        const url = `${this.baseUrl}/telemetry/?${params.toString()}`;
         const controller = new AbortController();
         const timeoutId = setTimeout(
           () => controller.abort(),
           Math.max(this.timeout, 15_000),
         );
         try {
-          const response = await fetch(url, {
-            signal: controller.signal,
-            headers: {
-              Accept: 'application/json',
-              'X-Legacy-Operator-Token': config.databaseOperatorToken,
-            },
-          });
-          if (!response.ok) return null;
-          const body = (await response.json()) as {
-            items?: Array<{ timestamp?: string }>;
-          };
-          const ts = body.items?.[0]?.timestamp;
-          return typeof ts === 'string' && !Number.isNaN(new Date(ts).getTime())
-            ? ts
-            : null;
+          // A legacy device match may belong to a different patient. Continue
+          // to older pages in that case, within the same request deadline.
+          for (let page = 0; page < MAX_LIST_PAGES; page++) {
+            const response = await fetch(`${this.baseUrl}/telemetry/?${params}`, {
+              signal: controller.signal,
+              headers: {
+                Accept: 'application/json',
+                'X-Legacy-Operator-Token': config.databaseOperatorToken,
+              },
+            });
+            if (!response.ok) throw new DatabaseApiError('Telemetry lookup failed', response.status);
+            const body = (await response.json()) as {
+              items: TelemetryPoint[]; has_more?: boolean; next_end?: string;
+            };
+            const match = body.items.find(p => belongsToPatient(p.tags, patientId));
+            if (match) {
+              if (!Number.isFinite(Date.parse(match.timestamp))) {
+                throw new DatabaseApiError('Invalid telemetry time', 502);
+              }
+              return match.timestamp;
+            }
+            if (!body.has_more) return null;
+            if (!body.next_end || body.next_end === params.get('end')) {
+              throw new DatabaseApiError('Invalid telemetry cursor', 502);
+            }
+            params.set('end', body.next_end);
+            params.set('limit', String(LIST_PAGE_SIZE));
+          }
+          throw new DatabaseApiError('Latest telemetry lookup incomplete', 502);
         } finally {
           clearTimeout(timeoutId);
         }
@@ -381,11 +410,7 @@ class DatabaseApiClient {
             },
           });
           if (!response.ok) {
-            const body = await response.text();
-            throw new DatabaseApiError(
-              `db_lord telemetry error: ${response.status} ${response.statusText} - ${body}`,
-              response.status,
-            );
+            throw new DatabaseApiError('Telemetry request failed', response.status);
           }
 
           const text = await response.text();
@@ -393,19 +418,18 @@ class DatabaseApiClient {
           for (const line of text.split('\n')) {
             const trimmed = line.trim();
             if (!trimmed) continue;
+            // A partial response would look like a valid but smaller daily total.
+            let parsed: TelemetryPoint;
             try {
-              const parsed = JSON.parse(trimmed) as TelemetryPoint;
-              if (parsed.measurement && parsed.timestamp) {
-                points.push({
-                  measurement: parsed.measurement,
-                  timestamp: parsed.timestamp,
-                  tags: parsed.tags ?? {},
-                  fields: parsed.fields ?? {},
-                });
-              }
+              parsed = JSON.parse(trimmed) as TelemetryPoint;
             } catch {
-              // Skip broken NDJSON lines
+              throw new DatabaseApiError('Unreadable telemetry row', 502);
             }
+            if (!parsed?.measurement || !Number.isFinite(Date.parse(parsed.timestamp)) ||
+                !parsed.tags || !parsed.fields) {
+              throw new DatabaseApiError('Incomplete telemetry row', 502);
+            }
+            if (belongsToPatient(parsed.tags, patientId)) points.push(parsed);
           }
           return points;
         } finally {
@@ -426,13 +450,14 @@ class DatabaseApiClient {
         for (const [k, v] of Object.entries(pt.tags)) {
           if (k !== 'host') cleanTags[k] = v;
         }
-        const sourceKey =
-          cleanTags['source-key'] ??
-          cleanTags.source_key ??
-          cleanTags.provider ??
-          cleanTags.source ??
-          '';
-        const dedupeKey = `${pt.measurement}|${pt.timestamp}|${sourceKey}|${JSON.stringify(cleanFields)}`;
+        // Collapse copies returned by multiple tag queries without hiding a
+        // unit change, distinct writer or conflicting native record.
+        const dedupeKey = JSON.stringify([
+          pt.measurement, pt.timestamp, cleanTags['source-key'] ?? cleanTags.source_key,
+          cleanTags.provider, cleanTags.source, cleanTags['source-device-id'],
+          cleanTags.valueUnit ?? cleanTags.unit,
+          Object.entries(cleanFields).sort(([a], [b]) => a.localeCompare(b)),
+        ]);
         if (seen.has(dedupeKey)) continue;
         seen.add(dedupeKey);
         merged.push({
