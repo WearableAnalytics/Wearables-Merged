@@ -592,7 +592,7 @@ kubectl rollout restart deployment/importservice -n importservice
 
 ```bash
 kubectl get applications -n argocd   # all SYNCED and HEALTHY, including wearables-local-root
-helm list -A                         # only strimzi, traefik, telegraf, prometheus and db-stats-exporter: Argo CD renders the other charts itself
+helm list -A                         # only strimzi, traefik, telegraf and prometheus: Argo CD renders the other charts itself
 ```
 
 Argo CD UI:

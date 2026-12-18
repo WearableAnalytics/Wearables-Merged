@@ -59,7 +59,7 @@ Options:
   --argocd              let Argo CD deploy the applications from GitHub, as in
                         production (gitops/setup/argocd/apps), including the
                         Dev Secrets; the script only installs Strimzi,
-                        Traefik, Telegraf, Prometheus and db-stats-exporter
+                        Traefik, Telegraf and Prometheus
   --revision <branch>   the branch Argo CD reads from (default: main); it must
                         be pushed, Argo CD does not see local changes
   -h, --help            show this help
