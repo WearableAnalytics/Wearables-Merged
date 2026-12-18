@@ -564,7 +564,7 @@ function buildSleepStagesStackedOption(
           })
           .join('');
         return `<div style="min-width:170px">
-          <div style="font-weight:600;margin-bottom:2px">${night.label} · ${fmt(night.startMs)}–${fmt(night.endMs)}</div>
+          <div style="font-weight:600;margin-bottom:2px">${night.label} · ${fmt(night.startMs)}-${fmt(night.endMs)}</div>
           <div style="font-size:11px;opacity:0.75;margin-bottom:6px">Asleep: ${formatMinutes(night.asleepMins)} · In bed: ${formatMinutes(night.totalBedMins)}</div>
           ${rows}
         </div>`;
@@ -615,12 +615,283 @@ function buildSleepStagesStackedOption(
   };
 }
 
+function buildSleepSingleNightDonutOption(
+  night: SleepNightSummary,
+  isDark: boolean,
+): EChartsOption {
+  const tooltipBg = isDark ? '#0f172a' : '#ffffff';
+  const tooltipBorder = isDark ? '#334155' : '#e2e8f0';
+  const tooltipText = isDark ? '#f8fafc' : '#0f172a';
+  const stageOrder: SleepStage[] = ['deep', 'light', 'rem', 'awake'];
+
+  return {
+    tooltip: {
+      trigger: 'item',
+      backgroundColor: tooltipBg,
+      borderColor: tooltipBorder,
+      textStyle: { color: tooltipText, fontSize: 12 },
+      formatter: (params: unknown) => {
+        const p = params as { name?: string; value?: number; percent?: number };
+        const mins = typeof p.value === 'number' ? p.value : 0;
+        const pct = typeof p.percent === 'number' ? Math.round(p.percent) : 0;
+        return `<strong>${p.name ?? ''}</strong>: ${formatMinutes(mins)} (${pct}%)`;
+      },
+    },
+    series: [
+      {
+        type: 'pie',
+        radius: ['58%', '82%'],
+        center: ['50%', '50%'],
+        avoidLabelOverlap: false,
+        itemStyle: {
+          borderRadius: 4,
+          borderColor: isDark ? '#0b1220' : '#ffffff',
+          borderWidth: 2,
+        },
+        label: {
+          show: true,
+          position: 'center',
+          formatter: () => `{val|${formatMinutes(night.asleepMins)}}\n{sub|Asleep}`,
+          rich: {
+            val: {
+              fontSize: 15,
+              fontWeight: 700,
+              color: tooltipText,
+              lineHeight: 20,
+            },
+            sub: {
+              fontSize: 10,
+              color: isDark ? '#94a3b8' : '#64748b',
+              lineHeight: 14,
+            },
+          },
+        },
+        labelLine: { show: false },
+        data: stageOrder
+          .map((st) => ({
+            name: SLEEP_STAGE_META[st].label,
+            value: Math.round(night.totals[st]),
+            itemStyle: { color: SLEEP_STAGE_META[st].color },
+          }))
+          .filter((d) => d.value > 0),
+      },
+    ],
+  };
+}
+
+function renderSingleReadingView(
+  group: MetricGroup,
+  sourceMap: Map<string, SourceInfo>,
+) {
+  const { config, series } = group;
+  const rows = series
+    .map((s) => {
+      const pt = s.points[0];
+      if (!pt) return null;
+      const src = sourceMap.get(s.sourceId);
+      const color = getSourceColor(s.sourceId, src?.color);
+      const dt = new Date(pt.ts);
+      const tsLabel = dt.toLocaleDateString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      });
+
+      let formattedValue: string;
+      if (config.chartKind === 'blood_pressure' && typeof pt.valueSecondary === 'number') {
+        formattedValue = `${formatNum(pt.value, 0)} / ${formatNum(pt.valueSecondary, 0)}${config.unit ? ` ${config.unit}` : ''}`;
+      } else if (config.unit === 'min' && pt.value >= 60) {
+        formattedValue = formatMinutes(pt.value);
+      } else {
+        const dec = config.decimals ?? 1;
+        formattedValue = `${formatNum(pt.value, dec)}${config.unit ? ` ${config.unit}` : ''}`;
+      }
+
+      const baselineDelta =
+        typeof s.baselineMean === 'number' && Number.isFinite(s.baselineMean)
+          ? pt.value - s.baselineMean
+          : null;
+
+      return {
+        sourceId: s.sourceId,
+        label: src?.label ?? s.sourceId,
+        color,
+        tsLabel,
+        value: pt.value,
+        formattedValue,
+        baselineDelta,
+      };
+    })
+    .filter((r): r is NonNullable<typeof r> => r !== null);
+
+  const refBand = config.referenceBand;
+  const bandMin = refBand ? Math.min(refBand[0], ...rows.map((r) => r.value)) * 0.9 : 0;
+  const bandMax = refBand ? Math.max(refBand[1], ...rows.map((r) => r.value)) * 1.1 : 100;
+  const span = Math.max(1e-6, bandMax - bandMin);
+
+  return (
+    <div className="flex flex-col gap-2.5 pt-1">
+      {rows.map((row) => {
+        const refStartPct = refBand ? ((refBand[0] - bandMin) / span) * 100 : 0;
+        const refWidthPct = refBand ? ((refBand[1] - refBand[0]) / span) * 100 : 0;
+        const markerPct = refBand
+          ? Math.min(98, Math.max(2, ((row.value - bandMin) / span) * 100))
+          : 0;
+        const inRef = refBand ? row.value >= refBand[0] && row.value <= refBand[1] : true;
+
+        return (
+          <div
+            key={row.sourceId}
+            className="rounded-lg border border-border/70 bg-muted/20 px-3.5 py-2.5 space-y-2"
+          >
+            <div className="flex items-baseline justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className="h-2.5 w-2.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: row.color }}
+                />
+                <span className="truncate text-xs font-medium text-foreground">{row.label}</span>
+                <span className="text-[11px] text-muted-foreground">· {row.tsLabel}</span>
+              </div>
+              <div className="text-right">
+                <span className="text-lg font-bold tracking-tight text-foreground">
+                  {row.formattedValue}
+                </span>
+              </div>
+            </div>
+
+            {refBand ? (
+              <div className="space-y-1">
+                <div
+                  className="relative h-2 w-full rounded-full bg-muted/50 overflow-hidden"
+                  title={`Green band = target reference (${refBand[0]}-${refBand[1]} ${config.unit})`}
+                >
+                  <div
+                    className="absolute top-0 bottom-0 rounded-full bg-emerald-500/25"
+                    style={{ left: `${refStartPct}%`, width: `${refWidthPct}%` }}
+                  />
+                  <div
+                    className={`absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-background ${
+                      inRef ? 'bg-emerald-500' : 'bg-amber-500'
+                    }`}
+                    style={{ left: `${markerPct}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>
+                      Ref {refBand[0]}-{refBand[1]} {config.unit}
+                    </span>
+                    <span
+                      className={`font-medium ${
+                        inRef ? 'text-emerald-500' : 'text-amber-500'
+                      }`}
+                    >
+                      · {row.value < refBand[0] ? 'Below ref' : row.value > refBand[1] ? 'Above ref' : 'In ref'}
+                    </span>
+                  </span>
+                  {row.baselineDelta !== null ? (
+                    <span>
+                      {row.baselineDelta >= 0 ? '+' : ''}
+                      {formatNum(row.baselineDelta, config.decimals ?? 1)} {config.unit} vs 14d
+                      baseline
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+            ) : row.baselineDelta !== null ? (
+              <div className="text-[11px] text-muted-foreground">
+                {row.baselineDelta >= 0 ? '+' : ''}
+                {formatNum(row.baselineDelta, config.decimals ?? 1)} {config.unit} vs 14d baseline
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 type SleepStageSourceEntry = {
   sourceId: string;
   label: string;
   color: string;
   nights: SleepNightSummary[];
 };
+
+function renderSingleNightScheduleView(entries: SleepStageSourceEntry[]) {
+  const nights = entries.flatMap((e) => e.nights);
+  if (nights.length === 0) return null;
+  const minHour = Math.floor(Math.min(...nights.map((n) => n.startClockHour))) - 1;
+  const maxHour = Math.ceil(Math.max(...nights.map((n) => n.endClockHour))) + 1;
+  const span = Math.max(1, maxHour - minHour);
+  const ticks: number[] = [];
+  for (let h = minHour; h <= maxHour; h += 2) ticks.push(h);
+
+  const fmtTime = (ms: number) =>
+    new Date(ms).toLocaleTimeString('en-GB', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+
+  return (
+    <div className="flex flex-col gap-2.5 pt-1">
+      {entries.map((entry) => {
+        const night = entry.nights[0];
+        if (!night) return null;
+        const leftPct = Math.max(0, Math.min(100, ((night.startClockHour - minHour) / span) * 100));
+        const widthPct = Math.max(
+          3,
+          Math.min(100 - leftPct, ((night.endClockHour - night.startClockHour) / span) * 100),
+        );
+        return (
+          <div
+            key={entry.sourceId}
+            className="rounded-lg border border-border/70 bg-muted/20 px-3.5 py-2.5 space-y-2"
+          >
+            <div className="flex items-baseline justify-between gap-2 text-xs">
+              <span className="inline-flex items-center gap-2 font-medium text-foreground">
+                <span
+                  className="h-2.5 w-2.5 rounded-full"
+                  style={{ backgroundColor: entry.color }}
+                />
+                {entry.label}
+                <span className="text-[11px] font-normal text-muted-foreground">
+                  · {night.label}
+                </span>
+              </span>
+              <span className="tabular-nums text-[11px] text-muted-foreground">
+                <strong className="text-foreground">
+                  {fmtTime(night.startMs)} - {fmtTime(night.endMs)}
+                </strong>{' '}
+                · {formatMinutes(night.asleepMins)} asleep
+              </span>
+            </div>
+            <div className="relative h-4 w-full rounded-md bg-muted/50 overflow-hidden">
+              <div
+                className="absolute top-0.5 bottom-0.5 rounded"
+                style={{
+                  left: `${leftPct}%`,
+                  width: `${widthPct}%`,
+                  backgroundColor: entry.color,
+                  opacity: 0.9,
+                }}
+              />
+            </div>
+          </div>
+        );
+      })}
+      <div className="flex items-center justify-between px-1 text-[10px] text-muted-foreground tabular-nums">
+        {ticks.map((h) => (
+          <span key={h}>{formatClockHourLabel(h)}</span>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function buildSleepScheduleOption(
   entries: SleepStageSourceEntry[],
@@ -1123,6 +1394,17 @@ function summarizeGroup(group: MetricGroup) {
   };
 }
 
+function loadSelectedSources(key: string): string[] {
+  const raw = loadSessionValue<unknown>(key, []);
+  if (Array.isArray(raw)) {
+    return raw.filter((v): v is string => typeof v === 'string' && v.length > 0 && v !== 'all');
+  }
+  if (typeof raw === 'string' && raw.length > 0 && raw !== 'all') {
+    return [raw];
+  }
+  return [];
+}
+
 export function PatientDashboard({
   data,
   patientMeta,
@@ -1147,8 +1429,8 @@ export function PatientDashboard({
   const sourceStorageKey = storageScope
     ? `wearables.dashboard.case.${storageScope}.source`
     : 'wearables.dashboard.source';
-  const [selectedSourceId, setSelectedSourceId] = useState<string>(() =>
-    loadSessionValue<string>(sourceStorageKey, 'all'),
+  const [selectedSourceIds, setSelectedSourceIds] = useState<string[]>(() =>
+    loadSelectedSources(sourceStorageKey),
   );
   const [compareSources, setCompareSources] = useState<boolean>(() =>
     loadSessionValue<boolean>('wearables.dashboard.compareSources', true),
@@ -1158,12 +1440,12 @@ export function PatientDashboard({
   );
 
   useEffect(() => {
-    setSelectedSourceId(loadSessionValue<string>(sourceStorageKey, 'all'));
+    setSelectedSourceIds(loadSelectedSources(sourceStorageKey));
   }, [sourceStorageKey]);
 
   useEffect(() => {
-    saveSessionValue(sourceStorageKey, selectedSourceId);
-  }, [sourceStorageKey, selectedSourceId]);
+    saveSessionValue(sourceStorageKey, selectedSourceIds);
+  }, [sourceStorageKey, selectedSourceIds]);
 
   useEffect(() => {
     saveSessionValue('wearables.dashboard.compareSources', compareSources);
@@ -1358,8 +1640,16 @@ export function PatientDashboard({
     return map;
   }, [data.sources]);
 
-  const effectiveSourceId =
-    selectedSourceId === 'all' || sourceMap.has(selectedSourceId) ? selectedSourceId : 'all';
+  const effectiveSourceIds = useMemo(
+    () => selectedSourceIds.filter((id) => sourceMap.has(id)),
+    [selectedSourceIds, sourceMap],
+  );
+  const isSourceFiltered =
+    effectiveSourceIds.length > 0 && effectiveSourceIds.length < data.sources.length;
+  const effectiveSourceSet = useMemo(
+    () => new Set(effectiveSourceIds),
+    [effectiveSourceIds],
+  );
 
   const customWindowMs = useMemo<[number, number] | null>(() => {
     if (!customRange) return null;
@@ -1396,7 +1686,7 @@ export function PatientDashboard({
 
   const filteredSeries = useMemo(() => {
     return data.series
-      .filter((s) => effectiveSourceId === 'all' || s.sourceId === effectiveSourceId)
+      .filter((s) => !isSourceFiltered || effectiveSourceSet.has(s.sourceId))
       .map((s) => {
         if (!customWindowMs) return s;
         const [fromMs, toMs] = customWindowMs;
@@ -1409,7 +1699,7 @@ export function PatientDashboard({
         };
       })
       .filter((s) => s.points.length > 0);
-  }, [data.series, effectiveSourceId, customWindowMs]);
+  }, [data.series, isSourceFiltered, effectiveSourceSet, customWindowMs]);
 
   const metricGroups = useMemo<MetricGroup[]>(() => {
     const byMetric = new Map<string, MetricSeries[]>();
@@ -1519,31 +1809,53 @@ export function PatientDashboard({
 
     const hasSleepDurationModes =
       group.config.metric === 'SLEEP_DURATION' && activeSleepStageEntry !== null;
+    const isSingleNightSleepStages =
+      hasSleepDurationModes &&
+      sleepDurationView === 'stages' &&
+      activeSleepStageEntry !== null &&
+      activeSleepStageEntry.nights.length === 1;
+    const singleNightSummary = isSingleNightSleepStages
+      ? activeSleepStageEntry.nights[0]
+      : null;
+    const scheduleEntries = compareSources
+      ? sleepStageSourceEntries
+      : activeSleepStageEntry
+        ? [activeSleepStageEntry]
+        : [];
+    const scheduleUniqueNightCount = new Set(
+      scheduleEntries.flatMap((e) => e.nights.map((n) => n.label)),
+    ).size;
+    const isSingleNightSleepSchedule =
+      hasSleepDurationModes &&
+      sleepDurationView === 'schedule' &&
+      scheduleUniqueNightCount === 1;
     const isCategorySleepDuration = hasSleepDurationModes && sleepDurationView !== 'total';
 
+    const totalPointsInGroup = group.series.reduce((sum, s) => sum + s.points.length, 0);
+    const isSingleReadingGroup =
+      group.config.chartKind !== 'hypnogram' &&
+      !isCategorySleepDuration &&
+      totalPointsInGroup >= 1 &&
+      group.series.every((s) => s.points.length <= 1);
+
     const option =
-      hasSleepDurationModes && sleepDurationView === 'stages' && activeSleepStageEntry
-        ? buildSleepStagesStackedOption(
-            activeSleepStageEntry.nights,
-            isDark,
-            group.config.referenceBand,
-          )
-        : hasSleepDurationModes && sleepDurationView === 'schedule'
-          ? buildSleepScheduleOption(
-              compareSources
-                ? sleepStageSourceEntries
-                : activeSleepStageEntry
-                  ? [activeSleepStageEntry]
-                  : [],
+      isSingleNightSleepStages && singleNightSummary
+        ? buildSleepSingleNightDonutOption(singleNightSummary, isDark)
+        : hasSleepDurationModes && sleepDurationView === 'stages' && activeSleepStageEntry
+          ? buildSleepStagesStackedOption(
+              activeSleepStageEntry.nights,
               isDark,
+              group.config.referenceBand,
             )
-          : buildChartOption(
-              effectiveGroup,
-              sourceMap,
-              compareSources,
-              isDark,
-              activeTimeWindow,
-            );
+          : hasSleepDurationModes && sleepDurationView === 'schedule'
+            ? buildSleepScheduleOption(scheduleEntries, isDark)
+            : buildChartOption(
+                effectiveGroup,
+                sourceMap,
+                compareSources,
+                isDark,
+                activeTimeWindow,
+              );
     const singleSource =
       group.series.length === 1
         ? sourceMap.get(group.series[0].sourceId)?.label ?? group.series[0].sourceId
@@ -1693,22 +2005,88 @@ export function PatientDashboard({
             </span>
           )}
         </div>
-        <EChartBox
-          option={option}
-          height={isWide ? 220 : 250}
-          group={
-            group.config.chartKind === 'hypnogram' || isCategorySleepDuration
-              ? undefined
-              : 'patient-dashboard'
-          }
-          isDark={isDark}
-          showZoomControls={showZoomControls}
-          onZoomRangeChange={
-            group.config.chartKind === 'hypnogram' || isCategorySleepDuration
-              ? undefined
-              : onZoomRangeChange
-          }
-        />
+        {isSingleNightSleepStages && singleNightSummary ? (
+          <div className="grid grid-cols-1 items-center gap-4 sm:grid-cols-[190px_1fr]">
+            <EChartBox option={option} height={210} isDark={isDark} showZoomControls={false} />
+            <div className="space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border/60 pb-2">
+                <div>
+                  <div className="font-semibold text-foreground">{singleNightSummary.label}</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    {new Date(singleNightSummary.startMs).toLocaleTimeString('en-GB', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      hour12: false,
+                    })}{' '}
+                    -{' '}
+                    {new Date(singleNightSummary.endMs).toLocaleTimeString('en-GB', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      hour12: false,
+                    })}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="font-semibold text-foreground">
+                    {singleNightSummary.totalBedMins > 0
+                      ? `${Math.round((singleNightSummary.asleepMins / singleNightSummary.totalBedMins) * 100)}% efficiency`
+                      : ''}
+                  </div>
+                  <div className="text-[11px] text-muted-foreground">
+                    In bed: {formatMinutes(singleNightSummary.totalBedMins)}
+                  </div>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                {(['deep', 'light', 'rem', 'awake'] as SleepStage[]).map((st) => {
+                  const mins = singleNightSummary.totals[st];
+                  const pct =
+                    singleNightSummary.totalBedMins > 0
+                      ? Math.round((mins / singleNightSummary.totalBedMins) * 100)
+                      : 0;
+                  return (
+                    <div key={st} className="flex items-center justify-between gap-3">
+                      <span className="inline-flex items-center gap-2 text-muted-foreground">
+                        <span
+                          className="h-2.5 w-2.5 rounded-sm"
+                          style={{ backgroundColor: SLEEP_STAGE_META[st].color }}
+                        />
+                        <span className="font-medium text-foreground">
+                          {SLEEP_STAGE_META[st].label}
+                        </span>
+                      </span>
+                      <span className="tabular-nums text-foreground">
+                        <strong>{formatMinutes(mins)}</strong>{' '}
+                        <span className="text-muted-foreground">({pct}%)</span>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        ) : isSingleNightSleepSchedule ? (
+          renderSingleNightScheduleView(scheduleEntries)
+        ) : isSingleReadingGroup ? (
+          renderSingleReadingView(effectiveGroup, sourceMap)
+        ) : (
+          <EChartBox
+            option={option}
+            height={isWide ? 220 : 250}
+            group={
+              group.config.chartKind === 'hypnogram' || isCategorySleepDuration
+                ? undefined
+                : 'patient-dashboard'
+            }
+            isDark={isDark}
+            showZoomControls={showZoomControls}
+            onZoomRangeChange={
+              group.config.chartKind === 'hypnogram' || isCategorySleepDuration
+                ? undefined
+                : onZoomRangeChange
+            }
+          />
+        )}
       </div>
     );
   };
@@ -1930,10 +2308,10 @@ export function PatientDashboard({
               <span className="text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">
                 Data Sources
               </span>
-              {hasMultipleSources && effectiveSourceId !== 'all' ? (
+              {hasMultipleSources && isSourceFiltered ? (
                 <button
                   type="button"
-                  onClick={() => setSelectedSourceId('all')}
+                  onClick={() => setSelectedSourceIds([])}
                   className="text-[11px] font-medium text-primary hover:underline"
                 >
                   Show all
@@ -1944,15 +2322,21 @@ export function PatientDashboard({
             <div className="space-y-1">
               {data.sources.map((src) => {
                 const color = getSourceColor(src.id, src.color);
-                const isSelected = effectiveSourceId === src.id;
-                const isDimmed = effectiveSourceId !== 'all' && !isSelected;
+                const isSelected = isSourceFiltered && effectiveSourceSet.has(src.id);
+                const isDimmed = isSourceFiltered && !isSelected;
                 return (
                   <button
                     key={src.id}
                     type="button"
                     disabled={!hasMultipleSources}
                     onClick={() =>
-                      setSelectedSourceId((prev) => (prev === src.id ? 'all' : src.id))
+                      setSelectedSourceIds((prev) => {
+                        const valid = prev.filter((id) => sourceMap.has(id));
+                        const next = valid.includes(src.id)
+                          ? valid.filter((id) => id !== src.id)
+                          : [...valid, src.id];
+                        return next.length === 0 || next.length >= data.sources.length ? [] : next;
+                      })
                     }
                     className={`w-full rounded-lg px-2.5 py-2 text-left transition-colors ${
                       isSelected
@@ -1993,7 +2377,9 @@ export function PatientDashboard({
               })}
             </div>
 
-            {hasMultipleSources && hasOverlappingMetrics && effectiveSourceId === 'all' ? (
+            {hasMultipleSources &&
+            hasOverlappingMetrics &&
+            (!isSourceFiltered || effectiveSourceIds.length > 1) ? (
               <div className="border-t border-border/60 pt-2.5 print:hidden">
                 <button
                   type="button"
@@ -2383,7 +2769,7 @@ export function PatientDashboard({
                 {rangeDays !== 7 ||
                 customRange ||
                 customRangeOpen ||
-                effectiveSourceId !== 'all' ||
+                isSourceFiltered ||
                 activeTab !== 'overview' ||
                 !compareSources ? (
                   <Button
@@ -2397,7 +2783,7 @@ export function PatientDashboard({
                       setCustomEndLive(false);
                       onCustomRangeChange?.(null);
                       onRangeDaysChange?.(7);
-                      setSelectedSourceId('all');
+                      setSelectedSourceIds([]);
                       setActiveTab('overview');
                       setCompareSources(true);
                     }}
