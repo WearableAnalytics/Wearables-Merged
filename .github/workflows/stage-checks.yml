@@ -50,6 +50,7 @@ jobs:
               - 'services/backend/db_lord/**'
             applications:
               - 'services/web/**'
+              - 'services/analytics/llm-worker/tests/fixtures/api/**'   # the clinician pages' tests load them
               - 'services/backend/grafana-proxy/**'
               - 'services/backend/extraction-service/**'
               - 'services/backend/cloud-connector/**'
@@ -69,6 +70,7 @@ jobs:
               - 'deploy/local/postgres/init.sql'
             llm:
               - 'services/analytics/llm-worker/**'
+              - 'services/web/src/features/clinical/**'   # checked against the API in tests/test_web_pages.py
 
   ml-pipeline:
     name: ML pipeline secrets and local overlay
@@ -150,11 +152,13 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.9.28"
-      - name: Build web
+      - name: Build and test web
         working-directory: services/web
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm run build
+          npm run typecheck:test
+          npm test
       - name: Check Grafana proxy
         working-directory: services/backend/grafana-proxy
         run: |
