@@ -9,7 +9,7 @@ Registered in `services/backend/cloud-connector/app/providers/__init__.py`.
 | `garmin` | [Garmin Connect](https://developer.garmin.com/gc-developer-program/overview/) | OAuth 2.0 PKCE | PUSH webhooks (primary) + REST backfill or `mock_data` (HR, HRV, sleep, SpO2, stress, ECG, activities) |
 | `polar` | [Polar AccessLink v3](https://www.polar.com/accesslink-api/#polar-accesslink-api) | OAuth 2.0 + user registration | Signed notifications and shared history imports for heart rate, sleep, activity, workouts and nightly recovery |
 | `google_health` | [Google Health](https://developers.google.com/health) (Fitbit, Pixel Watch & Health Connect) | OAuth 2.0 PKCE | Google Health API v4 REST sync + notify-only webhooks (steps, distance, calories, 24/7 & resting HR, HRV, SpO2, respiration, sleep stages, workouts; app alias `fitbit`) |
-| `oura` | [Oura Ring Cloud v2](https://cloud.ouraring.com/v2/docs/) | OAuth 2.0 PKCE | REST sync (sleep stages, readiness, resting HR, HRV, continuous HR, workouts, SpO2; webhooks currently logged only) |
+| `oura` | [Oura Ring Cloud v2](https://cloud.ouraring.com/v2/docs/) | OAuth 2.0 PKCE | REST sync + notify-only ping webhooks (HMAC-SHA256 verified; sleep stages, readiness, resting HR, HRV, continuous HR, workouts, SpO2) |
 | `whoop` | [WHOOP v2](https://developer.whoop.com/api) | OAuth 2.0 PKCE | REST sync (recovery, HRV, skin temp, sleep stages, workouts, cycles) + v2 webhook parsing |
 | `withings` | [Withings Health](https://developer.withings.com/) | OAuth 2.0 PKCE | REST sync (body weight, body fat, blood pressure, resting HR, SpO2, temperature, sleep, workouts; webhooks currently logged only) |
 
@@ -35,6 +35,6 @@ For Google Health API v4 setup, OAuth scopes, and optional webhook subscriber re
 
 Each provider defines its own `max_backfill_days` and day presets (`backfill_day_options`), exposed via `GET /providers` so the mobile app uses automatically:
 
-- **Oura, Google Health, Whoop, Withings:** Chunked REST backfill up to 90 days (pre link history supported), plus periodic background sync from `last_synced_at` to catch up after server downtime
+- **Oura, Google Health, Whoop, Withings:** Chunked REST backfill up to 90 days (pre link history supported), plus periodic background sync from `last_synced_at` with `last_data_at` gap-fill on delayed app syncs and a 12h reconciliation catch-up (up to `max_backfill_days`)
 - **Polar:** Chunked REST backfill up to 28 days (Sleep window, post registration only) plus periodic background sync
 - **Garmin:** Async webhook backfill up to 90 days (requires higher Garmin tier and `HISTORICAL_DATA_EXPORT` consent)

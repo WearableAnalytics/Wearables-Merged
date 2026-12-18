@@ -67,14 +67,14 @@ test('malformed telemetry fails the complete request', async t => {
   await assert.rejects(client.getPatientTelemetry('p1', start, end), /Unreadable telemetry row/);
 });
 
-test('Latest keeps the existing 24-hour window while skipping a legacy match for another patient', async t => {
+test('Latest searches full history window while skipping a legacy match for another patient', async t => {
   const now = Date.parse(end);
   const cursor = new Date(now - 1000).toISOString();
   const actual = new Date(now - 2000).toISOString();
   t.mock.method(Date, 'now', () => now);
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     const params = new URL(url).searchParams;
-    assert.equal(Date.parse(params.get('start')!), Date.parse(start));
+    assert.equal(params.get('start'), '1970-01-01T00:00:00.000Z');
     if (params.get('end') === cursor) {
       return Response.json({ items: [{ ...point, timestamp: actual }] });
     }

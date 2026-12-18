@@ -353,6 +353,13 @@ export const config = {
     baseUrl: databaseApiUrl,
     timeout: databaseApiTimeout,
   },
+  kafka: {
+    brokers: (optionalEnv('KAFKA_BOOTSTRAP_SERVERS') ?? '')
+      .split(',')
+      .map((b) => b.trim())
+      .filter(Boolean),
+    liveTopic: optionalEnv('KAFKA_LIVE_TOPIC') ?? 'wearables-lp',
+  },
   useMockData,
 } as const;
 

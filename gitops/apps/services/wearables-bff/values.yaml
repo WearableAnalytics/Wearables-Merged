@@ -45,6 +45,9 @@ env:
   EXTRACTION_API_URL: "http://extraction-service.extraction-service.svc.cluster.local:8010"
   # Internal FHIR mapper admin API for mapping inspection, DLQ stats and tests
   MAPPER_ADMIN_URL: "http://mapper-validator.kafka.svc.cluster.local:8081"
+  # Optional Kafka topic for event-driven SSE live telemetry (only connects when a Live tab is open)
+  KAFKA_BOOTSTRAP_SERVERS: "kafka-kafka-bootstrap.kafka.svc.cluster.local:9092"
+  KAFKA_LIVE_TOPIC: "wearables-lp"
   LOG_LEVEL: "info"
   MAILER_FROM_NAME: "Wearables Platform"
   MAILER_FROM_EMAIL: "noreply@wearables.charite.de"

@@ -1,7 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { FlaskConical } from 'lucide-react';
 import { appRuntimeConfig } from '@/config/runtimeConfig';
 import { PatientDashboard, type PatientSidebarMeta } from './PatientDashboard';
+import {
+  loadCaseCustomRange,
+  loadSessionValue,
+  saveCaseCustomRange,
+  saveSessionValue,
+} from './dashboardSession';
 import {
   generateSimulatedDashboard,
   SIMULATOR_SCENARIOS,
@@ -60,14 +66,63 @@ const SCENARIO_PATIENT_META: Record<SimulatorScenarioId, PatientSidebarMeta> = {
  */
 export function DashboardPreviewPage() {
   const [scenarioId, setScenarioId] = useState<SimulatorScenarioId>('multi');
-  const [rangeDays, setRangeDays] = useState<number>(7);
-  const [customRange, setCustomRange] = useState<{ start: Date; end: Date } | null>(null);
+  const [rangeDays, setRangeDays] = useState<number>(() =>
+    loadSessionValue<number>('wearables.dashboard.rangeDays', 7),
+  );
+  const [customRange, setCustomRange] = useState<{ start: Date; end: Date } | null>(() =>
+    loadCaseCustomRange(`preview-${scenarioId}`),
+  );
+
+  useEffect(() => {
+    saveSessionValue('wearables.dashboard.rangeDays', rangeDays);
+  }, [rangeDays]);
+
+  useEffect(() => {
+    saveCaseCustomRange(`preview-${scenarioId}`, customRange);
+  }, [scenarioId, customRange]);
+
+  useEffect(() => {
+    setCustomRange(loadCaseCustomRange(`preview-${scenarioId}`));
+  }, [scenarioId]);
   const [refreshTick, setRefreshTick] = useState<number>(0);
+  const [liveMode, setLiveMode] = useState<boolean>(false);
+  const [fullResolution, setFullResolution] = useState<boolean>(() =>
+    loadSessionValue<boolean>('wearables.dashboard.fullResolution', false),
+  );
   const [notesByScenario, setNotesByScenario] = useState<Partial<Record<SimulatorScenarioId, string>>>({});
 
+  useEffect(() => {
+    saveSessionValue('wearables.dashboard.fullResolution', fullResolution);
+  }, [fullResolution]);
+
+  useEffect(() => {
+    if (!liveMode) return;
+    const id = window.setInterval(() => {
+      setRefreshTick((t) => t + 1);
+      setCustomRange((prev) => {
+        if (!prev) return null;
+        const widthMs = Math.max(60_000, prev.end.getTime() - prev.start.getTime());
+        const nextEnd = new Date();
+        return { start: new Date(nextEnd.getTime() - widthMs), end: nextEnd };
+      });
+    }, 5_000);
+    return () => window.clearInterval(id);
+  }, [liveMode]);
+
+  const effectiveSimDays = useMemo(() => {
+    let needed = Math.max(1, Math.ceil(rangeDays));
+    if (customRange) {
+      const daysBack = Math.ceil((Date.now() - customRange.start.getTime()) / 86400_000);
+      if (Number.isFinite(daysBack) && daysBack > needed) {
+        needed = Math.min(90, daysBack);
+      }
+    }
+    return needed;
+  }, [rangeDays, customRange]);
+
   const data = useMemo(
-    () => generateSimulatedDashboard(scenarioId, rangeDays),
-    [scenarioId, rangeDays, refreshTick],
+    () => generateSimulatedDashboard(scenarioId, effectiveSimDays),
+    [scenarioId, effectiveSimDays, refreshTick],
   );
 
   const activeScenario = SIMULATOR_SCENARIOS.find((s) => s.id === scenarioId);
@@ -122,11 +177,16 @@ export function DashboardPreviewPage() {
     <PatientDashboard
       data={data}
       patientMeta={activeMeta}
+      storageScope={`preview-${scenarioId}`}
       rangeDays={rangeDays}
       onRangeDaysChange={setRangeDays}
       customRange={customRange}
       onCustomRangeChange={setCustomRange}
       onJumpToLatest={handleJumpToLatest}
+      liveMode={liveMode}
+      onLiveModeChange={setLiveMode}
+      fullResolution={fullResolution}
+      onFullResolutionChange={setFullResolution}
       onRefresh={() => setRefreshTick((t) => t + 1)}
       onSaveNotes={(nextNotes) =>
         setNotesByScenario((prev) => ({ ...prev, [scenarioId]: nextNotes }))

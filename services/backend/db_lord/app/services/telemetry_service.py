@@ -57,8 +57,11 @@ class TelemetryService:
         fields: list[str] | None = None,
         limit: int | None = None,
         bucket: str | None = None,
+        max_points: int | None = None,
     ) -> AsyncIterator[StructuredTelemetryItem]:
-        return self.repo.stream_structured(measurement, start, end, tags, fields, limit, bucket)
+        return self.repo.stream_structured(
+            measurement, start, end, tags, fields, limit, bucket, max_points=max_points
+        )
 
     def stream_raw(
         self,

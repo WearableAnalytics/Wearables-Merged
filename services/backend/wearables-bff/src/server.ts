@@ -18,7 +18,8 @@ import {
   caseService,
   hospitalCaseService,
 } from './services/index.js';
-import { databaseApiClient } from './clients/databaseApi.js';
+import { databaseApiClient, type TelemetryPoint } from './clients/databaseApi.js';
+import { liveTelemetryBus } from './services/liveTelemetryBus.js';
 import type {
   CasesFromHospitalCasePostRequest,
   CasesVerifyTokenPostRequest,
@@ -169,7 +170,210 @@ app.get(route('/cases/:caseId/telemetry/latest'), async (req, res) => {
   }
 });
 
+app.post(route('/internal/telemetry-notify'), (req, res) => {
+  const token = req.header('X-Legacy-Operator-Token');
+  if (!token || token !== config.databaseOperatorToken) {
+    return sendError(res, 401, 'Unauthorized', 'UNAUTHORIZED');
+  }
+  const body = (req.body ?? {}) as {
+    patientId?: string;
+    patientIds?: string[];
+    latestTimestamp?: string;
+  };
+  const ids = [
+    ...(typeof body.patientId === 'string' ? [body.patientId] : []),
+    ...(Array.isArray(body.patientIds)
+      ? body.patientIds.filter((id): id is string => typeof id === 'string')
+      : []),
+  ];
+  const ts =
+    typeof body.latestTimestamp === 'string' && body.latestTimestamp.trim()
+      ? body.latestTimestamp
+      : new Date().toISOString();
+  for (const pid of ids) {
+    liveTelemetryBus.notifyPatient(pid, ts, true);
+  }
+  return res.status(204).end();
+});
+
+app.get(route('/cases/:caseId/telemetry/live'), async (req, res) => {
+  try {
+    const caseRecord = await caseService.getCase(req.params.caseId);
+    if (!caseRecord) {
+      return sendError(res, 404, 'Case not found', 'NOT_FOUND');
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+    res.write(': connected\n\n');
+
+    const unsubscribe = liveTelemetryBus.subscribe(caseRecord.patientId, res);
+
+    const keepalive = setInterval(() => {
+      if (!res.writableEnded) {
+        res.write(': ping\n\n');
+      }
+    }, 25_000);
+
+    req.on('close', () => {
+      clearInterval(keepalive);
+      unsubscribe();
+    });
+  } catch (error) {
+    logger.error('Error opening live telemetry SSE stream', error as Error);
+    if (!res.headersSent) {
+      return sendError(res, 502, 'Unable to start live telemetry stream');
+    }
+  }
+});
+
+function isNonDownsampledMetric(metricKey: string): boolean {
+  return (
+    metricKey.startsWith('SLEEP') ||
+    metricKey === 'BLOOD_PRESSURE' ||
+    metricKey.startsWith('STEP') ||
+    metricKey.includes('CALORIE') ||
+    metricKey.startsWith('ACTIVE_ENERGY') ||
+    metricKey.startsWith('DISTANCE') ||
+    metricKey.startsWith('FLOOR') ||
+    metricKey.startsWith('WORKOUT')
+  );
+}
+
+function extractNumericPointValue(pt: TelemetryPoint): number | null {
+  const candidates = [
+    pt.fields?.value,
+    pt.fields?.bpm,
+    pt.fields?.hr,
+    pt.fields?.hrv,
+    pt.fields?.rmssd,
+    pt.fields?.sdnn,
+    pt.fields?.spo2,
+    pt.fields?.temperature,
+    pt.fields?.stress,
+  ];
+  for (const c of candidates) {
+    if (typeof c === 'number' && Number.isFinite(c)) return c;
+  }
+  for (const v of Object.values(pt.fields ?? {})) {
+    if (typeof v === 'number' && Number.isFinite(v)) return v;
+  }
+  return null;
+}
+
+/**
+ * Min-Max (M4) bucket decimation for dense continuous telemetry series.
+ * Preserves local minima and maxima (with original timestamps) in every bucket so
+ * curve shape and outliers remain intact while shrinking large multi-day payloads.
+ */
+function downsampleTelemetryMinMax(
+  items: TelemetryPoint[],
+  startMs: number,
+  endMs: number,
+  maxPoints: number,
+): TelemetryPoint[] {
+  const bucketCount = Math.max(1, Math.floor(maxPoints / 2));
+  const spanMs = Math.max(1, endMs - startMs);
+  const grouped = new Map<string, TelemetryPoint[]>();
+  const passthrough: TelemetryPoint[] = [];
+
+  for (const pt of items) {
+    const metricKey = pt.measurement.trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+    if (isNonDownsampledMetric(metricKey)) {
+      passthrough.push(pt);
+      continue;
+    }
+    const sourceKey =
+      pt.tags?.['source-key'] ??
+      pt.tags?.source_key ??
+      pt.tags?.provider ??
+      pt.tags?.source ??
+      'default';
+    const key = `${metricKey}::${sourceKey}`;
+    const list = grouped.get(key);
+    if (list) {
+      list.push(pt);
+    } else {
+      grouped.set(key, [pt]);
+    }
+  }
+
+  const downsampled: TelemetryPoint[] = [];
+  for (const series of grouped.values()) {
+    if (series.length <= maxPoints) {
+      downsampled.push(...series);
+      continue;
+    }
+
+    const buckets = new Map<
+      number,
+      { minPt: TelemetryPoint; minVal: number; minTs: number; maxPt: TelemetryPoint; maxVal: number; maxTs: number }
+    >();
+
+    for (const pt of series) {
+      const tsMs = new Date(pt.timestamp).getTime();
+      const val = extractNumericPointValue(pt);
+      if (Number.isNaN(tsMs) || val === null) {
+        downsampled.push(pt);
+        continue;
+      }
+      const idx = Math.min(
+        bucketCount - 1,
+        Math.max(0, Math.floor(((tsMs - startMs) / spanMs) * bucketCount)),
+      );
+      const b = buckets.get(idx);
+      if (!b) {
+        buckets.set(idx, {
+          minPt: pt,
+          minVal: val,
+          minTs: tsMs,
+          maxPt: pt,
+          maxVal: val,
+          maxTs: tsMs,
+        });
+      } else {
+        if (val < b.minVal) {
+          b.minVal = val;
+          b.minPt = pt;
+          b.minTs = tsMs;
+        }
+        if (val > b.maxVal) {
+          b.maxVal = val;
+          b.maxPt = pt;
+          b.maxTs = tsMs;
+        }
+      }
+    }
+
+    const sortedBuckets = Array.from(buckets.entries()).sort((a, b) => a[0] - b[0]);
+    for (const [, b] of sortedBuckets) {
+      if (b.minPt === b.maxPt) {
+        downsampled.push(b.minPt);
+      } else if (b.minTs <= b.maxTs) {
+        downsampled.push(b.minPt, b.maxPt);
+      } else {
+        downsampled.push(b.maxPt, b.minPt);
+      }
+    }
+  }
+
+  return [...passthrough, ...downsampled].sort(
+    (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
+  );
+}
+
 app.get(route('/cases/:caseId/telemetry'), async (req, res) => {
+  const abortController = new AbortController();
+  const handleClose = () => {
+    if (!res.writableEnded) {
+      abortController.abort();
+    }
+  };
+  res.on('close', handleClose);
+
   try {
     const caseRecord = await caseService.getCase(req.params.caseId);
     if (!caseRecord) {
@@ -194,11 +398,31 @@ app.get(route('/cases/:caseId/telemetry'), async (req, res) => {
       return sendError(res, 400, 'Invalid start/end time range');
     }
 
-    const items = await databaseApiClient.getPatientTelemetry(
+    const rawMaxPoints =
+      typeof req.query.maxPoints === 'string' && req.query.maxPoints.trim()
+        ? Number.parseInt(req.query.maxPoints, 10)
+        : null;
+    const maxPoints =
+      rawMaxPoints !== null && Number.isFinite(rawMaxPoints) && rawMaxPoints > 0
+        ? Math.min(5000, Math.max(200, rawMaxPoints))
+        : null;
+
+    const rawItems = await databaseApiClient.getPatientTelemetry(
       caseRecord.patientId,
       rawStart.toISOString(),
       rawEnd.toISOString(),
+      abortController.signal,
+      maxPoints,
     );
+
+    if (abortController.signal.aborted || res.writableEnded) {
+      return;
+    }
+
+    const items =
+      maxPoints !== null
+        ? downsampleTelemetryMinMax(rawItems, rawStart.getTime(), rawEnd.getTime(), maxPoints)
+        : rawItems;
 
     return res.json({
       caseId: caseRecord.caseId,
@@ -208,8 +432,13 @@ app.get(route('/cases/:caseId/telemetry'), async (req, res) => {
       items,
     });
   } catch (error) {
+    if (abortController.signal.aborted) {
+      return;
+    }
     logger.error('Error fetching case telemetry', error as Error);
     return sendError(res, 502, 'Unable to load telemetry from db-lord');
+  } finally {
+    res.off('close', handleClose);
   }
 });
 

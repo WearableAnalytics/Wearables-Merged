@@ -92,10 +92,19 @@ export class DatabaseApiError extends Error {
 
 const LIST_PAGE_SIZE = 100;
 const MAX_LIST_PAGES = 50;
+const ACTIVE_TAG_CACHE_TTL_MS = 5 * 60_000;
 
 class DatabaseApiClient {
   private baseUrl: string;
   private timeout: number;
+  private activeTagsByPatient = new Map<
+    string,
+    { keys: string[]; expiresAt: number }
+  >();
+  private inFlightTelemetry = new Map<
+    string,
+    { promise: Promise<TelemetryPoint[]>; waiters: number; controller: AbortController }
+  >();
 
   constructor() {
     this.baseUrl = config.databaseApi.baseUrl;
@@ -305,15 +314,13 @@ class DatabaseApiClient {
       ['device-id-reference', `Patient/${patientId}`],
     ];
 
-    // Keep db-lord's default 24-hour window fixed as next_end moves backwards.
-    // Both telemetry stores use TelemetryReader._requested_time_bounds.
-    const now = Date.now();
-    const start = new Date(now - 86_400_000).toISOString();
-    const end = new Date(now).toISOString();
+    // Search from Unix epoch with fixed `end` so "Latest" locates older historical
+    // data while keeping bounds fixed as `next_end` moves backwards.
+    const end = new Date(Date.now()).toISOString();
     const timestamps = await Promise.all(
       tagFilters.map(async ([tagKey, tagValue]) => {
         const params = new URLSearchParams({
-          start,
+          start: '1970-01-01T00:00:00.000Z',
           end,
           limit: '1',
           [tagKey]: tagValue,
@@ -321,7 +328,7 @@ class DatabaseApiClient {
         const controller = new AbortController();
         const timeoutId = setTimeout(
           () => controller.abort(),
-          Math.max(this.timeout, 15_000),
+          Math.max(this.timeout, 30_000),
         );
         try {
           // A legacy device match may belong to a different patient. Continue
@@ -374,18 +381,78 @@ class DatabaseApiClient {
 
   /**
    * Streams telemetry for one patient directly from db_lord (/telemetry/stream) and deduplicates.
+   * Supports AbortSignal forwarding, patient active tag key caching and in-flight deduplication
    */
   async getPatientTelemetry(
     patientId: string,
     startIso: string,
     endIso: string,
+    signal?: AbortSignal,
+    maxPoints?: number | null,
   ): Promise<TelemetryPoint[]> {
-    const tagFilters: Array<[string, string]> = [
+    const flightKey = `${patientId}|${startIso}|${endIso}|${maxPoints ?? ''}`;
+    let flight = this.inFlightTelemetry.get(flightKey);
+
+    if (!flight) {
+      const controller = new AbortController();
+      const promise = this.fetchPatientTelemetryUncached(
+        patientId,
+        startIso,
+        endIso,
+        controller.signal,
+        maxPoints,
+      ).finally(() => {
+        if (this.inFlightTelemetry.get(flightKey)?.controller === controller) {
+          this.inFlightTelemetry.delete(flightKey);
+        }
+      });
+      flight = { promise, waiters: 0, controller };
+      this.inFlightTelemetry.set(flightKey, flight);
+    }
+
+    flight.waiters += 1;
+    const currentFlight = flight;
+
+    const onClientAbort = () => {
+      currentFlight.waiters -= 1;
+      if (currentFlight.waiters <= 0) {
+        currentFlight.controller.abort();
+      }
+    };
+
+    if (signal?.aborted) {
+      onClientAbort();
+      throw new Error('Request aborted');
+    }
+
+    signal?.addEventListener('abort', onClientAbort, { once: true });
+    try {
+      return await currentFlight.promise;
+    } finally {
+      signal?.removeEventListener('abort', onClientAbort);
+    }
+  }
+
+  private async fetchPatientTelemetryUncached(
+    patientId: string,
+    startIso: string,
+    endIso: string,
+    signal: AbortSignal,
+    maxPoints?: number | null,
+  ): Promise<TelemetryPoint[]> {
+    const allTagFilters: Array<[string, string]> = [
       ['patient-id', patientId],
       ['patient_id', patientId],
       ['device-id', patientId],
       ['device-id-reference', `Patient/${patientId}`],
     ];
+
+    const cachedTags = this.activeTagsByPatient.get(patientId);
+    const now = Date.now();
+    const tagFilters =
+      cachedTags && cachedTags.expiresAt > now && cachedTags.keys.length > 0
+        ? allTagFilters.filter(([k]) => cachedTags.keys.includes(k))
+        : allTagFilters;
 
     const results = await Promise.all(
       tagFilters.map(async ([tagKey, tagValue]) => {
@@ -394,8 +461,13 @@ class DatabaseApiClient {
           end: endIso,
           [tagKey]: tagValue,
         });
+        if (typeof maxPoints === 'number' && maxPoints > 0) {
+          params.set('max_points', String(Math.round(maxPoints)));
+        }
         const url = `${this.baseUrl}/telemetry/stream?${params.toString()}`;
         const controller = new AbortController();
+        const onUpstreamAbort = () => controller.abort();
+        signal.addEventListener('abort', onUpstreamAbort, { once: true });
         const timeoutId = setTimeout(
           () => controller.abort(),
           Math.max(this.timeout, 30_000),
@@ -431,16 +503,30 @@ class DatabaseApiClient {
             }
             if (belongsToPatient(parsed.tags, patientId)) points.push(parsed);
           }
-          return points;
+          return { tagKey, points };
         } finally {
           clearTimeout(timeoutId);
+          signal.removeEventListener('abort', onUpstreamAbort);
         }
       }),
     );
 
+    // Remember which tag keys actually hold data for this patient
+    if (tagFilters.length === allTagFilters.length) {
+      const nonEmptyKeys = results
+        .filter((r) => r.points.length > 0)
+        .map((r) => r.tagKey);
+      if (nonEmptyKeys.length > 0) {
+        this.activeTagsByPatient.set(patientId, {
+          keys: nonEmptyKeys,
+          expiresAt: Date.now() + ACTIVE_TAG_CACHE_TTL_MS,
+        });
+      }
+    }
+
     const seen = new Set<string>();
     const merged: TelemetryPoint[] = [];
-    for (const batch of results) {
+    for (const { points: batch } of results) {
       for (const pt of batch) {
         const cleanFields: Record<string, unknown> = {};
         for (const [k, v] of Object.entries(pt.fields)) {

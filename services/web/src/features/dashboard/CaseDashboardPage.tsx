@@ -1,13 +1,25 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { defaultApi } from '@/api/defaultApi';
+import { API_BASE_PATH, defaultApi } from '@/api/defaultApi';
 import type { Case, Patient } from '@/api/openapi-client';
 import { ResponseError } from '@/api/openapi-client/runtime';
 import { appRuntimeConfig } from '@/config/runtimeConfig';
 import { formatDateDayMonthYear } from '@/lib/date';
 import { useMessageToast } from '@/lib/toast';
 import { PatientDashboard, type PatientSidebarMeta } from './PatientDashboard';
-import { fetchCaseTelemetry, fetchLatestCaseTelemetryTimestamp } from './telemetryAdapter';
+import {
+  loadCaseCustomRange,
+  loadSessionValue,
+  saveCaseCustomRange,
+  saveSessionValue,
+} from './dashboardSession';
+import {
+  clearCaseTelemetryCache,
+  fetchCaseTelemetry,
+  fetchHighResZoomSlice,
+  fetchLatestCaseTelemetryTimestamp,
+  type TelemetryProgressInfo,
+} from './telemetryAdapter';
 import type { DashboardPayload } from './types';
 
 const GENERAL_GRAFANA_UID = 'wearables-health-real';
@@ -36,18 +48,44 @@ export function CaseDashboardPage() {
   const [telemetry, setTelemetry] = useState<DashboardPayload | null>(null);
   const [loadingCase, setLoadingCase] = useState(true);
   const [loadingTelemetry, setLoadingTelemetry] = useState(false);
+  const [telemetryProgress, setTelemetryProgress] = useState<TelemetryProgressInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [telemetryError, setTelemetryError] = useState<string | null>(null);
-  const [rangeDays, setRangeDays] = useState<number>(7);
-  const [customRange, setCustomRange] = useState<{ start: Date; end: Date } | null>(null);
+  const [rangeDays, setRangeDays] = useState<number>(() =>
+    loadSessionValue<number>('wearables.dashboard.rangeDays', 7),
+  );
+  const [customRange, setCustomRange] = useState<{ start: Date; end: Date } | null>(() =>
+    loadCaseCustomRange(caseId),
+  );
   const [jumpingToLatest, setJumpingToLatest] = useState<boolean>(false);
+  const [liveMode, setLiveMode] = useState<boolean>(false);
+  const [fullResolution, setFullResolution] = useState<boolean>(() =>
+    loadSessionValue<boolean>('wearables.dashboard.fullResolution', false),
+  );
   const [latestNotice, setLatestNotice] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState<number>(0);
   const [notes, setNotes] = useState<string>('');
+  const zoomAbortRef = useRef<AbortController | null>(null);
 
   useMessageToast('error', 'case-dashboard-error', error);
   useMessageToast('error', 'case-dashboard-telemetry-error', telemetryError);
   useMessageToast('info', 'case-dashboard-latest-info', latestNotice);
+
+  useEffect(() => {
+    saveSessionValue('wearables.dashboard.rangeDays', rangeDays);
+  }, [rangeDays]);
+
+  useEffect(() => {
+    saveSessionValue('wearables.dashboard.fullResolution', fullResolution);
+  }, [fullResolution]);
+
+  useEffect(() => {
+    saveCaseCustomRange(caseId, customRange);
+  }, [caseId, customRange]);
+
+  useEffect(() => {
+    setCustomRange(loadCaseCustomRange(caseId));
+  }, [caseId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -98,9 +136,23 @@ export function CaseDashboardPage() {
 
     const controller = new AbortController();
     setLoadingTelemetry(true);
+    setTelemetryProgress(null);
     setTelemetryError(null);
 
-    void fetchCaseTelemetry(activeCaseId, patientId, rangeDays, controller.signal, customRange)
+    void fetchCaseTelemetry(
+      activeCaseId,
+      patientId,
+      rangeDays,
+      controller.signal,
+      customRange,
+      (partialPayload, progress) => {
+        if (!controller.signal.aborted) {
+          setTelemetry(partialPayload);
+          setTelemetryProgress(progress);
+        }
+      },
+      fullResolution,
+    )
       .then((payload) => {
         if (!controller.signal.aborted) {
           setTelemetry(payload);
@@ -122,11 +174,51 @@ export function CaseDashboardPage() {
       .finally(() => {
         if (!controller.signal.aborted) {
           setLoadingTelemetry(false);
+          setTelemetryProgress(null);
         }
       });
 
     return () => controller.abort();
-  }, [caseData?.caseId, caseData?.patientId, rangeDays, customRange, refreshTick]);
+  }, [caseData?.caseId, caseData?.patientId, rangeDays, customRange, refreshTick, fullResolution]);
+
+  // Live SSE stream
+  useEffect(() => {
+    const activeCaseId = caseData?.caseId;
+    if (!liveMode || !activeCaseId) return;
+
+    const base = API_BASE_PATH.replace(/\/$/, '');
+    const es = new EventSource(
+      `${base}/cases/${encodeURIComponent(activeCaseId)}/telemetry/live`,
+      { withCredentials: true },
+    );
+
+    const onTelemetry = (ev: MessageEvent) => {
+      try {
+        const parsed = JSON.parse(String(ev.data)) as { latestTimestamp?: string };
+        const latestMs = parsed.latestTimestamp
+          ? new Date(parsed.latestTimestamp).getTime()
+          : Date.now();
+        if (Number.isNaN(latestMs)) return;
+
+        setCustomRange((prev) => {
+          const widthMs = prev
+            ? Math.max(60_000, prev.end.getTime() - prev.start.getTime())
+            : rangeDays * 86400_000;
+          const nextEnd = new Date(Math.max(latestMs + 1000, Date.now()));
+          const nextStart = new Date(nextEnd.getTime() - widthMs);
+          return { start: nextStart, end: nextEnd };
+        });
+      } catch {
+        // ignore false SSE payload
+      }
+    };
+
+    es.addEventListener('telemetry', onTelemetry as EventListener);
+    return () => {
+      es.removeEventListener('telemetry', onTelemetry as EventListener);
+      es.close();
+    };
+  }, [liveMode, caseData?.caseId, rangeDays]);
 
   const handleJumpToLatest = async () => {
     const activeCaseId = caseData?.caseId;
@@ -154,6 +246,52 @@ export function CaseDashboardPage() {
       setJumpingToLatest(false);
     }
   };
+
+  const handleZoomRangeChange = useCallback(
+    (zoomRange: [number, number] | null) => {
+      const activeCaseId = caseData?.caseId;
+      const patientId = caseData?.patientId;
+      if (!zoomRange || !activeCaseId || !patientId) return;
+
+      const [zStart, zEnd] = zoomRange;
+      if (zEnd - zStart > 48 * 3600_000) return;
+
+      const activeEndMs = customRange
+        ? customRange.end.getTime()
+        : telemetry?.generatedAt
+          ? new Date(telemetry.generatedAt).getTime()
+          : Date.now();
+      const activeStartMs = customRange
+        ? customRange.start.getTime()
+        : activeEndMs - rangeDays * 86400_000;
+
+      if (activeEndMs - activeStartMs <= 48 * 3600_000) return;
+
+      zoomAbortRef.current?.abort();
+      const controller = new AbortController();
+      zoomAbortRef.current = controller;
+
+      void fetchHighResZoomSlice(
+        activeCaseId,
+        patientId,
+        rangeDays,
+        zStart,
+        zEnd,
+        activeStartMs,
+        activeEndMs,
+        controller.signal,
+      )
+        .then((enriched) => {
+          if (enriched && !controller.signal.aborted) {
+            setTelemetry(enriched);
+          }
+        })
+        .catch(() => {
+          // 
+        });
+    },
+    [caseData?.caseId, caseData?.patientId, customRange, rangeDays, telemetry?.generatedAt],
+  );
 
   if (loadingCase) {
     return (
@@ -201,7 +339,9 @@ export function CaseDashboardPage() {
     <div className="space-y-3">
       {loadingTelemetry ? (
         <div className="rounded-lg border border-border bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground">
-          Loading telemetry measurements...
+          {telemetryProgress && telemetryProgress.totalChunks > 1
+            ? `Loading older telemetry in background (${telemetryProgress.loadedChunks}/${telemetryProgress.totalChunks})...`
+            : 'Loading telemetry measurements...'}
         </div>
       ) : null}
       {telemetryError ? (
@@ -212,13 +352,22 @@ export function CaseDashboardPage() {
       <PatientDashboard
         data={dashboardData}
         patientMeta={patientMeta}
+        storageScope={caseId}
         rangeDays={rangeDays}
         onRangeDaysChange={setRangeDays}
         customRange={customRange}
         onCustomRangeChange={setCustomRange}
         onJumpToLatest={() => void handleJumpToLatest()}
         jumpingToLatest={jumpingToLatest}
-        onRefresh={() => setRefreshTick((t) => t + 1)}
+        liveMode={liveMode}
+        onLiveModeChange={setLiveMode}
+        onZoomRangeChange={handleZoomRangeChange}
+        fullResolution={fullResolution}
+        onFullResolutionChange={setFullResolution}
+        onRefresh={() => {
+          clearCaseTelemetryCache(caseData.caseId);
+          setRefreshTick((t) => t + 1);
+        }}
         onSaveNotes={setNotes}
         grafanaUrl={grafanaUrl}
       />

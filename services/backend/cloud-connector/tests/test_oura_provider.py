@@ -195,3 +195,90 @@ async def test_oura_provider_parses_heart_rate_workouts_and_spo2():
     assert len(spo2) == 1
     assert spo2[0].value == 98.3
     assert spo2[0].unit == "%"
+
+
+def test_oura_webhook_handshake_and_signature(monkeypatch):
+    import hashlib
+    import hmac
+    import json
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.config import get_settings
+
+    monkeypatch.setenv("OURA_CLIENT_SECRET", "oura-secret-123")
+    monkeypatch.setenv("OURA_WEBHOOK_VERIFICATION_TOKEN", "verify-tok-xyz")
+    get_settings.cache_clear()
+    try:
+        client = TestClient(app)
+
+        # GET handshake valid
+        r_ok = client.get(
+            "/webhooks/oura",
+            params={"verification_token": "verify-tok-xyz", "challenge": "chal-abc"},
+        )
+        assert r_ok.status_code == 200
+        assert r_ok.json() == {"challenge": "chal-abc"}
+
+        # GET handshake invalid token
+        r_bad = client.get(
+            "/webhooks/oura",
+            params={"verification_token": "wrong", "challenge": "chal-abc"},
+        )
+        assert r_bad.status_code == 401
+
+        # POST webhook HMAC verification
+        body = json.dumps(
+            {
+                "event_type": "create",
+                "data_type": "heartrate",
+                "object_id": "obj-1",
+                "user_id": "oura-u-1",
+            }
+        ).encode("utf-8")
+        ts = "1700000000"
+        sig = hmac.new(
+            b"oura-secret-123",
+            ts.encode("utf-8") + body,
+            hashlib.sha256,
+        ).hexdigest().upper()
+
+        r_post_ok = client.post(
+            "/webhooks/oura",
+            content=body,
+            headers={
+                "Content-Type": "application/json",
+                "x-oura-timestamp": ts,
+                "x-oura-signature": sig,
+            },
+        )
+        assert r_post_ok.status_code == 200
+        assert r_post_ok.json()["queued_pull_targets"] == 1
+
+        r_post_bad = client.post(
+            "/webhooks/oura",
+            content=body,
+            headers={
+                "Content-Type": "application/json",
+                "x-oura-timestamp": ts,
+                "x-oura-signature": "DEADBEEF",
+            },
+        )
+        assert r_post_bad.status_code == 401
+    finally:
+        get_settings.cache_clear()
+
+
+def test_oura_extract_webhook_pull_targets():
+    provider = OuraProvider()
+    targets = provider.extract_webhook_pull_targets(
+        [
+            {"event_type": "update", "data_type": "sleep", "user_id": "u1"},
+            {"event_type": "delete", "data_type": "workout", "user_id": "u2"},
+        ]
+    )
+    assert len(targets) == 2
+    assert targets[0].provider_user_id == "u1"
+    assert targets[0].data_types == ["sleep"]
+    assert targets[0].operation == "UPSERT"
+    assert targets[1].provider_user_id == "u2"
+    assert targets[1].operation == "DELETE"

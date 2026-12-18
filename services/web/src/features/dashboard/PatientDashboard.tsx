@@ -6,6 +6,8 @@ import {
   ArrowUpRight,
   CalendarRange,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Copy,
   ExternalLink,
@@ -15,9 +17,11 @@ import {
   Maximize2,
   Minus,
   Pencil,
+  Plus,
   // Printer,
   QrCode,
   RefreshCw,
+  RotateCcw,
   SkipForward,
   Table2,
   UserRound,
@@ -26,6 +30,13 @@ import {
 import { Button } from '@/components/ui/button';
 import { useTheme } from '@/context/ThemeContext';
 import { EChartBox } from './EChartBox';
+import {
+  loadCustomRangePresets,
+  loadSessionValue,
+  saveCustomRangePresets,
+  saveSessionValue,
+  type RangePreset,
+} from './dashboardSession';
 import {
   CATEGORY_LABELS,
   CATEGORY_ORDER,
@@ -51,12 +62,18 @@ export type PatientSidebarMeta = {
 type PatientDashboardProps = {
   data: DashboardPayload;
   patientMeta?: PatientSidebarMeta;
+  storageScope?: string;
   rangeDays: number;
   onRangeDaysChange?: (days: number) => void;
   customRange?: { start: Date; end: Date } | null;
   onCustomRangeChange?: (range: { start: Date; end: Date } | null) => void;
   onJumpToLatest?: () => void;
   jumpingToLatest?: boolean;
+  liveMode?: boolean;
+  onLiveModeChange?: (live: boolean) => void;
+  onZoomRangeChange?: (range: [number, number] | null) => void;
+  fullResolution?: boolean;
+  onFullResolutionChange?: (full: boolean) => void;
   onRefresh?: () => void;
   onSaveNotes?: (notes: string) => void;
   grafanaUrl?: string;
@@ -70,11 +87,33 @@ type MetricGroup = {
 
 type ActiveTab = 'overview' | MetricCategory | 'table';
 
-const RANGE_OPTIONS = [
+const RANGE_OPTIONS: RangePreset[] = [
   { label: '24h', days: 1 },
   { label: '7d', days: 7 },
   { label: '14d', days: 14 },
   { label: '30d', days: 30 },
+];
+
+const QUICK_SUGGESTION_PRESETS: RangePreset[] = [
+  { label: '1h', days: 1 / 24 },
+  { label: '6h', days: 0.25 },
+  { label: '12h', days: 0.5 },
+  { label: '3d', days: 3 },
+  { label: '90d', days: 90 },
+];
+
+type WindowStepConfig = {
+  label: string;
+  ms: number | null; // null = current window width
+};
+
+const WINDOW_STEP_PRESETS: WindowStepConfig[] = [
+  { label: '15m', ms: 15 * 60_000 },
+  { label: '30m', ms: 30 * 60_000 },
+  { label: '1h', ms: 3600_000 },
+  { label: '6h', ms: 6 * 3600_000 },
+  { label: '1d', ms: 86400_000 },
+  { label: 'Win', ms: null },
 ];
 
 const SLEEP_STAGE_META: Record<
@@ -313,6 +352,35 @@ type SleepBlock = {
   durationMins: number;
 };
 
+function splitSleepSessions(series: MetricSeries): MetricSeries[] {
+  const SESSION_GAP_MS = 3 * 3600_000;
+  const pts = [...series.points].sort(
+    (a, b) => new Date(a.ts).getTime() - new Date(b.ts).getTime(),
+  );
+  if (pts.length === 0) return [];
+  const sessions: MetricSeries[] = [];
+  let current: typeof pts = [pts[0]];
+  for (let i = 1; i < pts.length; i += 1) {
+    const prev = current[current.length - 1];
+    const prevStart = new Date(prev.ts).getTime();
+    const prevDurMs =
+      typeof prev.durationMinutes === 'number' && prev.durationMinutes > 0
+        ? prev.durationMinutes * 60_000
+        : 0;
+    const curStart = new Date(pts[i].ts).getTime();
+    if (curStart - (prevStart + prevDurMs) > SESSION_GAP_MS) {
+      sessions.push({ ...series, points: current });
+      current = [pts[i]];
+    } else {
+      current.push(pts[i]);
+    }
+  }
+  if (current.length > 0) {
+    sessions.push({ ...series, points: current });
+  }
+  return sessions;
+}
+
 function computeSleepBlocks(series: MetricSeries): {
   blocks: SleepBlock[];
   totals: Record<SleepStage, number>;
@@ -368,6 +436,594 @@ function pickBestSleepSeries(series: MetricSeries[]): MetricSeries {
   );
 }
 
+type SleepDurationViewMode = 'stages' | 'schedule' | 'total';
+
+type SleepNightSummary = {
+  label: string;
+  startMs: number;
+  endMs: number;
+  totals: Record<SleepStage, number>;
+  asleepMins: number;
+  totalBedMins: number;
+  startClockHour: number;
+  endClockHour: number;
+};
+
+function toNoonShiftedHour(ms: number): number {
+  const d = new Date(ms);
+  const h = d.getHours() + d.getMinutes() / 60;
+  return h < 12 ? h + 24 : h;
+}
+
+function formatClockHourLabel(shiftedHour: number): string {
+  const h = ((Math.floor(shiftedHour) % 24) + 24) % 24;
+  return `${String(h).padStart(2, '0')}:00`;
+}
+
+function extractSleepNightSummaries(sleepStageSeries: MetricSeries): SleepNightSummary[] {
+  const sessions = splitSleepSessions(sleepStageSeries);
+  const rawNights: Array<Omit<SleepNightSummary, 'label'> & { baseDate: string }> = [];
+
+  for (const session of sessions) {
+    const { blocks, totals } = computeSleepBlocks(session);
+    if (blocks.length === 0) continue;
+    const startMs = blocks[0].startMs;
+    const endMs = blocks[blocks.length - 1].endMs;
+    const asleepMins = totals.deep + totals.light + totals.rem;
+    const totalBedMins = asleepMins + totals.awake;
+    if (totalBedMins <= 0) continue;
+
+    const startClockHour = toNoonShiftedHour(startMs);
+    const durationHours = (endMs - startMs) / 3600_000;
+    const endClockHour = startClockHour + Math.max(0.25, durationHours);
+    const baseDate = new Date(endMs).toLocaleDateString('en-GB', {
+      day: '2-digit',
+      month: 'short',
+    });
+
+    rawNights.push({
+      baseDate,
+      startMs,
+      endMs,
+      totals,
+      asleepMins,
+      totalBedMins,
+      startClockHour,
+      endClockHour,
+    });
+  }
+
+  rawNights.sort((a, b) => a.startMs - b.startMs);
+  const dateCounts = new Map<string, number>();
+  for (const n of rawNights) {
+    dateCounts.set(n.baseDate, (dateCounts.get(n.baseDate) ?? 0) + 1);
+  }
+
+  return rawNights.map((n) => {
+    const isDup = (dateCounts.get(n.baseDate) ?? 0) > 1;
+    const timeSuffix = isDup
+      ? ` ${new Date(n.startMs).toLocaleTimeString('en-GB', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        })}`
+      : '';
+    return {
+      label: `${n.baseDate}${timeSuffix}`,
+      startMs: n.startMs,
+      endMs: n.endMs,
+      totals: n.totals,
+      asleepMins: n.asleepMins,
+      totalBedMins: n.totalBedMins,
+      startClockHour: n.startClockHour,
+      endClockHour: n.endClockHour,
+    };
+  });
+}
+
+function buildSleepStagesStackedOption(
+  nights: SleepNightSummary[],
+  isDark: boolean,
+  referenceBand?: [number, number],
+): EChartsOption {
+  const axisColor = isDark ? '#94a3b8' : '#64748b';
+  const splitLineColor = isDark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.08)';
+  const tooltipBg = isDark ? '#0f172a' : '#ffffff';
+  const tooltipBorder = isDark ? '#334155' : '#e2e8f0';
+  const tooltipText = isDark ? '#f8fafc' : '#0f172a';
+  const stageOrder: SleepStage[] = ['deep', 'light', 'rem', 'awake'];
+
+  return {
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      backgroundColor: tooltipBg,
+      borderColor: tooltipBorder,
+      textStyle: { color: tooltipText, fontSize: 12 },
+      formatter: (params: unknown) => {
+        const list = Array.isArray(params) ? params : [];
+        const idx = (list[0] as { dataIndex?: number } | undefined)?.dataIndex ?? -1;
+        const night = nights[idx];
+        if (!night) return '';
+        const fmt = (ms: number) =>
+          new Date(ms).toLocaleTimeString('en-GB', {
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false,
+          });
+        const rows = stageOrder
+          .map((st) => {
+            const mins = night.totals[st];
+            const pct =
+              night.totalBedMins > 0 ? Math.round((mins / night.totalBedMins) * 100) : 0;
+            const meta = SLEEP_STAGE_META[st];
+            return `<div style="display:flex;justify-content:space-between;gap:14px;">
+              <span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${meta.color};margin-right:6px;"></span>${meta.label}</span>
+              <span><strong>${formatMinutes(mins)}</strong> (${pct}%)</span>
+            </div>`;
+          })
+          .join('');
+        return `<div style="min-width:170px">
+          <div style="font-weight:600;margin-bottom:2px">${night.label} · ${fmt(night.startMs)}-${fmt(night.endMs)}</div>
+          <div style="font-size:11px;opacity:0.75;margin-bottom:6px">Asleep: ${formatMinutes(night.asleepMins)} · In bed: ${formatMinutes(night.totalBedMins)}</div>
+          ${rows}
+        </div>`;
+      },
+    },
+    legend: {
+      top: 0,
+      right: 0,
+      itemWidth: 10,
+      itemHeight: 10,
+      textStyle: { color: axisColor, fontSize: 11 },
+    },
+    grid: { top: 28, right: 14, bottom: 26, left: 42 },
+    xAxis: {
+      type: 'category',
+      data: nights.map((n) => n.label),
+      axisLabel: { color: axisColor, fontSize: 11 },
+      axisLine: { lineStyle: { color: splitLineColor } },
+    },
+    yAxis: {
+      type: 'value',
+      name: 'h',
+      nameTextStyle: { color: axisColor, fontSize: 10 },
+      axisLabel: { color: axisColor, fontSize: 11 },
+      splitLine: { lineStyle: { color: splitLineColor } },
+    },
+    series: stageOrder.map((stage, i) => ({
+      name: SLEEP_STAGE_META[stage].label,
+      type: 'bar',
+      stack: 'sleep',
+      barMaxWidth: 28,
+      itemStyle: {
+        color: SLEEP_STAGE_META[stage].color,
+        borderRadius: stage === 'awake' ? [4, 4, 0, 0] : [0, 0, 0, 0],
+      },
+      data: nights.map((n) => Number((n.totals[stage] / 60).toFixed(2))),
+      markArea:
+        i === 0 && referenceBand
+          ? {
+              silent: true,
+              itemStyle: {
+                color: isDark ? 'rgba(34,197,94,0.06)' : 'rgba(34,197,94,0.07)',
+              },
+              data: [[{ yAxis: referenceBand[0] }, { yAxis: referenceBand[1] }]],
+            }
+          : undefined,
+    })),
+  };
+}
+
+function buildSleepSingleNightDonutOption(
+  night: SleepNightSummary,
+  isDark: boolean,
+): EChartsOption {
+  const tooltipBg = isDark ? '#0f172a' : '#ffffff';
+  const tooltipBorder = isDark ? '#334155' : '#e2e8f0';
+  const tooltipText = isDark ? '#f8fafc' : '#0f172a';
+  const stageOrder: SleepStage[] = ['deep', 'light', 'rem', 'awake'];
+
+  return {
+    tooltip: {
+      trigger: 'item',
+      backgroundColor: tooltipBg,
+      borderColor: tooltipBorder,
+      textStyle: { color: tooltipText, fontSize: 12 },
+      formatter: (params: unknown) => {
+        const p = params as { name?: string; value?: number; percent?: number };
+        const mins = typeof p.value === 'number' ? p.value : 0;
+        const pct = typeof p.percent === 'number' ? Math.round(p.percent) : 0;
+        return `<strong>${p.name ?? ''}</strong>: ${formatMinutes(mins)} (${pct}%)`;
+      },
+    },
+    series: [
+      {
+        type: 'pie',
+        radius: ['58%', '82%'],
+        center: ['50%', '50%'],
+        avoidLabelOverlap: false,
+        itemStyle: {
+          borderRadius: 4,
+          borderColor: isDark ? '#0b1220' : '#ffffff',
+          borderWidth: 2,
+        },
+        label: {
+          show: true,
+          position: 'center',
+          formatter: () => `{val|${formatMinutes(night.asleepMins)}}\n{sub|Asleep}`,
+          rich: {
+            val: {
+              fontSize: 15,
+              fontWeight: 700,
+              color: tooltipText,
+              lineHeight: 20,
+            },
+            sub: {
+              fontSize: 10,
+              color: isDark ? '#94a3b8' : '#64748b',
+              lineHeight: 14,
+            },
+          },
+        },
+        labelLine: { show: false },
+        data: stageOrder
+          .map((st) => ({
+            name: SLEEP_STAGE_META[st].label,
+            value: Math.round(night.totals[st]),
+            itemStyle: { color: SLEEP_STAGE_META[st].color },
+          }))
+          .filter((d) => d.value > 0),
+      },
+    ],
+  };
+}
+
+function renderSingleReadingView(
+  group: MetricGroup,
+  sourceMap: Map<string, SourceInfo>,
+) {
+  const { config, series } = group;
+  const rows = series
+    .map((s) => {
+      const pt = s.points[0];
+      if (!pt) return null;
+      const src = sourceMap.get(s.sourceId);
+      const color = getSourceColor(s.sourceId, src?.color);
+      const dt = new Date(pt.ts);
+      const tsLabel = dt.toLocaleDateString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      });
+
+      let formattedValue: string;
+      if (config.chartKind === 'blood_pressure' && typeof pt.valueSecondary === 'number') {
+        formattedValue = `${formatNum(pt.value, 0)} / ${formatNum(pt.valueSecondary, 0)}${config.unit ? ` ${config.unit}` : ''}`;
+      } else if (config.unit === 'min' && pt.value >= 60) {
+        formattedValue = formatMinutes(pt.value);
+      } else {
+        const dec = config.decimals ?? 1;
+        formattedValue = `${formatNum(pt.value, dec)}${config.unit ? ` ${config.unit}` : ''}`;
+      }
+
+      const baselineDelta =
+        typeof s.baselineMean === 'number' && Number.isFinite(s.baselineMean)
+          ? pt.value - s.baselineMean
+          : null;
+
+      return {
+        sourceId: s.sourceId,
+        label: src?.label ?? s.sourceId,
+        color,
+        tsLabel,
+        value: pt.value,
+        formattedValue,
+        baselineDelta,
+      };
+    })
+    .filter((r): r is NonNullable<typeof r> => r !== null);
+
+  const refBand = config.referenceBand;
+  const bandMin = refBand ? Math.min(refBand[0], ...rows.map((r) => r.value)) * 0.9 : 0;
+  const bandMax = refBand ? Math.max(refBand[1], ...rows.map((r) => r.value)) * 1.1 : 100;
+  const span = Math.max(1e-6, bandMax - bandMin);
+
+  return (
+    <div className="flex flex-col gap-2.5 pt-1">
+      {rows.map((row) => {
+        const refStartPct = refBand ? ((refBand[0] - bandMin) / span) * 100 : 0;
+        const refWidthPct = refBand ? ((refBand[1] - refBand[0]) / span) * 100 : 0;
+        const markerPct = refBand
+          ? Math.min(98, Math.max(2, ((row.value - bandMin) / span) * 100))
+          : 0;
+        const inRef = refBand ? row.value >= refBand[0] && row.value <= refBand[1] : true;
+
+        return (
+          <div
+            key={row.sourceId}
+            className="rounded-lg border border-border/70 bg-muted/20 px-3.5 py-2.5 space-y-2"
+          >
+            <div className="flex items-baseline justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className="h-2.5 w-2.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: row.color }}
+                />
+                <span className="truncate text-xs font-medium text-foreground">{row.label}</span>
+                <span className="text-[11px] text-muted-foreground">· {row.tsLabel}</span>
+              </div>
+              <div className="text-right">
+                <span className="text-lg font-bold tracking-tight text-foreground">
+                  {row.formattedValue}
+                </span>
+              </div>
+            </div>
+
+            {refBand ? (
+              <div className="space-y-1">
+                <div
+                  className="relative h-2 w-full rounded-full bg-muted/50 overflow-hidden"
+                  title={`Green band = target reference (${refBand[0]}-${refBand[1]} ${config.unit})`}
+                >
+                  <div
+                    className="absolute top-0 bottom-0 rounded-full bg-emerald-500/25"
+                    style={{ left: `${refStartPct}%`, width: `${refWidthPct}%` }}
+                  />
+                  <div
+                    className={`absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-background ${
+                      inRef ? 'bg-emerald-500' : 'bg-amber-500'
+                    }`}
+                    style={{ left: `${markerPct}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>
+                      Ref {refBand[0]}-{refBand[1]} {config.unit}
+                    </span>
+                    <span
+                      className={`font-medium ${
+                        inRef ? 'text-emerald-500' : 'text-amber-500'
+                      }`}
+                    >
+                      · {row.value < refBand[0] ? 'Below ref' : row.value > refBand[1] ? 'Above ref' : 'In ref'}
+                    </span>
+                  </span>
+                  {row.baselineDelta !== null ? (
+                    <span>
+                      {row.baselineDelta >= 0 ? '+' : ''}
+                      {formatNum(row.baselineDelta, config.decimals ?? 1)} {config.unit} vs 14d
+                      baseline
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+            ) : row.baselineDelta !== null ? (
+              <div className="text-[11px] text-muted-foreground">
+                {row.baselineDelta >= 0 ? '+' : ''}
+                {formatNum(row.baselineDelta, config.decimals ?? 1)} {config.unit} vs 14d baseline
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+type SleepStageSourceEntry = {
+  sourceId: string;
+  label: string;
+  color: string;
+  nights: SleepNightSummary[];
+};
+
+function renderSingleNightScheduleView(entries: SleepStageSourceEntry[]) {
+  const nights = entries.flatMap((e) => e.nights);
+  if (nights.length === 0) return null;
+  const minHour = Math.floor(Math.min(...nights.map((n) => n.startClockHour))) - 1;
+  const maxHour = Math.ceil(Math.max(...nights.map((n) => n.endClockHour))) + 1;
+  const span = Math.max(1, maxHour - minHour);
+  const ticks: number[] = [];
+  for (let h = minHour; h <= maxHour; h += 2) ticks.push(h);
+
+  const fmtTime = (ms: number) =>
+    new Date(ms).toLocaleTimeString('en-GB', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+
+  return (
+    <div className="flex flex-col gap-2.5 pt-1">
+      {entries.map((entry) => {
+        const night = entry.nights[0];
+        if (!night) return null;
+        const leftPct = Math.max(0, Math.min(100, ((night.startClockHour - minHour) / span) * 100));
+        const widthPct = Math.max(
+          3,
+          Math.min(100 - leftPct, ((night.endClockHour - night.startClockHour) / span) * 100),
+        );
+        return (
+          <div
+            key={entry.sourceId}
+            className="rounded-lg border border-border/70 bg-muted/20 px-3.5 py-2.5 space-y-2"
+          >
+            <div className="flex items-baseline justify-between gap-2 text-xs">
+              <span className="inline-flex items-center gap-2 font-medium text-foreground">
+                <span
+                  className="h-2.5 w-2.5 rounded-full"
+                  style={{ backgroundColor: entry.color }}
+                />
+                {entry.label}
+                <span className="text-[11px] font-normal text-muted-foreground">
+                  · {night.label}
+                </span>
+              </span>
+              <span className="tabular-nums text-[11px] text-muted-foreground">
+                <strong className="text-foreground">
+                  {fmtTime(night.startMs)} - {fmtTime(night.endMs)}
+                </strong>{' '}
+                · {formatMinutes(night.asleepMins)} asleep
+              </span>
+            </div>
+            <div className="relative h-4 w-full rounded-md bg-muted/50 overflow-hidden">
+              <div
+                className="absolute top-0.5 bottom-0.5 rounded"
+                style={{
+                  left: `${leftPct}%`,
+                  width: `${widthPct}%`,
+                  backgroundColor: entry.color,
+                  opacity: 0.9,
+                }}
+              />
+            </div>
+          </div>
+        );
+      })}
+      <div className="flex items-center justify-between px-1 text-[10px] text-muted-foreground tabular-nums">
+        {ticks.map((h) => (
+          <span key={h}>{formatClockHourLabel(h)}</span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function buildSleepScheduleOption(
+  entries: SleepStageSourceEntry[],
+  isDark: boolean,
+): EChartsOption {
+  const axisColor = isDark ? '#94a3b8' : '#64748b';
+  const splitLineColor = isDark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.08)';
+  const tooltipBg = isDark ? '#0f172a' : '#ffffff';
+  const tooltipBorder = isDark ? '#334155' : '#e2e8f0';
+  const tooltipText = isDark ? '#f8fafc' : '#0f172a';
+  const fallbackBarColor = isDark ? '#818cf8' : '#4f46e5';
+
+  const labelStartMs = new Map<string, number>();
+  const allNights: SleepNightSummary[] = [];
+  for (const entry of entries) {
+    for (const n of entry.nights) {
+      allNights.push(n);
+      const prev = labelStartMs.get(n.label);
+      if (prev === undefined || n.startMs < prev) {
+        labelStartMs.set(n.label, n.startMs);
+      }
+    }
+  }
+  const labels = Array.from(labelStartMs.entries())
+    .sort((a, b) => a[1] - b[1])
+    .map(([label]) => label);
+  const labelIndex = new Map(labels.map((l, i) => [l, i]));
+
+  const minHour = Math.floor(Math.min(...allNights.map((n) => n.startClockHour))) - 1;
+  const maxHour = Math.ceil(Math.max(...allNights.map((n) => n.endClockHour))) + 1;
+  const multi = entries.length > 1;
+
+  return {
+    tooltip: {
+      trigger: 'item',
+      backgroundColor: tooltipBg,
+      borderColor: tooltipBorder,
+      textStyle: { color: tooltipText, fontSize: 12 },
+      formatter: (params: unknown) => {
+        const p = params as { seriesIndex?: number; data?: { night?: SleepNightSummary } };
+        const entry = entries[p.seriesIndex ?? 0];
+        const night = p.data?.night;
+        if (!entry || !night) return '';
+        const fmt = (ms: number) =>
+          new Date(ms).toLocaleTimeString('en-GB', {
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false,
+          });
+        const header = multi
+          ? `<div style="font-weight:600;margin-bottom:4px"><span style="display:inline-block;width:8px;height:8px;border-radius:999px;background:${entry.color};margin-right:6px;"></span>${entry.label} · ${night.label}</div>`
+          : `<div style="font-weight:600;margin-bottom:4px">${night.label}</div>`;
+        return `<div>
+          ${header}
+          <div>Bedtime: <strong>${fmt(night.startMs)}</strong></div>
+          <div>Wake time: <strong>${fmt(night.endMs)}</strong></div>
+          <div style="margin-top:4px;font-size:11px;opacity:0.8">Asleep: ${formatMinutes(night.asleepMins)} · In bed: ${formatMinutes(night.totalBedMins)}</div>
+        </div>`;
+      },
+    },
+    legend: multi
+      ? {
+          top: 0,
+          right: 0,
+          itemWidth: 10,
+          itemHeight: 10,
+          textStyle: { color: axisColor, fontSize: 11 },
+        }
+      : undefined,
+    grid: { top: multi ? 28 : 16, right: 16, bottom: 26, left: 48 },
+    xAxis: {
+      type: 'category',
+      data: labels,
+      axisLabel: { color: axisColor, fontSize: 11 },
+      axisLine: { lineStyle: { color: splitLineColor } },
+    },
+    yAxis: {
+      type: 'value',
+      inverse: true,
+      min: minHour,
+      max: maxHour,
+      interval: 2,
+      axisLabel: {
+        color: axisColor,
+        fontSize: 11,
+        formatter: (v: number) => formatClockHourLabel(v),
+      },
+      splitLine: { lineStyle: { color: splitLineColor } },
+    },
+    series: entries.map((entry, srcIdx) => {
+      const color = multi ? entry.color : entry.color || fallbackBarColor;
+      return {
+        name: entry.label,
+        type: 'custom' as const,
+        itemStyle: { color },
+        renderItem: (_params, api) => {
+          const catIndex = api.value(0) as number;
+          const startCoord = api.coord([catIndex, api.value(1)]);
+          const endCoord = api.coord([catIndex, api.value(2)]);
+          const slotWidth = (api.size?.([1, 0]) as number[] | undefined)?.[0] ?? 24;
+          const bandWidth = multi
+            ? Math.min(18, Math.max(7, (slotWidth * 0.65) / entries.length))
+            : Math.min(28, Math.max(10, slotWidth * 0.45));
+          const offsetX = multi
+            ? (srcIdx - (entries.length - 1) / 2) * (bandWidth + 3)
+            : 0;
+          const topY = Math.min(startCoord[1], endCoord[1]);
+          const height = Math.max(4, Math.abs(endCoord[1] - startCoord[1]));
+          return {
+            type: 'rect' as const,
+            shape: {
+              x: startCoord[0] + offsetX - bandWidth / 2,
+              y: topY,
+              width: bandWidth,
+              height,
+              r: 5,
+            },
+            style: {
+              fill: color,
+              opacity: 0.88,
+            },
+          };
+        },
+        data: entry.nights.map((n) => ({
+          value: [labelIndex.get(n.label) ?? 0, n.startClockHour, n.endClockHour],
+          night: n,
+        })),
+      };
+    }),
+  };
+}
+
 function buildChartOption(
   group: MetricGroup,
   sourceMap: Map<string, SourceInfo>,
@@ -391,13 +1047,30 @@ function buildChartOption(
         b.startMs,
         b.endMs,
         b.durationMins,
-        idx + 1 < blocks.length ? blocks[idx + 1].rowIndex : -1,
+        idx + 1 < blocks.length && blocks[idx + 1].startMs - b.endMs <= 120_000
+          ? blocks[idx + 1].rowIndex
+          : -1,
       ],
       stage: b.stage,
       itemStyle: { color: SLEEP_STAGE_META[b.stage].color },
     }));
 
+    const chartZoomOption = {
+      dataZoom: [
+        {
+          type: 'inside' as const,
+          xAxisIndex: 0,
+          filterMode: 'none' as const,
+          zoomOnMouseWheel: 'ctrl',
+          moveOnMouseMove: true,
+          moveOnMouseWheel: false,
+          minValueSpan: 1000,
+        },
+      ],
+    };
+
     return {
+      ...chartZoomOption,
       tooltip: {
         trigger: 'item',
         backgroundColor: tooltipBg,
@@ -509,6 +1182,17 @@ function buildChartOption(
       .filter((pt) => typeof pt.valueSecondary === 'number')
       .map((pt) => [new Date(pt.ts).getTime(), pt.valueSecondary as number]);
     return {
+      dataZoom: [
+        {
+          type: 'inside' as const,
+          xAxisIndex: 0,
+          filterMode: 'none' as const,
+          zoomOnMouseWheel: 'ctrl',
+          moveOnMouseMove: true,
+          moveOnMouseWheel: false,
+          minValueSpan: 1000,
+        },
+      ],
       tooltip: {
         trigger: 'axis',
         backgroundColor: tooltipBg,
@@ -623,6 +1307,17 @@ function buildChartOption(
   }
 
   return {
+    dataZoom: [
+      {
+        type: 'inside' as const,
+        xAxisIndex: 0,
+        filterMode: 'none' as const,
+        zoomOnMouseWheel: 'ctrl',
+        moveOnMouseMove: true,
+        moveOnMouseWheel: false,
+        minValueSpan: 1000,
+      },
+    ],
     tooltip: {
       trigger: 'axis',
       backgroundColor: tooltipBg,
@@ -699,33 +1394,209 @@ function summarizeGroup(group: MetricGroup) {
   };
 }
 
+function computeAgeYears(birthDate: string): number | null {
+  const trimmed = birthDate.trim();
+  if (!trimmed) return null;
+  let dob: Date | null = null;
+  const isoMatch = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(trimmed);
+  const deMatch = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(trimmed);
+  if (isoMatch) {
+    dob = new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
+  } else if (deMatch) {
+    dob = new Date(Number(deMatch[3]), Number(deMatch[2]) - 1, Number(deMatch[1]));
+  } else {
+    const parsed = new Date(trimmed);
+    if (!Number.isNaN(parsed.getTime())) dob = parsed;
+  }
+  if (!dob || Number.isNaN(dob.getTime())) return null;
+
+  const today = new Date();
+  let age = today.getFullYear() - dob.getFullYear();
+  const monthDiff = today.getMonth() - dob.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < dob.getDate())) {
+    age -= 1;
+  }
+  return age >= 0 && age <= 130 ? age : null;
+}
+
+function loadSelectedSources(key: string): string[] {
+  const raw = loadSessionValue<unknown>(key, []);
+  if (Array.isArray(raw)) {
+    return raw.filter((v): v is string => typeof v === 'string' && v.length > 0 && v !== 'all');
+  }
+  if (typeof raw === 'string' && raw.length > 0 && raw !== 'all') {
+    return [raw];
+  }
+  return [];
+}
+
 export function PatientDashboard({
   data,
   patientMeta,
+  storageScope,
   rangeDays,
   onRangeDaysChange,
   customRange,
   onCustomRangeChange,
   onJumpToLatest,
   jumpingToLatest = false,
+  liveMode = false,
+  onLiveModeChange,
+  onZoomRangeChange,
+  fullResolution = false,
+  onFullResolutionChange,
   onRefresh,
   onSaveNotes,
   grafanaUrl,
   sidebarFooter,
 }: PatientDashboardProps) {
   const { isDark } = useTheme();
-  const [selectedSourceId, setSelectedSourceId] = useState<string>('all');
-  const [compareSources, setCompareSources] = useState<boolean>(true);
-  const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
-
-  // Custom date range state
-  const [customRangeOpen, setCustomRangeOpen] = useState<boolean>(false);
-  const [customFrom, setCustomFrom] = useState<string>(() =>
-    toDatetimeLocalInput(new Date(Date.now() - 7 * 86400_000)),
+  const sourceStorageKey = storageScope
+    ? `wearables.dashboard.case.${storageScope}.source`
+    : 'wearables.dashboard.source';
+  const [selectedSourceIds, setSelectedSourceIds] = useState<string[]>(() =>
+    loadSelectedSources(sourceStorageKey),
   );
-  const [customTo, setCustomTo] = useState<string>(() => toDatetimeLocalInput(new Date()));
-  const [customEndLive, setCustomEndLive] = useState<boolean>(true);
-  const [liveNowMs, setLiveNowMs] = useState<number>(() => Date.now());
+  const [compareSources, setCompareSources] = useState<boolean>(() =>
+    loadSessionValue<boolean>('wearables.dashboard.compareSources', true),
+  );
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
+    loadSessionValue<ActiveTab>('wearables.dashboard.activeTab', 'overview'),
+  );
+
+  useEffect(() => {
+    setSelectedSourceIds(loadSelectedSources(sourceStorageKey));
+  }, [sourceStorageKey]);
+
+  useEffect(() => {
+    saveSessionValue(sourceStorageKey, selectedSourceIds);
+  }, [sourceStorageKey, selectedSourceIds]);
+
+  useEffect(() => {
+    saveSessionValue('wearables.dashboard.compareSources', compareSources);
+  }, [compareSources]);
+
+  useEffect(() => {
+    saveSessionValue('wearables.dashboard.activeTab', activeTab);
+  }, [activeTab]);
+
+  // Custom date range state (does not fetch until explicitly applied)
+  const [customRangeOpen, setCustomRangeOpen] = useState<boolean>(Boolean(customRange));
+  const [customFrom, setCustomFrom] = useState<string>(() =>
+    toDatetimeLocalInput(
+      customRange?.start ?? new Date(Date.now() - rangeDays * 86400_000),
+    ),
+  );
+  const [customTo, setCustomTo] = useState<string>(() =>
+    toDatetimeLocalInput(customRange?.end ?? new Date()),
+  );
+  const [customEndLive, setCustomEndLive] = useState<boolean>(false);
+  const [selectedSleepNightIdx, setSelectedSleepNightIdx] = useState<number | null>(null);
+  const [sleepDurationView, setSleepDurationView] = useState<SleepDurationViewMode>('stages');
+  const [selectedSleepStageSourceId, setSelectedSleepStageSourceId] = useState<string | null>(null);
+  const [showZoomControls, setShowZoomControls] = useState<boolean>(false);
+
+  // User-defined range presets & sliding window step
+  const [customPresets, setCustomPresets] = useState<RangePreset[]>(() => loadCustomRangePresets());
+  const [presetMenuOpen, setPresetMenuOpen] = useState<boolean>(false);
+  const [newPresetAmount, setNewPresetAmount] = useState<string>('6');
+  const [newPresetUnit, setNewPresetUnit] = useState<'h' | 'd'>('h');
+  const [windowStep, setWindowStep] = useState<WindowStepConfig>(() => {
+    const saved = loadSessionValue<WindowStepConfig | string>('wearables.dashboard.windowStep', {
+      label: '1h',
+      ms: 3600_000,
+    });
+    if (saved && typeof saved === 'object' && typeof saved.label === 'string') {
+      return saved;
+    }
+    return { label: '1h', ms: 3600_000 };
+  });
+  const [stepMenuOpen, setStepMenuOpen] = useState<boolean>(false);
+  const [customStepAmount, setCustomStepAmount] = useState<string>('2');
+  const [customStepUnit, setCustomStepUnit] = useState<'m' | 'h' | 'd'>('h');
+  const presetMenuRef = useRef<HTMLDivElement | null>(null);
+  const stepMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    saveCustomRangePresets(customPresets);
+  }, [customPresets]);
+
+  useEffect(() => {
+    saveSessionValue('wearables.dashboard.windowStep', windowStep);
+  }, [windowStep]);
+
+  useEffect(() => {
+    if (!presetMenuOpen && !stepMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (presetMenuOpen && presetMenuRef.current && !presetMenuRef.current.contains(target)) {
+        setPresetMenuOpen(false);
+      }
+      if (stepMenuOpen && stepMenuRef.current && !stepMenuRef.current.contains(target)) {
+        setStepMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [presetMenuOpen, stepMenuOpen]);
+
+  const allRangeOptions = useMemo(() => {
+    const byKey = new Map<number, RangePreset & { isCustom: boolean }>();
+    for (const opt of RANGE_OPTIONS) {
+      byKey.set(Math.round(opt.days * 1440), { ...opt, isCustom: false });
+    }
+    for (const opt of customPresets) {
+      const k = Math.round(opt.days * 1440);
+      if (!byKey.has(k)) {
+        byKey.set(k, { ...opt, isCustom: true });
+      }
+    }
+    return Array.from(byKey.values()).sort((a, b) => a.days - b.days);
+  }, [customPresets]);
+
+  const addAndSelectPreset = (preset: RangePreset) => {
+    const key = Math.round(preset.days * 1440);
+    const existsInDefaults = RANGE_OPTIONS.some((o) => Math.round(o.days * 1440) === key);
+    if (!existsInDefaults) {
+      setCustomPresets((prev) => {
+        if (prev.some((p) => Math.round(p.days * 1440) === key)) return prev;
+        return [...prev, preset];
+      });
+    }
+    setCustomRangeOpen(false);
+    setCustomEndLive(false);
+    onCustomRangeChange?.(null);
+    onRangeDaysChange?.(preset.days);
+    setPresetMenuOpen(false);
+  };
+
+  const removeCustomPreset = (days: number) => {
+    const key = Math.round(days * 1440);
+    setCustomPresets((prev) => prev.filter((p) => Math.round(p.days * 1440) !== key));
+  };
+
+  const handleShiftWindow = (direction: -1 | 1) => {
+    if (!onCustomRangeChange) return;
+    const nowMs = Date.now();
+    const baseEndMs = customRange?.end.getTime() ?? nowMs;
+    const baseStartMs = customRange?.start.getTime() ?? baseEndMs - rangeDays * 86400_000;
+    const windowWidthMs = Math.max(60_000, baseEndMs - baseStartMs);
+    const stepMs = windowStep.ms ?? windowWidthMs;
+
+    let nextStartMs = baseStartMs + direction * stepMs;
+    let nextEndMs = baseEndMs + direction * stepMs;
+
+    if (direction > 0 && nextEndMs >= nowMs) {
+      nextEndMs = nowMs;
+      nextStartMs = nowMs - windowWidthMs;
+    }
+
+    onCustomRangeChange({ start: new Date(nextStartMs), end: new Date(nextEndMs) });
+  };
+
+  const canShiftForward = Boolean(
+    customRange && customRange.end.getTime() < Date.now() - 30_000,
+  );
 
   useEffect(() => {
     if (!customRange) return;
@@ -735,38 +1606,26 @@ export function PatientDashboard({
     setCustomTo(toDatetimeLocalInput(customRange.end));
   }, [customRange]);
 
-  useEffect(() => {
-    if (!onCustomRangeChange) return;
-    if (!customRangeOpen) {
-      if (customRange) onCustomRangeChange(null);
-      return;
-    }
-    const start = new Date(customFrom);
-    const end = customEndLive ? new Date(liveNowMs) : new Date(customTo);
+  const applyCustomRange = (fromStr = customFrom, toStr = customTo, live = customEndLive) => {
+    const start = new Date(fromStr);
+    const end = live ? new Date() : new Date(toStr);
     if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start.getTime() >= end.getTime()) {
       return;
     }
-    if (
-      customRange &&
-      Math.abs(customRange.start.getTime() - start.getTime()) < 60_000 &&
-      Math.abs(customRange.end.getTime() - end.getTime()) < 60_000
-    ) {
-      return;
-    }
-    onCustomRangeChange({ start, end });
-  }, [customRangeOpen, customFrom, customTo, customEndLive, liveNowMs, customRange, onCustomRangeChange]);
+    onCustomRangeChange?.({ start, end });
+  };
 
   useEffect(() => {
     if (!customRangeOpen || !customEndLive) return;
     const tick = () => {
       const now = new Date();
-      setLiveNowMs(now.getTime());
-      setCustomTo(toDatetimeLocalInput(now));
-      onRefresh?.();
+      const nextTo = toDatetimeLocalInput(now);
+      setCustomTo(nextTo);
+      applyCustomRange(customFrom, nextTo, true);
     };
     const id = window.setInterval(tick, 60_000);
     return () => window.clearInterval(id);
-  }, [customRangeOpen, customEndLive, onRefresh]);
+  }, [customRangeOpen, customEndLive, customFrom]);
 
   // Case Data
   const [caseModalOpen, setCaseModalOpen] = useState<boolean>(false);
@@ -787,6 +1646,8 @@ export function PatientDashboard({
     status: 'active',
   };
 
+  const patientAge = useMemo(() => computeAgeYears(meta.birthDate), [meta.birthDate]);
+
   useEffect(() => {
     setQrRevealed(false);
     setQrExpanded(false);
@@ -806,16 +1667,24 @@ export function PatientDashboard({
     return map;
   }, [data.sources]);
 
-  const effectiveSourceId =
-    selectedSourceId === 'all' || sourceMap.has(selectedSourceId) ? selectedSourceId : 'all';
+  const effectiveSourceIds = useMemo(
+    () => selectedSourceIds.filter((id) => sourceMap.has(id)),
+    [selectedSourceIds, sourceMap],
+  );
+  const isSourceFiltered =
+    effectiveSourceIds.length > 0 && effectiveSourceIds.length < data.sources.length;
+  const effectiveSourceSet = useMemo(
+    () => new Set(effectiveSourceIds),
+    [effectiveSourceIds],
+  );
 
   const customWindowMs = useMemo<[number, number] | null>(() => {
-    if (!customRangeOpen) return null;
-    const fromMs = new Date(customFrom).getTime();
-    const toMs = customEndLive ? liveNowMs : new Date(customTo).getTime();
+    if (!customRange) return null;
+    const fromMs = customRange.start.getTime();
+    const toMs = customRange.end.getTime();
     if (Number.isNaN(fromMs) || Number.isNaN(toMs) || fromMs >= toMs) return null;
     return [fromMs, toMs];
-  }, [customRangeOpen, customFrom, customTo, customEndLive, liveNowMs]);
+  }, [customRange]);
 
   const activeTimeWindow = useMemo<[number, number]>(() => {
     if (customWindowMs) return customWindowMs;
@@ -844,9 +1713,9 @@ export function PatientDashboard({
 
   const filteredSeries = useMemo(() => {
     return data.series
-      .filter((s) => effectiveSourceId === 'all' || s.sourceId === effectiveSourceId)
+      .filter((s) => !isSourceFiltered || effectiveSourceSet.has(s.sourceId))
       .map((s) => {
-        if (!customWindowMs || s.metric.toUpperCase() === 'SLEEP_STAGE') return s;
+        if (!customWindowMs) return s;
         const [fromMs, toMs] = customWindowMs;
         return {
           ...s,
@@ -857,7 +1726,7 @@ export function PatientDashboard({
         };
       })
       .filter((s) => s.points.length > 0);
-  }, [data.series, effectiveSourceId, customWindowMs]);
+  }, [data.series, isSourceFiltered, effectiveSourceSet, customWindowMs]);
 
   const metricGroups = useMemo<MetricGroup[]>(() => {
     const byMetric = new Map<string, MetricSeries[]>();
@@ -871,12 +1740,12 @@ export function PatientDashboard({
     for (const [metric, list] of byMetric.entries()) {
       const first = list[0];
       groups.push({
-        config: getMetricConfig(metric, first.label, first.unit),
+        config: getMetricConfig(metric, first.label, first.unit, patientAge),
         series: list,
       });
     }
     return groups.sort((a, b) => a.config.order - b.config.order);
-  }, [filteredSeries]);
+  }, [filteredSeries, patientAge]);
 
   const availableCategories = useMemo<MetricCategory[]>(() => {
     const present = new Set(metricGroups.map((g) => g.config.category));
@@ -927,23 +1796,120 @@ export function PatientDashboard({
     [metricGroups],
   );
 
+  const sleepStageSourceEntries = useMemo<SleepStageSourceEntry[]>(() => {
+    const sleepStageGroup = metricGroups.find((g) => g.config.metric === 'SLEEP_STAGE');
+    if (!sleepStageGroup || sleepStageGroup.series.length === 0) return [];
+    const best = pickBestSleepSeries(sleepStageGroup.series);
+    const ordered = [best, ...sleepStageGroup.series.filter((s) => s !== best)];
+    return ordered
+      .map((s) => {
+        const src = sourceMap.get(s.sourceId);
+        return {
+          sourceId: s.sourceId,
+          label: src?.label ?? s.sourceId,
+          color: getSourceColor(s.sourceId, src?.color),
+          nights: extractSleepNightSummaries(s),
+        };
+      })
+      .filter((entry) => entry.nights.length > 0);
+  }, [metricGroups, sourceMap]);
+
+  const activeSleepStageEntry =
+    sleepStageSourceEntries.find((e) => e.sourceId === selectedSleepStageSourceId) ??
+    sleepStageSourceEntries[0] ??
+    null;
+
   const renderChartCard = (group: MetricGroup) => {
-    const option = buildChartOption(
-      group,
-      sourceMap,
-      compareSources,
-      isDark,
-      activeTimeWindow,
-    );
     const isWide = group.config.chartKind === 'hypnogram';
+    const bestSleepSeries = isWide ? pickBestSleepSeries(group.series) : null;
+    const sleepSessions = bestSleepSeries ? splitSleepSessions(bestSleepSeries) : [];
+    const activeSleepIdx =
+      sleepSessions.length > 0
+        ? Math.min(
+            sleepSessions.length - 1,
+            Math.max(0, selectedSleepNightIdx ?? sleepSessions.length - 1),
+          )
+        : 0;
+    const activeSleepSeries = sleepSessions[activeSleepIdx] ?? bestSleepSeries;
+    const effectiveGroup: MetricGroup =
+      isWide && activeSleepSeries ? { ...group, series: [activeSleepSeries] } : group;
+
+    const hasSleepDurationModes =
+      group.config.metric === 'SLEEP_DURATION' && activeSleepStageEntry !== null;
+    const isSingleNightSleepStages =
+      hasSleepDurationModes &&
+      sleepDurationView === 'stages' &&
+      activeSleepStageEntry !== null &&
+      activeSleepStageEntry.nights.length === 1;
+    const singleNightSummary = isSingleNightSleepStages
+      ? activeSleepStageEntry.nights[0]
+      : null;
+    const scheduleEntries = compareSources
+      ? sleepStageSourceEntries
+      : activeSleepStageEntry
+        ? [activeSleepStageEntry]
+        : [];
+    const scheduleUniqueNightCount = new Set(
+      scheduleEntries.flatMap((e) => e.nights.map((n) => n.label)),
+    ).size;
+    const isSingleNightSleepSchedule =
+      hasSleepDurationModes &&
+      sleepDurationView === 'schedule' &&
+      scheduleUniqueNightCount === 1;
+    const isCategorySleepDuration = hasSleepDurationModes && sleepDurationView !== 'total';
+
+    const totalPointsInGroup = group.series.reduce((sum, s) => sum + s.points.length, 0);
+    const isSingleReadingGroup =
+      group.config.chartKind !== 'hypnogram' &&
+      !isCategorySleepDuration &&
+      totalPointsInGroup >= 1 &&
+      group.series.every((s) => s.points.length <= 1);
+
+    const option =
+      isSingleNightSleepStages && singleNightSummary
+        ? buildSleepSingleNightDonutOption(singleNightSummary, isDark)
+        : hasSleepDurationModes && sleepDurationView === 'stages' && activeSleepStageEntry
+          ? buildSleepStagesStackedOption(
+              activeSleepStageEntry.nights,
+              isDark,
+              group.config.referenceBand,
+            )
+          : hasSleepDurationModes && sleepDurationView === 'schedule'
+            ? buildSleepScheduleOption(scheduleEntries, isDark)
+            : buildChartOption(
+                effectiveGroup,
+                sourceMap,
+                compareSources,
+                isDark,
+                activeTimeWindow,
+              );
     const singleSource =
       group.series.length === 1
         ? sourceMap.get(group.series[0].sourceId)?.label ?? group.series[0].sourceId
         : null;
-    const sleepSummary =
-      group.config.chartKind === 'hypnogram'
-        ? computeSleepBlocks(pickBestSleepSeries(group.series))
+    const sleepSummary = activeSleepSeries ? computeSleepBlocks(activeSleepSeries) : null;
+    const sleepNightLabel = (() => {
+      if (!sleepSummary || sleepSummary.blocks.length === 0) return null;
+      const startDt = new Date(sleepSummary.blocks[0].startMs);
+      const endDt = new Date(sleepSummary.blocks[sleepSummary.blocks.length - 1].endMs);
+      const fmtDate = (d: Date) =>
+        d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+      const fmtTime = (d: Date) =>
+        d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+      const sameDay =
+        startDt.getFullYear() === endDt.getFullYear() &&
+        startDt.getMonth() === endDt.getMonth() &&
+        startDt.getDate() === endDt.getDate();
+      const rangeStr = sameDay
+        ? `${fmtDate(startDt)} ${fmtTime(startDt)}-${fmtTime(endDt)}`
+        : `${fmtDate(startDt)} ${fmtTime(startDt)} - ${fmtDate(endDt)} ${fmtTime(endDt)}`;
+      const srcLabel = activeSleepSeries
+        ? sourceMap.get(activeSleepSeries.sourceId)?.label ?? activeSleepSeries.sourceId
         : null;
+      return srcLabel ? `${rangeStr} · ${srcLabel}` : rangeStr;
+    })();
+    const cardTitle =
+      isWide && sleepSessions.length > 1 ? 'Sleep Stages' : group.config.label;
 
     return (
       <div
@@ -951,7 +1917,98 @@ export function PatientDashboard({
         className={`surface-card p-4 ${isWide ? 'xl:col-span-2' : ''}`}
       >
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-sm font-semibold text-foreground">{group.config.label}</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-semibold text-foreground">{cardTitle}</h3>
+            {hasSleepDurationModes ? (
+              <>
+                <div className="inline-flex items-center rounded-md border border-border bg-muted/30 p-0.5 text-[11px]">
+                  {(
+                    [
+                      { id: 'stages', label: 'Stages' },
+                      { id: 'schedule', label: 'Schedule' },
+                      { id: 'total', label: 'Total' },
+                    ] as const
+                  ).map((mode) => (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => setSleepDurationView(mode.id)}
+                      className={`rounded px-2 py-0.5 font-medium transition-colors ${
+                        sleepDurationView === mode.id
+                          ? 'bg-primary text-primary-foreground'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {mode.label}
+                    </button>
+                  ))}
+                </div>
+                {sleepStageSourceEntries.length > 1 &&
+                (sleepDurationView === 'stages' ||
+                  (sleepDurationView === 'schedule' && !compareSources)) ? (
+                  <div className="inline-flex items-center gap-0.5 rounded-md border border-border bg-muted/30 p-0.5 text-[11px]">
+                    {sleepStageSourceEntries.map((entry) => {
+                      const active = activeSleepStageEntry?.sourceId === entry.sourceId;
+                      return (
+                        <button
+                          key={entry.sourceId}
+                          type="button"
+                          onClick={() => setSelectedSleepStageSourceId(entry.sourceId)}
+                          className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium transition-colors ${
+                            active
+                              ? 'bg-muted text-foreground'
+                              : 'text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          <span
+                            className="h-2 w-2 rounded-full"
+                            style={{ backgroundColor: entry.color }}
+                          />
+                          {entry.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </>
+            ) : null}
+            {isWide && sleepSessions.length > 1 ? (
+              <div className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/30 px-1 py-0.5 text-[11px] text-muted-foreground">
+                <button
+                  type="button"
+                  disabled={activeSleepIdx <= 0}
+                  onClick={() => setSelectedSleepNightIdx(Math.max(0, activeSleepIdx - 1))}
+                  title="Previous night"
+                  className="inline-flex h-4 w-4 items-center justify-center rounded hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-35"
+                >
+                  <ChevronLeft className="h-3 w-3" />
+                </button>
+                <span className="px-1 font-medium text-foreground">
+                  {sleepNightLabel}
+                </span>
+                <span className="text-[10px] opacity-70">
+                  ({activeSleepIdx + 1}/{sleepSessions.length})
+                </span>
+                <button
+                  type="button"
+                  disabled={activeSleepIdx >= sleepSessions.length - 1}
+                  onClick={() =>
+                    setSelectedSleepNightIdx(
+                      Math.min(sleepSessions.length - 1, activeSleepIdx + 1),
+                    )
+                  }
+                  title="Next night"
+                  className="inline-flex h-4 w-4 items-center justify-center rounded hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-35"
+                >
+                  <ChevronRight className="h-3 w-3" />
+                </button>
+              </div>
+            ) : sleepNightLabel ? (
+              <span className="text-xs font-normal text-muted-foreground">
+                {sleepNightLabel}
+              </span>
+            ) : null}
+          </div>
           {sleepSummary ? (
             <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
               {(['deep', 'light', 'rem', 'awake'] as SleepStage[]).map((st) => (
@@ -969,18 +2026,98 @@ export function PatientDashboard({
             <span className="text-[11px] text-muted-foreground">
               {group.config.unit || CATEGORY_LABELS[group.config.category]}
               {group.config.referenceBand
-                ? ` · Ref ${group.config.referenceBand[0]}-${group.config.referenceBand[1]}`
+                ? ` · Ref ${group.config.referenceBand[0]}-${group.config.referenceBand[1]}${
+                    group.config.ageAdjustedReference && patientAge !== null
+                      ? ` (age ${patientAge})`
+                      : ''
+                  }`
                 : ''}
               {singleSource ? ` · ${singleSource}` : ''}
             </span>
           )}
         </div>
-        <EChartBox
-          option={option}
-          height={isWide ? 220 : 250}
-          group={group.config.chartKind === 'hypnogram' ? undefined : 'patient-dashboard'}
-          isDark={isDark}
-        />
+        {isSingleNightSleepStages && singleNightSummary ? (
+          <div className="grid grid-cols-1 items-center gap-4 sm:grid-cols-[190px_1fr]">
+            <EChartBox option={option} height={210} isDark={isDark} showZoomControls={false} />
+            <div className="space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border/60 pb-2">
+                <div>
+                  <div className="font-semibold text-foreground">{singleNightSummary.label}</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    {new Date(singleNightSummary.startMs).toLocaleTimeString('en-GB', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      hour12: false,
+                    })}{' '}
+                    -{' '}
+                    {new Date(singleNightSummary.endMs).toLocaleTimeString('en-GB', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      hour12: false,
+                    })}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="font-semibold text-foreground">
+                    {singleNightSummary.totalBedMins > 0
+                      ? `${Math.round((singleNightSummary.asleepMins / singleNightSummary.totalBedMins) * 100)}% efficiency`
+                      : ''}
+                  </div>
+                  <div className="text-[11px] text-muted-foreground">
+                    In bed: {formatMinutes(singleNightSummary.totalBedMins)}
+                  </div>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                {(['deep', 'light', 'rem', 'awake'] as SleepStage[]).map((st) => {
+                  const mins = singleNightSummary.totals[st];
+                  const pct =
+                    singleNightSummary.totalBedMins > 0
+                      ? Math.round((mins / singleNightSummary.totalBedMins) * 100)
+                      : 0;
+                  return (
+                    <div key={st} className="flex items-center justify-between gap-3">
+                      <span className="inline-flex items-center gap-2 text-muted-foreground">
+                        <span
+                          className="h-2.5 w-2.5 rounded-sm"
+                          style={{ backgroundColor: SLEEP_STAGE_META[st].color }}
+                        />
+                        <span className="font-medium text-foreground">
+                          {SLEEP_STAGE_META[st].label}
+                        </span>
+                      </span>
+                      <span className="tabular-nums text-foreground">
+                        <strong>{formatMinutes(mins)}</strong>{' '}
+                        <span className="text-muted-foreground">({pct}%)</span>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        ) : isSingleNightSleepSchedule ? (
+          renderSingleNightScheduleView(scheduleEntries)
+        ) : isSingleReadingGroup ? (
+          renderSingleReadingView(effectiveGroup, sourceMap)
+        ) : (
+          <EChartBox
+            option={option}
+            height={isWide ? 220 : 250}
+            group={
+              group.config.chartKind === 'hypnogram' || isCategorySleepDuration
+                ? undefined
+                : 'patient-dashboard'
+            }
+            isDark={isDark}
+            showZoomControls={showZoomControls}
+            onZoomRangeChange={
+              group.config.chartKind === 'hypnogram' || isCategorySleepDuration
+                ? undefined
+                : onZoomRangeChange
+            }
+          />
+        )}
       </div>
     );
   };
@@ -1085,7 +2222,10 @@ export function PatientDashboard({
                   <h2 className="truncate text-sm font-semibold text-foreground">
                     {meta.firstName} {meta.lastName}
                   </h2>
-                  <p className="truncate text-xs text-muted-foreground">{meta.birthDate}</p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {meta.birthDate}
+                    {patientAge !== null ? ` (${patientAge} yrs)` : ''}
+                  </p>
                 </div>
               </div>
               <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium capitalize text-emerald-600 dark:text-emerald-400">
@@ -1202,10 +2342,10 @@ export function PatientDashboard({
               <span className="text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">
                 Data Sources
               </span>
-              {hasMultipleSources && effectiveSourceId !== 'all' ? (
+              {hasMultipleSources && isSourceFiltered ? (
                 <button
                   type="button"
-                  onClick={() => setSelectedSourceId('all')}
+                  onClick={() => setSelectedSourceIds([])}
                   className="text-[11px] font-medium text-primary hover:underline"
                 >
                   Show all
@@ -1216,15 +2356,21 @@ export function PatientDashboard({
             <div className="space-y-1">
               {data.sources.map((src) => {
                 const color = getSourceColor(src.id, src.color);
-                const isSelected = effectiveSourceId === src.id;
-                const isDimmed = effectiveSourceId !== 'all' && !isSelected;
+                const isSelected = isSourceFiltered && effectiveSourceSet.has(src.id);
+                const isDimmed = isSourceFiltered && !isSelected;
                 return (
                   <button
                     key={src.id}
                     type="button"
                     disabled={!hasMultipleSources}
                     onClick={() =>
-                      setSelectedSourceId((prev) => (prev === src.id ? 'all' : src.id))
+                      setSelectedSourceIds((prev) => {
+                        const valid = prev.filter((id) => sourceMap.has(id));
+                        const next = valid.includes(src.id)
+                          ? valid.filter((id) => id !== src.id)
+                          : [...valid, src.id];
+                        return next.length === 0 || next.length >= data.sources.length ? [] : next;
+                      })
                     }
                     className={`w-full rounded-lg px-2.5 py-2 text-left transition-colors ${
                       isSelected
@@ -1265,7 +2411,9 @@ export function PatientDashboard({
               })}
             </div>
 
-            {hasMultipleSources && hasOverlappingMetrics && effectiveSourceId === 'all' ? (
+            {hasMultipleSources &&
+            hasOverlappingMetrics &&
+            (!isSourceFiltered || effectiveSourceIds.length > 1) ? (
               <div className="border-t border-border/60 pt-2.5 print:hidden">
                 <button
                   type="button"
@@ -1337,20 +2485,21 @@ export function PatientDashboard({
                 </button>
               </nav>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {onRangeDaysChange ? (
-                  <div className="inline-flex rounded-lg border border-border bg-muted/30 p-0.5">
-                    {RANGE_OPTIONS.map((opt) => (
+                  <div ref={presetMenuRef} className="relative inline-flex rounded-lg border border-border bg-muted/30 p-0.5">
+                    {allRangeOptions.map((opt) => (
                       <button
                         key={opt.days}
                         type="button"
                         onClick={() => {
                           setCustomRangeOpen(false);
+                          setPresetMenuOpen(false);
                           onCustomRangeChange?.(null);
                           onRangeDaysChange(opt.days);
                         }}
                         className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                          !customRangeOpen && rangeDays === opt.days
+                          !customRangeOpen && Math.abs(rangeDays - opt.days) < 1e-4
                             ? 'bg-primary text-primary-foreground'
                             : 'text-muted-foreground hover:text-foreground'
                         }`}
@@ -1360,11 +2509,31 @@ export function PatientDashboard({
                     ))}
                     <button
                       type="button"
+                      onClick={() => setPresetMenuOpen((v) => !v)}
+                      title="Add or manage custom range presets"
+                      className={`inline-flex items-center justify-center rounded-md px-1.5 py-1 text-xs font-medium transition-colors ${
+                        presetMenuOpen
+                          ? 'bg-muted text-foreground'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => {
-                        const next = !customRangeOpen;
-                        setCustomRangeOpen(next);
-                        if (next && rangeDays < 30) {
-                          onRangeDaysChange(30);
+                        setPresetMenuOpen(false);
+                        if (!customRangeOpen) {
+                          const baseEnd = customRange?.end ?? (data.generatedAt ? new Date(data.generatedAt) : new Date());
+                          const baseStart = customRange?.start ?? new Date(baseEnd.getTime() - rangeDays * 86400_000);
+                          setCustomFrom(toDatetimeLocalInput(baseStart));
+                          setCustomTo(toDatetimeLocalInput(baseEnd));
+                          setCustomEndLive(false);
+                          setCustomRangeOpen(true);
+                        } else {
+                          setCustomRangeOpen(false);
+                          setCustomEndLive(false);
+                          if (customRange) onCustomRangeChange?.(null);
                         }
                       }}
                       className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
@@ -1376,6 +2545,216 @@ export function PatientDashboard({
                       <CalendarRange className="h-3 w-3" />
                       Custom
                     </button>
+
+                    {presetMenuOpen ? (
+                      <div className="absolute right-0 top-full z-30 mt-1.5 w-64 rounded-xl border border-border bg-card p-3 shadow-lg space-y-2.5">
+                        <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                          Quick Presets
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {QUICK_SUGGESTION_PRESETS.map((sug) => {
+                            const exists = customPresets.some(
+                              (p) => Math.round(p.days * 1440) === Math.round(sug.days * 1440),
+                            );
+                            return (
+                              <button
+                                key={sug.label}
+                                type="button"
+                                onClick={() => addAndSelectPreset(sug)}
+                                className={`rounded-md border px-2 py-0.5 text-xs font-medium transition-colors ${
+                                  exists
+                                    ? 'border-primary/40 bg-primary/15 text-primary'
+                                    : 'border-border bg-muted/30 text-muted-foreground hover:text-foreground'
+                                }`}
+                              >
+                                +{sug.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div className="border-t border-border/60 pt-2 space-y-1.5">
+                          <div className="text-[11px] font-medium text-muted-foreground">
+                            Custom duration
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="number"
+                              min={1}
+                              max={365}
+                              value={newPresetAmount}
+                              onChange={(e) => setNewPresetAmount(e.target.value)}
+                              className="w-16 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground outline-none focus:ring-1 focus:ring-primary/50"
+                            />
+                            <select
+                              value={newPresetUnit}
+                              onChange={(e) => setNewPresetUnit(e.target.value as 'h' | 'd')}
+                              className="rounded-md border border-border bg-background px-1.5 py-1 text-xs text-foreground outline-none"
+                            >
+                              <option value="h">hours</option>
+                              <option value="d">days</option>
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const n = Number(newPresetAmount);
+                                if (!Number.isFinite(n) || n <= 0) return;
+                                const days = newPresetUnit === 'h' ? n / 24 : n;
+                                const label = `${Math.round(n)}${newPresetUnit}`;
+                                addAndSelectPreset({ label, days });
+                              }}
+                              className="ml-auto rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground hover:opacity-90"
+                            >
+                              Add
+                            </button>
+                          </div>
+                        </div>
+
+                        {customPresets.length > 0 ? (
+                          <div className="border-t border-border/60 pt-2 space-y-1">
+                            <div className="text-[11px] font-medium text-muted-foreground">
+                              Saved custom presets
+                            </div>
+                            <div className="flex flex-wrap gap-1">
+                              {customPresets.map((p) => (
+                                <span
+                                  key={p.days}
+                                  className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-0.5 text-xs text-foreground"
+                                >
+                                  {p.label}
+                                  <button
+                                    type="button"
+                                    onClick={() => removeCustomPreset(p.days)}
+                                    title={`Remove ${p.label}`}
+                                    className="text-muted-foreground hover:text-destructive"
+                                  >
+                                    <X className="h-3 w-3" />
+                                  </button>
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+                {onCustomRangeChange ? (
+                  <div
+                    ref={stepMenuRef}
+                    className="relative inline-flex items-center rounded-lg border border-border bg-muted/30 p-0.5"
+                    title="Slide time window backward or forward"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleShiftWindow(-1)}
+                      title={`Shift window back by ${windowStep.ms === null ? '1 window' : windowStep.label}`}
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPresetMenuOpen(false);
+                        setStepMenuOpen((v) => !v);
+                      }}
+                      title="Configure slide step size"
+                      className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium transition-colors ${
+                        stepMenuOpen
+                          ? 'bg-muted text-foreground'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      ±{windowStep.label}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canShiftForward}
+                      onClick={() => handleShiftWindow(1)}
+                      title={`Shift window forward by ${windowStep.ms === null ? '1 window' : windowStep.label}`}
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-35"
+                    >
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+
+                    {stepMenuOpen ? (
+                      <div className="absolute right-0 top-full z-30 mt-1.5 w-60 rounded-xl border border-border bg-card p-3 shadow-lg space-y-2.5">
+                        <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                          Slide Step
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {WINDOW_STEP_PRESETS.map((opt) => {
+                            const active =
+                              windowStep.ms === opt.ms && windowStep.label === opt.label;
+                            return (
+                              <button
+                                key={opt.label}
+                                type="button"
+                                onClick={() => {
+                                  setWindowStep(opt);
+                                  setStepMenuOpen(false);
+                                }}
+                                className={`rounded-md border px-2 py-0.5 text-xs font-medium transition-colors ${
+                                  active
+                                    ? 'border-primary/40 bg-primary/15 text-primary'
+                                    : 'border-border bg-muted/30 text-muted-foreground hover:text-foreground'
+                                }`}
+                              >
+                                ±{opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className="border-t border-border/60 pt-2 space-y-1.5">
+                          <div className="text-[11px] font-medium text-muted-foreground">
+                            Custom step
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="number"
+                              min={1}
+                              max={365}
+                              value={customStepAmount}
+                              onChange={(e) => setCustomStepAmount(e.target.value)}
+                              className="w-16 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground outline-none focus:ring-1 focus:ring-primary/50"
+                            />
+                            <select
+                              value={customStepUnit}
+                              onChange={(e) =>
+                                setCustomStepUnit(e.target.value as 'm' | 'h' | 'd')
+                              }
+                              className="rounded-md border border-border bg-background px-1.5 py-1 text-xs text-foreground outline-none"
+                            >
+                              <option value="m">min</option>
+                              <option value="h">hours</option>
+                              <option value="d">days</option>
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const n = Number(customStepAmount);
+                                if (!Number.isFinite(n) || n <= 0) return;
+                                const unitMs =
+                                  customStepUnit === 'm'
+                                    ? 60_000
+                                    : customStepUnit === 'h'
+                                      ? 3600_000
+                                      : 86400_000;
+                                setWindowStep({
+                                  label: `${Math.round(n)}${customStepUnit}`,
+                                  ms: Math.round(n) * unitMs,
+                                });
+                                setStepMenuOpen(false);
+                              }}
+                              className="ml-auto rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground hover:opacity-90"
+                            >
+                              Set
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
                 {onJumpToLatest ? (
@@ -1390,6 +2769,25 @@ export function PatientDashboard({
                     {jumpingToLatest ? 'Finding…' : 'Latest'}
                   </button>
                 ) : null}
+                {onLiveModeChange ? (
+                  <button
+                    type="button"
+                    onClick={() => onLiveModeChange(!liveMode)}
+                    title={liveMode ? 'Live updates active' : 'Enable live updates'}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      liveMode
+                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                        : 'border-border bg-muted/30 text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        liveMode ? 'bg-emerald-500 animate-pulse' : 'bg-muted-foreground/40'
+                      }`}
+                    />
+                    Live
+                  </button>
+                ) : null}
                 {onRefresh ? (
                   <Button
                     type="button"
@@ -1400,6 +2798,31 @@ export function PatientDashboard({
                     onClick={onRefresh}
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
+                  </Button>
+                ) : null}
+                {rangeDays !== 7 ||
+                customRange ||
+                customRangeOpen ||
+                isSourceFiltered ||
+                activeTab !== 'overview' ||
+                !compareSources ? (
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                    title="Reset view to defaults (7d, Overview, All sources)"
+                    onClick={() => {
+                      setCustomRangeOpen(false);
+                      setCustomEndLive(false);
+                      onCustomRangeChange?.(null);
+                      onRangeDaysChange?.(7);
+                      setSelectedSourceIds([]);
+                      setActiveTab('overview');
+                      setCompareSources(true);
+                    }}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
                   </Button>
                 ) : null}
                 {/* PDF button temporarily hidden
@@ -1442,30 +2865,115 @@ export function PatientDashboard({
                 <button
                   type="button"
                   onClick={() => {
-                    const next = !customEndLive;
-                    setCustomEndLive(next);
-                    if (next) {
-                      const now = new Date();
-                      setLiveNowMs(now.getTime());
-                      setCustomTo(toDatetimeLocalInput(now));
-                      onRefresh?.();
-                    }
+                    const nextTo = toDatetimeLocalInput(new Date());
+                    setCustomEndLive(false);
+                    setCustomTo(nextTo);
                   }}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
-                    customEndLive
-                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                      : 'border-border text-muted-foreground hover:text-foreground'
-                  }`}
+                  title="Set Until to current local time"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
                 >
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      customEndLive ? 'bg-emerald-500 animate-pulse' : 'bg-muted-foreground/40'
-                    }`}
-                  />
-                  {customEndLive ? 'Live (Now, 1m)' : 'Set to Now'}
+                  <Clock className="h-3 w-3" />
+                  Set to Now
                 </button>
+                {(() => {
+                  const appliedFrom = toDatetimeLocalInput(new Date(activeTimeWindow[0]));
+                  const appliedTo = toDatetimeLocalInput(new Date(activeTimeWindow[1]));
+                  const draftStartMs = new Date(customFrom).getTime();
+                  const draftEndMs = customEndLive ? Date.now() : new Date(customTo).getTime();
+                  const isInvalid =
+                    Number.isNaN(draftStartMs) ||
+                    Number.isNaN(draftEndMs) ||
+                    draftStartMs >= draftEndMs;
+                  const isDirty =
+                    customFrom !== appliedFrom || (!customEndLive && customTo !== appliedTo);
+                  return (
+                    <div className="inline-flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isInvalid}
+                        onClick={() => applyCustomRange(customFrom, customTo, customEndLive)}
+                        className={`inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1 text-xs font-medium text-primary-foreground transition-all hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 ${
+                          isDirty && !isInvalid ? 'ring-2 ring-primary/40' : 'opacity-75'
+                        }`}
+                      >
+                        {isDirty && !isInvalid ? (
+                          <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
+                        ) : null}
+                        Apply
+                      </button>
+                      {isInvalid ? (
+                        <span className="text-[11px] text-destructive">
+                          From must be before Until
+                        </span>
+                      ) : isDirty ? (
+                        <span className="text-[11px] text-amber-500 dark:text-amber-400">
+                          Not applied
+                        </span>
+                      ) : null}
+                    </div>
+                  );
+                })()}
               </div>
-            ) : null}
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                <div className="inline-flex items-center gap-2">
+                  <span className="opacity-70">Ctrl + Scroll to zoom · Double-click to reset</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowZoomControls((v) => !v)}
+                    className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+                      showZoomControls
+                        ? 'border-primary/40 bg-primary/15 text-primary'
+                        : 'border-border/40 text-muted-foreground/70 hover:text-muted-foreground'
+                    }`}
+                  >
+                    Zoom controls
+                  </button>
+                </div>
+                <div className="inline-flex items-center gap-2">
+                  <div className="inline-flex items-center gap-1.5">
+                  <Clock className="h-3 w-3 opacity-70" />
+                  <span>
+                  {new Date(activeTimeWindow[0]).toLocaleDateString('en-GB', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                  })}{' '}
+                  {new Date(activeTimeWindow[0]).toLocaleTimeString('en-GB', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: false,
+                  })}{' '}
+                  -{' '}
+                  {new Date(activeTimeWindow[1]).toLocaleDateString('en-GB', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                  })}{' '}
+                  {new Date(activeTimeWindow[1]).toLocaleTimeString('en-GB', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: false,
+                  })}
+                  </span>
+                  </div>
+                  {onFullResolutionChange ? (
+                    <button
+                      type="button"
+                      onClick={() => onFullResolutionChange(!fullResolution)}
+                      title="Show all raw points without downsampling (may be slower for large ranges)"
+                      className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+                        fullResolution
+                          ? 'border-primary/40 bg-primary/15 text-primary'
+                          : 'border-border/40 text-muted-foreground/70 hover:text-muted-foreground'
+                      }`}
+                    >
+                      Full res
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            )}
           </div>
 
           {effectiveTab === 'overview' ? (
@@ -1609,7 +3117,10 @@ export function PatientDashboard({
                     </div>
                     <div className="rounded-lg border border-border px-3 py-2">
                       <div className="text-[10px] uppercase text-muted-foreground">Birth Date</div>
-                      <div className="font-medium text-foreground">{meta.birthDate}</div>
+                      <div className="font-medium text-foreground">
+                        {meta.birthDate}
+                        {patientAge !== null ? ` (${patientAge} yrs)` : ''}
+                      </div>
                     </div>
                   </div>
                 </div>

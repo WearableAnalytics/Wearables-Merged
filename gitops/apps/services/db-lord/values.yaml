@@ -1,4 +1,4 @@
-replicaCount: 1
+replicaCount: 2
 
 image:
   # Built by .github/workflows/publish-images.yml. Pin a commit SHA tag at

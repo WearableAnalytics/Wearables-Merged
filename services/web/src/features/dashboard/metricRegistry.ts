@@ -12,6 +12,7 @@ export type MetricConfig = {
   kpiMode: 'latest' | 'mean' | 'daily_sum'; // KPI aggregation mode
   higherIsBetter?: boolean; // Higher value is better
   referenceBand?: [number, number]; // Reference band
+  ageAdjustedReference?: boolean;
   order: number; // Prio
   decimals?: number;
 };
@@ -30,10 +31,10 @@ const REGISTRY: Record<string, MetricConfig> = {
     order: 10,
     decimals: 0,
   },
-  HRV: {
-    metric: 'HRV',
+  HRV_RMSSD: {
+    metric: 'HRV_RMSSD',
     label: 'Heart Rate Variability (RMSSD)',
-    shortLabel: 'HRV',
+    shortLabel: 'HRV (RMSSD)',
     unit: 'ms',
     category: 'vitals',
     chartKind: 'line',
@@ -41,6 +42,19 @@ const REGISTRY: Record<string, MetricConfig> = {
     kpiMode: 'mean',
     higherIsBetter: true,
     order: 20,
+    decimals: 0,
+  },
+  HRV_SDNN: {
+    metric: 'HRV_SDNN',
+    label: 'Heart Rate Variability (SDNN)',
+    shortLabel: 'HRV (SDNN)',
+    unit: 'ms',
+    category: 'vitals',
+    chartKind: 'line',
+    showKpi: true,
+    kpiMode: 'mean',
+    higherIsBetter: true,
+    order: 21,
     decimals: 0,
   },
   SPO2: {
@@ -83,6 +97,32 @@ const REGISTRY: Record<string, MetricConfig> = {
     order: 40,
     decimals: 1,
   },
+  RECOVERY_SCORE: {
+    metric: 'RECOVERY_SCORE',
+    label: 'Recovery Score',
+    shortLabel: 'Recovery',
+    unit: 'score',
+    category: 'vitals',
+    chartKind: 'line',
+    showKpi: false,
+    kpiMode: 'latest',
+    higherIsBetter: true,
+    order: 45,
+    decimals: 0,
+  },
+  STRESS_LEVEL: {
+    metric: 'STRESS_LEVEL',
+    label: 'Stress Level',
+    shortLabel: 'Stress',
+    unit: 'score',
+    category: 'vitals',
+    chartKind: 'line',
+    showKpi: false,
+    kpiMode: 'mean',
+    higherIsBetter: false,
+    order: 46,
+    decimals: 0,
+  },
   RESTING_HEART_RATE: {
     metric: 'RESTING_HEART_RATE',
     label: 'Resting Heart Rate',
@@ -110,7 +150,7 @@ const REGISTRY: Record<string, MetricConfig> = {
   },
   SLEEP_STAGE: {
     metric: 'SLEEP_STAGE',
-    label: 'Sleep Stages (Latest Night)',
+    label: 'Sleep Stages',
     shortLabel: 'Sleep Stages',
     unit: '',
     category: 'sleep',
@@ -340,6 +380,83 @@ function inferFallbackCategory(key: string): MetricCategory {
   return 'other';
 }
 
+export function getAgeAdjustedReferenceBand(
+  metricKey: string,
+  ageYears?: number | null,
+  fallback?: [number, number],
+): { band?: [number, number]; ageAdjusted: boolean } {
+  if (typeof ageYears !== 'number' || !Number.isFinite(ageYears) || ageYears < 0) {
+    return { band: fallback, ageAdjusted: false };
+  }
+
+  switch (metricKey) {
+    case 'SLEEP_DURATION': {
+      const band: [number, number] =
+        ageYears < 6
+          ? [10, 13]
+          : ageYears <= 13
+            ? [9, 11]
+            : ageYears <= 17
+              ? [8, 10]
+              : ageYears <= 64
+                ? [7, 9]
+                : [7, 8];
+      return { band, ageAdjusted: true };
+    }
+    case 'HRV_RMSSD':
+    case 'HRV_SDNN': {
+      const band: [number, number] =
+        ageYears < 25
+          ? [45, 110]
+          : ageYears < 35
+            ? [40, 100]
+            : ageYears < 45
+              ? [32, 85]
+              : ageYears < 55
+                ? [25, 75]
+                : ageYears < 65
+                  ? [20, 60]
+                  : [15, 45];
+      return { band, ageAdjusted: true };
+    }
+    case 'HEART_RATE': {
+      const band: [number, number] =
+        ageYears < 6
+          ? [80, 130]
+          : ageYears <= 12
+            ? [70, 115]
+            : ageYears <= 17
+              ? [60, 105]
+              : [50, 95];
+      return { band, ageAdjusted: true };
+    }
+    case 'RESTING_HEART_RATE': {
+      const band: [number, number] =
+        ageYears < 6
+          ? [75, 115]
+          : ageYears <= 12
+            ? [65, 105]
+            : ageYears <= 17
+              ? [55, 95]
+              : [50, 85];
+      return { band, ageAdjusted: true };
+    }
+    case 'RESPIRATION_RATE': {
+      const band: [number, number] =
+        ageYears < 6
+          ? [20, 32]
+          : ageYears <= 12
+            ? [18, 28]
+            : ageYears <= 17
+              ? [14, 22]
+              : [12, 20];
+      return { band, ageAdjusted: true };
+    }
+    default:
+      return { band: fallback, ageAdjusted: false };
+  }
+}
+
 /**
  * Resolves metadata for any metric
  */
@@ -347,14 +464,18 @@ export function getMetricConfig(
   metric: string,
   fallbackLabel?: string,
   fallbackUnit?: string,
+  ageYears?: number | null,
 ): MetricConfig {
   const key = metric.trim().toUpperCase();
   const known = REGISTRY[key];
   if (known) {
+    const ref = getAgeAdjustedReferenceBand(key, ageYears, known.referenceBand);
     return {
       ...known,
       label: fallbackLabel || known.label,
       unit: known.unit || (fallbackUnit && fallbackUnit !== '1' ? fallbackUnit : ''),
+      referenceBand: ref.band,
+      ageAdjustedReference: ref.ageAdjusted,
     };
   }
   const label = fallbackLabel || humanizeMetricKey(key);

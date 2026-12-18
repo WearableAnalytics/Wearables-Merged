@@ -69,6 +69,8 @@ nav:
           - Active Mappings: services/fhir-mapper-validator/mappings.md
       - Wearables BFF:
           - services/wearables-bff/index.md
+      - Web Frontend:
+          - services/web/index.md
   - Benchmarking:
       - benchmarking/index.md
       - Data sets:
