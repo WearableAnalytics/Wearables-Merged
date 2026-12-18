@@ -281,11 +281,6 @@ helm upgrade --install telegraf "$APPS_DIR/monitoring/telegraf" \
   -f <(telegraf_values) \
   --namespace telegraf --create-namespace --wait --timeout "$TIMEOUT"
 
-step "db-stats-exporter (in db-lord, reads db-lord-secrets)"
-helm upgrade --install db-stats-exporter "$APPS_DIR/monitoring/db-stats-exporter" \
-  -f "$APPS_DIR/monitoring/db-stats-exporter/values.yaml" \
-  --namespace db-lord --wait --timeout "$TIMEOUT"
-
 step "Prometheus"
 helm upgrade --install prometheus "$APPS_DIR/monitoring/prometheus" \
   -f "$APPS_DIR/monitoring/prometheus/values.yaml" \

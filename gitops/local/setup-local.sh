@@ -39,6 +39,7 @@ ARGOCD_APPS=(
   "web-frontend:web:web"
   "grafana:grafana:grafana"
   "grafana-proxy:grafana-proxy:monitoring"
+  "db_stats_exporter:db_stats_exporter:db-lord"
 )
 
 SKIP_BUILD=false
@@ -258,9 +259,8 @@ if $USE_ARGOCD; then
   install_argocd
 
   # Not managed by Argo CD in production either.
-  step "Telegraf, Prometheus and db-stats-exporter"
+  step "Telegraf and Prometheus "
   install_chart telegraf "${APPS}/monitoring/telegraf" telegraf
-  install_chart db-stats-exporter "${APPS}/monitoring/db-stats-exporter" db-lord
   install_chart prometheus "${APPS}/monitoring/prometheus" monitoring
 else
   # First: the charts reference these secrets, and the db-lord migration (a

@@ -55,6 +55,7 @@ This README explains how the setup fits together, which parts are still manual, 
 | `web-frontend` | `gitops/apps/web-frontend` (release `web`) | `web` |
 | `grafana` | `gitops/apps/monitoring/grafana` | `grafana` |
 | `grafana-proxy` | `gitops/apps/monitoring/grafana-proxy` | `monitoring` |
+| `db-stats-exporter` | `gitops/apps/monitoring/db-stats-exporter` | `db-lord` |
 
 The list is `gitops/setup/argocd/apps/values.yaml`.
 
@@ -70,7 +71,6 @@ The list is `gitops/setup/argocd/apps/values.yaml`.
 | Shared ingress resources | Helm release `ingress` in `ingress` (`gitops/network/ingress`): IngressClass `traefik`, `redirect-to-https`, `long-timeout`, certificate `wearables-cert` | not moved yet |
 | Sealing Key | restored from a backup | it must never be in git |
 | Telegraf | Helm release `telegraf` in `telegraf` | its Influx token is still a Helm value; it moves to Argo CD together with a SealedSecret |
-| db-stats-exporter | Helm release `db-stats-exporter` in `db-lord` | not moved yet |
 | Prometheus | Helm release `prometheus` in `prometheus` | not moved yet |
 
 ### Provided by the cluster (not part of this repo)
@@ -129,7 +129,7 @@ If a variable is not set, the script asks for it. Secret values are never printe
 5. **After the applications:**
    - **InfluxDB:** if it is not set up yet (empty volume), the script runs `influx setup` with org, bucket and token from the sealed `db-lord-secrets`, so db_lord can use the same token right away.
    - **Telegraf:** installed with that org, bucket and token.
-   - **db-stats-exporter and Prometheus:** installed.
+   - **Prometheus:** installed.
 
 ### After the script
 

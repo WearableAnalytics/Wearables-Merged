@@ -106,6 +106,9 @@ apps:
     path: gitops/apps/monitoring/grafana-proxy
     namespace: monitoring
     telemetryBackend: true
+  - name: db-stats-exporter
+    path: gitops/apps/monitoring/db-stats-exporter
+    namespace: db-lord
   # Patient dashboards on ClickHouse, embedded through grafana-proxy
   # (gitops/setup/clickhouse-rollout/README.md).
   - name: grafana-telemetry

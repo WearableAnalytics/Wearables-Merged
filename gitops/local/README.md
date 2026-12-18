@@ -555,7 +555,7 @@ print('wearables-raw' in md.topics)"   # True
 
 ## 16. Argo CD mode (optional)
 
-Production deploys the applications with Argo CD (`gitops/setup/argocd/`): the secrets (`gitops/secrets`), Postgres, InfluxDB, Kafka, db_lord, extraction-service, cloud-connector, importservice, mapper-validator, wearables-bff, the web frontend, Grafana and grafana-proxy. To try the same locally:
+Production deploys the applications with Argo CD (`gitops/setup/argocd/`): the secrets (`gitops/secrets`), Postgres, InfluxDB, Kafka, db_lord, db-stats-exporter, extraction-service, cloud-connector, importservice, mapper-validator, wearables-bff, the web frontend, Grafana and grafana-proxy. To try the same locally:
 
 ```bash
 ./gitops/local/setup-local.sh --argocd --revision feat/my-branch   # default revision: main
@@ -570,7 +570,7 @@ Like the production setup script, the script itself only installs what the appli
 
 The Dev Secrets themselves come from the application `secrets`, which renders `gitops/secrets` with its `values-local.yaml` (step 2a). In production the same application deploys the SealedSecrets; the Sealed Secrets controller that decrypts them is production only.
 
-Afterwards it installs Telegraf, Prometheus and db-stats-exporter with Helm, which are not managed by Argo CD in production either.
+Afterwards it installs Telegraf and Prometheus with Helm, which are not managed by Argo CD in production either.
 
 The applications sync in parallel, so some fail or restart at first until Kafka and Postgres are up (e.g. the db_lord migration). Argo CD retries a failed sync up to five times (`retry` in `gitops/setup/argocd/apps/templates/applications.yaml`), so the first run takes a few minutes longer than in Helm mode.
 
