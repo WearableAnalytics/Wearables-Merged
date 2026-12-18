@@ -10,6 +10,7 @@ on:
       - "mkdocs.yml"
       - "services/backend/fhir-mapper-validator/config/mapping.yaml"
       - "scripts/generate_fhir_mapping_docs.py"
+      - "scripts/render_architecture_png.py"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
@@ -42,6 +43,12 @@ jobs:
 
       - name: Build static site
         run: zensical build -f mkdocs.yml
+
+      - name: Render architecture PNGs for README
+        run: |
+          pip install playwright
+          playwright install chromium
+          python scripts/render_architecture_png.py
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
