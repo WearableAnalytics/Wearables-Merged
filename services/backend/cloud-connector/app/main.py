@@ -282,6 +282,7 @@ class _PeriodicSyncWorker:
     def __init__(self) -> None:
         self._task: Optional[asyncio.Task] = None
         self._stop_event: Optional[asyncio.Event] = None
+        self._last_oura_renew_at: Optional[datetime] = None
 
     def start(self) -> None:
         if not get_settings().periodic_sync_enabled:
@@ -319,6 +320,17 @@ class _PeriodicSyncWorker:
                     logger.info("Periodic REST sync cycle complete: %s", stats)
             except Exception as exc:
                 logger.warning("Periodic REST sync cycle error: %s", exc)
+
+            now_utc = datetime.now(timezone.utc)
+            if self._last_oura_renew_at is None or (now_utc - self._last_oura_renew_at) >= timedelta(hours=24):
+                try:
+                    oura_provider = get_provider("oura")
+                    renew_fn = getattr(oura_provider, "renew_expiring_webhook_subscriptions", None)
+                    if callable(renew_fn):
+                        await renew_fn()
+                    self._last_oura_renew_at = now_utc
+                except Exception as exc:
+                    logger.warning("Oura webhook auto-renewal check failed: %s", exc)
 
             interval = get_settings().periodic_sync_interval_seconds
             try:

@@ -840,6 +840,60 @@ class OuraProvider(BaseCloudProvider):
             )
         return targets
 
+    async def renew_expiring_webhook_subscriptions(self, renew_within_days: int = 30) -> int:
+        """Renews Oura webhook subscriptions expiring within renew_within_days days"""
+        settings = get_settings()
+        client_id = settings.oura_client_id.strip()
+        client_secret = settings.oura_client_secret.strip()
+        if not client_id or not client_secret or not settings.oura_webhook_verification_token.strip():
+            return 0
+
+        headers = {
+            "x-client-id": client_id,
+            "x-client-secret": client_secret,
+            "Accept": "application/json",
+        }
+        base = self.base_url.rstrip("/")
+        now = datetime.now(timezone.utc)
+        threshold = timedelta(days=max(1, renew_within_days))
+        renewed = 0
+
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(f"{base}/webhook/subscription", headers=headers)
+            if resp.status_code != 200:
+                logger.warning("Failed to list Oura webhook subscriptions: HTTP %s", resp.status_code)
+                return 0
+            subs = resp.json()
+            if not isinstance(subs, list):
+                return 0
+            for sub in subs:
+                if not isinstance(sub, dict):
+                    continue
+                sub_id = str(sub.get("id") or "").strip()
+                exp_raw = str(sub.get("expiration_time") or "").strip()
+                if not sub_id or not exp_raw:
+                    continue
+                try:
+                    exp_dt = datetime.fromisoformat(exp_raw.replace("Z", "+00:00"))
+                    if exp_dt.tzinfo is None:
+                        exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+                except ValueError:
+                    continue
+                if (exp_dt - now) >= threshold:
+                    continue
+                r_renew = await client.put(f"{base}/webhook/subscription/renew/{sub_id}", headers=headers)
+                if r_renew.status_code == 200:
+                    renewed += 1
+                else:
+                    logger.warning(
+                        "Failed to renew Oura webhook subscription %s: HTTP %s",
+                        sub_id,
+                        r_renew.status_code,
+                    )
+        if renewed:
+            logger.info("Auto-renewed %d Oura webhook subscription(s)", renewed)
+        return renewed
+
     def parse_webhook_payload(
         self,
         data: Dict[str, Any],
