@@ -246,6 +246,38 @@ export function generateSimulatedDashboard(
       ),
     });
 
+    // Workouts from Garmin & Oura
+    const workoutTypes = ['RUNNING', 'WALKING', 'CYCLING', 'STRENGTH_TRAINING'];
+    const workoutDays = Math.max(1, Math.min(rangeDays, 14));
+    series.push({
+      metric: 'WORKOUT',
+      sourceId: 'garmin',
+      points: Array.from({ length: workoutDays }, (_, idx) => {
+        const tsMs = nowMs - (idx * 1.4 + 0.2) * 86400_000;
+        const dur = 25 + Math.round(rand() * 40);
+        return {
+          ts: new Date(tsMs).toISOString(),
+          value: dur,
+          durationMinutes: dur,
+          activityType: workoutTypes[idx % workoutTypes.length],
+        };
+      }),
+    });
+    series.push({
+      metric: 'WORKOUT',
+      sourceId: 'oura',
+      points: Array.from({ length: Math.max(1, Math.floor(workoutDays / 2)) }, (_, idx) => {
+        const tsMs = nowMs - (idx * 2.1 + 0.5) * 86400_000;
+        const dur = 20 + Math.round(rand() * 25);
+        return {
+          ts: new Date(tsMs).toISOString(),
+          value: dur,
+          durationMinutes: dur,
+          activityType: idx % 2 === 0 ? 'WALKING' : 'YOGA',
+        };
+      }),
+    });
+
     // Body weight from Withings
     series.push({
       metric: 'BODY_WEIGHT',

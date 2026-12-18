@@ -239,7 +239,8 @@ function isNonDownsampledMetric(metricKey: string): boolean {
     metricKey.startsWith('ACTIVE_ENERGY') ||
     metricKey.startsWith('DISTANCE') ||
     metricKey.startsWith('FLOOR') ||
-    metricKey.startsWith('WORKOUT')
+    metricKey.startsWith('WORKOUT') ||
+    metricKey.startsWith('EXERCISE')
   );
 }
 

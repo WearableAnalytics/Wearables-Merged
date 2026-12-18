@@ -36,7 +36,8 @@ NON_DOWNSAMPLED_SQL = (
     "OR startsWith(upper(measurement), 'ACTIVE_ENERGY') "
     "OR startsWith(upper(measurement), 'DISTANCE') "
     "OR startsWith(upper(measurement), 'FLOOR') "
-    "OR startsWith(upper(measurement), 'WORKOUT'))"
+    "OR startsWith(upper(measurement), 'WORKOUT') "
+    "OR startsWith(upper(measurement), 'EXERCISE'))"
 )
 
 

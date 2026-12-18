@@ -679,6 +679,148 @@ function buildSleepSingleNightDonutOption(
   };
 }
 
+function formatWorkoutType(raw?: string): string {
+  if (!raw) return 'Workout';
+  const cleaned = raw.trim();
+  if (!cleaned) return 'Workout';
+  return cleaned
+    .toLowerCase()
+    .split(/[_\s-]+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
+function renderWorkoutTimelineView(
+  group: MetricGroup,
+  sourceMap: Map<string, SourceInfo>,
+) {
+  const sessions: Array<{
+    key: string;
+    activityLabel: string;
+    startMs: number;
+    endMs: number;
+    durationMins: number;
+    sourceLabel: string;
+    color: string;
+  }> = [];
+
+  for (const s of group.series) {
+    const src = sourceMap.get(s.sourceId);
+    const color = getSourceColor(s.sourceId, src?.color);
+    const sourceLabel = src?.label ?? s.sourceId;
+    for (let i = 0; i < s.points.length; i += 1) {
+      const pt = s.points[i];
+      const dur =
+        typeof pt.durationMinutes === 'number' && pt.durationMinutes > 0
+          ? pt.durationMinutes
+          : pt.value > 0
+            ? pt.value
+            : 0;
+      if (dur <= 0) continue;
+      const startMs = new Date(pt.ts).getTime();
+      if (!Number.isFinite(startMs)) continue;
+      sessions.push({
+        key: `${s.sourceId}-${pt.ts}-${i}`,
+        activityLabel: formatWorkoutType(pt.activityType),
+        startMs,
+        endMs: startMs + dur * 60_000,
+        durationMins: dur,
+        sourceLabel,
+        color,
+      });
+    }
+  }
+
+  sessions.sort((a, b) => b.startMs - a.startMs);
+  const totalMins = sessions.reduce((acc, s) => acc + s.durationMins, 0);
+  const maxMins = Math.max(1, ...sessions.map((s) => s.durationMins));
+
+  const bySport = new Map<string, number>();
+  for (const s of sessions) {
+    bySport.set(s.activityLabel, (bySport.get(s.activityLabel) ?? 0) + 1);
+  }
+  const topSports = Array.from(bySport.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5);
+
+  const fmtDate = (ms: number) =>
+    new Date(ms).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+  const fmtTime = (ms: number) =>
+    new Date(ms).toLocaleTimeString('en-GB', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+
+  return (
+    <div className="space-y-3 pt-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span>
+          <strong className="text-foreground">{sessions.length}</strong>{' '}
+          {sessions.length === 1 ? 'session' : 'sessions'} ·{' '}
+          <strong className="text-foreground">{formatMinutes(totalMins)}</strong> total
+        </span>
+        {topSports.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {topSports.map(([sport, count]) => (
+              <span
+                key={sport}
+                className="rounded-full border border-border/70 bg-muted/30 px-2 py-0.5 text-[11px] text-foreground"
+              >
+                {sport} ({count})
+              </span>
+            ))}
+          </div>
+        ) : null}
+      </div>
+
+      <div className="max-h-[260px] space-y-1.5 overflow-y-auto pr-1">
+        {sessions.map((s) => {
+          const widthPct = Math.max(8, Math.round((s.durationMins / maxMins) * 100));
+          return (
+            <div
+              key={s.key}
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-lg border border-border/60 bg-muted/20 px-3 py-2 text-xs sm:grid-cols-[150px_1fr_auto]"
+            >
+              <div className="min-w-0">
+                <div className="truncate font-medium text-foreground">{s.activityLabel}</div>
+                <div className="text-[11px] text-muted-foreground">
+                  {fmtDate(s.startMs)} · {fmtTime(s.startMs)} - {fmtTime(s.endMs)}
+                </div>
+              </div>
+              <div className="hidden sm:block">
+                <div className="h-2 w-full rounded-full bg-muted/50 overflow-hidden">
+                  <div
+                    className="h-full rounded-full"
+                    style={{
+                      width: `${widthPct}%`,
+                      backgroundColor: s.color,
+                      opacity: 0.85,
+                    }}
+                  />
+                </div>
+              </div>
+              <div className="flex items-center gap-2.5 text-right">
+                <span className="font-semibold tabular-nums text-foreground">
+                  {formatMinutes(s.durationMins)}
+                </span>
+                <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: s.color }}
+                  />
+                  <span className="hidden md:inline">{s.sourceLabel}</span>
+                </span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function renderSingleReadingView(
   group: MetricGroup,
   sourceMap: Map<string, SourceInfo>,
@@ -1820,8 +1962,10 @@ export function PatientDashboard({
     null;
 
   const renderChartCard = (group: MetricGroup) => {
-    const isWide = group.config.chartKind === 'hypnogram';
-    const bestSleepSeries = isWide ? pickBestSleepSeries(group.series) : null;
+    const isHypnogram = group.config.chartKind === 'hypnogram';
+    const isWorkoutTimeline = group.config.chartKind === 'workout_timeline';
+    const isWide = isHypnogram || isWorkoutTimeline;
+    const bestSleepSeries = isHypnogram ? pickBestSleepSeries(group.series) : null;
     const sleepSessions = bestSleepSeries ? splitSleepSessions(bestSleepSeries) : [];
     const activeSleepIdx =
       sleepSessions.length > 0
@@ -1832,7 +1976,7 @@ export function PatientDashboard({
         : 0;
     const activeSleepSeries = sleepSessions[activeSleepIdx] ?? bestSleepSeries;
     const effectiveGroup: MetricGroup =
-      isWide && activeSleepSeries ? { ...group, series: [activeSleepSeries] } : group;
+      isHypnogram && activeSleepSeries ? { ...group, series: [activeSleepSeries] } : group;
 
     const hasSleepDurationModes =
       group.config.metric === 'SLEEP_DURATION' && activeSleepStageEntry !== null;
@@ -1860,7 +2004,8 @@ export function PatientDashboard({
 
     const totalPointsInGroup = group.series.reduce((sum, s) => sum + s.points.length, 0);
     const isSingleReadingGroup =
-      group.config.chartKind !== 'hypnogram' &&
+      !isHypnogram &&
+      !isWorkoutTimeline &&
       !isCategorySleepDuration &&
       totalPointsInGroup >= 1 &&
       group.series.every((s) => s.points.length <= 1);
@@ -1909,7 +2054,7 @@ export function PatientDashboard({
       return srcLabel ? `${rangeStr} · ${srcLabel}` : rangeStr;
     })();
     const cardTitle =
-      isWide && sleepSessions.length > 1 ? 'Sleep Stages' : group.config.label;
+      isHypnogram && sleepSessions.length > 1 ? 'Sleep Stages' : group.config.label;
 
     return (
       <div
@@ -2096,6 +2241,8 @@ export function PatientDashboard({
               </div>
             </div>
           </div>
+        ) : isWorkoutTimeline ? (
+          renderWorkoutTimelineView(effectiveGroup, sourceMap)
         ) : isSingleNightSleepSchedule ? (
           renderSingleNightScheduleView(scheduleEntries)
         ) : isSingleReadingGroup ? (

@@ -1702,6 +1702,34 @@ measurement:
           target: extension[9].url
           optional: false
           type: string
+        - name: workoutSport
+          rawSource: measurements.duration.metadata.sport
+          target: extension[10].valueString
+          optional: true
+          type: string
+          lineProtocol:
+            type: field
+            name: workout_sport
+            mandatory: false
+        - name: sourceUrl10
+          value: https://wearableanalytics.github.io/fhir/StructureDefinition/workout_sport
+          target: extension[10].url
+          optional: false
+          type: string
+        - name: workoutActivityType
+          rawSource: measurements.duration.workoutActivityType
+          target: extension[11].valueString
+          optional: true
+          type: string
+          lineProtocol:
+            type: field
+            name: workout_activity_type
+            mandatory: false
+        - name: sourceUrl11
+          value: https://wearableanalytics.github.io/fhir/StructureDefinition/workout_activity_type
+          target: extension[11].url
+          optional: false
+          type: string
       mappings:
         - fieldName: valueSystem
           valueType: string
