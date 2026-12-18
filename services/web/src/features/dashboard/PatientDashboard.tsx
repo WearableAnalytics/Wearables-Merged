@@ -1394,6 +1394,31 @@ function summarizeGroup(group: MetricGroup) {
   };
 }
 
+function computeAgeYears(birthDate: string): number | null {
+  const trimmed = birthDate.trim();
+  if (!trimmed) return null;
+  let dob: Date | null = null;
+  const isoMatch = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(trimmed);
+  const deMatch = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(trimmed);
+  if (isoMatch) {
+    dob = new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
+  } else if (deMatch) {
+    dob = new Date(Number(deMatch[3]), Number(deMatch[2]) - 1, Number(deMatch[1]));
+  } else {
+    const parsed = new Date(trimmed);
+    if (!Number.isNaN(parsed.getTime())) dob = parsed;
+  }
+  if (!dob || Number.isNaN(dob.getTime())) return null;
+
+  const today = new Date();
+  let age = today.getFullYear() - dob.getFullYear();
+  const monthDiff = today.getMonth() - dob.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < dob.getDate())) {
+    age -= 1;
+  }
+  return age >= 0 && age <= 130 ? age : null;
+}
+
 function loadSelectedSources(key: string): string[] {
   const raw = loadSessionValue<unknown>(key, []);
   if (Array.isArray(raw)) {
@@ -1621,6 +1646,8 @@ export function PatientDashboard({
     status: 'active',
   };
 
+  const patientAge = useMemo(() => computeAgeYears(meta.birthDate), [meta.birthDate]);
+
   useEffect(() => {
     setQrRevealed(false);
     setQrExpanded(false);
@@ -1713,12 +1740,12 @@ export function PatientDashboard({
     for (const [metric, list] of byMetric.entries()) {
       const first = list[0];
       groups.push({
-        config: getMetricConfig(metric, first.label, first.unit),
+        config: getMetricConfig(metric, first.label, first.unit, patientAge),
         series: list,
       });
     }
     return groups.sort((a, b) => a.config.order - b.config.order);
-  }, [filteredSeries]);
+  }, [filteredSeries, patientAge]);
 
   const availableCategories = useMemo<MetricCategory[]>(() => {
     const present = new Set(metricGroups.map((g) => g.config.category));
@@ -1999,7 +2026,11 @@ export function PatientDashboard({
             <span className="text-[11px] text-muted-foreground">
               {group.config.unit || CATEGORY_LABELS[group.config.category]}
               {group.config.referenceBand
-                ? ` · Ref ${group.config.referenceBand[0]}-${group.config.referenceBand[1]}`
+                ? ` · Ref ${group.config.referenceBand[0]}-${group.config.referenceBand[1]}${
+                    group.config.ageAdjustedReference && patientAge !== null
+                      ? ` (age ${patientAge})`
+                      : ''
+                  }`
                 : ''}
               {singleSource ? ` · ${singleSource}` : ''}
             </span>
@@ -2191,7 +2222,10 @@ export function PatientDashboard({
                   <h2 className="truncate text-sm font-semibold text-foreground">
                     {meta.firstName} {meta.lastName}
                   </h2>
-                  <p className="truncate text-xs text-muted-foreground">{meta.birthDate}</p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {meta.birthDate}
+                    {patientAge !== null ? ` (${patientAge} yrs)` : ''}
+                  </p>
                 </div>
               </div>
               <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium capitalize text-emerald-600 dark:text-emerald-400">
@@ -3083,7 +3117,10 @@ export function PatientDashboard({
                     </div>
                     <div className="rounded-lg border border-border px-3 py-2">
                       <div className="text-[10px] uppercase text-muted-foreground">Birth Date</div>
-                      <div className="font-medium text-foreground">{meta.birthDate}</div>
+                      <div className="font-medium text-foreground">
+                        {meta.birthDate}
+                        {patientAge !== null ? ` (${patientAge} yrs)` : ''}
+                      </div>
                     </div>
                   </div>
                 </div>
