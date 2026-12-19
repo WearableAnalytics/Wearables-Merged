@@ -24,6 +24,7 @@ def render(directory: str | Path) -> dict[tuple[str, str], dict]:
 STREAMING_JOBS = {
     ("SparkApplication", "raw-to-bronze-stream"),
     ("SparkApplication", "bronze-to-silver-stream"),
+    ("ScheduledSparkApplication", "silver-to-gold-daily"),
 }
 
 
@@ -38,13 +39,15 @@ def test_local_overlay_runs_the_same_jobs():
 def test_local_overlay_only_patches_resources():
     # the overlay changes how the jobs run (image pull, pod sizes), never which jobs run
     overlay = yaml.safe_load((LOCAL_OVERLAY / "kustomization.yaml").read_text())
-    assert overlay["patches"] == [{"target": {"kind": "SparkApplication"}, "path": "streaming-resources.yaml"}]
-    assert sorted(p.name for p in LOCAL_OVERLAY.iterdir()) == ["kustomization.yaml", "streaming-resources.yaml"]
+    assert overlay["patches"] == [{"target": {"kind": "SparkApplication"}, "path": "streaming-resources.yaml"},
+                                  {"target": {"kind": "ScheduledSparkApplication"}, "path": "scheduled-resources.yaml"}]
+    assert sorted(p.name for p in LOCAL_OVERLAY.iterdir()) == [
+        "kustomization.yaml", "scheduled-resources.yaml", "streaming-resources.yaml"]
 
 
 def test_local_overlay_uses_the_image_built_into_minikube_and_small_pods():
     for (_, name), doc in render(LOCAL_OVERLAY).items():
-        spec = doc["spec"]
+        spec = doc["spec"].get("template", doc["spec"])  # a ScheduledSparkApplication has its pod spec under template
         assert spec["image"] == "ghcr.io/wearableanalytics/wearables-streaming-ml-pipeline:latest", name
         assert spec["imagePullPolicy"] == "IfNotPresent", name     # Always would pull the published image
         assert spec["driver"]["memory"] == "768m", name           # 512m: OOM-killed at the first Delta commit
@@ -57,8 +60,9 @@ def test_local_overlay_uses_the_image_built_into_minikube_and_small_pods():
 
 def test_streaming_jobs_are_otherwise_unchanged():
     base = render(".")
-    for name in ("raw-to-bronze-stream", "bronze-to-silver-stream"):
-        b, l = base[("SparkApplication", name)]["spec"], render(LOCAL_OVERLAY)[("SparkApplication", name)]["spec"]
+    for kind, name in STREAMING_JOBS:
+        b, l = base[(kind, name)]["spec"], render(LOCAL_OVERLAY)[(kind, name)]["spec"]
+        b, l = b.get("template", b), l.get("template", l)
         assert l["mainApplicationFile"] == b["mainApplicationFile"]
         assert l["sparkConf"] == b["sparkConf"]
         assert l["driver"]["envFrom"] == b["driver"]["envFrom"]
