@@ -3,6 +3,7 @@
 The job file runs unchanged: its S3 paths are redirected to temporary folders and its streams run once.
 """
 import runpy
+import time
 from datetime import datetime
 
 import pytest
@@ -43,6 +44,7 @@ def run_job(spark, tmp_path, monkeypatch):
                 query.awaitTermination()
         return spark.read.format("delta").load(silver_path)
 
+    run.quarantine = lambda: spark.read.format("delta").load(local("s3a://lake-silver/processed/silver_quarantine"))
     return run
 
 
@@ -88,3 +90,26 @@ def test_new_columns_merge_into_existing_silver(spark, run_job):
     rows = {r.device_id: r for r in silver.collect()}
     assert rows["p0"].value_unit is None and rows["p0"].period_end is None  # the old row keeps working
     assert rows["p1"].value == 5.0 and rows["p1"].source_platform is None  # missing fields are null
+
+
+def test_impossible_values_go_to_quarantine(run_job):
+    now = time.time_ns()
+    hour, day = 3600 * 10**9, 24 * 3600 * 10**9
+
+    def hr(value, ts=T10):
+        return f"heart-rate,device-id-reference=Patient/p1,category=instantaneous value={value} {ts}"
+
+    def steps(value):
+        return f"steps,device-id-reference=Patient/p1,category=cumulative value={value} {T10}"
+
+    silver = run_job(
+        hr(0), hr(250), hr(24.9), hr(220.1),        # outside 25-220 bpm
+        hr(25), hr(220), hr(61),                    # the limits themselves are kept
+        steps(-5), steps(0), steps(420),            # negative steps out, zero kept
+        hr(70, now + 2 * day), hr(71, now + hour),  # more than a day ahead out; an hour of clock drift kept
+    )
+    kept = sorted((r.measurement, r.value) for r in silver.collect())
+    assert kept == [("heart-rate", 25.0), ("heart-rate", 61.0), ("heart-rate", 71.0), ("heart-rate", 220.0),
+                    ("steps", 0.0), ("steps", 420.0)]
+    reasons = sorted(r for row in run_job.quarantine().collect() for r in row.reasons)
+    assert reasons == ["future_timestamp"] + ["implausible_heart_rate"] * 4 + ["negative_steps"]
