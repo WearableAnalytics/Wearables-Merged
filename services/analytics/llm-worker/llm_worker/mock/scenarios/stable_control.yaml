@@ -1,0 +1,11 @@
+name: stable_control
+summary: Older man, stable for two weeks, never flagged. The "nothing happened" answer for patient questions.
+patient: {id: 00000000-0000-4000-8000-000000000014, label: P-014, birth_year: 1950, sex: M}
+device: polar
+baseline: {rhr: 64, hrv: 28, skin_temp_delta: 0.0, resp_rate: 16, spo2: 95, steps: 4500}
+exercise:
+  - {day: 2026-03-09, start: "16:00", minutes: 45}
+  - {day: 2026-03-13, start: "10:00", minutes: 30}
+context:
+  - {id: 1401, kind: condition, text: "Mild osteoarthritis of the knee."}
+  - {id: 1402, kind: note, ts: 2026-03-09T17:00, text: "Walked to the market and back, knee was fine."}

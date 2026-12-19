@@ -1,0 +1,1452 @@
+{
+  "task_id": 102,
+  "template": "patient_explain",
+  "trigger": "chat",
+  "status": "finished",
+  "priority": 10,
+  "params": {
+    "patient_id": "00000000-0000-4000-8000-000000000007",
+    "start": "2026-03-08",
+    "end": "2026-03-14"
+  },
+  "submitted_by": "dr.weber",
+  "created_at": "2026-03-15T08:14:04+00:00",
+  "started_at": "2026-03-15T08:14:06+00:00",
+  "finished_at": "2026-03-15T08:14:18+00:00",
+  "error": null,
+  "prompt": "How has this patient been over the last week?",
+  "output": {
+    "kind": "patient_explain",
+    "patient_id": "00000000-0000-4000-8000-000000000007",
+    "start": "2026-03-08",
+    "end": "2026-03-14",
+    "timezone": "Europe/Berlin",
+    "last_complete_night": "2026-03-14",
+    "sources": [
+      {
+        "source_key": "mock:apple_watch",
+        "label": "Apple Watch",
+        "platform": "apple_health"
+      }
+    ],
+    "days_with_data": 7,
+    "days": 7,
+    "counts": {
+      "deviates": 3,
+      "as_expected": 38,
+      "no_data": 1,
+      "not_evaluable": 7
+    },
+    "metrics": [
+      {
+        "metric": "rhr",
+        "label": "Resting heart rate",
+        "unit": "bpm",
+        "kind": "series",
+        "source_key": "mock:apple_watch",
+        "caveat": null,
+        "days": [
+          {
+            "day": "2026-03-08",
+            "value": 63.0,
+            "z": 0.0,
+            "baseline": 63.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d6:rhr"
+          },
+          {
+            "day": "2026-03-09",
+            "value": 63.0,
+            "z": 0.0,
+            "baseline": 63.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d5:rhr"
+          },
+          {
+            "day": "2026-03-10",
+            "value": 63.0,
+            "z": 0.0,
+            "baseline": 63.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d4:rhr"
+          },
+          {
+            "day": "2026-03-11",
+            "value": 63.0,
+            "z": 0.0,
+            "baseline": 63.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d3:rhr"
+          },
+          {
+            "day": "2026-03-12",
+            "value": 63.0,
+            "z": 0.0,
+            "baseline": 63.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d2:rhr"
+          },
+          {
+            "day": "2026-03-13",
+            "value": 63.0,
+            "z": 0.0,
+            "baseline": 63.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d1:rhr"
+          },
+          {
+            "day": "2026-03-14",
+            "value": 71.0,
+            "z": 4.0,
+            "baseline": 63.0,
+            "coverage": 0.8,
+            "verdict": "deviates",
+            "evidence_id": "d0:rhr"
+          }
+        ]
+      },
+      {
+        "metric": "hrv_sdnn",
+        "label": "HRV (SDNN)",
+        "unit": "ms",
+        "kind": "summary",
+        "source_key": "mock:apple_watch",
+        "caveat": "Vendor-computed SDNN; compare only with the same device.",
+        "days": [
+          {
+            "day": "2026-03-08",
+            "value": 35.0,
+            "z": 0.0,
+            "baseline": 35.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d6:hrv_sdnn"
+          },
+          {
+            "day": "2026-03-09",
+            "value": 35.0,
+            "z": 0.0,
+            "baseline": 35.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d5:hrv_sdnn"
+          },
+          {
+            "day": "2026-03-10",
+            "value": 35.0,
+            "z": 0.0,
+            "baseline": 35.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d4:hrv_sdnn"
+          },
+          {
+            "day": "2026-03-11",
+            "value": 35.0,
+            "z": 0.0,
+            "baseline": 35.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d3:hrv_sdnn"
+          },
+          {
+            "day": "2026-03-12",
+            "value": 35.0,
+            "z": 0.0,
+            "baseline": 35.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d2:hrv_sdnn"
+          },
+          {
+            "day": "2026-03-13",
+            "value": 35.0,
+            "z": 0.0,
+            "baseline": 35.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d1:hrv_sdnn"
+          },
+          {
+            "day": "2026-03-14",
+            "value": 28.0,
+            "z": -1.75,
+            "baseline": 35.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d0:hrv_sdnn"
+          }
+        ]
+      },
+      {
+        "metric": "hrv_rmssd",
+        "label": "HRV (RMSSD)",
+        "unit": "ms",
+        "kind": null,
+        "source_key": null,
+        "caveat": "Vendor-computed RMSSD; compare only with the same device.",
+        "days": []
+      },
+      {
+        "metric": "resp_rate",
+        "label": "Breathing rate",
+        "unit": "breaths/min",
+        "kind": "series",
+        "source_key": "mock:apple_watch",
+        "caveat": null,
+        "days": [
+          {
+            "day": "2026-03-08",
+            "value": 15.0,
+            "z": 0.0,
+            "baseline": 15.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d6:resp_rate"
+          },
+          {
+            "day": "2026-03-09",
+            "value": 15.0,
+            "z": 0.0,
+            "baseline": 15.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d5:resp_rate"
+          },
+          {
+            "day": "2026-03-10",
+            "value": 15.0,
+            "z": 0.0,
+            "baseline": 15.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d4:resp_rate"
+          },
+          {
+            "day": "2026-03-11",
+            "value": 15.0,
+            "z": 0.0,
+            "baseline": 15.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d3:resp_rate"
+          },
+          {
+            "day": "2026-03-12",
+            "value": 15.0,
+            "z": 0.0,
+            "baseline": 15.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d2:resp_rate"
+          },
+          {
+            "day": "2026-03-13",
+            "value": 15.0,
+            "z": 0.0,
+            "baseline": 15.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d1:resp_rate"
+          },
+          {
+            "day": "2026-03-14",
+            "value": 17.0,
+            "z": 2.5,
+            "baseline": 15.0,
+            "coverage": 1.0,
+            "verdict": "deviates",
+            "evidence_id": "d0:resp_rate"
+          }
+        ]
+      },
+      {
+        "metric": "spo2",
+        "label": "SpO2",
+        "unit": "%",
+        "kind": "series",
+        "source_key": "mock:apple_watch",
+        "caveat": "Wrist SpO2 can be several points off a fingertip oximeter.",
+        "days": [
+          {
+            "day": "2026-03-08",
+            "value": 96.0,
+            "z": 0.0,
+            "baseline": 96.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d6:spo2"
+          },
+          {
+            "day": "2026-03-09",
+            "value": 96.0,
+            "z": 0.0,
+            "baseline": 96.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d5:spo2"
+          },
+          {
+            "day": "2026-03-10",
+            "value": 96.0,
+            "z": 0.0,
+            "baseline": 96.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d4:spo2"
+          },
+          {
+            "day": "2026-03-11",
+            "value": 96.0,
+            "z": 0.0,
+            "baseline": 96.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d3:spo2"
+          },
+          {
+            "day": "2026-03-12",
+            "value": 96.0,
+            "z": 0.0,
+            "baseline": 96.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d2:spo2"
+          },
+          {
+            "day": "2026-03-13",
+            "value": 96.0,
+            "z": 0.0,
+            "baseline": 96.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d1:spo2"
+          },
+          {
+            "day": "2026-03-14",
+            "value": null,
+            "z": null,
+            "baseline": 96.0,
+            "coverage": 0.0,
+            "verdict": "no_data",
+            "evidence_id": "d0:spo2"
+          }
+        ]
+      },
+      {
+        "metric": "skin_temp_delta",
+        "label": "Skin temperature change",
+        "unit": "°C",
+        "kind": "summary",
+        "source_key": "mock:apple_watch",
+        "caveat": "Relative to the device's own baseline.",
+        "days": [
+          {
+            "day": "2026-03-08",
+            "value": 0.0,
+            "z": 0.0,
+            "baseline": 0.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d6:skin_temp_delta"
+          },
+          {
+            "day": "2026-03-09",
+            "value": 0.0,
+            "z": 0.0,
+            "baseline": 0.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d5:skin_temp_delta"
+          },
+          {
+            "day": "2026-03-10",
+            "value": 0.0,
+            "z": 0.0,
+            "baseline": 0.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d4:skin_temp_delta"
+          },
+          {
+            "day": "2026-03-11",
+            "value": 0.0,
+            "z": 0.0,
+            "baseline": 0.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d3:skin_temp_delta"
+          },
+          {
+            "day": "2026-03-12",
+            "value": 0.0,
+            "z": 0.0,
+            "baseline": 0.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d2:skin_temp_delta"
+          },
+          {
+            "day": "2026-03-13",
+            "value": 0.0,
+            "z": 0.0,
+            "baseline": 0.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d1:skin_temp_delta"
+          },
+          {
+            "day": "2026-03-14",
+            "value": 0.7,
+            "z": 3.4999999999999996,
+            "baseline": 0.0,
+            "coverage": 1.0,
+            "verdict": "deviates",
+            "evidence_id": "d0:skin_temp_delta"
+          }
+        ]
+      },
+      {
+        "metric": "steps",
+        "label": "Steps",
+        "unit": "steps",
+        "kind": "series",
+        "source_key": "mock:apple_watch",
+        "caveat": null,
+        "days": [
+          {
+            "day": "2026-03-08",
+            "value": 7000.0,
+            "z": 0.0,
+            "baseline": 7000.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d6:steps"
+          },
+          {
+            "day": "2026-03-09",
+            "value": 7000.0,
+            "z": 0.0,
+            "baseline": 7000.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d5:steps"
+          },
+          {
+            "day": "2026-03-10",
+            "value": 7000.0,
+            "z": 0.0,
+            "baseline": 7000.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d4:steps"
+          },
+          {
+            "day": "2026-03-11",
+            "value": 7000.0,
+            "z": 0.0,
+            "baseline": 7000.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d3:steps"
+          },
+          {
+            "day": "2026-03-12",
+            "value": 7000.0,
+            "z": 0.0,
+            "baseline": 7000.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d2:steps"
+          },
+          {
+            "day": "2026-03-13",
+            "value": 7000.0,
+            "z": 0.0,
+            "baseline": 7000.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d1:steps"
+          },
+          {
+            "day": "2026-03-14",
+            "value": 7000.0,
+            "z": 0.0,
+            "baseline": 7000.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d0:steps"
+          }
+        ]
+      }
+    ],
+    "excerpts": [
+      {
+        "evidence_id": "s0:hr",
+        "signal": "hr",
+        "label": "Heart rate",
+        "unit": "bpm",
+        "day": "2026-03-14",
+        "start_at": "2026-03-13T22:00:00Z",
+        "end_at": "2026-03-14T06:00:00Z",
+        "source_key": "mock:apple_watch",
+        "points": [
+          {
+            "at": "2026-03-13T22:05:00Z",
+            "mean": 74.392,
+            "min": 72.392,
+            "max": 76.392
+          },
+          {
+            "at": "2026-03-13T22:10:00Z",
+            "mean": 74.776,
+            "min": 72.776,
+            "max": 76.776
+          },
+          {
+            "at": "2026-03-13T22:15:00Z",
+            "mean": 75.148,
+            "min": 73.148,
+            "max": 77.148
+          },
+          {
+            "at": "2026-03-13T22:20:00Z",
+            "mean": 75.5,
+            "min": 73.5,
+            "max": 77.5
+          },
+          {
+            "at": "2026-03-13T22:30:00Z",
+            "mean": 76.121,
+            "min": 74.121,
+            "max": 78.121
+          },
+          {
+            "at": "2026-03-13T22:35:00Z",
+            "mean": 76.38,
+            "min": 74.38,
+            "max": 78.38
+          },
+          {
+            "at": "2026-03-13T22:40:00Z",
+            "mean": 76.598,
+            "min": 74.598,
+            "max": 78.598
+          },
+          {
+            "at": "2026-03-13T22:45:00Z",
+            "mean": 76.772,
+            "min": 74.772,
+            "max": 78.772
+          },
+          {
+            "at": "2026-03-13T22:55:00Z",
+            "mean": 76.974,
+            "min": 74.974,
+            "max": 78.974
+          },
+          {
+            "at": "2026-03-13T23:00:00Z",
+            "mean": 77.0,
+            "min": 75.0,
+            "max": 79.0
+          },
+          {
+            "at": "2026-03-13T23:05:00Z",
+            "mean": 76.974,
+            "min": 74.974,
+            "max": 78.974
+          },
+          {
+            "at": "2026-03-13T23:10:00Z",
+            "mean": 76.898,
+            "min": 74.898,
+            "max": 78.898
+          },
+          {
+            "at": "2026-03-13T23:20:00Z",
+            "mean": 76.598,
+            "min": 74.598,
+            "max": 78.598
+          },
+          {
+            "at": "2026-03-13T23:25:00Z",
+            "mean": 76.38,
+            "min": 74.38,
+            "max": 78.38
+          },
+          {
+            "at": "2026-03-13T23:30:00Z",
+            "mean": 76.121,
+            "min": 74.121,
+            "max": 78.121
+          },
+          {
+            "at": "2026-03-13T23:35:00Z",
+            "mean": 75.826,
+            "min": 73.826,
+            "max": 77.826
+          },
+          {
+            "at": "2026-03-13T23:45:00Z",
+            "mean": 75.148,
+            "min": 73.148,
+            "max": 77.148
+          },
+          {
+            "at": "2026-03-13T23:50:00Z",
+            "mean": 74.776,
+            "min": 72.776,
+            "max": 76.776
+          },
+          {
+            "at": "2026-03-13T23:55:00Z",
+            "mean": 74.392,
+            "min": 72.392,
+            "max": 76.392
+          },
+          {
+            "at": "2026-03-14T00:00:00Z",
+            "mean": 74.0,
+            "min": 72.0,
+            "max": 76.0
+          },
+          {
+            "at": "2026-03-14T00:10:00Z",
+            "mean": 73.224,
+            "min": 71.224,
+            "max": 75.224
+          },
+          {
+            "at": "2026-03-14T00:15:00Z",
+            "mean": 72.852,
+            "min": 70.852,
+            "max": 74.852
+          },
+          {
+            "at": "2026-03-14T00:20:00Z",
+            "mean": 72.5,
+            "min": 70.5,
+            "max": 74.5
+          },
+          {
+            "at": "2026-03-14T00:25:00Z",
+            "mean": 72.174,
+            "min": 70.174,
+            "max": 74.174
+          },
+          {
+            "at": "2026-03-14T00:35:00Z",
+            "mean": 71.62,
+            "min": 69.62,
+            "max": 73.62
+          },
+          {
+            "at": "2026-03-14T00:40:00Z",
+            "mean": 71.402,
+            "min": 69.402,
+            "max": 73.402
+          },
+          {
+            "at": "2026-03-14T00:45:00Z",
+            "mean": 71.228,
+            "min": 69.228,
+            "max": 73.228
+          },
+          {
+            "at": "2026-03-14T00:50:00Z",
+            "mean": 71.102,
+            "min": 69.102,
+            "max": 73.102
+          },
+          {
+            "at": "2026-03-14T01:00:00Z",
+            "mean": 71.0,
+            "min": 69.0,
+            "max": 73.0
+          },
+          {
+            "at": "2026-03-14T01:05:00Z",
+            "mean": 71.026,
+            "min": 69.026,
+            "max": 73.026
+          },
+          {
+            "at": "2026-03-14T01:10:00Z",
+            "mean": 71.102,
+            "min": 69.102,
+            "max": 73.102
+          },
+          {
+            "at": "2026-03-14T01:15:00Z",
+            "mean": 71.228,
+            "min": 69.228,
+            "max": 73.228
+          },
+          {
+            "at": "2026-03-14T01:25:00Z",
+            "mean": 71.62,
+            "min": 69.62,
+            "max": 73.62
+          },
+          {
+            "at": "2026-03-14T01:30:00Z",
+            "mean": 71.879,
+            "min": 69.879,
+            "max": 73.879
+          },
+          {
+            "at": "2026-03-14T01:35:00Z",
+            "mean": 72.174,
+            "min": 70.174,
+            "max": 74.174
+          },
+          {
+            "at": "2026-03-14T01:40:00Z",
+            "mean": 72.5,
+            "min": 70.5,
+            "max": 74.5
+          },
+          {
+            "at": "2026-03-14T01:50:00Z",
+            "mean": 73.224,
+            "min": 71.224,
+            "max": 75.224
+          },
+          {
+            "at": "2026-03-14T01:55:00Z",
+            "mean": 73.608,
+            "min": 71.608,
+            "max": 75.608
+          },
+          {
+            "at": "2026-03-14T02:00:00Z",
+            "mean": 74.0,
+            "min": 72.0,
+            "max": 76.0
+          },
+          {
+            "at": "2026-03-14T02:05:00Z",
+            "mean": 74.392,
+            "min": 72.392,
+            "max": 76.392
+          },
+          {
+            "at": "2026-03-14T02:15:00Z",
+            "mean": 75.148,
+            "min": 73.148,
+            "max": 77.148
+          },
+          {
+            "at": "2026-03-14T02:20:00Z",
+            "mean": 75.5,
+            "min": 73.5,
+            "max": 77.5
+          },
+          {
+            "at": "2026-03-14T02:25:00Z",
+            "mean": 75.826,
+            "min": 73.826,
+            "max": 77.826
+          },
+          {
+            "at": "2026-03-14T02:30:00Z",
+            "mean": 76.121,
+            "min": 74.121,
+            "max": 78.121
+          },
+          {
+            "at": "2026-03-14T02:40:00Z",
+            "mean": 76.598,
+            "min": 74.598,
+            "max": 78.598
+          },
+          {
+            "at": "2026-03-14T02:45:00Z",
+            "mean": 76.772,
+            "min": 74.772,
+            "max": 78.772
+          },
+          {
+            "at": "2026-03-14T02:50:00Z",
+            "mean": 76.898,
+            "min": 74.898,
+            "max": 78.898
+          },
+          {
+            "at": "2026-03-14T02:55:00Z",
+            "mean": 76.974,
+            "min": 74.974,
+            "max": 78.974
+          },
+          {
+            "at": "2026-03-14T03:05:00Z",
+            "mean": 76.974,
+            "min": 74.974,
+            "max": 78.974
+          },
+          {
+            "at": "2026-03-14T03:10:00Z",
+            "mean": 76.898,
+            "min": 74.898,
+            "max": 78.898
+          },
+          {
+            "at": "2026-03-14T03:15:00Z",
+            "mean": 76.772,
+            "min": 74.772,
+            "max": 78.772
+          },
+          {
+            "at": "2026-03-14T03:20:00Z",
+            "mean": 76.598,
+            "min": 74.598,
+            "max": 78.598
+          },
+          {
+            "at": "2026-03-14T03:30:00Z",
+            "mean": 76.121,
+            "min": 74.121,
+            "max": 78.121
+          },
+          {
+            "at": "2026-03-14T03:35:00Z",
+            "mean": 75.826,
+            "min": 73.826,
+            "max": 77.826
+          },
+          {
+            "at": "2026-03-14T03:40:00Z",
+            "mean": 75.5,
+            "min": 73.5,
+            "max": 77.5
+          },
+          {
+            "at": "2026-03-14T03:45:00Z",
+            "mean": 75.148,
+            "min": 73.148,
+            "max": 77.148
+          },
+          {
+            "at": "2026-03-14T03:55:00Z",
+            "mean": 74.392,
+            "min": 72.392,
+            "max": 76.392
+          },
+          {
+            "at": "2026-03-14T04:00:00Z",
+            "mean": 74.0,
+            "min": 72.0,
+            "max": 76.0
+          },
+          {
+            "at": "2026-03-14T04:05:00Z",
+            "mean": 73.608,
+            "min": 71.608,
+            "max": 75.608
+          },
+          {
+            "at": "2026-03-14T04:10:00Z",
+            "mean": 73.224,
+            "min": 71.224,
+            "max": 75.224
+          },
+          {
+            "at": "2026-03-14T04:20:00Z",
+            "mean": 72.5,
+            "min": 70.5,
+            "max": 74.5
+          },
+          {
+            "at": "2026-03-14T04:25:00Z",
+            "mean": 72.174,
+            "min": 70.174,
+            "max": 74.174
+          },
+          {
+            "at": "2026-03-14T04:30:00Z",
+            "mean": 71.879,
+            "min": 69.879,
+            "max": 73.879
+          },
+          {
+            "at": "2026-03-14T04:35:00Z",
+            "mean": 71.62,
+            "min": 69.62,
+            "max": 73.62
+          },
+          {
+            "at": "2026-03-14T04:45:00Z",
+            "mean": 71.228,
+            "min": 69.228,
+            "max": 73.228
+          },
+          {
+            "at": "2026-03-14T04:50:00Z",
+            "mean": 71.102,
+            "min": 69.102,
+            "max": 73.102
+          },
+          {
+            "at": "2026-03-14T04:55:00Z",
+            "mean": 71.026,
+            "min": 69.026,
+            "max": 73.026
+          },
+          {
+            "at": "2026-03-14T05:00:00Z",
+            "mean": 71.0,
+            "min": 69.0,
+            "max": 73.0
+          },
+          {
+            "at": "2026-03-14T05:10:00Z",
+            "mean": 71.102,
+            "min": 69.102,
+            "max": 73.102
+          },
+          {
+            "at": "2026-03-14T05:15:00Z",
+            "mean": 71.228,
+            "min": 69.228,
+            "max": 73.228
+          },
+          {
+            "at": "2026-03-14T05:20:00Z",
+            "mean": 71.402,
+            "min": 69.402,
+            "max": 73.402
+          },
+          {
+            "at": "2026-03-14T05:25:00Z",
+            "mean": 71.62,
+            "min": 69.62,
+            "max": 73.62
+          },
+          {
+            "at": "2026-03-14T05:35:00Z",
+            "mean": 72.174,
+            "min": 70.174,
+            "max": 74.174
+          },
+          {
+            "at": "2026-03-14T05:40:00Z",
+            "mean": 72.5,
+            "min": 70.5,
+            "max": 74.5
+          },
+          {
+            "at": "2026-03-14T05:45:00Z",
+            "mean": 72.852,
+            "min": 70.852,
+            "max": 74.852
+          },
+          {
+            "at": "2026-03-14T05:50:00Z",
+            "mean": 73.224,
+            "min": 71.224,
+            "max": 75.224
+          }
+        ]
+      },
+      {
+        "evidence_id": "s0:resp_rate",
+        "signal": "resp_rate",
+        "label": "Breathing rate",
+        "unit": "breaths/min",
+        "day": "2026-03-14",
+        "start_at": "2026-03-13T22:00:00Z",
+        "end_at": "2026-03-14T06:00:00Z",
+        "source_key": "mock:apple_watch",
+        "points": [
+          {
+            "at": "2026-03-13T22:00:00Z",
+            "mean": 17.0,
+            "min": 16.0,
+            "max": 18.0
+          },
+          {
+            "at": "2026-03-13T22:15:00Z",
+            "mean": 17.191,
+            "min": 16.191,
+            "max": 18.191
+          },
+          {
+            "at": "2026-03-13T22:30:00Z",
+            "mean": 17.354,
+            "min": 16.354,
+            "max": 18.354
+          },
+          {
+            "at": "2026-03-13T22:45:00Z",
+            "mean": 17.462,
+            "min": 16.462,
+            "max": 18.462
+          },
+          {
+            "at": "2026-03-13T23:00:00Z",
+            "mean": 17.5,
+            "min": 16.5,
+            "max": 18.5
+          },
+          {
+            "at": "2026-03-13T23:15:00Z",
+            "mean": 17.462,
+            "min": 16.462,
+            "max": 18.462
+          },
+          {
+            "at": "2026-03-13T23:30:00Z",
+            "mean": 17.354,
+            "min": 16.354,
+            "max": 18.354
+          },
+          {
+            "at": "2026-03-13T23:45:00Z",
+            "mean": 17.191,
+            "min": 16.191,
+            "max": 18.191
+          },
+          {
+            "at": "2026-03-14T00:00:00Z",
+            "mean": 17.0,
+            "min": 16.0,
+            "max": 18.0
+          },
+          {
+            "at": "2026-03-14T00:15:00Z",
+            "mean": 16.809,
+            "min": 15.809,
+            "max": 17.809
+          },
+          {
+            "at": "2026-03-14T00:30:00Z",
+            "mean": 16.646,
+            "min": 15.646,
+            "max": 17.646
+          },
+          {
+            "at": "2026-03-14T00:45:00Z",
+            "mean": 16.538,
+            "min": 15.538,
+            "max": 17.538
+          },
+          {
+            "at": "2026-03-14T01:00:00Z",
+            "mean": 16.5,
+            "min": 15.5,
+            "max": 17.5
+          },
+          {
+            "at": "2026-03-14T01:15:00Z",
+            "mean": 16.538,
+            "min": 15.538,
+            "max": 17.538
+          },
+          {
+            "at": "2026-03-14T01:30:00Z",
+            "mean": 16.646,
+            "min": 15.646,
+            "max": 17.646
+          },
+          {
+            "at": "2026-03-14T01:45:00Z",
+            "mean": 16.809,
+            "min": 15.809,
+            "max": 17.809
+          },
+          {
+            "at": "2026-03-14T02:00:00Z",
+            "mean": 17.0,
+            "min": 16.0,
+            "max": 18.0
+          },
+          {
+            "at": "2026-03-14T02:15:00Z",
+            "mean": 17.191,
+            "min": 16.191,
+            "max": 18.191
+          },
+          {
+            "at": "2026-03-14T02:30:00Z",
+            "mean": 17.354,
+            "min": 16.354,
+            "max": 18.354
+          },
+          {
+            "at": "2026-03-14T02:45:00Z",
+            "mean": 17.462,
+            "min": 16.462,
+            "max": 18.462
+          },
+          {
+            "at": "2026-03-14T03:00:00Z",
+            "mean": 17.5,
+            "min": 16.5,
+            "max": 18.5
+          },
+          {
+            "at": "2026-03-14T03:15:00Z",
+            "mean": 17.462,
+            "min": 16.462,
+            "max": 18.462
+          },
+          {
+            "at": "2026-03-14T03:30:00Z",
+            "mean": 17.354,
+            "min": 16.354,
+            "max": 18.354
+          },
+          {
+            "at": "2026-03-14T03:45:00Z",
+            "mean": 17.191,
+            "min": 16.191,
+            "max": 18.191
+          },
+          {
+            "at": "2026-03-14T04:00:00Z",
+            "mean": 17.0,
+            "min": 16.0,
+            "max": 18.0
+          },
+          {
+            "at": "2026-03-14T04:15:00Z",
+            "mean": 16.809,
+            "min": 15.809,
+            "max": 17.809
+          },
+          {
+            "at": "2026-03-14T04:30:00Z",
+            "mean": 16.646,
+            "min": 15.646,
+            "max": 17.646
+          },
+          {
+            "at": "2026-03-14T04:45:00Z",
+            "mean": 16.538,
+            "min": 15.538,
+            "max": 17.538
+          },
+          {
+            "at": "2026-03-14T05:00:00Z",
+            "mean": 16.5,
+            "min": 15.5,
+            "max": 17.5
+          },
+          {
+            "at": "2026-03-14T05:15:00Z",
+            "mean": 16.538,
+            "min": 15.538,
+            "max": 17.538
+          },
+          {
+            "at": "2026-03-14T05:30:00Z",
+            "mean": 16.646,
+            "min": 15.646,
+            "max": 17.646
+          },
+          {
+            "at": "2026-03-14T05:45:00Z",
+            "mean": 16.809,
+            "min": 15.809,
+            "max": 17.809
+          }
+        ]
+      }
+    ],
+    "evidence": [
+      {
+        "id": "d6:rhr",
+        "kind": "daily",
+        "day": "2026-03-08",
+        "text": "d6:rhr  Resting heart rate: 63 bpm  baseline 63  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d5:rhr",
+        "kind": "daily",
+        "day": "2026-03-09",
+        "text": "d5:rhr  Resting heart rate: 63 bpm  baseline 63  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d4:rhr",
+        "kind": "daily",
+        "day": "2026-03-10",
+        "text": "d4:rhr  Resting heart rate: 63 bpm  baseline 63  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d3:rhr",
+        "kind": "daily",
+        "day": "2026-03-11",
+        "text": "d3:rhr  Resting heart rate: 63 bpm  baseline 63  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d2:rhr",
+        "kind": "daily",
+        "day": "2026-03-12",
+        "text": "d2:rhr  Resting heart rate: 63 bpm  baseline 63  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d1:rhr",
+        "kind": "daily",
+        "day": "2026-03-13",
+        "text": "d1:rhr  Resting heart rate: 63 bpm  baseline 63  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d0:rhr",
+        "kind": "daily",
+        "day": "2026-03-14",
+        "text": "d0:rhr  Resting heart rate: 71 bpm  baseline 63  z=+4.0  coverage 80%  Apple Watch, own readings"
+      },
+      {
+        "id": "d6:hrv_sdnn",
+        "kind": "daily",
+        "day": "2026-03-08",
+        "text": "d6:hrv_sdnn  HRV (SDNN): 35 ms  baseline 35  z=+0.0  Apple Watch, vendor summary"
+      },
+      {
+        "id": "d5:hrv_sdnn",
+        "kind": "daily",
+        "day": "2026-03-09",
+        "text": "d5:hrv_sdnn  HRV (SDNN): 35 ms  baseline 35  z=+0.0  Apple Watch, vendor summary"
+      },
+      {
+        "id": "d4:hrv_sdnn",
+        "kind": "daily",
+        "day": "2026-03-10",
+        "text": "d4:hrv_sdnn  HRV (SDNN): 35 ms  baseline 35  z=+0.0  Apple Watch, vendor summary"
+      },
+      {
+        "id": "d3:hrv_sdnn",
+        "kind": "daily",
+        "day": "2026-03-11",
+        "text": "d3:hrv_sdnn  HRV (SDNN): 35 ms  baseline 35  z=+0.0  Apple Watch, vendor summary"
+      },
+      {
+        "id": "d2:hrv_sdnn",
+        "kind": "daily",
+        "day": "2026-03-12",
+        "text": "d2:hrv_sdnn  HRV (SDNN): 35 ms  baseline 35  z=+0.0  Apple Watch, vendor summary"
+      },
+      {
+        "id": "d1:hrv_sdnn",
+        "kind": "daily",
+        "day": "2026-03-13",
+        "text": "d1:hrv_sdnn  HRV (SDNN): 35 ms  baseline 35  z=+0.0  Apple Watch, vendor summary"
+      },
+      {
+        "id": "d0:hrv_sdnn",
+        "kind": "daily",
+        "day": "2026-03-14",
+        "text": "d0:hrv_sdnn  HRV (SDNN): 28 ms  baseline 35  z=-1.8  Apple Watch, vendor summary"
+      },
+      {
+        "id": "d6:resp_rate",
+        "kind": "daily",
+        "day": "2026-03-08",
+        "text": "d6:resp_rate  Breathing rate: 15 breaths/min  baseline 15  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d5:resp_rate",
+        "kind": "daily",
+        "day": "2026-03-09",
+        "text": "d5:resp_rate  Breathing rate: 15 breaths/min  baseline 15  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d4:resp_rate",
+        "kind": "daily",
+        "day": "2026-03-10",
+        "text": "d4:resp_rate  Breathing rate: 15 breaths/min  baseline 15  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d3:resp_rate",
+        "kind": "daily",
+        "day": "2026-03-11",
+        "text": "d3:resp_rate  Breathing rate: 15 breaths/min  baseline 15  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d2:resp_rate",
+        "kind": "daily",
+        "day": "2026-03-12",
+        "text": "d2:resp_rate  Breathing rate: 15 breaths/min  baseline 15  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d1:resp_rate",
+        "kind": "daily",
+        "day": "2026-03-13",
+        "text": "d1:resp_rate  Breathing rate: 15 breaths/min  baseline 15  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d0:resp_rate",
+        "kind": "daily",
+        "day": "2026-03-14",
+        "text": "d0:resp_rate  Breathing rate: 17 breaths/min  baseline 15  z=+2.5  Apple Watch, own readings"
+      },
+      {
+        "id": "d6:spo2",
+        "kind": "daily",
+        "day": "2026-03-08",
+        "text": "d6:spo2  SpO2: 96 %  baseline 96  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d5:spo2",
+        "kind": "daily",
+        "day": "2026-03-09",
+        "text": "d5:spo2  SpO2: 96 %  baseline 96  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d4:spo2",
+        "kind": "daily",
+        "day": "2026-03-10",
+        "text": "d4:spo2  SpO2: 96 %  baseline 96  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d3:spo2",
+        "kind": "daily",
+        "day": "2026-03-11",
+        "text": "d3:spo2  SpO2: 96 %  baseline 96  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d2:spo2",
+        "kind": "daily",
+        "day": "2026-03-12",
+        "text": "d2:spo2  SpO2: 96 %  baseline 96  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d1:spo2",
+        "kind": "daily",
+        "day": "2026-03-13",
+        "text": "d1:spo2  SpO2: 96 %  baseline 96  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d0:spo2",
+        "kind": "daily",
+        "day": "2026-03-14",
+        "text": "d0:spo2  SpO2: missing (the Apple Watch offers it; coverage 0%)"
+      },
+      {
+        "id": "d6:skin_temp_delta",
+        "kind": "daily",
+        "day": "2026-03-08",
+        "text": "d6:skin_temp_delta  Skin temperature change: 0 °C  baseline 0  z=+0.0  Apple Watch, vendor summary"
+      },
+      {
+        "id": "d5:skin_temp_delta",
+        "kind": "daily",
+        "day": "2026-03-09",
+        "text": "d5:skin_temp_delta  Skin temperature change: 0 °C  baseline 0  z=+0.0  Apple Watch, vendor summary"
+      },
+      {
+        "id": "d4:skin_temp_delta",
+        "kind": "daily",
+        "day": "2026-03-10",
+        "text": "d4:skin_temp_delta  Skin temperature change: 0 °C  baseline 0  z=+0.0  Apple Watch, vendor summary"
+      },
+      {
+        "id": "d3:skin_temp_delta",
+        "kind": "daily",
+        "day": "2026-03-11",
+        "text": "d3:skin_temp_delta  Skin temperature change: 0 °C  baseline 0  z=+0.0  Apple Watch, vendor summary"
+      },
+      {
+        "id": "d2:skin_temp_delta",
+        "kind": "daily",
+        "day": "2026-03-12",
+        "text": "d2:skin_temp_delta  Skin temperature change: 0 °C  baseline 0  z=+0.0  Apple Watch, vendor summary"
+      },
+      {
+        "id": "d1:skin_temp_delta",
+        "kind": "daily",
+        "day": "2026-03-13",
+        "text": "d1:skin_temp_delta  Skin temperature change: 0 °C  baseline 0  z=+0.0  Apple Watch, vendor summary"
+      },
+      {
+        "id": "d0:skin_temp_delta",
+        "kind": "daily",
+        "day": "2026-03-14",
+        "text": "d0:skin_temp_delta  Skin temperature change: 0.7 °C  baseline 0  z=+3.5  Apple Watch, vendor summary"
+      },
+      {
+        "id": "d6:steps",
+        "kind": "daily",
+        "day": "2026-03-08",
+        "text": "d6:steps  Steps: 7000 steps  baseline 7000  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d5:steps",
+        "kind": "daily",
+        "day": "2026-03-09",
+        "text": "d5:steps  Steps: 7000 steps  baseline 7000  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d4:steps",
+        "kind": "daily",
+        "day": "2026-03-10",
+        "text": "d4:steps  Steps: 7000 steps  baseline 7000  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d3:steps",
+        "kind": "daily",
+        "day": "2026-03-11",
+        "text": "d3:steps  Steps: 7000 steps  baseline 7000  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d2:steps",
+        "kind": "daily",
+        "day": "2026-03-12",
+        "text": "d2:steps  Steps: 7000 steps  baseline 7000  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d1:steps",
+        "kind": "daily",
+        "day": "2026-03-13",
+        "text": "d1:steps  Steps: 7000 steps  baseline 7000  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d0:steps",
+        "kind": "daily",
+        "day": "2026-03-14",
+        "text": "d0:steps  Steps: 7000 steps  baseline 7000  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "s0:hr",
+        "kind": "series",
+        "day": "2026-03-14",
+        "text": "s0:hr  Heart rate during the main sleep 23:00-07:00: 5-minute means 71-77 bpm, median 74 (76 buckets)"
+      },
+      {
+        "id": "s0:resp_rate",
+        "kind": "series",
+        "day": "2026-03-14",
+        "text": "s0:resp_rate  Breathing rate during the main sleep 23:00-07:00: 5-minute means 16.5-17.5 breaths/min, median 17 (32 buckets)"
+      },
+      {
+        "id": "c:701",
+        "kind": "context",
+        "day": "2026-03-14",
+        "text": "c:701 (D-0, note) Watch strap is broken, wearing it loosely until the new one arrives."
+      }
+    ],
+    "summary": {
+      "text": "[fake model] Over these days the values move away from the baseline [d0:rhr] [d0:hrv_sdnn].",
+      "cited_ids": [
+        "d0:rhr",
+        "d0:hrv_sdnn"
+      ],
+      "invalid_cited_ids": [],
+      "model": "qwen2.5:3b",
+      "tier": "heavy",
+      "operators": [
+        "day_summary@1",
+        "trajectory@2"
+      ],
+      "fallback": false
+    },
+    "note": null
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "task_id": 207,
+  "template": "shift_review",
+  "params": {
+    "rule_id": 1,
+    "version": 1,
+    "slot_at": "2026-03-15T05:30:00+00:00"
+  }
+}

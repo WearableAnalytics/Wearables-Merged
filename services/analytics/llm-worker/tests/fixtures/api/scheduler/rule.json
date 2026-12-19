@@ -1,0 +1,65 @@
+{
+  "rule_id": 1,
+  "name": "Infection watch",
+  "status": "active",
+  "current_version": 1,
+  "cohort_id": 1,
+  "muted_until": null,
+  "activated_at": "2026-03-01T09:00:00+00:00",
+  "next_slot_at": "2026-03-15T13:30:00+00:00",
+  "spec": {
+    "kind": "watch_rule",
+    "schema_version": 1,
+    "name": "Infection watch",
+    "cohort_id": 1,
+    "window_nights": 3,
+    "metrics": [
+      "rhr",
+      "spo2",
+      "skin_temp_delta",
+      "resp_rate"
+    ],
+    "expect": {
+      "match": "any",
+      "conditions": [
+        {
+          "signal": "rhr",
+          "op": ">=",
+          "z": 2.0,
+          "value": null,
+          "persistence_nights": 2
+        },
+        {
+          "signal": "skin_temp_delta",
+          "op": ">=",
+          "z": null,
+          "value": 0.5,
+          "persistence_nights": 1
+        },
+        {
+          "signal": "spo2",
+          "op": "<=",
+          "z": null,
+          "value": 92.0,
+          "persistence_nights": 1
+        }
+      ],
+      "min_coverage": 0.6
+    },
+    "outputs": {
+      "report": true,
+      "chart": true,
+      "notify": true
+    },
+    "schedule": {
+      "timezone": "Europe/Berlin",
+      "shifts": [
+        "07:00",
+        "15:00",
+        "23:00"
+      ],
+      "lead_minutes": 30
+    },
+    "cooldown_hours": 12
+  }
+}

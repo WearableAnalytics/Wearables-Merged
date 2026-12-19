@@ -1,0 +1,9 @@
+name: alcohol_undocumented
+summary: Same physiology as alcohol_documented, but nothing in the context explains it.
+patient: {id: 00000000-0000-4000-8000-000000000002, label: P-002, birth_year: 1990, sex: M}
+device: oura_ring
+baseline: {rhr: 57, hrv: 55, skin_temp_delta: 0.0, resp_rate: 14, spo2: 98, steps: 10500}
+nights:
+  2026-03-14: {rhr: 66, hrv: 33, skin_temp_delta: 0.1, resp_rate: 15}
+context:
+  - {id: 201, kind: note, ts: 2026-03-02T19:00, text: "Started a new 10k running plan, three runs a week."}

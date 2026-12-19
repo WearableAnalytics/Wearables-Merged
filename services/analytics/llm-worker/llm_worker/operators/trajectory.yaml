@@ -1,0 +1,20 @@
+# patient_explain, step 2 (sem_agg): the days together, plus the documented context, answer the physician.
+# <<question>>, <<trends>> and <<context>> are filled per task; they carry meaning only and never select data.
+name: trajectory
+version: 2
+kind: agg
+tier: heavy
+description: Trajectory over several days of one patient, answering the physician's question.
+max_tokens: 350
+instruction: |
+  Each {day_line} describes one day of wearable data of the same patient that differs from the baseline.
+  Every value of the range, one metric per line, oldest day first, each value after its evidence id:
+  <<trends>>
+  The patient's documented context is: <<context>>
+  The physician asks: <<question>>
+  Answer the physician's question in three to five sentences, starting with the metrics it names.
+  Say whether those values are getting worse, staying the same, or returning to the patient's baseline over these
+  days, and mention documented context that may be relevant, with its day.
+  Put the evidence ids you rely on in square brackets, such as [d0:rhr] or [c:12], copied exactly as they are written
+  in the lines and the context.
+  Use only this information. Do not diagnose and do not invent facts.

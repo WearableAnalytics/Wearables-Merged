@@ -1,0 +1,92 @@
+# The whole LLM task stack on the mock data, with a fake model:
+#   docker compose up --build -d                  # everything; chat :8000, scheduler :8001, PostgreSQL :55433
+#   docker compose up --build -d web scheduler    # only some processes (and what they depend on)
+# One pass over the queue, then exit:
+#   docker compose run --rm worker python -m llm_worker once
+# One scheduler tick as if it were that time (no waiting for a shift):
+#   docker compose run --rm --no-deps scheduler python -m llm_worker scheduler tick --at 2026-12-09T05:31:00+00:00
+# A real model: set WORKER_LLM_BASE_URL / WORKER_LLM_MODEL. The worker reads the rules the scheduler stores; without
+# the scheduler, give it the bundled file: WORKER_RULES_FILE=/app/rules.local.yaml docker compose up worker
+x-app: &app
+  build: .
+  environment: &env
+    WORKER_DSN: postgresql://worker:worker@postgres:5432/worker
+
+x-after-data: &after-data
+  load-mock:
+    condition: service_completed_successfully
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: worker
+      POSTGRES_PASSWORD: worker
+      POSTGRES_DB: worker
+    ports:
+      - "127.0.0.1:${WORKER_PG_PORT:-55433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U worker -d worker"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Create or upgrade every schema, then exit.
+  migrate:
+    <<: *app
+    command: ["python", "-m", "llm_worker", "migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Mock gold data (bundled scenarios, six mock device profiles), then exit; replaces the serving tables' contents.
+  # The dates are moved so the data ends yesterday (MOCK_END_NIGHT=2026-03-14 keeps the scenarios' own dates).
+  load-mock:
+    <<: *app
+    command: ["python", "-m", "llm_worker", "load-mock", "--end-night", "${MOCK_END_NIGHT:-yesterday}"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # Submitting tasks: questions about one patient.
+  web:
+    <<: *app
+    command: ["python", "-m", "llm_worker", "web"]
+    environment:
+      <<: *env
+      WORKER_WEB_HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:${WORKER_WEB_HOST_PORT:-8000}:8000"
+    depends_on: *after-data
+
+  # Submitting tasks: watch rules API, and the tick that queues a shift review before each shift.
+  scheduler:
+    <<: *app
+    command: ["python", "-m", "llm_worker", "scheduler"]
+    environment:
+      <<: *env
+      WORKER_SCHEDULER_HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:${WORKER_SCHEDULER_HOST_PORT:-8001}:8001"
+    depends_on: *after-data
+
+  # An OpenAI-compatible stand-in that answers with the evidence ids it was given.
+  fake-llm:
+    <<: *app
+    command: ["python", "-m", "llm_worker", "fake-llm", "--port", "11434"]
+
+  # Running tasks: claims batches from the queue until stopped.
+  worker:
+    <<: *app
+    command: ["python", "-m", "llm_worker", "run"]
+    environment:
+      <<: *env
+      WORKER_LLM_BASE_URL: ${WORKER_LLM_BASE_URL:-http://fake-llm:11434/v1}
+      WORKER_LLM_MODEL: ${WORKER_LLM_MODEL:-fake}
+      WORKER_RULES_FILE: ${WORKER_RULES_FILE:-}
+    volumes:
+      - ./rules.local.yaml:/app/rules.local.yaml:ro
+    depends_on:
+      <<: *after-data
+      fake-llm:
+        condition: service_started
