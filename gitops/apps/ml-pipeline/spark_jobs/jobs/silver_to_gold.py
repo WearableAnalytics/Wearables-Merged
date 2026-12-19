@@ -11,7 +11,10 @@ time zone GOLD_TIMEZONE (default UTC: silver holds UTC and OpenMHC times carry n
 patient's own dates, never on today's date.
 
 Silver rows used (measurement names from fhir-mapper-validator mapping.yaml):
-  steps          cumulative step count; counted in the clock hour its period starts (v1 expects periods of at most 1 h)
+  steps          cumulative step count; counted in the clock hour its period starts (v1 expects periods of at most 1 h).
+                 gold_daily and gold_weekly use watch steps only: a phone carried on the same walk would count it twice.
+                 A reading is from the phone when its source_device_id contains "phone" (any case), otherwise from the
+                 watch (also when the id is missing). gold_hourly keeps both, in separate channels
   heart-rate     instantaneous, bpm; averaged per clock hour
   asleep         duration, one of ASLEEP below; an interval from period_start to period_end
   in bed         duration, sleep-in-bed
@@ -21,7 +24,7 @@ before silver had period_start / period_end use event_time as the start and, for
 as the end. Overlapping sleep intervals are merged first, so no minute is counted twice.
 
 Hours and days
-  hour h of day D   the clock hour [h:00, h+1:00) of calendar day D; steps(h) = sum of steps, hr(h) = mean heart rate
+  hour h of day D   the clock hour [h:00, h+1:00) of calendar day D; steps(h) = sum of watch steps, hr(h) = mean heart rate
   worn hour         steps(h) > 0 or hr(h) present. A missing steps(h) cannot be told from "no steps" (sources send no
                     zero-step hours), so on a valid day an hour without steps counts as 0 steps
   valid day         wear_hours >= MIN_WEAR_HOURS (10); the activity features are null on other days
@@ -75,8 +78,7 @@ apply unchanged)
   values      19 x 24 doubles, values[channel][hour]; 0.0 where not observed (never NaN)
   mask        19 x 24 tinyints: 1 = missing, 0 = observed (OpenMHC's convention). The same for every channel
   wear_hours  hours of D with at least one heart-rate reading (0-24). Unlike gold_daily.wear_hours, steps do not count
-  A reading counts as phone when its source_device_id contains "phone" (any case), otherwise as watch (also when
-  the id is missing). Cumulative readings fall in the hour they start, like gold_daily.
+  Phone and watch are told apart as for gold_daily steps. Cumulative readings fall in the hour they start, like gold_daily.
   idx  OpenMHC channel                     silver measurement              value of the hour            observed
   0    hk_iphone StepCount                 steps, phone                    sum, count                   a reading
   1    hk_iphone DistanceWalkingRunning    distance-walking-running, phone sum, m                       a reading
@@ -150,6 +152,10 @@ def _noon(day: Column) -> Column:
     return F.to_timestamp(F.concat(day.cast("string"), F.lit(" 12:00:00")))
 
 
+def _is_phone() -> Column:
+    return F.lower(F.coalesce("source_device_id", F.lit(""))).contains("phone")
+
+
 def _platforms(c: Column) -> Column:
     """Sorted, comma-separated distinct platforms of an array column; null if none."""
     return F.nullif(F.concat_ws(",", F.array_sort(F.array_distinct(c))), F.lit(""))
@@ -217,11 +223,11 @@ def sleep_intervals(ev: DataFrame, measurements) -> DataFrame:
 
 def hourly_grid(ev: DataFrame, asleep: DataFrame) -> DataFrame:
     """24 rows per patient and calendar day with steps or heart rate: day, hod, steps, hr, asleep_min, worn, x."""
-    def per_hour(name, agg):
-        return (ev.filter(F.col("measurement") == name)
+    def per_hour(name, agg, rows=ev):
+        return (rows.filter(F.col("measurement") == name)
                 .groupBy("patient_id", F.to_date("start").alias("day"), F.hour("start").alias("hod")).agg(agg))
 
-    steps = per_hour(STEPS, F.sum("value").alias("steps"))
+    steps = per_hour(STEPS, F.sum("value").alias("steps"), ev.filter(~_is_phone()))  # watch only: no double count
     hr = per_hour(HEART_RATE, F.avg("value").alias("hr"))
     hours = _hours_touched(F.col("start"), F.col("end"))
     asleep_h = (
@@ -375,7 +381,7 @@ def gold_baseline(daily: DataFrame) -> DataFrame:
 def gold_hourly(ev: DataFrame, run_at: datetime) -> DataFrame:
     keys = ["patient_id", "day", "hod"]
     m = F.col("measurement")
-    phone = F.lower(F.coalesce("source_device_id", F.lit(""))).contains("phone")
+    phone = _is_phone()
     channel = (F.when(m == STEPS, F.when(phone, 0).otherwise(3)).when(m == DISTANCE, F.when(phone, 1).otherwise(4))
                .when(m == FLIGHTS, 2).when(m == HEART_RATE, HR_CHANNEL).when(m == ACTIVE_ENERGY, 6))
     points = (

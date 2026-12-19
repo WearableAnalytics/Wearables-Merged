@@ -174,6 +174,15 @@ def test_duplicates_count_once(spark):
     assert s.gold(spark)["gold_daily"][("p1", day(2))].sleep_minutes == 480
 
 
+def test_daily_steps_use_the_watch_only(spark):
+    # one walk, recorded by the phone and the watch: counted once, from the watch
+    s = (worn_all_day(Silver(), 1).steps(1, {9: 1000}, device="iPhone 15").steps(1, {9: 1000}, device="apple-watch")
+         .steps(1, {14: 500}, device="iPhone 15"))  # phone only: not counted
+    r = s.gold(spark)["gold_daily"][("p1", day(1))]
+    assert r.steps_total == 1000
+    assert r.active_hours == 1
+
+
 # --- gold_hourly ---------------------------------------------------------------------------------------------------
 def hourly(spark, s):
     return s.gold(spark)["gold_hourly"]
