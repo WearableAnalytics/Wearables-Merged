@@ -107,6 +107,27 @@ def test_empty_gold_is_refused():
         g.write_batch(None, g.vitals_rows([]), "b", "s")
 
 
+PATIENTS = [str(uuid5(NAMESPACE_URL, f"p{i}")) for i in range(10)]
+
+
+def test_a_drop_of_80_percent_of_the_patients_is_refused():
+    with pytest.raises(ValueError, match="8 of the 10 patients"):
+        g.check_patient_drop(set(PATIENTS), set(PATIENTS[:2]))
+
+
+def test_smaller_drops_and_new_patients_pass():
+    g.check_patient_drop(set(PATIENTS), set(PATIENTS[:3]))                  # 70% gone
+    g.check_patient_drop(set(PATIENTS[:2]), set(PATIENTS[:1]))              # 1 of 2 patients left a study
+    g.check_patient_drop(set(), set(PATIENTS))                              # the first batch
+    g.check_patient_drop(set(PATIENTS[:5]), set(PATIENTS))                  # more patients
+
+
+def test_patients_replaced_by_others_count_as_missing():
+    # the same number of patients, but 8 of the old ones are gone (e.g. their ids changed format)
+    with pytest.raises(ValueError):
+        g.check_patient_drop(set(PATIENTS[:10]), set(PATIENTS[8:]) | {str(uuid5(NAMESPACE_URL, f"n{i}")) for i in range(8)})
+
+
 # --- against PostgreSQL with the worker's schema ---
 
 @pytest.fixture(scope="module")
@@ -147,3 +168,19 @@ def test_a_failed_write_keeps_the_old_batch(conn):
         g.write_batch(conn, broken, "bad", "s")
     assert conn.execute("SELECT DISTINCT batch_id FROM vitals.patients").fetchall() == [("ok",)]
     assert conn.execute("SELECT count(*) FROM vitals.sync_batches WHERE batch_id = 'bad'").fetchone() == (0,)
+
+
+def test_a_large_patient_drop_keeps_the_old_batch(conn):
+    many = [h for pid in PATIENTS[:5] for h in history(pid)]
+    g.write_batch(conn, g.vitals_rows(many, "UTC"), "five", "s")
+    with pytest.raises(ValueError, match="4 of the 5 patients"):
+        g.write_batch(conn, g.vitals_rows(history(PATIENTS[0]), "UTC"), "one", "s")
+    assert conn.execute("SELECT count(*) FROM vitals.patients").fetchone() == (5,)
+    assert conn.execute("SELECT count(*) FROM vitals.sync_batches WHERE batch_id = 'one'").fetchone() == (0,)
+
+
+def test_an_intended_drop_can_be_allowed(conn):
+    many = [h for pid in PATIENTS[:5] for h in history(pid)]
+    g.write_batch(conn, g.vitals_rows(many, "UTC"), "five-again", "s")
+    g.write_batch(conn, g.vitals_rows(history(PATIENTS[0]), "UTC"), "study-ended", "s", allow_patient_drop=True)
+    assert conn.execute("SELECT patient_id FROM vitals.patients").fetchall() == [(PATIENTS[0],)]

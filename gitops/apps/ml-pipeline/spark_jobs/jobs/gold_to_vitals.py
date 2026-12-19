@@ -49,6 +49,11 @@ SOURCE_KEY = "watch"
 BASELINE_DAYS = 28
 MIN_BASELINE_DAYS = 14
 MAD_SCALE = 1.4826
+# Refuse a batch that drops this share (or more) of the patients now in the vitals tables. Every run replaces all rows,
+# so a broken gold with 3 of 50 patients would otherwise remove the other 47, and the worker would report them as
+# "no data for this patient yet", which looks like a quiet patient, not a broken pipeline. Patients leaving a study one
+# by one stay far below it. For an intended large drop (a study ends) set VITALS_ALLOW_PATIENT_DROP=true for one run.
+MAX_MISSING_SHARE = 0.8
 GOLD_COLUMNS = ["patient_id", "day", "source_platform", "steps_total", "resting_hr", "bedtime", "wake_time"]
 
 # Children first: the order rows are deleted in. Inserted in the reverse order.
@@ -149,11 +154,26 @@ def vitals_rows(gold: list[dict], time_zone: str = "UTC") -> VitalsRows:
     return out
 
 
-def write_batch(conn, rows: VitalsRows, batch_id: str, source: str) -> None:
+def check_patient_drop(previous: set[str], new: set[str]) -> None:
+    """Raise when the new batch would remove MAX_MISSING_SHARE or more of the previous patients."""
+    if not previous:
+        return  # the first batch
+    missing = previous - new
+    if len(missing) / len(previous) >= MAX_MISSING_SHARE:
+        raise ValueError(
+            f"{len(missing)} of the {len(previous)} patients in the vitals tables are not in this gold "
+            f"({len(new)} patients): not replacing the vitals tables. If the drop is intended, run once with "
+            f"VITALS_ALLOW_PATIENT_DROP=true")
+
+
+def write_batch(conn, rows: VitalsRows, batch_id: str, source: str, allow_patient_drop: bool = False) -> None:
     """Replace all vitals rows with these, as one committed batch (psycopg 3 connection)."""
     if rows.covers_from is None:
         raise ValueError("gold_daily is empty: not replacing the vitals tables with nothing")
     with conn.transaction():
+        if not allow_patient_drop:
+            previous = {pid for (pid,) in conn.execute("SELECT patient_id FROM vitals.patients")}
+            check_patient_drop(previous, {r[0] for r in rows.tables["vitals.patients"]})
         conn.execute(
             "INSERT INTO vitals.sync_batches (batch_id, catalog_version, source, covers_from, covers_to, status)"
             " VALUES (%s, %s, %s, %s, %s, 'staged')",
@@ -192,6 +212,7 @@ def main() -> None:
     gold_branch = os.environ.get("VITALS_READ_BRANCH", "main")
     time_zone = os.environ.get("GOLD_TIMEZONE", "UTC")
     dsn = os.environ["VITALS_DSN"]
+    allow_patient_drop = os.environ.get("VITALS_ALLOW_PATIENT_DROP", "").lower() == "true"
 
     # Pin the commit first and read that commit, so the rows and sync_batches.source always agree.
     commit = lakefs_commit(lakefs_endpoint, lakefs_access_key, lakefs_secret_key, gold_repo, gold_branch)
@@ -224,7 +245,7 @@ def main() -> None:
     rows = vitals_rows(gold, time_zone)
     batch_id = f"gold-{commit[:12]}-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
     with psycopg.connect(dsn) as conn:
-        write_batch(conn, rows, batch_id, f"lakefs://{gold_repo}@{commit}")
+        write_batch(conn, rows, batch_id, f"lakefs://{gold_repo}@{commit}", allow_patient_drop)
     print(f"vitals batch {batch_id}: " + ", ".join(f"{t} {len(r)}" for t, r in rows.tables.items())
           + f"; skipped {rows.skipped_patients} patient ids that are not UUIDs")
 
