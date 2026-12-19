@@ -29,12 +29,21 @@ STREAMING_JOBS = {
 }
 
 
+SPARK_KINDS = {"SparkApplication", "ScheduledSparkApplication"}
+
+
+def spark_jobs(rendered: dict[tuple[str, str], dict]) -> set[tuple[str, str]]:
+    # the gold-nightly CronWorkflow and its RBAC are in the same kustomization (test_gold_nightly.py)
+    return {key for key in rendered if key[0] in SPARK_KINDS}
+
+
 def test_production_deploys_only_the_streaming_jobs():
-    assert set(render(".")) == STREAMING_JOBS
+    assert spark_jobs(render(".")) == STREAMING_JOBS
 
 
 def test_local_overlay_runs_the_same_jobs():
-    assert set(render(LOCAL_OVERLAY)) == STREAMING_JOBS
+    assert spark_jobs(render(LOCAL_OVERLAY)) == STREAMING_JOBS
+    assert set(render(LOCAL_OVERLAY)) == set(render("."))
 
 
 def test_local_overlay_only_patches_resources():
@@ -47,7 +56,9 @@ def test_local_overlay_only_patches_resources():
 
 
 def test_local_overlay_uses_the_image_built_into_minikube_and_small_pods():
-    for (_, name), doc in render(LOCAL_OVERLAY).items():
+    for (kind, name), doc in render(LOCAL_OVERLAY).items():
+        if kind not in SPARK_KINDS:
+            continue
         spec = doc["spec"].get("template", doc["spec"])  # a ScheduledSparkApplication has its pod spec under template
         assert spec["image"] == "ghcr.io/wearableanalytics/wearables-streaming-ml-pipeline:latest", name
         assert spec["imagePullPolicy"] == "IfNotPresent", name     # Always would pull the published image

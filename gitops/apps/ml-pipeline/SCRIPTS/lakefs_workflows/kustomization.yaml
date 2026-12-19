@@ -1,7 +1,6 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
-# Only the crons: silver_commit_and_merge.yaml is a Workflow to start by hand (kubectl create -f), so it is not listed.
+# Only the crons (lake-gold is committed by the gold-nightly CronWorkflow in spark_jobs/, after gold succeeded): silver_commit_and_merge.yaml is a Workflow to start by hand (kubectl create -f), so it is not listed.
 resources:
   - silver_commit_and_merge_cron.yaml
-  - gold_commit_and_merge_cron.yaml

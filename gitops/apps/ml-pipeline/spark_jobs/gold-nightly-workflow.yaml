@@ -1,0 +1,167 @@
+# The nightly gold chain, as one Argo CronWorkflow: silver -> gold, then the lakeFS commit and merge of lake-gold,
+# then gold -> vitals. Each step starts only when the one before it succeeded, so a late or failed gold run never
+# commits half-written tables or sends yesterday's gold to the worker; the workflow ends Failed and says which step.
+#
+# The Spark jobs stay defined once, in silver-to-gold-app.yaml and gold-to-vitals-app.yaml (ScheduledSparkApplications
+# with suspend: true, so they never start on their own). The run-spark step copies a definition's template into a new
+# SparkApplication and waits for its final state; the local overlay's pod sizes therefore apply here too.
+#
+# Gold -> vitals is skipped while the parameter send-to-vitals is "false": prod has no llm_serving database and no
+# VITALS_DSN yet. Set it to "true" once they exist.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: gold-nightly
+  namespace: ml-pipeline-spark-jobs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: gold-nightly
+  namespace: ml-pipeline-spark-jobs
+rules:
+  # read a job definition, start a run of it and follow it
+  - apiGroups: [sparkoperator.k8s.io]
+    resources: [scheduledsparkapplications]
+    verbs: [get]
+  - apiGroups: [sparkoperator.k8s.io]
+    resources: [sparkapplications]
+    verbs: [get, list, watch, create]
+  # the Argo executor reports each step's result
+  - apiGroups: [argoproj.io]
+    resources: [workflowtaskresults]
+    verbs: [create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: gold-nightly
+  namespace: ml-pipeline-spark-jobs
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: gold-nightly
+subjects:
+  - kind: ServiceAccount
+    name: gold-nightly
+    namespace: ml-pipeline-spark-jobs
+---
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: gold-nightly
+  namespace: ml-pipeline-spark-jobs
+spec:
+  schedule: "0 2 * * *"
+  timezone: "UTC"
+  concurrencyPolicy: Forbid       # a run still going holds back the next one
+  startingDeadlineSeconds: 3600   # still start if the controller was down at 02:00
+  successfulJobsHistoryLimit: 3   # a deleted run takes its SparkApplications with it (ownerReferences)
+  failedJobsHistoryLimit: 5
+  workflowSpec:
+    entrypoint: nightly
+    serviceAccountName: gold-nightly
+    activeDeadlineSeconds: 21600  # the whole chain: 6 h
+    arguments:
+      parameters:
+        - name: send-to-vitals
+          value: "false"
+    templates:
+      - name: nightly
+        steps:
+          - - name: silver-to-gold
+              template: run-spark
+              arguments:
+                parameters:
+                  - {name: definition, value: silver-to-gold-daily}
+          - - name: commit-and-merge-gold
+              template: commit-and-merge-gold
+          - - name: gold-to-vitals
+              template: run-spark
+              when: "{{workflow.parameters.send-to-vitals}} == true"
+              arguments:
+                parameters:
+                  - {name: definition, value: gold-to-vitals-daily}
+
+      # Starts a SparkApplication from a ScheduledSparkApplication's template and waits for it. The Spark operator
+      # retries a failed run itself (restartPolicy); this step fails only on the final FAILED, or on SUBMISSION_FAILED
+      # once the operator's submission retries are used up.
+      - name: run-spark
+        inputs:
+          parameters:
+            - name: definition
+        activeDeadlineSeconds: 14400
+        container:
+          image: alpine/k8s:1.31.4
+          command: [/bin/sh, -c]
+          args:
+            - |
+              set -eu
+              NS=ml-pipeline-spark-jobs
+              kubectl -n "$NS" get scheduledsparkapplication "{{inputs.parameters.definition}}" -o json \
+                | jq --arg wf "{{workflow.name}}" --arg uid "{{workflow.uid}}" '{
+                    apiVersion: "sparkoperator.k8s.io/v1beta2",
+                    kind: "SparkApplication",
+                    metadata: {
+                      generateName: (.metadata.name + "-"),
+                      namespace: .metadata.namespace,
+                      labels: {"app.kubernetes.io/part-of": "gold-nightly", "gold-nightly/workflow": $wf},
+                      ownerReferences: [{apiVersion: "argoproj.io/v1alpha1", kind: "Workflow", name: $wf, uid: $uid}]
+                    },
+                    spec: .spec.template
+                  }' > /tmp/app.json
+              APP=$(kubectl create -f /tmp/app.json -o jsonpath='{.metadata.name}')
+              echo "Started SparkApplication $APP"
+              RETRIES=$(kubectl -n "$NS" get sparkapplication "$APP" \
+                -o jsonpath='{.spec.restartPolicy.onSubmissionFailureRetries}')
+              while true; do
+                STATE=$(kubectl -n "$NS" get sparkapplication "$APP" -o jsonpath='{.status.applicationState.state}')
+                case "$STATE" in
+                  COMPLETED)
+                    echo "$APP completed"
+                    exit 0 ;;
+                  FAILED)
+                    echo "$APP failed: $(kubectl -n "$NS" get sparkapplication "$APP" \
+                      -o jsonpath='{.status.applicationState.errorMessage}')"
+                    exit 1 ;;
+                  SUBMISSION_FAILED)
+                    ATTEMPTS=$(kubectl -n "$NS" get sparkapplication "$APP" -o jsonpath='{.status.submissionAttempts}')
+                    if [ "${ATTEMPTS:-0}" -gt "${RETRIES:-0}" ]; then
+                      echo "$APP could not be submitted after $ATTEMPTS attempts"
+                      exit 1
+                    fi ;;
+                esac
+                sleep 30
+              done
+
+      # Commits lake-gold/processed (where silver_to_gold.py writes) and merges it into main (what gold_to_vitals.py
+      # reads). Runs only after gold succeeded, so it never commits half-written tables. Every gold run changes
+      # gold_run_at, so "nothing to commit" means something is wrong: the step fails instead of skipping.
+      - name: commit-and-merge-gold
+        activeDeadlineSeconds: 900
+        container:
+          image: treeverse/lakectl:latest
+          env:
+            - name: LAKECTL_SERVER_ENDPOINT_URL
+              valueFrom: {secretKeyRef: {name: spark-pipeline-secrets, key: LAKEFS_ENDPOINT}}
+            - name: LAKECTL_CREDENTIALS_ACCESS_KEY_ID
+              valueFrom: {secretKeyRef: {name: spark-pipeline-secrets, key: LAKEFS_ACCESS_KEY}}
+            - name: LAKECTL_CREDENTIALS_SECRET_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: spark-pipeline-secrets, key: LAKEFS_SECRET_KEY}}
+          command: [/bin/sh, -c]
+          args:
+            - |
+              set -eu
+              until lakectl doctor; do
+                echo "lakeFS not ready, retrying in 5s..."
+                sleep 5
+              done
+              lakectl commit "lakefs://lake-gold/processed" \
+                -m "Gold run {{workflow.name}}" \
+                --meta "source=gold-nightly" \
+                --meta "workflow={{workflow.name}}"
+              lakectl merge "lakefs://lake-gold/processed" "lakefs://lake-gold/main" \
+                --message "Merge gold run {{workflow.name}} into main" \
+                --meta "source=gold-nightly" \
+                --meta "workflow={{workflow.name}}"
+              echo "Committed and merged lake-gold processed -> main"

@@ -2,7 +2,7 @@
 Batch: Delta Silver -> four Delta Gold tables (via LakeFS). Recomputes everything on every run (the data is small).
 
 Input: silver (lake-silver, branch main: the committed state). Output: lake-gold, branch processed, merged to main by
-SCRIPTS/lakefs_workflows/gold_commit_and_merge_cron.yaml. The feature logic is in pure functions on DataFrames
+the gold-nightly CronWorkflow (gold-nightly-workflow.yaml) once this job succeeded. The feature logic is in pure functions on DataFrames
 (build_gold), so it can be tested without S3; main() only reads and writes.
 
 Every gold row has patient_id (silver device_id), source_platform (the platforms its data came from, sorted and

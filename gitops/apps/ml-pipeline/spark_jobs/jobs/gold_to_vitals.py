@@ -3,7 +3,7 @@ Batch: Delta Gold (lake-gold, branch main) -> the vitals serving tables in Postg
 (services/analytics/llm-worker/llm_worker/sql/20_vitals.sql, database llm_serving). This is the pipeline's only
 interface to the worker: it writes rows, the worker owns the tables and creates them (its migrate job).
 
-Runs after SCRIPTS/lakefs_workflows/gold_commit_and_merge_cron.yaml has merged gold into main. Gold is a full
+Started by the gold-nightly CronWorkflow after gold succeeded and was merged into main. Gold is a full
 recompute, so every run replaces all vitals rows in one transaction: the batch is recorded as staged, the old rows
 are deleted, the new ones copied in and the batch marked committed. A reader sees the old data or the new data, never
 a mix; older sync_batches rows stay as a history. sync_batches.source = the lakeFS commit of gold that was read.
