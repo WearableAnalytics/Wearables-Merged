@@ -3,6 +3,7 @@ lakefs-client
 pandas
 pyyaml
 boto3
+psycopg[binary]  # gold_to_vitals writes the worker's vitals tables
 
 # # Additional optional dependencies for Spark jobs
 # tqdm

@@ -6,6 +6,7 @@ resources:
   - raw-to-bronze-app.yaml
   - bronze-to-silver-app.yaml
   - silver-to-gold-app.yaml
+  - gold-to-vitals-app.yaml
 
 configurations:
   - kustomizeconfig.yaml

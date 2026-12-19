@@ -59,6 +59,8 @@ Remove the `ml-*` entries from `gitops/setup/argocd/apps/values.yaml`. Productio
 
 `spark_jobs/jobs/silver_to_gold.py` is a batch job. It reads silver (lakeFS `lake-silver`, branch `main`) and recomputes four Delta tables in lakeFS `lake-gold`, branch `processed`: `gold_daily`, `gold_weekly`, `gold_baseline` and `gold_hourly`. The cron `SCRIPTS/lakefs_workflows/gold_commit_and_merge_cron.yaml` commits `processed` and merges it into `main`. Every row has `patient_id`, `source_platform` (the platforms its data came from, sorted and comma separated) and `gold_run_at` (the start of the run, UTC). Clock times are local to `GOLD_TIMEZONE` (default UTC). Windows use each patient's own dates, never today's date.
 
+`spark_jobs/jobs/gold_to_vitals.py` (daily at 04:00 UTC, after the gold merge) sends gold to the LLM worker: it reads `gold_daily` at the current lakeFS commit of `lake-gold/main` and replaces the rows of the worker's `vitals` tables (database `llm_serving`, connection `VITALS_DSN` in `spark-pipeline-secrets`) in one transaction. This is the pipeline's only interface to the worker. v1 sends only what the worker's catalog already knows: patients, one watch per patient, sleep episodes, and daily `steps` and `rhr` with a 28-day median/MAD baseline. The psychiatry features stay in gold until the catalog has them.
+
 **Inputs.** The job reads these silver rows:
 - `steps` (cumulative): counted in the clock hour its period starts.
 - `heart-rate` (bpm): averaged per clock hour.

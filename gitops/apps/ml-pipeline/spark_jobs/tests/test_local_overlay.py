@@ -25,6 +25,7 @@ STREAMING_JOBS = {
     ("SparkApplication", "raw-to-bronze-stream"),
     ("SparkApplication", "bronze-to-silver-stream"),
     ("ScheduledSparkApplication", "silver-to-gold-daily"),
+    ("ScheduledSparkApplication", "gold-to-vitals-daily"),
 }
 
 
