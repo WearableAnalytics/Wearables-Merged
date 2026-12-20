@@ -1,0 +1,30 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- range $component, $port := dict "chat" $.Values.config.webPort "scheduler" $.Values.config.schedulerPort }}
+{{- if (index $.Values $component).enabled }}
+---
+# Only the BFF reaches the {{ $component }} API: it trusts the user name the BFF puts in each request.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $.Release.Name }}-{{ $component }}
+  labels:
+    {{- include "llm-worker.labels" (list $ $component) | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "llm-worker.selector" (list $ $component) | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $.Values.networkPolicy.from.namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml $.Values.networkPolicy.from.podLabels | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ $port }}
+{{- end }}
+{{- end }}
+{{- end }}

@@ -16,7 +16,7 @@ scheduler tick ┘   (checks template,     (pending)    (claim by   └─► no
 | Part | Files | Owner |
 | --- | --- | --- |
 | Queue contract | `sql/`, `tasks/model.py`, `tasks/catalog.py`, `tasks/repository.py`, `ports.py`, `scheduler/rule.py`, `scheduler/slots.py`, `testing/` | shared: change only together |
-| Serving data contract | `sql/20_vitals.sql`, `vitals/catalog.yaml`, `signals.py`, `mock/` | shared: change only together |
+| Serving data contract | `sql/schema.sql`, `vitals/catalog.yaml`, `signals.py`, `mock/` | shared: change only together |
 | Submitting tasks | chat API, scheduler tick and rules API | see [Submitting tasks](#submitting-tasks) |
 | Running tasks | worker loop, template handlers, model access | see [Running tasks](#running-tasks) |
 
@@ -53,7 +53,7 @@ States: `pending → processing → finished | failed`, or `superseded` / `expir
 
 The gold job writes the `vitals` schema; the worker and the APIs only read it, **through `VitalsReader`**
 (`ports.py`, models in `vitals/model.py`). Only `vitals/pg.py` queries the tables, so when the schema changes after
-research, `sql/20_vitals.sql`, `vitals/pg.py` and the writers (gold job, `mock/load.py`) change, and the readers
+research, `sql/schema.sql`, `vitals/pg.py` and the writers (gold job, `mock/load.py`) change, and the readers
 do not; `InMemoryVitalsReader` and `PgVitalsReader` pass the same contract tests (`testing/contracts.py`).
 
 Names and meanings (units, which direction is worse, caveats) are in `vitals/catalog.yaml`, never hard-coded
@@ -81,7 +81,7 @@ intervals by context and their gaps.
 
 | Command | Does |
 | --- | --- |
-| `migrate` | create or upgrade every schema (`llm_worker/sql/*.sql` in name order, idempotent) |
+| `migrate` | create or upgrade every schema (`llm_worker/sql/schema.sql`, idempotent) |
 | `load-mock [--days N] [--series-days N] [--end-night D]` | replace the serving data with the mock scenarios; `--end-night yesterday` moves their dates so the data ends then |
 
 ## Submitting tasks

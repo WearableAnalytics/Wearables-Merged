@@ -1,0 +1,26 @@
+# `python -m llm_worker migrate` (idempotent) before every install and upgrade; Argo CD runs it as PreSync.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-migrate
+  labels:
+    {{- include "llm-worker.labels" (list . "migrate") | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: {{ .Values.migrate.backoffLimit }}
+  template:
+    metadata:
+      labels:
+        {{- include "llm-worker.selector" (list . "migrate") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          {{- include "llm-worker.image" . | nindent 10 }}
+          command: ["python", "-m", "llm_worker", "migrate"]
+          {{- include "llm-worker.envFrom" . | nindent 10 }}
+          env:
+            {{- include "llm-worker.env" . | nindent 12 }}

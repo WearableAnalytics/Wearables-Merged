@@ -1,5 +1,5 @@
-"""The database schema, one file per schema, applied in name order by `migrate`. Every file is idempotent, so
-`migrate` creates a new database and upgrades an existing one."""
+"""The database schema (schema.sql), applied by `migrate`. It is idempotent, so `migrate` creates a new database
+and upgrades an existing one."""
 
 from importlib.resources import files
 from importlib.resources.abc import Traversable

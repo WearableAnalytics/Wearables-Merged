@@ -71,6 +71,7 @@ jobs:
             llm:
               - 'services/analytics/llm-worker/**'
               - 'services/web/src/features/clinical/**'   # checked against the API in tests/test_web_pages.py
+              - 'gitops/apps/analytics/llm-worker/**'
 
   ml-pipeline:
     name: ML pipeline secrets and local overlay
@@ -94,7 +95,7 @@ jobs:
         run: uv run --no-project --python 3.12 --with pytest --with pyyaml pytest -q gitops/apps/ml-pipeline
 
   llm:
-    name: LLM task queue and worker
+    name: LLM task queue, worker and chart
     needs: changes
     if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.llm == 'true' }}
     runs-on: ubuntu-latest
@@ -111,6 +112,9 @@ jobs:
           uv run --frozen pytest -q
           uv run --frozen ruff check .
           uv run --frozen ruff format --check .
+      # helm is on the runner image
+      - name: Chart
+        run: uv run --no-project --python 3.12 --with pytest --with pyyaml pytest -q gitops/apps/analytics/llm-worker/tests
 
   accounts:
     name: Persistent accounts and shared sessions

@@ -21,6 +21,7 @@ SERVICES=(
   "cloud-connector:services/backend/cloud-connector"
   "grafana-proxy:services/backend/grafana-proxy"
   "web:services/web"
+  "llm-worker:services/analytics/llm-worker"
 )
 
 usage() {
@@ -32,7 +33,7 @@ Builds the named services into minikube as wearables-local/<service>:dev,
 or all of them when none are named.
 
 Services: wearables-bff db-lord extraction-service importservice
-          mapper-validator cloud-connector grafana-proxy web
+          mapper-validator cloud-connector grafana-proxy web llm-worker
 EOF
 }
 
