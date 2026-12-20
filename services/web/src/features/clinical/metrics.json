@@ -1,0 +1,9 @@
+[
+  { "metric": "rhr", "label": "Resting heart rate", "unit": "bpm" },
+  { "metric": "hrv_sdnn", "label": "HRV (SDNN)", "unit": "ms" },
+  { "metric": "hrv_rmssd", "label": "HRV (RMSSD)", "unit": "ms" },
+  { "metric": "resp_rate", "label": "Breathing rate", "unit": "breaths/min" },
+  { "metric": "spo2", "label": "SpO2", "unit": "%" },
+  { "metric": "skin_temp_delta", "label": "Skin temperature change", "unit": "°C" },
+  { "metric": "steps", "label": "Steps", "unit": "steps" }
+]

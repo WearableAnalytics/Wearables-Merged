@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.test.tsbuildinfo",
+    "resolveJsonModule": true,
+    "types": ["vite/client"],
+    "paths": {
+      "@/*": ["src/*"],
+      "@fixtures/*": ["../analytics/llm-worker/tests/fixtures/api/*"]
+    }
+  },
+  "include": ["src"],
+  "exclude": []
+}
