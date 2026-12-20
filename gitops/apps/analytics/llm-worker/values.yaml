@@ -1,0 +1,99 @@
+# Production (de.NBI). Local minikube: values-local.yaml on top of this file.
+
+image:
+  repository: ghcr.io/wearableanalytics/wearables-llm-worker
+  tag: "latest"                  # argocd-image-updater sets the newest X.Y.Z as a Helm parameter
+  pullPolicy: Always
+
+# Existing Secret, never created by this chart (gitops/secrets/<env>/llm/llm-worker-secrets.yaml).
+# Keys: WORKER_DB_PASSWORD (the database user's password; a Shared Value with prod-postgres' LLM_SERVING_PASSWORD,
+#                           URL-safe because it goes into WORKER_DSN),
+#       WORKER_LLM_API_KEY (the API key sent to the OpenAI-compatible model endpoint; any value for a plain Ollama).
+secretRef: llm-worker-secrets
+
+# The llm_serving database in prod-postgres (gitops/apps/platform/prod-postgres). WORKER_DSN is built from these and
+# the password in the Secret.
+database:
+  host: prod-postgres.prod-postgres.svc.cluster.local
+  port: 5432
+  name: llm_serving
+  user: llm
+
+# The two model tiers. The worker always reaches them as
+# http://llm-<tier>.<namespace>.svc.cluster.local:<port>/v1, whatever runs behind them.
+llm:
+  # service:    ExternalName Services -> a DNS name on the same port: a model Service in another namespace
+  #             (production), or the host (local)
+  # external:   Services without selector + EndpointSlice -> an IPv4 address outside the cluster (e.g. a GPU VM).
+  #             Helm installs only: Argo CD does not apply EndpointSlices (excluded by default)
+  # in-cluster: one Ollama Deployment per tier on the GPU node
+  mode: service
+  port: 11434
+  light:
+    host: ollama.bayes-llm.svc.cluster.local   # the cluster's shared Ollama
+    model: gemma4:26b-a4b
+  heavy:
+    host: ollama.bayes-llm.svc.cluster.local
+    model: gemma4:26b-a4b
+  inCluster:                     # only for mode: in-cluster
+    image:
+      repository: ollama/ollama
+      tag: "latest"              # pin before enabling
+      pullPolicy: IfNotPresent
+    nodeSelector:
+      accelerator: nvidia
+    tolerations:
+      - key: nvidia.com/gpu
+        operator: Exists
+        effect: NoSchedule
+    # A single GPU is handed to ONE pod by the device plugin: with one GPU, enable time-slicing or run one tier.
+    gpus: 1
+    light: {numParallel: 4, contextLength: 8192}
+    heavy: {numParallel: 1, contextLength: 32768}
+    # Models are pulled on start into this volume; an existing PVC keeps them across restarts.
+    modelsClaim: ""
+    resources:
+      requests: {cpu: 500m, memory: 4Gi}
+      limits: {memory: 24Gi}
+
+# Non-secret settings for every component
+config:
+  webPort: 8000
+  schedulerPort: 8001
+  schedulerTickSeconds: 30      # the time zone of the shifts is per rule (spec.schedule.timezone)
+
+migrate:
+  backoffLimit: 6                # Postgres / the llm_serving database may still be starting (Argo CD syncs in parallel)
+
+worker:
+  enabled: true
+  replicas: 1
+  templates: ""                  # WORKER_TEMPLATES: empty = all; e.g. alert_triage,shift_review for a clinical pool
+  extraEnv: {}
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+
+chat:
+  enabled: true
+  replicas: 1
+  extraEnv: {}
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {memory: 1Gi}
+
+scheduler:
+  enabled: true                  # always 1 replica (extra replicas would only skip ticks: advisory lock)
+  extraEnv: {}
+  resources:
+    requests: {cpu: 50m, memory: 192Mi}
+    limits: {memory: 512Mi}
+
+# The chat and scheduler APIs take the user name from the request (the BFF fills it in from the session), so only
+# the BFF's pods may reach them. Needs a CNI that enforces NetworkPolicy; without one the policies are ignored.
+networkPolicy:
+  enabled: true
+  from:
+    namespace: wearables-bff
+    podLabels:
+      app: wearables-bff

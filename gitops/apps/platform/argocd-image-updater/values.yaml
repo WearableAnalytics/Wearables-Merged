@@ -21,6 +21,8 @@ images:
     image: ghcr.io/wearableanalytics/wearables-cloud-connector
   - application: web-frontend
     image: ghcr.io/wearableanalytics/wearables-web
+  - application: llm-worker
+    image: ghcr.io/wearableanalytics/wearables-llm-worker
   - application: mapper-validator
     image: ghcr.io/wearableanalytics/wearables-mapper-validator
   - application: grafana-proxy

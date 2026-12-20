@@ -1,5 +1,5 @@
 """The serving data is read through `VitalsReader`; the PostgreSQL reader and the in-memory one pass the same
-contract, so a schema change only touches sql/20_vitals.sql, vitals/pg.py and the writers (gold job, load-mock)."""
+contract, so a schema change only touches sql/schema.sql, vitals/pg.py and the writers (gold job, load-mock)."""
 
 import pytest
 

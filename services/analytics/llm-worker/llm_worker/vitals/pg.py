@@ -1,4 +1,4 @@
-"""`VitalsReader` on the PostgreSQL serving tables (sql/20_vitals.sql). The only module that queries `vitals.*`."""
+"""`VitalsReader` on the PostgreSQL serving tables (sql/schema.sql). The only module that queries `vitals.*`."""
 
 from collections.abc import Sequence
 from datetime import date, datetime
