@@ -17,6 +17,10 @@ import { RegisterPage } from './pages/Register';
 import { ResearcherApiAccessPage } from './pages/ResearcherApiAccess';
 import { DashboardPreviewPage } from './features/dashboard/DashboardPreviewPage';
 import { CaseDashboardPage } from './features/dashboard/CaseDashboardPage';
+import { AskPage } from './features/clinical/pages/AskPage';
+import { HandoverPage } from './features/clinical/pages/HandoverPage';
+import { RulesPage } from './features/clinical/pages/RulesPage';
+import { GroupsPage } from './features/clinical/pages/GroupsPage';
 
 export function Routing() {
   return (
@@ -51,6 +55,38 @@ export function Routing() {
         element={
           <PrivateRoute requirePractitionerOrAdmin>
             <AddCasePage />
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path="/clinical/ask"
+        element={
+          <PrivateRoute requirePractitionerOrAdmin>
+            <AskPage />
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path="/clinical/handover"
+        element={
+          <PrivateRoute requirePractitionerOrAdmin>
+            <HandoverPage />
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path="/clinical/rules"
+        element={
+          <PrivateRoute requirePractitionerOrAdmin>
+            <RulesPage />
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path="/clinical/groups"
+        element={
+          <PrivateRoute requirePractitionerOrAdmin>
+            <GroupsPage />
           </PrivateRoute>
         }
       />

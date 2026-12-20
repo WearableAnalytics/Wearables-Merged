@@ -138,6 +138,20 @@ if (extractionApiUrlRaw) {
   }
 }
 const extractionApiUrl = extractionApiUrlRaw?.replace(/\/$/, '');
+// Optional: the llm-worker's chat and scheduler APIs for the clinician pages, served under
+// `${API_PREFIX}/clinical/{chat,scheduler}` for practitioners and admins (see api/routes/clinical.ts).
+const optionalUrlEnv = (name: string): string | undefined => {
+  const value = optionalEnv(name);
+  if (value === undefined) return undefined;
+  try {
+    new URL(value);
+  } catch {
+    throw new Error(`Invalid configuration: ${name} must be a valid absolute URL.`);
+  }
+  return value.replace(/\/+$/, '');
+};
+const clinicalChatApiUrl = optionalUrlEnv('CLINICAL_CHAT_API_URL');
+const clinicalSchedulerApiUrl = optionalUrlEnv('CLINICAL_SCHEDULER_API_URL');
 
 // Strict env-driven auth/token configuration.
 const authSessionExpirySeconds = requirePositiveIntEnv(
@@ -349,6 +363,8 @@ export const config = {
   adminEmails,
   extractionApiUrl,
   mapperAdminUrl,
+  clinicalChatApiUrl,
+  clinicalSchedulerApiUrl,
   databaseApi: {
     baseUrl: databaseApiUrl,
     timeout: databaseApiTimeout,
