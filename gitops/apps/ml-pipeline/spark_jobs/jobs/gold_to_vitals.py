@@ -211,7 +211,8 @@ def main() -> None:
     gold_repo = os.environ.get("GOLD_LAKEFS_REPO", "lake-gold")
     gold_branch = os.environ.get("VITALS_READ_BRANCH", "main")
     time_zone = os.environ.get("GOLD_TIMEZONE", "UTC")
-    dsn = os.environ["VITALS_DSN"]
+    dsn = os.environ["VITALS_DSN"]  # without the password, which is the Shared Value in VITALS_DB_PASSWORD
+    password = os.environ["VITALS_DB_PASSWORD"]
     allow_patient_drop = os.environ.get("VITALS_ALLOW_PATIENT_DROP", "").lower() == "true"
 
     # Pin the commit first and read that commit, so the rows and sync_batches.source always agree.
@@ -244,7 +245,7 @@ def main() -> None:
 
     rows = vitals_rows(gold, time_zone)
     batch_id = f"gold-{commit[:12]}-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
-    with psycopg.connect(dsn) as conn:
+    with psycopg.connect(dsn, password=password) as conn:
         write_batch(conn, rows, batch_id, f"lakefs://{gold_repo}@{commit}", allow_patient_drop)
     print(f"vitals batch {batch_id}: " + ", ".join(f"{t} {len(r)}" for t, r in rows.tables.items())
           + f"; skipped {rows.skipped_patients} patient ids that are not UUIDs")

@@ -7,7 +7,7 @@
 # SparkApplication and waits for its final state; the local overlay's pod sizes therefore apply here too.
 #
 # Gold -> vitals is skipped while the parameter send-to-vitals is "false": prod has no llm_serving database and no
-# VITALS_DSN yet. Set it to "true" once they exist.
+# VITALS_DSN/VITALS_DB_PASSWORD yet. Set it to "true" once they exist.
 apiVersion: v1
 kind: ServiceAccount
 metadata:

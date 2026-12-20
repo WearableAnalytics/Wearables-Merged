@@ -6,8 +6,9 @@ metadata:
 spec:
   # The definition of the gold -> vitals job. It never starts on its own (suspend): the CronWorkflow gold-nightly
   # (gold-nightly-workflow.yaml) starts it once gold has been committed and merged into main, and only while its
-  # parameter send-to-vitals is "true" (prod still needs the llm_serving database and VITALS_DSN).
-  # Writes the vitals tables the LLM worker reads (database llm_serving); VITALS_DSN is in spark-pipeline-secrets.
+  # parameter send-to-vitals is "true" (prod still needs the llm_serving database, VITALS_DSN and VITALS_DB_PASSWORD).
+  # Writes the vitals tables the LLM worker reads (database llm_serving); VITALS_DSN (no password) and
+  # VITALS_DB_PASSWORD (the Shared Value LLM_SERVING_DB_PASSWORD) are in spark-pipeline-secrets.
   schedule: "0 4 * * *"
   timeZone: "UTC"
   suspend: true
