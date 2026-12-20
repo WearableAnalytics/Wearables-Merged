@@ -1,0 +1,13 @@
+name: travel_jetlag
+summary: Long-haul flight and jet lag; two nights of higher HR and lower HRV, temperature normal.
+patient: {id: 00000000-0000-4000-8000-000000000013, label: P-013, birth_year: 1988, sex: M}
+device: google_health
+baseline: {rhr: 54, hrv: 60, skin_temp_delta: 0.0, resp_rate: 13, spo2: 98, steps: 10000}
+nights:
+  2026-03-13: {rhr: 61, hrv: 41, skin_temp_delta: 0.2, steps: 4000}
+  2026-03-14: {rhr: 60, hrv: 44, skin_temp_delta: 0.1}
+exercise:
+  - {day: 2026-03-11, start: "07:00", minutes: 50}
+context:
+  - {id: 1301, kind: note, ts: 2026-03-12T22:00, text: "Long-haul flight back from Singapore, seven hours of time difference."}
+  - {id: 1302, kind: note, ts: 2026-03-13T21:00, text: "Jet lag, I was wide awake at 3 am."}

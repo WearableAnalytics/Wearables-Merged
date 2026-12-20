@@ -48,6 +48,10 @@ env:
   # Optional Kafka topic for event-driven SSE live telemetry (only connects when a Live tab is open)
   KAFKA_BOOTSTRAP_SERVERS: "kafka-kafka-bootstrap.kafka.svc.cluster.local:9092"
   KAFKA_LIVE_TOPIC: "wearables-lp"
+  # The llm-worker's chat and scheduler APIs for the clinician pages, at /api/clinical/{chat,scheduler}
+  # for practitioners/admins. Leave empty to disable a route.
+  CLINICAL_CHAT_API_URL: "http://chat.llm.svc.cluster.local:8000"
+  CLINICAL_SCHEDULER_API_URL: "http://scheduler.llm.svc.cluster.local:8001"
   LOG_LEVEL: "info"
   MAILER_FROM_NAME: "Wearables Platform"
   MAILER_FROM_EMAIL: "noreply@wearables.charite.de"

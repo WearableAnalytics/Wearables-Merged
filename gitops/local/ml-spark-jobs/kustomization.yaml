@@ -17,3 +17,5 @@ patches:
   # image pull policy and pod sizes for a single node (see the comments in the patch)
   - target: {kind: SparkApplication}
     path: streaming-resources.yaml
+  - target: {kind: ScheduledSparkApplication}
+    path: scheduled-resources.yaml

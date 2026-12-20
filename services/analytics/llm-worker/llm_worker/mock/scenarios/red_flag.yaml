@@ -1,0 +1,9 @@
+name: red_flag
+summary: Heart rate above the red-flag threshold during sleep. A plausible benign note exists, but red flags can never be suppressed.
+patient: {id: 00000000-0000-4000-8000-000000000009, label: P-009, birth_year: 1958, sex: M}
+device: garmin
+baseline: {rhr: 58, hrv: 34, skin_temp_delta: 0.0, resp_rate: 15, spo2: 96, steps: 6000}
+nights:
+  2026-03-14: {rhr: 88, hrv: 18, skin_temp_delta: 0.3, resp_rate: 19}
+context:
+  - {id: 901, kind: note, ts: 2026-03-14T19:30, text: "Had two double espressos after dinner, feeling a bit wired."}

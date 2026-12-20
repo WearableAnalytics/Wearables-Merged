@@ -1,0 +1,13 @@
+# patient_explain, step 1 (sem_map): one line per day that differs from the patient's baseline.
+name: day_summary
+version: 1
+kind: map
+tier: heavy
+description: One line about one day of wearable data, citing evidence ids.
+max_tokens: 120
+instruction: |
+  Write one short line about this day of wearable data for a physician, using only {day}.
+  Say which values differ from the patient's own baseline, in which direction and by how much.
+  A value marked missing is not known; never treat it as normal.
+  Put the evidence id of each value you mention in square brackets, exactly as it is written at the start of its line.
+  Do not diagnose.

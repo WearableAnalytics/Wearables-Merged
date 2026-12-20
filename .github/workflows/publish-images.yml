@@ -15,6 +15,7 @@ on:
       - "services/backend/grafana-proxy/**"
       - "observability/grafana-clickhouse/**"
       - "services/web/**"
+      - "services/analytics/llm-worker/**"
       - "gitops/apps/services/importservice/**"
       - "gitops/apps/services/mapper-validator/**"
       - "gitops/apps/services/wearables-bff/**"
@@ -38,6 +39,7 @@ on:
       - "services/backend/grafana-proxy/**"
       - "observability/grafana-clickhouse/**"
       - "services/web/**"
+      - "services/analytics/llm-worker/**"
       - "gitops/apps/services/importservice/**"
       - "gitops/apps/services/mapper-validator/**"
       - "gitops/apps/services/wearables-bff/**"
@@ -139,6 +141,8 @@ jobs:
             context: services/backend/importservice
           - image: wearables-cloud-connector
             context: services/backend/cloud-connector
+          - image: wearables-llm-worker
+            context: services/analytics/llm-worker
 
           - image: wearables-web
             context: services/web

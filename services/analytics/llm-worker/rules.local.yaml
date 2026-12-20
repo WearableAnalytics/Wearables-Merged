@@ -1,0 +1,27 @@
+# Watch rules for a worker running without the scheduler (WORKER_RULES_FILE; docker-compose.yml mounts this file).
+# The patients are the mock scenarios (llm_worker/mock/scenarios): one per device, so every verdict shows up.
+cohorts:
+  1:
+    - 00000000-0000-4000-8000-000000000010  # P-010 Apple Watch, flu: resting HR and temperature up
+    - 00000000-0000-4000-8000-000000000007  # P-007 Apple Watch, SpO2 missing on the last night
+    - 00000000-0000-4000-8000-000000000004  # P-004 Garmin: no skin temperature
+    - 00000000-0000-4000-8000-000000000003  # P-003 WHOOP
+    - 00000000-0000-4000-8000-000000000014  # P-014 Polar, stable: no SpO2, no skin temperature
+rules:
+  - rule_id: 1
+    status: active
+    versions:
+      - kind: watch_rule
+        schema_version: 1
+        name: Infection watch
+        cohort_id: 1
+        window_nights: 3
+        metrics: [rhr, spo2, skin_temp_delta, resp_rate]
+        expect:
+          match: any
+          conditions:
+            - {signal: rhr, op: ">=", z: 2.0, persistence_nights: 2}
+            - {signal: skin_temp_delta, op: ">=", value: 0.5}
+            - {signal: spo2, op: "<=", value: 92}
+        schedule: {timezone: Europe/Berlin, shifts: ["07:00", "15:00", "23:00"], lead_minutes: 30}
+        cooldown_hours: 12

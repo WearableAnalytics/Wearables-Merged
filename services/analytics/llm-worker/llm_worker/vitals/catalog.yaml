@@ -1,0 +1,37 @@
+# Signal catalog: the meaning of every name in the gold serving tables. Shared by the gold job, the APIs, the
+# rules and the prompts; bump `version` when a meaning changes (sync_batches.catalog_version records it).
+version: 1
+
+# 5-minute buckets (vitals.series_5min.signal)
+series:
+  hr:        {label: Heart rate, unit: bpm, measure: instant}
+  hrv_rmssd: {label: HRV (RMSSD), unit: ms, measure: instant}
+  spo2:      {label: SpO2, unit: "%", measure: instant}
+  resp_rate: {label: Breathing rate, unit: breaths/min, measure: instant}
+  steps:     {label: Steps, unit: steps, measure: cumulative}
+
+# One value per patient and day (vitals.daily_values.metric). period night = the main sleep, dated by the wake-up
+# day; day = the local calendar day. source_series: the series it is computed from when a device records one;
+# otherwise only a vendor summary can provide it.
+metrics:
+  rhr:
+    {label: Resting heart rate, unit: bpm, period: night, source_series: hr, aggregate: p10, direction: up,
+     min_scale: 2.0}
+  hrv_sdnn:
+    {label: HRV (SDNN), unit: ms, period: night, aggregate: mean, direction: down, min_scale: 4.0,
+     comparable_across_sources: false, caveat: "Vendor-computed SDNN; compare only with the same device."}
+  hrv_rmssd:
+    {label: HRV (RMSSD), unit: ms, period: night, source_series: hrv_rmssd, aggregate: mean, direction: down,
+     min_scale: 4.0, comparable_across_sources: false, caveat: "Vendor-computed RMSSD; compare only with the same device."}
+  resp_rate:
+    {label: Breathing rate, unit: breaths/min, period: night, source_series: resp_rate, aggregate: mean,
+     direction: up, min_scale: 0.8}
+  spo2:
+    {label: SpO2, unit: "%", period: night, source_series: spo2, aggregate: mean, direction: down, min_scale: 1.0,
+     caveat: "Wrist SpO2 can be several points off a fingertip oximeter."}
+  skin_temp_delta:
+    {label: Skin temperature change, unit: "°C", period: night, aggregate: mean, direction: up, min_scale: 0.2,
+     comparable_across_sources: false, caveat: "Relative to the device's own baseline."}
+  steps:
+    {label: Steps, unit: steps, period: day, source_series: steps, aggregate: sum, direction: down,
+     min_scale: 1500.0}
