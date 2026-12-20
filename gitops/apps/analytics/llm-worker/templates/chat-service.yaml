@@ -1,0 +1,17 @@
+{{- if .Values.chat.enabled }}
+# chat.<namespace>.svc:8000. Not exposed outside the cluster: kubectl port-forward svc/chat 8000.
+apiVersion: v1
+kind: Service
+metadata:
+  name: chat
+  labels:
+    {{- include "llm-worker.labels" (list . "chat") | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "llm-worker.selector" (list . "chat") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.config.webPort }}
+      targetPort: http
+{{- end }}

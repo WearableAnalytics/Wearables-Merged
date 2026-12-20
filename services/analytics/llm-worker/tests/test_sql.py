@@ -1,4 +1,4 @@
-"""`migrate` creates every schema from the files in llm_worker/sql, in order, and can run again."""
+"""`migrate` creates every schema from llm_worker/sql/schema.sql and can run again."""
 
 import re
 
@@ -11,13 +11,8 @@ pytestmark = pytest.mark.integration
 SCHEMAS = {"tasks", "scheduler", "vitals", "patient_context"}
 
 
-def test_sql_files_run_in_name_order():
-    assert [f.name for f in sql_files()] == [
-        "00_tasks.sql",
-        "10_scheduler.sql",
-        "20_vitals.sql",
-        "30_patient_context.sql",
-    ]
+def test_schema_is_one_file():
+    assert [f.name for f in sql_files()] == ["schema.sql"]
 
 
 def test_migrate_creates_the_schemas_and_can_run_again(conn):

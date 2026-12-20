@@ -14,6 +14,9 @@ databases:
   - name: lakefs
     user: lakefs_user
     passwordKey: LAKEFS_PASSWORD
+  - name: llm_serving                # llm-worker: tasks, scheduler, vitals (gold), patient_context
+    user: llm
+    passwordKey: LLM_SERVING_PASSWORD   # Shared Value LLM_SERVING_DB_PASSWORD (gitops/secrets/shared-values.yaml)
 
 image:
   repository: postgres
