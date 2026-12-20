@@ -5,6 +5,7 @@ import authRouter from './api/routes/auth.js';
 import extractionRouter from './api/routes/extraction.js';
 import apiTokensRouter from './api/routes/apiTokens.js';
 import fhirMappingRouter from './api/routes/fhirMapping.js';
+import { clinicalRouter } from './api/routes/clinical.js';
 import {
   auth,
   requestLogger,
@@ -68,6 +69,14 @@ app.use(config.apiPrefix, apiTokensRouter);
 app.use(config.apiPrefix, fhirMappingRouter);
 
 app.use(config.apiPrefix, auth.practitionerOrAdmin);
+
+app.use(
+  route('/clinical'),
+  clinicalRouter({
+    chat: config.clinicalChatApiUrl,
+    scheduler: config.clinicalSchedulerApiUrl,
+  }),
+);
 
 app.get(route('/hospital/cases/:hospitalCaseId'), async (req, res) => {
   try {

@@ -157,6 +157,12 @@ export const Navbar: React.FC<NavbarProps> = ({
               {hasPractitionerAccess ? (
                 <NavButton path="/add-case">Add Case</NavButton>
               ) : null}
+              {hasPractitionerAccess ? (
+                <NavButton path="/clinical/ask">Ask</NavButton>
+              ) : null}
+              {hasPractitionerAccess ? (
+                <NavButton path="/clinical/handover">Handover</NavButton>
+              ) : null}
               {hasResearcherAccess ? (
                 <NavButton path="/researcher/api-access">API Access</NavButton>
               ) : null}
@@ -249,6 +255,24 @@ export const Navbar: React.FC<NavbarProps> = ({
                       onClick={handleMobileLinkClick}
                     >
                       Overview
+                    </NavButtonMobile>
+                  ) : null}
+                  {hasPractitionerAccess ? (
+                    <NavButtonMobile
+                      path="/clinical/ask"
+                      className="w-full justify-start text-left"
+                      onClick={handleMobileLinkClick}
+                    >
+                      Ask about a patient
+                    </NavButtonMobile>
+                  ) : null}
+                  {hasPractitionerAccess ? (
+                    <NavButtonMobile
+                      path="/clinical/handover"
+                      className="w-full justify-start text-left"
+                      onClick={handleMobileLinkClick}
+                    >
+                      Shift handover
                     </NavButtonMobile>
                   ) : null}
                   <NavButtonMobile

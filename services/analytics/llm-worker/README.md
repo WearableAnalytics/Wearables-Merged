@@ -107,7 +107,7 @@ priority.
   Status changes, mutes and runs from the page are recorded with who did it (`scheduler.rule_events`, append-only);
   "run now" clicks within the same minute get the same review.
 - **Patients** come from `VitalsReader` (`patients.py`); the chat checks the patient's latest complete night.
-- **Pages**: the APIs serve none (see [UI stub](#ui-stub)).
+- **Pages** are in `services/web` (see [Pages](#pages)); the APIs serve none.
 
 API (errors are `{"detail": "..."}`, request validation errors FastAPI's 422):
 
@@ -151,28 +151,45 @@ Models: `WORKER_LLM_LIGHT_*` and `WORKER_LLM_HEAVY_*` override `WORKER_LLM_BASE_
 `rules.local.yaml` holds one cohort and one rule for running the worker without the scheduler
 (`WORKER_RULES_FILE=/app/rules.local.yaml docker compose up worker`).
 
-### UI stub
+### Pages
 
-To work on a client of these APIs without a database: `uv run python -m tests.ui_stub chat|scheduler --port 8100|8101`
+The clinician pages live in `services/web` (`src/features/clinical`): ask about one patient over a range of nights,
+and the shift handover with its watch rules and patient groups. The BFF serves these APIs to them under
+`/api/clinical/{chat,scheduler}` (`CLINICAL_CHAT_API_URL`, `CLINICAL_SCHEDULER_API_URL`) and fills in the user from
+the session. To work on the pages without a database: `uv run python -m tests.ui_stub chat|scheduler --port 8100|8101`
 answers with the JSON in `tests/fixtures/api/`, which `uv run python -m tests.fixtures.api.generate` rebuilds from the
-real handlers. Client tests can load the same JSON as their contract.
+real handlers. The web tests load the same JSON.
 
 ## Local stack
 
-Everything on the mock data, with a fake model; Docker only. The mock data ends yesterday
+Everything on the mock data, with a fake model; Docker and Node 20+. The mock data ends yesterday
 (`MOCK_END_NIGHT=2026-03-14` keeps the scenarios' own dates).
 
 | Port | Process |
 | --- | --- |
+| 5173 | clinician pages (`services/web`, Vite) |
+| 3001 | BFF (`services/backend/wearables-bff`) |
+| 8090 | stand-in for db_lord's `/control` API, so the BFF can sign in without db_lord |
 | 8000 / 8001 | chat / scheduler APIs |
 | 55433 | PostgreSQL (`WORKER_PG_PORT`) |
 
 ```bash
-# queue, chat, scheduler, worker, fake model (from services/analytics/llm-worker)
+# 1. queue, chat, scheduler, worker, fake model (from services/analytics/llm-worker)
 docker compose up --build -d
+
+# 2. BFF (from services/backend/wearables-bff), two terminals
+npm ci
+npm run dev:control-stub
+npm run dev:clinical          # settings: dev/clinical-local.env
+
+# 3. pages (from services/web)
+npm ci
+cp .env.example .env          # proxies /api to the BFF on :3001
+npm run dev                   # http://localhost:5173, sign in with any email
 ```
 
-Try it: `curl localhost:8000/api/patients`, `POST localhost:8000/api/chat`, `localhost:8001/api/rules`.
+Then open `/clinical/ask` (question about one patient) or `/clinical/handover` (rules, patient groups, shift report).
+Without signing in: `curl localhost:8000/api/patients`, `POST localhost:8000/api/chat`, `localhost:8001/api/rules`.
 
 The scheduler ticks every 30 s and queues each active rule's latest shift slot since its activation, so a new rule's
 first scheduled review (the only kind that notifies) comes at its next shift. To get one now, move the activation of
@@ -184,7 +201,7 @@ docker compose exec postgres \
   psql -U worker -d worker -c "UPDATE scheduler.rules SET activated_at = now() - interval '1 day' WHERE rule_id = 1"
 ```
 
-"Run now" (`POST /api/rules/{id}/run-now`) needs no tick; it writes a report, never a notification. Logs:
+"Run now" on the rule page needs no tick; it writes a report, never a notification. Logs:
 `docker compose logs -f worker scheduler`; stop with `docker compose down -v`. One pass over the queue:
 `docker compose run --rm worker python -m llm_worker once`.
 
