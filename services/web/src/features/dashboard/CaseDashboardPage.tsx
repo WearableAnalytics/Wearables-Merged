@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Loader2 } from 'lucide-react';
 import { useParams } from 'react-router-dom';
+import { TopProgressBar } from '@/components/custom/TopProgressBar';
 import { API_BASE_PATH, defaultApi } from '@/api/defaultApi';
 import type { Case, Patient } from '@/api/openapi-client';
 import { ResponseError } from '@/api/openapi-client/runtime';
@@ -367,13 +369,36 @@ export function CaseDashboardPage() {
     series: [],
   };
 
+  const hasChunkProgress = Boolean(telemetryProgress && telemetryProgress.totalChunks > 1);
+  const progressPercent = hasChunkProgress && telemetryProgress
+    ? Math.round((telemetryProgress.loadedChunks / telemetryProgress.totalChunks) * 100)
+    : undefined;
+
   return (
     <div className="space-y-3">
+      <TopProgressBar active={loadingTelemetry} progress={progressPercent} />
       {loadingTelemetry ? (
-        <div className="rounded-lg border border-border bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground">
-          {telemetryProgress && telemetryProgress.totalChunks > 1
-            ? `Loading older telemetry in background (${telemetryProgress.loadedChunks}/${telemetryProgress.totalChunks})...`
-            : 'Loading telemetry measurements...'}
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-40 w-72 rounded-lg border border-border bg-background/95 px-3 py-2 text-xs text-muted-foreground shadow-md backdrop-blur-sm"
+        >
+          <div className="flex items-center gap-2">
+            <Loader2 aria-hidden className="h-3.5 w-3.5 shrink-0 animate-spin text-primary motion-reduce:animate-none" />
+            <span className="truncate">
+              {hasChunkProgress && telemetryProgress
+                ? `Loading older wearable data (${telemetryProgress.loadedChunks}/${telemetryProgress.totalChunks})...`
+                : 'Loading wearable data...'}
+            </span>
+          </div>
+          <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-muted">
+            <div
+              className={`h-full rounded-full bg-primary transition-all duration-300 ease-out ${
+                progressPercent === undefined ? 'w-1/2 animate-pulse' : ''
+              }`}
+              style={progressPercent !== undefined ? { width: `${progressPercent}%` } : undefined}
+            />
+          </div>
         </div>
       ) : null}
       {telemetryError ? (
