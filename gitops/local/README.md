@@ -498,30 +498,26 @@ helm upgrade --install db-stats-exporter gitops/apps/monitoring/db-stats-exporte
 helm upgrade --install prometheus gitops/apps/monitoring/prometheus \
   -f gitops/apps/monitoring/prometheus/values.yaml \
   -f gitops/apps/monitoring/prometheus/values-local.yaml \
-  --namespace monitoring
-
-# Grafana's provisioned Prometheus datasource points to the monitoring namespace
-helm upgrade grafana gitops/apps/monitoring/grafana \
-  -f gitops/apps/monitoring/grafana/values.yaml \
-  -f gitops/apps/monitoring/grafana/values-local.yaml \
-  --namespace grafana
+  --namespace prometheus --create-namespace
 ```
 
-Locally Prometheus keeps 7 days on a 2 Gi volume (production: 90 days, 5 Gi), and the database counts are refreshed every minute instead of every 15 minutes. `grafana/values-local.yaml` points the Prometheus datasource to `prometheus-service.monitoring`, where Prometheus is installed; the production value in the chart names the namespace `prometheus`.
+Locally Prometheus keeps 7 days on a 2 Gi volume (production: 90 days, 5 Gi), and the database counts are refreshed every minute instead of every 15 minutes. It runs in the namespace `prometheus`, as in production, so Grafana's provisioned Prometheus datasource (`prometheus-service.prometheus`) needs no local override.
+
+Clusters set up before Prometheus moved there still have it in `monitoring`; remove that release once: `helm uninstall prometheus -n monitoring`.
 
 Check that all targets are up (wait about a minute after the install):
 
 ```bash
-kubectl exec -n monitoring deployment/prometheus-server -- \
+kubectl exec -n prometheus deployment/prometheus-server -- \
   wget -qO- "http://localhost:9090/api/v1/targets?state=active" | grep -o '"health":"[a-z]*"'
 # four times "health":"up": prometheus, kafka-metrics-reporter, importservice, db-stats
 
-kubectl exec -n monitoring deployment/prometheus-server -- \
+kubectl exec -n prometheus deployment/prometheus-server -- \
   wget -qO- "http://localhost:9090/api/v1/query?query=wearables_patients"
 # value: number of patients in db_lord
 ```
 
-The Prometheus UI is available with `kubectl port-forward -n monitoring svc/prometheus-service 9090:80` at http://localhost:9090. The platform dashboards ("Kafka Dashboard", "Wearables Platform Monitoring") are in Grafana's "Platform" folder (step 11).
+The Prometheus UI is available with `kubectl port-forward -n prometheus svc/prometheus-service 9090:80` at http://localhost:9090. The platform dashboards ("Kafka Dashboard", "Wearables Platform Monitoring") are in Grafana's "Platform" folder (step 11).
 
 ## 15. cloud-connector
 
@@ -555,7 +551,7 @@ print('wearables-raw' in md.topics)"   # True
 
 ## 16. Argo CD mode (optional)
 
-Production deploys the applications with Argo CD (`gitops/setup/argocd/`): the secrets (`gitops/secrets`), Postgres, InfluxDB, Kafka, db_lord, db-stats-exporter, extraction-service, cloud-connector, importservice, mapper-validator, wearables-bff, the web frontend, Grafana and grafana-proxy. To try the same locally:
+Production deploys the applications with Argo CD (`gitops/setup/argocd/`): the secrets (`gitops/secrets`), Postgres, InfluxDB, Kafka, db_lord, db-stats-exporter, extraction-service, cloud-connector, importservice, mapper-validator, wearables-bff, the web frontend, Grafana, grafana-proxy and Prometheus. To try the same locally:
 
 ```bash
 ./gitops/local/setup-local.sh --argocd --revision feat/my-branch   # default revision: main
@@ -570,7 +566,7 @@ Like the production setup script, the script itself only installs what the appli
 
 The Dev Secrets themselves come from the application `secrets`, which renders `gitops/secrets` with its `values-local.yaml` (step 2a). In production the same application deploys the SealedSecrets; the Sealed Secrets controller that decrypts them is production only.
 
-Afterwards it installs Telegraf and Prometheus with Helm, which are not managed by Argo CD in production either.
+Afterwards it installs Telegraf with Helm, which is not managed by Argo CD in production either.
 
 The applications sync in parallel, so some fail or restart at first until Kafka and Postgres are up (e.g. the db_lord migration). Argo CD retries a failed sync up to five times (`retry` in `gitops/setup/argocd/apps/templates/applications.yaml`), so the first run takes a few minutes longer than in Helm mode.
 
@@ -592,7 +588,7 @@ kubectl rollout restart deployment/importservice -n importservice
 
 ```bash
 kubectl get applications -n argocd   # all SYNCED and HEALTHY, including wearables-local-root
-helm list -A                         # only strimzi, traefik, telegraf and prometheus: Argo CD renders the other charts itself
+helm list -A                         # only strimzi-cluster-operator, traefik, traefik-ingress and telegraf: Argo CD renders the other charts itself
 ```
 
 Argo CD UI:

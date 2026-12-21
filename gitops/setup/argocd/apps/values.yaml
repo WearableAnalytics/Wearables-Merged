@@ -109,6 +109,10 @@ apps:
   - name: db-stats-exporter
     path: gitops/apps/monitoring/db-stats-exporter
     namespace: db-lord
+  - name: prometheus
+    path: gitops/apps/monitoring/prometheus
+    namespace: prometheus
+    prune: false
   # Patient dashboards on ClickHouse, embedded through grafana-proxy
   # (gitops/setup/clickhouse-rollout/README.md).
   - name: grafana-telemetry
@@ -172,4 +176,3 @@ apps:
     productionOnly: true
     syncOptions:
       - SkipDryRunOnMissingResource=true
-      

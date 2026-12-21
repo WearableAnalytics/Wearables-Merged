@@ -281,11 +281,6 @@ helm upgrade --install telegraf "$APPS_DIR/monitoring/telegraf" \
   -f <(telegraf_values) \
   --namespace telegraf --create-namespace --wait --timeout "$TIMEOUT"
 
-step "Prometheus"
-helm upgrade --install prometheus "$APPS_DIR/monitoring/prometheus" \
-  -f "$APPS_DIR/monitoring/prometheus/values.yaml" \
-  --namespace prometheus --create-namespace --wait --timeout "$TIMEOUT"
-
 step "Done"
 k get applications -n argocd
 cat <<EOF

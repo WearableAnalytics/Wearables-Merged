@@ -40,6 +40,7 @@ ARGOCD_APPS=(
   "grafana:grafana:grafana"
   "grafana-proxy:grafana-proxy:monitoring"
   "db-stats-exporter:db-stats-exporter:db-lord"
+  "prometheus:prometheus:prometheus"
 )
 
 SKIP_BUILD=false
@@ -59,7 +60,7 @@ Options:
   --argocd              let Argo CD deploy the applications from GitHub, as in
                         production (gitops/setup/argocd/apps), including the
                         Dev Secrets; the script only installs Strimzi,
-                        Traefik, Telegraf and Prometheus
+                        Traefik and Telegraf
   --revision <branch>   the branch Argo CD reads from (default: main); it must
                         be pushed, Argo CD does not see local changes
   -h, --help            show this help
@@ -259,9 +260,8 @@ if $USE_ARGOCD; then
   install_argocd
 
   # Not managed by Argo CD in production either.
-  step "Telegraf and Prometheus"
+  step "Telegraf"
   install_chart telegraf "${APPS}/monitoring/telegraf" telegraf
-  install_chart prometheus "${APPS}/monitoring/prometheus" monitoring
 else
   # First: the charts reference these secrets, and the db-lord migration (a
   # pre-install hook) needs db-lord-secrets before anything else of db-lord exists.
@@ -305,7 +305,7 @@ else
 
   step "Prometheus and db-stats-exporter"
   install_chart db-stats-exporter "${APPS}/monitoring/db-stats-exporter" db-lord
-  install_chart prometheus "${APPS}/monitoring/prometheus" monitoring
+  install_chart prometheus "${APPS}/monitoring/prometheus" prometheus
 
   step "cloud-connector"
   install_chart cloud-connector "${APPS}/services/cloud-connector" cloud-connector

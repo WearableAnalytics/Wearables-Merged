@@ -18,9 +18,6 @@ server:
 security:
   csrfTrustedOrigins: "http://wearables.localhost"
 
-prometheus:
-  url: http://prometheus-service.monitoring.svc.cluster.local  # Prod value points to namespace "prometheus"
-
 influxDatasource:
   enabled: true
   uid: dfa4opgnfgg00e        # referenced by the patient dashboards
