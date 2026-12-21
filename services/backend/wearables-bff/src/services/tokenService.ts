@@ -49,6 +49,24 @@ class TokenService {
     return token;
   }
 
+  /** Short-lived case-verification JWT for internal BFF -> cloud-connector queries without persisting it */
+  generateShortLivedCaseToken(
+    caseId: string,
+    patientId: string,
+    ttlSeconds = 60,
+  ): string {
+    const payload: CaseTokenPayload = {
+      caseId,
+      patientId,
+      type: 'case-verification',
+    };
+    return jwt.sign(payload, this.getSecret(), {
+      expiresIn: Math.max(10, Math.floor(ttlSeconds)),
+      issuer: config.tokenIssuer,
+      subject: caseId,
+    });
+  }
+
   verifyCaseToken(token: string): CaseTokenPayload | null {
     try {
       const decoded = jwt.verify(token, this.getSecret(), {

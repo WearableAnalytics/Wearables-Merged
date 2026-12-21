@@ -229,6 +229,11 @@ class ConnectionStore:
                 "allow_pre_auth_history": resolved_pre_auth,
                 "linked_at": existing.get("linked_at", now.isoformat()),
                 "last_synced_at": existing.get("last_synced_at", existing.get("linked_at", now.isoformat())),
+                "last_data_at": existing.get("last_data_at"),
+                "last_reconciled_at": existing.get("last_reconciled_at"),
+                "auth_status": "ok",
+                "auth_error": None,
+                "auth_failed_at": None,
                 "updated_at": now.isoformat(),
             }
             if provider.lower() == "polar":
@@ -388,6 +393,45 @@ class ConnectionStore:
             self._persist()
             return conn
 
+    def mark_auth_failed(
+        self, provider: str, patient_id: str, error: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        """Marks a linked connection as requiring re-authentication (expired/revoked OAuth token)"""
+        now_iso = datetime.now(timezone.utc).isoformat()
+        clean_error = (error or "").strip()[:300] or None
+        with self._lock:
+            conn = self._connections.get(self._key(provider, patient_id))
+            if not conn:
+                return None
+            conn["auth_status"] = "reauth_required"
+            conn["auth_error"] = clean_error
+            if not conn.get("auth_failed_at"):
+                conn["auth_failed_at"] = now_iso
+            conn["updated_at"] = now_iso
+            self._persist()
+            return conn
+
+    def clear_auth_failed(
+        self, provider: str, patient_id: str
+    ) -> Optional[Dict[str, Any]]:
+        """Clears a previous reauth_required flag after a successful token refresh or sync"""
+        with self._lock:
+            conn = self._connections.get(self._key(provider, patient_id))
+            if not conn:
+                return None
+            if (
+                conn.get("auth_status") in (None, "ok")
+                and not conn.get("auth_error")
+                and not conn.get("auth_failed_at")
+            ):
+                return conn
+            conn["auth_status"] = "ok"
+            conn["auth_error"] = None
+            conn["auth_failed_at"] = None
+            conn["updated_at"] = datetime.now(timezone.utc).isoformat()
+            self._persist()
+            return conn
+
     def iter_connections_with_tokens(
         self, provider: Optional[str] = None
     ) -> List[Dict[str, Any]]:
@@ -506,6 +550,7 @@ class ConnectionStore:
         self, provider: Optional[str] = None, patient_id: Optional[str] = None
     ) -> List[Dict[str, Any]]:
         provider_lower = provider.lower() if provider else None
+        now_ts = int(time.time())
         results = []
         with self._lock:
             for conn in self._connections.values():
@@ -513,6 +558,17 @@ class ConnectionStore:
                     continue
                 if patient_id is not None and conn.get("patient_id") != patient_id:
                     continue
+                auth_status = conn.get("auth_status") or "ok"
+                auth_error = conn.get("auth_error")
+                expires_at = conn.get("expires_at")
+                if (
+                    auth_status != "reauth_required"
+                    and not conn.get("refresh_token")
+                    and expires_at is not None
+                    and now_ts >= int(expires_at)
+                ):
+                    auth_status = "reauth_required"
+                    auth_error = auth_error or "Access token expired"
                 results.append(
                     {
                         "provider": conn["provider"],
@@ -521,9 +577,14 @@ class ConnectionStore:
                         "permissions": conn.get("permissions", []),
                         "scope": conn.get("scope", ""),
                         "allow_pre_auth_history": bool(conn.get("allow_pre_auth_history", False)),
-                        "expires_at": conn.get("expires_at"),
+                        "expires_at": expires_at,
                         "linked_at": conn.get("linked_at"),
+                        "last_synced_at": conn.get("last_synced_at"),
+                        "last_data_at": conn.get("last_data_at"),
                         "updated_at": conn.get("updated_at"),
+                        "auth_status": auth_status,
+                        "auth_error": auth_error,
+                        "auth_failed_at": conn.get("auth_failed_at"),
                     }
                 )
         return results
