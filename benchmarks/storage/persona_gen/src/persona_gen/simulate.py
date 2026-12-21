@@ -52,6 +52,8 @@ CHUNK_QUANTITY = {
     "flights_climbed": "flights_climbed",
 }
 MEAN_SIGNAL = {"physical_effort": "met", "environmental_audio": "audio", "headphone_audio": "headphones"}
+# Heart rate and the daily values derived from a device's own heart-rate samples.
+HEART_RATE_BASED = {"heart_rate", "resting_heart_rate", "walking_heart_rate_average"}
 METRIC_NAME = {"daylight": "time_in_daylight"}
 
 
@@ -67,9 +69,7 @@ class SimulationContext:
     days: int
     twins: bool
     persona_context: PersonaContext
-    # TODO: store_rr is passed through but nothing reads it yet; RR windows are not written to the output.
-    store_rr: bool = False
-    # Whitelist of metric names to emit; None emits all. No CLI option sets it yet.
+    # Whitelist of metric names to emit; None emits all.
     metrics: frozenset[str] | None = None
     everyday_events: bool = True  # False: no illness, injury, mood episodes or travel
 
@@ -169,7 +169,7 @@ def simulate_persona(index: int, ctx: SimulationContext) -> dict[str, dict[str, 
     planned: dict[int, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
     for k, dc in enumerate(contexts):
         spec = dc.spec.get("metrics", {}).get("heart_rate")
-        if spec and (allowed is None or "heart_rate" in allowed):
+        if spec and (allowed is None or allowed & HEART_RATE_BASED):
             planned[k] = plan_heart_rate(dc, spec)
     union = np.unique(np.concatenate([v[0] for v in planned.values()])) if planned else np.zeros(0)
     truth_hr = heart.evaluate(union, streams("heart", "noise"))
@@ -273,6 +273,8 @@ def simulate_persona(index: int, ctx: SimulationContext) -> dict[str, dict[str, 
             mask = (batch.start >= dc.period.start) & (batch.start < dc.period.end)
             if mask.any():
                 batches.append((dc, batch.select(mask), source_name))
+    if allowed is not None:  # some modes and the manual logs produce several metrics at once
+        batches = [item for item in batches if item[1].metric in allowed]
 
     tables = {
         "observations": _observations(persona, batches, tz, timeline, usage, params, streams, (w0, w1)),

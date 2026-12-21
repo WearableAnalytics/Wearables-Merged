@@ -14,6 +14,10 @@ An overlay's ``[meta]`` may list ``replace = ["dotted.path", ...]``: those table
 emptied before any overlay in the set is merged. For example,
 ``replace = ["anchors.profiles"]`` clears the bundled anchors before the supplied
 profiles are loaded.
+
+One overlay file can also change several parameter files: it then has ``[params.<file>...]``
+tables instead of a target, and ``replace`` paths start with the file name. Dataset profiles
+(``profiles.py``) use this form.
 """
 
 import copy
@@ -92,11 +96,21 @@ def _reset(tables: dict[str, Any], target: str, dotted: str) -> None:
     node[leaf] = {}
 
 
-def _read_overlay(path: Path) -> tuple[bytes, dict[str, Any], Mapping[str, Any]]:
-    raw = path.read_bytes()
+def _read(path: Path) -> bytes:
+    """File content with LF line endings, so a Windows checkout has the same digest."""
+    return path.read_bytes().replace(b"\r\n", b"\n")
+
+
+def _read_overlay(path: Path) -> tuple[bytes, dict[str, dict[str, Any]], list[tuple[str, str]], Mapping[str, Any]]:
+    """Return the file content, its tables per target file, the tables to empty, and its ``[meta]``."""
+    raw = _read(path)
     data = tomllib.loads(raw.decode("utf-8"))
     meta = data.pop("meta", {})
-    return raw, data, meta
+    if "params" in data:
+        replaces = [(target, rest) for target, _, rest in (r.partition(".") for r in meta.get("replace", ()))]
+        return raw, data["params"], replaces, meta
+    target = meta.get("target", path.stem)
+    return raw, {target: data}, [(target, dotted) for dotted in meta.get("replace", ())], meta
 
 
 def _freeze(value: Any) -> Any:
@@ -160,7 +174,7 @@ def load_params(
     recorded: dict[str, Any] = {}
     for name in FILES:
         path = base_dir / f"{name}.toml"
-        raw = path.read_bytes()
+        raw = _read(path)
         digest.update(name.encode() + b"\0" + raw + b"\0")
         data = tomllib.loads(raw.decode("utf-8"))
         meta = data.pop("meta", None)
@@ -177,17 +191,17 @@ def load_params(
     for label, paths in layers:
         loaded = []
         for path in paths:
-            raw, data, meta = _read_overlay(path)
-            target = meta.get("target", path.stem)
-            if target not in tables:
-                raise ParameterError(f"Overlay {path.name} targets unknown file {target!r}")
+            raw, data, replaces, meta = _read_overlay(path)
+            if unknown := ({*data} | {target for target, _ in replaces}) - {*tables}:
+                raise ParameterError(f"Overlay {path.name} targets unknown file {min(unknown)!r}")
             digest.update(f"{label}:".encode() + path.name.encode() + b"\0" + raw + b"\0")
-            loaded.append((path, data, meta, target))
-        for _, _, meta, target in loaded:  # replaces first, so file order does not matter
-            for dotted in meta.get("replace", ()):
+            loaded.append((path, data, replaces, meta))
+        for _, _, replaces, _ in loaded:  # replaces first, so file order does not matter
+            for target, dotted in replaces:
                 _reset(tables, target, dotted)
-        for path, data, meta, target in loaded:
-            tables[target] = _deep_merge(tables[target], data)
+        for path, data, _, meta in loaded:
+            for target, values in data.items():
+                tables[target] = _deep_merge(tables[target], values)
             versions[f"{label}:{path.name}"] = str(meta.get("version", "unversioned"))
             names.append(f"{label}:{path.name}")
             recorded[f"{label}:{path.name}"] = {"meta": dict(meta), "data": copy.deepcopy(data)}

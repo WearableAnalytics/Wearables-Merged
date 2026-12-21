@@ -29,7 +29,7 @@ from .simulate import SimulationContext, simulate_persona
 from .timeutil import utc_seconds
 
 GENERATOR = "wearable-personas"
-GENERATOR_VERSION = "2.1.0"
+GENERATOR_VERSION = "2.2.0"
 TABLES = (
     "personas",
     "devices",
@@ -91,7 +91,6 @@ class _Job:
     params_dir: str
     overlays: tuple[str, ...]
     synthea_dir: str | None
-    store_rr: bool
     root: str
 
 
@@ -109,8 +108,10 @@ def resolve_everyday_events(recipe: SyntheticRecipe, params: Params, synthea_dir
     return recipe.everyday_events is True
 
 
-def _context(recipe: SyntheticRecipe, params: Params, synthea_dir: str | None, store_rr: bool) -> SimulationContext:
+def _context(recipe: SyntheticRecipe, params: Params, synthea_dir: str | None) -> SimulationContext:
     everyday_events = resolve_everyday_events(recipe, params, synthea_dir)
+    if unknown := {*(recipe.metrics or ())} - {*params["platforms"]["metrics"]}:
+        raise ValueError(f"Unknown metrics: {', '.join(sorted(unknown))}")
     roster = assignment = None
     if synthea_dir is not None:
         if recipe.twins or params["cohorts"]["anchors"]["share"]:
@@ -136,7 +137,6 @@ def _context(recipe: SyntheticRecipe, params: Params, synthea_dir: str | None, s
         recipe.days,
         recipe.twins,
         persona_ctx,
-        store_rr,
         frozenset(recipe.metrics) if recipe.metrics else None,
         everyday_events,
     )
@@ -146,7 +146,7 @@ def _run_shard(job: _Job) -> dict[str, Any]:
     from .output.writer import ShardWriter
 
     params = load_params(Path(job.params_dir), [Path(p) for p in job.overlays])
-    ctx = _context(job.recipe, params, job.synthea_dir, job.store_rr)
+    ctx = _context(job.recipe, params, job.synthea_dir)
     writer = ShardWriter(Path(job.root), job.shard)
     started = time.perf_counter()
     archetype_rows: Counter[str] = Counter()
@@ -191,7 +191,6 @@ def generate_dataset(
     synthea_dir: Path | None = None,
     personas_per_shard: int = 250,
     workers: int = 1,
-    store_rr: bool = False,
     scenario: str | None = None,
     fitted_defaults: bool = False,
     home: Path | None = None,
@@ -235,7 +234,6 @@ def generate_dataset(
                     str(params_dir),
                     tuple(str(p) for p in overlays),
                     str(synthea_dir) if synthea_dir else None,
-                    store_rr,
                     str(temp),
                 )
             )
@@ -316,7 +314,7 @@ def estimate_rows(
         days=min(pilot_days, recipe.days),
         first_persona=recipe.first_persona,
     )
-    ctx = _context(recipe, params, str(synthea_dir) if synthea_dir is not None else None, False)
+    ctx = _context(recipe, params, str(synthea_dir) if synthea_dir is not None else None)
     ctx = replace(ctx, days=pilot.days)
     rows: Counter[str] = Counter()
     initial_devices = 0
