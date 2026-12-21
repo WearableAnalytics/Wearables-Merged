@@ -391,13 +391,58 @@ function WorkoutDetailPanel({
       }
     }
 
-    // Cardio Load 
+    // Cardio Load
     const strainPick = pickSeriesPoints(['STRAIN', 'WORKOUT_STRAIN', 'CARDIO_LOAD', 'TRAINING_LOAD']);
     if (strainPick.points.length > 0) {
       const v = strainPick.points[strainPick.points.length - 1].value;
       stats.push({
         label: 'Cardio Load',
         value: v >= 10 ? v.toFixed(1) : v.toFixed(2),
+      });
+    }
+
+    // Dynamic extra KPIs
+    const handledMetrics = new Set([
+      'DISTANCE_WALKING_RUNNING',
+      'POLAR_WORKOUT_DISTANCE',
+      'DISTANCE',
+      'SPEED',
+      'RUNNING_SPEED',
+      'CYCLING_SPEED',
+      'PACE',
+      'RUNNING_PACE',
+      'CALORIES',
+      'ACTIVE_ENERGY_BURNED',
+      'POLAR_WORKOUT_ENERGY',
+      'STEPS',
+      'HEART_RATE',
+      'POLAR_WORKOUT_MEAN_HR',
+      'POLAR_WORKOUT_MAX_HR',
+      'STRAIN',
+      'WORKOUT_STRAIN',
+      'CARDIO_LOAD',
+      'TRAINING_LOAD',
+      'EXERCISE_MINUTES',
+    ]);
+    for (const [metric, list] of byMetric.entries()) {
+      if (handledMetrics.has(metric)) continue;
+      const own = list.find((s) => s.sourceId === session.sourceId);
+      if (!own) continue;
+      const pts = pointsInWindow(own, winStart, winEnd, true);
+      if (pts.length === 0) continue;
+      const cfg = getMetricConfig(metric);
+      const unit = own.unit || cfg.unit || '';
+      const isCum = isCumulativeMetricKey(metric);
+      const val = isCum
+        ? pts.reduce((a, p) => a + p.value, 0)
+        : pts.reduce((a, p) => a + p.value, 0) / pts.length;
+      if (!Number.isFinite(val)) continue;
+      const decimals = cfg.decimals ?? (Math.abs(val) >= 100 ? 0 : 1);
+      const formatted =
+        decimals === 0 ? Math.round(val).toLocaleString('en-US') : val.toFixed(decimals);
+      stats.push({
+        label: cfg.shortLabel || cfg.label,
+        value: unit ? `${formatted} ${unit}` : formatted,
       });
     }
 
