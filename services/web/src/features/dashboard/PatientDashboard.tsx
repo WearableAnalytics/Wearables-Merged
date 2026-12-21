@@ -435,6 +435,7 @@ function pickBestSleepSeries(series: MetricSeries[]): MetricSeries {
 }
 
 type SleepDurationViewMode = 'stages' | 'schedule' | 'total';
+type SleepSegmentViewMode = 'nightly' | 'segments';
 type CumulativeViewMode = 'auto' | 'daily' | 'hourly';
 
 type SleepNightSummary = {
@@ -1683,6 +1684,174 @@ function buildCumulativeBarOption(
   };
 }
 
+function aggregateSleepDurationByNight(points: MetricSeries['points']): {
+  nights: Array<{
+    dayKey: string;
+    label: string;
+    totalHours: number;
+    segmentCount: number;
+    sortMs: number;
+  }>;
+  hasMultiSegmentNight: boolean;
+} {
+  const valid = points
+    .map((pt) => ({ tsMs: new Date(pt.ts).getTime(), val: pt.value }))
+    .filter((p) => Number.isFinite(p.tsMs) && Number.isFinite(p.val) && p.val > 0)
+    .sort((a, b) => a.tsMs - b.tsMs);
+
+  if (valid.length === 0) return { nights: [], hasMultiSegmentNight: false };
+
+  const GAP_MS = 3 * 3_600_000;
+  const clusters: Array<{ startMs: number; endMs: number; totalHours: number; count: number }> = [];
+  for (const p of valid) {
+    const segEnd = p.tsMs + p.val * 3_600_000;
+    const last = clusters[clusters.length - 1];
+    if (last && p.tsMs - last.endMs <= GAP_MS) {
+      last.endMs = Math.max(last.endMs, segEnd);
+      last.totalHours += p.val;
+      last.count += 1;
+    } else {
+      clusters.push({ startMs: p.tsMs, endMs: segEnd, totalHours: p.val, count: 1 });
+    }
+  }
+
+  // Merge clusters that belong to the same wake-up calendar day
+  const byDay = new Map<
+    string,
+    { label: string; totalHours: number; segmentCount: number; sortMs: number }
+  >();
+  for (const c of clusters) {
+    const wakeDate = new Date(c.endMs);
+    const dayKey = toLocalDayKey(wakeDate);
+    const label = wakeDate.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+    const existing = byDay.get(dayKey);
+    if (existing) {
+      existing.totalHours += c.totalHours;
+      existing.segmentCount += c.count;
+    } else {
+      byDay.set(dayKey, {
+        label,
+        totalHours: c.totalHours,
+        segmentCount: c.count,
+        sortMs: c.endMs,
+      });
+    }
+  }
+
+  const nights = Array.from(byDay.entries())
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([dayKey, entry]) => ({
+      dayKey,
+      label: entry.label,
+      totalHours: Math.round(entry.totalHours * 100) / 100,
+      segmentCount: entry.segmentCount,
+      sortMs: entry.sortMs,
+    }));
+
+  const hasMultiSegmentNight = nights.some((n) => n.segmentCount > 1);
+  return { nights, hasMultiSegmentNight };
+}
+
+function buildSleepNightlyBarOption(
+  group: MetricGroup,
+  sourceMap: Map<string, SourceInfo>,
+  compareSources: boolean,
+  isDark: boolean,
+): { option: EChartsOption; hasRawSegments: boolean } {
+  const axisColor = isDark ? '#9ca3af' : '#6b7280';
+  const splitLineColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.08)';
+  const tooltipBg = isDark ? 'rgba(15,23,42,0.96)' : 'rgba(255,255,255,0.98)';
+  const tooltipBorder = isDark ? 'rgba(148,163,184,0.22)' : 'rgba(15,23,42,0.12)';
+  const tooltipText = isDark ? '#f1f5f9' : '#0f172a';
+
+  const activeSeries =
+    compareSources || group.series.length <= 1 ? group.series : [group.series[0]];
+
+  let hasRawSegments = false;
+  const allDays = new Map<string, string>();
+  const perSource = activeSeries.map((s) => {
+    const agg = aggregateSleepDurationByNight(s.points);
+    if (agg.hasMultiSegmentNight) hasRawSegments = true;
+    const byDay = new Map<string, { totalHours: number; segmentCount: number }>();
+    for (const n of agg.nights) {
+      allDays.set(n.dayKey, n.label);
+      byDay.set(n.dayKey, { totalHours: n.totalHours, segmentCount: n.segmentCount });
+    }
+    const src = sourceMap.get(s.sourceId);
+    return {
+      sourceId: s.sourceId,
+      label: src?.label ?? s.sourceId,
+      color: getSourceColor(s.sourceId, src?.color),
+      byDay,
+    };
+  });
+
+  const sortedDayKeys = Array.from(allDays.keys()).sort();
+  const xLabels = sortedDayKeys.map((k) => allDays.get(k) ?? k);
+  const refBand = group.config.referenceBand;
+
+  const echartsSeries: SeriesOption[] = perSource.map((src, idx) => ({
+    name: src.label,
+    type: 'bar',
+    barMaxWidth: 28,
+    itemStyle: { color: src.color, borderRadius: [4, 4, 0, 0] },
+    data: sortedDayKeys.map((dk) => {
+      const entry = src.byDay.get(dk);
+      return entry ? entry.totalHours : null;
+    }),
+    markArea:
+      idx === 0 && refBand
+        ? {
+            silent: true,
+            itemStyle: {
+              color: isDark ? 'rgba(34, 197, 94, 0.08)' : 'rgba(34, 197, 94, 0.09)',
+            },
+            data: [[{ yAxis: refBand[0] }, { yAxis: refBand[1] }]],
+          }
+        : undefined,
+  }));
+
+  return {
+    hasRawSegments,
+    option: {
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        backgroundColor: tooltipBg,
+        borderColor: tooltipBorder,
+        textStyle: { color: tooltipText, fontSize: 12 },
+        valueFormatter: (val) =>
+          typeof val === 'number' ? `${formatNum(val, 1)} h` : '—',
+      },
+      legend:
+        echartsSeries.length > 1
+          ? {
+              top: 0,
+              right: 8,
+              itemWidth: 10,
+              itemHeight: 8,
+              textStyle: { color: axisColor, fontSize: 11 },
+            }
+          : undefined,
+      grid: { top: echartsSeries.length > 1 ? 30 : 14, right: 16, bottom: 26, left: 46 },
+      xAxis: {
+        type: 'category',
+        data: xLabels,
+        axisLabel: { color: axisColor, fontSize: 11 },
+        axisLine: { lineStyle: { color: splitLineColor } },
+      },
+      yAxis: {
+        type: 'value',
+        name: 'h',
+        nameTextStyle: { color: axisColor, fontSize: 11 },
+        axisLabel: { color: axisColor, fontSize: 11 },
+        splitLine: { lineStyle: { color: splitLineColor } },
+      },
+      series: echartsSeries,
+    },
+  };
+}
+
 function summarizeGroup(group: MetricGroup) {
   const allPoints = group.series.flatMap((s) => s.points);
   if (allPoints.length === 0) return null;
@@ -1696,6 +1865,32 @@ function summarizeGroup(group: MetricGroup) {
     .filter((v): v is number => typeof v === 'number');
   const baseline =
     baselines.length > 0 ? baselines.reduce((a, b) => a + b, 0) / baselines.length : undefined;
+
+  if (group.config.metric === 'SLEEP_DURATION') {
+    const nightlyTotals: number[] = [];
+    for (const s of group.series) {
+      const agg = aggregateSleepDurationByNight(s.points);
+      for (const n of agg.nights) {
+        nightlyTotals.push(n.totalHours);
+      }
+    }
+    if (nightlyTotals.length > 0) {
+      const mean = nightlyTotals.reduce((a, b) => a + b, 0) / nightlyTotals.length;
+      const min = Math.min(...nightlyTotals);
+      const max = Math.max(...nightlyTotals);
+      const delta = baseline !== undefined ? mean - baseline : undefined;
+      return {
+        primaryValue: mean,
+        secondaryLatest: latest.valueSecondary,
+        mean,
+        min,
+        max,
+        baseline,
+        delta,
+        latestTs: latest.ts,
+      };
+    }
+  }
 
   if (group.config.kpiMode === 'daily_sum') {
     const dailyTotals: number[] = [];
@@ -1850,6 +2045,7 @@ export function PatientDashboard({
   const [customEndLive, setCustomEndLive] = useState<boolean>(false);
   const [selectedSleepNightIdx, setSelectedSleepNightIdx] = useState<number | null>(null);
   const [sleepDurationView, setSleepDurationView] = useState<SleepDurationViewMode>('stages');
+  const [sleepSegmentView, setSleepSegmentView] = useState<SleepSegmentViewMode>('nightly');
   const [selectedSleepStageSourceId, setSelectedSleepStageSourceId] = useState<string | null>(null);
   const [cumulativeViewMode, setCumulativeViewMode] = useState<CumulativeViewMode>('auto');
   const [showZoomControls, setShowZoomControls] = useState<boolean>(false);
@@ -2246,6 +2442,16 @@ export function PatientDashboard({
         )
         : null;
 
+    const nightlySleepResult =
+      group.config.metric === 'SLEEP_DURATION' &&
+      !hasSleepDurationModes &&
+      !isSingleReadingGroup
+        ? buildSleepNightlyBarOption(effectiveGroup, sourceMap, compareSources, isDark)
+        : null;
+    const isNightlySleepBarActive =
+      nightlySleepResult !== null &&
+      (!nightlySleepResult.hasRawSegments || sleepSegmentView === 'nightly');
+
     const option =
       isSingleNightSleepStages && singleNightSummary
         ? buildSleepSingleNightDonutOption(singleNightSummary, isDark)
@@ -2257,15 +2463,17 @@ export function PatientDashboard({
           )
           : hasSleepDurationModes && sleepDurationView === 'schedule'
             ? buildSleepScheduleOption(scheduleEntries, isDark)
-            : cumulativeResult
-              ? cumulativeResult.option
-              : buildChartOption(
-                effectiveGroup,
-                sourceMap,
-                compareSources,
-                isDark,
-                activeTimeWindow,
-              );
+            : isNightlySleepBarActive && nightlySleepResult
+              ? nightlySleepResult.option
+              : cumulativeResult
+                ? cumulativeResult.option
+                : buildChartOption(
+                  effectiveGroup,
+                  sourceMap,
+                  compareSources,
+                  isDark,
+                  activeTimeWindow,
+                );
     const singleSource =
       group.series.length === 1
         ? sourceMap.get(group.series[0].sourceId)?.label ?? group.series[0].sourceId
@@ -2352,6 +2560,28 @@ export function PatientDashboard({
                   </div>
                 ) : null}
               </>
+            ) : null}
+            {nightlySleepResult && nightlySleepResult.hasRawSegments ? (
+              <div className="inline-flex items-center rounded-md border border-border bg-muted/30 p-0.5 text-[11px]">
+                {(
+                  [
+                    { id: 'nightly', label: 'Nightly' },
+                    { id: 'segments', label: 'Segments' },
+                  ] as const
+                ).map((mode) => (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    onClick={() => setSleepSegmentView(mode.id)}
+                    className={`rounded px-2 py-0.5 font-medium transition-colors ${sleepSegmentView === mode.id
+                        ? 'bg-primary text-primary-foreground'
+                        : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
             ) : null}
             {cumulativeResult ? (
               <>
@@ -2539,6 +2769,7 @@ export function PatientDashboard({
             group={
               group.config.chartKind === 'hypnogram' ||
                 isCategorySleepDuration ||
+                isNightlySleepBarActive ||
                 cumulativeResult !== null
                 ? undefined
                 : 'patient-dashboard'
@@ -2548,6 +2779,7 @@ export function PatientDashboard({
             onZoomRangeChange={
               group.config.chartKind === 'hypnogram' ||
                 isCategorySleepDuration ||
+                isNightlySleepBarActive ||
                 cumulativeResult !== null
                 ? undefined
                 : onZoomRangeChange
