@@ -555,6 +555,7 @@ class OuraProvider(BaseCloudProvider):
             score = item.get("score")
             meta = {
                 "provider": "oura",
+                "granularity": "daily",
                 "temperature_deviation": item.get("temperature_deviation"),
                 "temperature_trend_deviation": item.get("temperature_trend_deviation"),
             }
@@ -579,7 +580,7 @@ class OuraProvider(BaseCloudProvider):
                         timestamp=ts,
                         value=float(rhr),
                         unit="count/min",
-                        metadata={"provider": "oura"},
+                        metadata={"provider": "oura", "granularity": "daily"},
                     )
                 )
 
@@ -714,7 +715,7 @@ class OuraProvider(BaseCloudProvider):
                         timestamp=ts,
                         value=float(avg_spo2),
                         unit="%",
-                        metadata={"provider": "oura"},
+                        metadata={"provider": "oura", "granularity": "daily"},
                     )
                 )
 
