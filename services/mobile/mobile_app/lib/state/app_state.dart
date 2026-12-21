@@ -109,6 +109,8 @@ class AppState extends ChangeNotifier {
       cloudCapabilitiesFor(provider).requiresHistoricalPermission;
   bool cloudAllowPreAuthHistory(String provider) =>
       cloudConnections[provider.toLowerCase()]?.allowPreAuthHistory ?? false;
+  bool cloudNeedsReauth(String provider) =>
+      cloudConnections[provider.toLowerCase()]?.needsReauth ?? false;
   bool cloudHasHistoricalPermission(String provider) {
     if (!cloudRequiresHistoricalPermission(provider)) return true;
     return cloudConnections[provider.toLowerCase()]?.hasHistoricalPermission ??
@@ -135,6 +137,11 @@ class AppState extends ChangeNotifier {
   /// Returns all currently connected active cloud providers
   List<CloudProvider> get connectedCloudProviders => CloudProvider.activeProviders
       .where((p) => isCloudConnected(p.id))
+      .toList();
+
+  /// Returns connected cloud providers whose OAuth token expired or was revoked
+  List<CloudProvider> get cloudProvidersNeedingReauth => connectedCloudProviders
+      .where((p) => cloudNeedsReauth(p.id))
       .toList();
 
   /// Returns all active cloud providers that are not currently connected
@@ -413,6 +420,7 @@ class AppState extends ChangeNotifier {
 
     for (final provider in CloudProvider.activeProviders) {
       final wasConnected = isCloudConnected(provider.id);
+      final wasReauth = cloudNeedsReauth(provider.id);
       final serverStatus = activeMap[provider.id];
       if (serverStatus != null && serverStatus.connected) {
         cloudConnections[provider.id] = serverStatus;
@@ -422,7 +430,9 @@ class AppState extends ChangeNotifier {
           providerUserId: serverStatus.providerUserId,
           linkedAt: serverStatus.linkedAt,
         );
-        if (!wasConnected) changed = true;
+        if (!wasConnected || wasReauth != serverStatus.needsReauth) {
+          changed = true;
+        }
         activeProviders.add(provider);
       } else {
         cloudConnections[provider.id] = CloudConnectionStatus(
@@ -526,6 +536,9 @@ class AppState extends ChangeNotifier {
           linkedAt: current.linkedAt,
           permissions: current.permissions,
           allowPreAuthHistory: saved,
+          authStatus: current.authStatus,
+          authError: current.authError,
+          authFailedAt: current.authFailedAt,
         );
       }
       return saved;
