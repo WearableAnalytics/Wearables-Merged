@@ -1,6 +1,6 @@
 # When records reach the platform store (HealthKit creationDate / Health Connect
-# insertion) and when the app could read them. Upload scheduling itself stays in the
-# replay workload; it uses created_at, the enrollment date and the sync sessions table.
+# insertion) and when the app could read them. [upload] sets what each app sync sends; the
+# upload export (uploads/) applies it to created_at and the sync sessions table.
 
 [meta]
 version = "2026.11.1"
@@ -46,3 +46,13 @@ background_syncs_per_day = [6.0, 0.4]
 occasional_open_every_days = [4.0, 0.6]
 reinstall_rate_per_year = 0.2
 resend_probability = 0.002              # duplicate write of an already written record
+
+[upload]
+source = "platform: mobile app sync and upload rules (services/mobile/mobile_app/lib/services/health_sync_service.dart, health_upload.dart, storage_service.dart)"
+# "app" sends what the app sends today. "complete" sends every record once, at the first sync after it was
+# written, also when it was written long after it was measured.
+mode = "app"
+healthkit_lookback_hours = 6.0         # iOS re-reads this span before the previous sync
+initial_days = 30.0                    # history the first sync reads
+max_readings = 1000                    # per request
+max_body_bytes = 500000

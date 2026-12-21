@@ -2,6 +2,8 @@
 
 persona-gen generate --personas 100 --days 28 --out .local/personas
 persona-gen generate --personas 100 --days 28 --events --out .local/personas-events
+persona-gen generate --profile dense_watch --out .local/dense  # persona-gen profiles lists them
+persona-gen export-uploads .local/dense --out .local/dense-uploads
 persona-gen generate --personas 100 --days 28 --synthea .local/synthea/csv --out .local/personas-clinical
 persona-gen convert-calibration lifesnaps "$BENCH_LIFESNAPS_BSON" .local/calibration/raw/lifesnaps
 persona-gen adapt-calibration kaggle .local/calibration/raw/kaggle .local/calibration/observed/kaggle
@@ -14,23 +16,34 @@ import json
 import os
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 
 def _generate(args: argparse.Namespace) -> int:
-    from persona_gen import SyntheticRecipe, estimate_rows, generate_dataset, load_params, open_dataset
+    from persona_gen import SyntheticRecipe, estimate_rows, generate_dataset, load_params, load_profile, open_dataset
 
-    overlays = [Path(p) for p in args.overlay]
+    profile = load_profile(args.profile) if args.profile else None
+    overlays = [*(profile.overlays if profile else ()), *(Path(p) for p in args.overlay)]
     if args.events and args.synthea is not None:
         raise SystemExit("--events is a wearable-only variant; clinical datasets always have everyday events")
     if (args.wearable_only or args.events) and load_params(overlays=overlays)["cohorts"]["anchors"]["share"]:
         raise SystemExit("--wearable-only and --events require anchor share 0")
-    recipe = SyntheticRecipe(
-        date.fromisoformat(args.start),
-        args.days,
-        args.personas,
-        args.seed,
-        everyday_events=True if args.events else None,
-    )
+    settings: dict[str, Any] = {
+        "start": date.fromisoformat(args.start) if args.start else None,
+        "days": args.days,
+        "personas": args.personas,
+        "seed": args.seed,
+        "first_persona": args.first_persona,
+        "metrics": tuple(args.metrics.split(",")) if args.metrics else None,
+        "everyday_events": True if args.events else None,
+    }
+    if profile:
+        recipe = profile.recipe(**settings)
+    elif args.personas is None or args.days is None:
+        raise SystemExit("generate needs --profile, or --personas and --days")
+    else:
+        defaults: dict[str, Any] = {"start": date(2026, 1, 1), "seed": 42}
+        recipe = SyntheticRecipe(**{**defaults, **{k: v for k, v in settings.items() if v is not None}})
     synthea = Path(args.synthea) if args.synthea is not None else None
     if args.estimate:
         estimate = estimate_rows(
@@ -48,6 +61,8 @@ def _generate(args: argparse.Namespace) -> int:
         overlays=overlays,
         synthea_dir=synthea,
         workers=args.workers or os.cpu_count() or 1,
+        personas_per_shard=args.personas_per_shard,
+        scenario=profile.name if profile else None,
         fitted_defaults=not args.no_fitted_defaults,
         kaggle_csv=args.kaggle_csv,
     )
@@ -61,6 +76,36 @@ def _generate(args: argparse.Namespace) -> int:
             f"Synthea roster {roster['sha256'][:16]} ({roster['patients']:,} patients): "
             f"{linked}/{len(personas)} personas linked, {reused} reuse a patient"
         )
+    return 0
+
+
+def _profiles(args: argparse.Namespace) -> int:
+    from persona_gen import list_profiles
+
+    for profile in list_profiles():
+        size = f"{profile.defaults['personas']} personas, {profile.defaults['days']} days"
+        print(f"{profile.name:<14}{size:<28}{profile.description}")
+    return 0
+
+
+def _export_uploads(args: argparse.Namespace) -> int:
+    from persona_gen import export_uploads
+
+    export = export_uploads(
+        args.dataset,
+        args.out,
+        kind=args.kind,
+        workers=args.workers or os.cpu_count() or 1,
+        mode=args.mode,
+        max_readings=args.max_readings,
+    )
+    totals = export.manifest
+    print(f"{export.root}  {totals['rows']:,} {args.kind}")
+    print(f"  {totals['readings']:,} readings, {totals['resent']:,} of them sent again by a later sync")
+    unknown = sum(count for reason, count in totals["skipped"].items() if reason.startswith("metric:"))
+    left_out = {"of types the app does not request or the platform cannot store": unknown, **totals["skipped"]}
+    for reason, count in ((r, c) for r, c in left_out.items() if c and not r.startswith("metric:")):
+        print(f"  left out: {count:,} {reason}")
     return 0
 
 
@@ -125,11 +170,15 @@ def parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
 
     g = sub.add_parser("generate", help="generate a synthetic persona dataset")
-    g.add_argument("--personas", type=int, required=True)
-    g.add_argument("--days", type=int, required=True)
-    g.add_argument("--seed", type=int, default=42)
-    g.add_argument("--start", default="2026-01-01", help="first UTC date (ISO)")
+    g.add_argument("--profile", help="bundled profile name or profile TOML; other options override it")
+    g.add_argument("--personas", type=int)
+    g.add_argument("--days", type=int)
+    g.add_argument("--seed", type=int, help="default 42")
+    g.add_argument("--start", help="first UTC date (ISO), default 2026-01-01")
+    g.add_argument("--first-persona", type=int, help="index of the first persona, to extend a cohort (default 0)")
+    g.add_argument("--metrics", help="comma-separated metrics to keep, e.g. heart_rate,steps (default: all)")
     g.add_argument("--workers", type=int)
+    g.add_argument("--personas-per-shard", type=int, default=250, help="smaller shards use more workers")
     g.add_argument("--out", help="target directory (required unless --estimate)")
     mode = g.add_mutually_exclusive_group()
     mode.add_argument(
@@ -164,6 +213,23 @@ def parser() -> argparse.ArgumentParser:
         "--kaggle-csv", type=Path, help="Kaggle Apple Health CSV (default: found above the working directory)"
     )
     g.set_defaults(func=_generate)
+
+    profiles = sub.add_parser("profiles", help="list the bundled dataset profiles")
+    profiles.set_defaults(func=_profiles)
+
+    uploads = sub.add_parser("export-uploads", help="turn a dataset into the platform's app uploads")
+    uploads.add_argument("dataset", type=Path)
+    uploads.add_argument("--out", type=Path, required=True)
+    uploads.add_argument(
+        "--kind",
+        choices=["bodies", "readings"],
+        default="bodies",
+        help="JSON requests to replay (default), or one row per uploaded reading to load into a store",
+    )
+    uploads.add_argument("--mode", choices=["app", "complete"], help="override when records are uploaded")
+    uploads.add_argument("--max-readings", type=int, help="readings per request")
+    uploads.add_argument("--workers", type=int)
+    uploads.set_defaults(func=_export_uploads)
 
     convert = sub.add_parser("convert-calibration", help="preserve a local calibration source in Parquet")
     convert.add_argument("source", choices=["lifesnaps", "kaggle"])

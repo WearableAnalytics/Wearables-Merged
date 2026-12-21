@@ -7,6 +7,7 @@ requires-python = ">=3.14"
 dependencies = [
     "duckdb>=2.0.0",
     "numpy>=2.5.5",
+    "orjson>=3.13.0",
     "pyarrow>=26.0.1",
     "tomli-w>=1.2.0",
 ]
@@ -32,6 +33,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
+    "pyyaml>=6.0.3",
 ]
 
 [tool.pytest.ini_options]

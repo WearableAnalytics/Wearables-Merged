@@ -34,6 +34,8 @@ persona_gen/src/persona_gen/
   delivery/      created_at (native vs companion batching), app enrollment + sync,
                  Health Connect history window
   output/        Arrow schemas and the Parquet shard writer
+  uploads/       app uploads of a dataset: platform readings and JSON requests per app sync
+  profiles/      named recipes with parameter changes
   dataset.py     read a dataset back, verify checksums
   sources/       readers and converters for the real exports (HealthKit XML, LifeSnaps BSON, Parquet)
   calibration/   export and LifeSnaps profilers, overlay writers, Zepp fit
@@ -70,7 +72,7 @@ Large tables are partitioned as `shard=NNNNN/month=YYYY-MM`. A daily partition w
 
 Each table in `params/*.toml` needs `source = "<assumption|calibrated|reference|platform|spec>: detail"`, and nested tables inherit their parent's label. `load_params()` rejects unlabelled values.
 
-Overlays are TOML files with `[meta] target = "<file>"` that deep-merge into the base set; the dataset digest covers the overlays too. Order: base files, bundled overlays from `params/defaults/`, the fitted Zepp overlay (when fitted defaults are enabled), then caller overlays in the order supplied. `[meta] replace = ["dotted.path"]` clears the named tables before merging any overlays in that set. Overlays for local comparisons (your own device cadences or anchors) can live under `.local/calibration/` and are git ignored.
+Overlays are TOML files with `[meta] target = "<file>"` that deep-merge into the base set; the dataset digest covers the overlays too. Order: base files, bundled overlays from `params/defaults/`, the fitted Zepp overlay (when fitted defaults are enabled), then caller overlays in the order supplied. `[meta] replace = ["dotted.path"]` clears the named tables before merging any overlays in that set. An overlay can also change several files with `[params.<file>...]` tables; profiles use this form. The digest ignores CRLF line endings. Overlays for local comparisons (your own device cadences or anchors) can live under `.local/calibration/` and are git ignored.
 
 **Anchor sets.** The anchor share defaults to 0, so standard fixtures use sampled traits. A local comparison opts in with `twins=True` or a nonzero `cohorts.anchors.share` overlay; the first persona indices then correspond to the selected profiles. The bundled set (`params/defaults/anchors-lifesnaps.toml`) is a stopgap until the population calibration lands: 8 LifeSnaps participants picked by k-medoids (`sources/lifesnaps_bson.py`), each a Fitbit Sense with an Android phone, with per-person medians as traits. LifeSnaps age is only `<30`/`>=30` (mapped to 25/40). Resting HR and breathing rate are shifted by the measured `fitbit_sense` readout bias so the twins' device values match the real summaries. To recalibrate (1-2 minutes, reads the 9.7 GB dump without pymongo):
 

@@ -3,8 +3,8 @@
 ``created_at`` mirrors HealthKit's creationDate: native devices write close to real time
 (with a heavy tail), companion apps write in delayed batches at their sync sessions, and
 manually logged data lands later still. App enrollment, sync sessions and the Health
-Connect history limit decide what our app can read and when; upload scheduling stays in
-the replay workload.
+Connect history limit decide what our app can read and when. The upload export
+(``uploads/``) turns that into requests.
 """
 
 from collections.abc import Mapping, Sequence

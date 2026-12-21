@@ -1,6 +1,6 @@
 """Synthetic wearable persona generator.
 
-Layers: persona -> behaviour -> physiology -> devices -> delivery -> output. Platform rules are parameters
+Layers: persona -> behaviour -> physiology -> devices -> delivery -> output -> uploads. Platform rules are parameters
 (``params/platforms.toml``), not a package.
 Ground truth and device observations are stored separately and linked by
 ``truth_kind``/``truth_seq``. Parameters live in versioned TOML files under ``params/``.
@@ -12,6 +12,8 @@ Ground truth and device observations are stored separately and linked by
 from .api import GENERATOR_VERSION, TABLES, SyntheticRecipe, estimate_rows, generate_dataset
 from .config import PARAMS_DIR, Params, load_params
 from .dataset import Dataset, open_dataset
+from .profiles import Profile, list_profiles, load_profile
+from .uploads import UploadExport, UploadPolicy, export_uploads, open_export
 
 __all__ = [
     "GENERATOR_VERSION",
@@ -19,9 +21,16 @@ __all__ = [
     "TABLES",
     "Dataset",
     "Params",
+    "Profile",
     "SyntheticRecipe",
+    "UploadExport",
+    "UploadPolicy",
     "estimate_rows",
+    "export_uploads",
     "generate_dataset",
+    "list_profiles",
     "load_params",
+    "load_profile",
     "open_dataset",
+    "open_export",
 ]

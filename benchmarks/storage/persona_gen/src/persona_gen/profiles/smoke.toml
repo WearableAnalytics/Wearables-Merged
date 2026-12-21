@@ -1,0 +1,9 @@
+[meta]
+version = "1"
+description = "A few personas for one week. For checking that everything runs."
+
+[recipe]
+start = 2026-01-05
+days = 7
+personas = 4
+seed = 42

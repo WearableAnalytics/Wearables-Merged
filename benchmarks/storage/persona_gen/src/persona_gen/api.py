@@ -263,6 +263,7 @@ def generate_dataset(
             **({"scenario": scenario} if scenario else {}),
             **({"everyday_events": everyday_events} if mode == "wearable_only" else {}),
             "clinical_source": clinical_source,
+            "upload": {k: v for k, v in params["delivery"]["upload"].items() if k != "source"},
             **({"synthea_roster": roster} if roster else {}),
             "layout": {
                 "partitioning": "hive",
