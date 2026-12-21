@@ -407,6 +407,24 @@ class ClickHouseTelemetryRepo:
         more = older is not None
         return TelemetryWindowResult(page, more, page[-1]["timestamp"] if more else None)
 
+    async def latest_timestamp(
+        self,
+        measurement=None,
+        start=None,
+        end=None,
+        tags=None,
+        bucket=None,
+    ) -> datetime | None:
+        effective_start = to_utc(start) if start is not None else EPOCH
+        effective_end = to_utc(end) if end is not None else datetime.now(UTC)
+        if effective_start >= effective_end:
+            return None
+        dataset = await self.dataset(bucket)
+        conditions, params = self._filters(measurement, tags, None)
+        lower, upper = max(ns(effective_start), -(2**63)), min(ns(effective_end), 2**63)
+        latest_ns = await self._latest_before(dataset, conditions, params, lower, upper)
+        return timestamp(latest_ns) if latest_ns is not None else None
+
     async def read_window(
         self, measurement=None, start=None, end=None, tags=None, fields=None, limit=TELEMETRY_DEFAULT_LIMIT, bucket=None
     ):
