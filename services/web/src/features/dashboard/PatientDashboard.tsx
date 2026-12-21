@@ -1022,12 +1022,32 @@ function buildSleepScheduleOption(
   };
 }
 
+type WorkoutMarkerRange = {
+  startMs: number;
+  endMs: number;
+  label: string;
+};
+
+function getWorkoutGlyph(label: string): string {
+  const lower = label.toLowerCase();
+  if (/run|jog|sprint|marathon|trail|treadmill/.test(lower)) return '🏃';
+  if (/walk|hik|stroll/.test(lower)) return '🚶';
+  if (/cycl|bik|spin/.test(lower)) return '🚴';
+  if (/swim/.test(lower)) return '🏊';
+  if (/yoga|pilates|stretch|mobility/.test(lower)) return '🧘';
+  if (/strength|weight|gym|lift|crossfit|functional/.test(lower)) return '🏋';
+  if (/row|kayak|paddle/.test(lower)) return '🚣';
+  if (/ski|snowboard/.test(lower)) return '⛷';
+  return '⚡';
+}
+
 function buildChartOption(
   group: MetricGroup,
   sourceMap: Map<string, SourceInfo>,
   compareSources: boolean,
   isDark: boolean,
   timeWindow: [number, number],
+  workoutMarkers?: WorkoutMarkerRange[],
 ): EChartsOption {
   const { config, series } = group;
   const axisColor = isDark ? '#94a3b8' : '#64748b';
@@ -1304,6 +1324,139 @@ function buildChartOption(
     });
   }
 
+  if (config.chartKind === 'line' && workoutMarkers && workoutMarkers.length > 0) {
+    const bandFill = isDark ? 'rgba(56, 189, 248, 0.08)' : 'rgba(2, 132, 199, 0.08)';
+    const barFill = isDark ? 'rgba(56, 189, 248, 0.85)' : 'rgba(2, 132, 199, 0.85)';
+    const badgeBg = isDark ? 'rgba(15, 23, 42, 0.92)' : 'rgba(255, 255, 255, 0.94)';
+    const badgeBorder = isDark ? 'rgba(56, 189, 248, 0.55)' : 'rgba(2, 132, 199, 0.45)';
+    const labelColor = isDark ? 'rgba(186, 230, 253, 0.95)' : 'rgba(3, 105, 161, 0.95)';
+    const markerData = workoutMarkers.map((w, idx) => [w.startMs, w.endMs, idx]);
+    const labels = workoutMarkers.map((w) => w.label);
+    const glyphs = workoutMarkers.map((w) => getWorkoutGlyph(w.label));
+    let lastGlyphX = -Infinity;
+
+    echartsSeries.push({
+      name: '__workout_markers__',
+      type: 'custom',
+      silent: false,
+      cursor: 'pointer',
+      z: 2,
+      legendHoverLink: false,
+      tooltip: { show: false },
+      clip: false,
+      encode: { x: [0, 1], y: -1 },
+      renderItem: (params, api) => {
+        if (params.dataIndex === 0) lastGlyphX = -Infinity;
+        const startMs = api.value(0) as number;
+        const endMs = api.value(1) as number;
+        const idx = api.value(2) as number;
+        const coordSys = params.coordSys as unknown as {
+          x: number;
+          y: number;
+          width: number;
+          height: number;
+        };
+        if (!coordSys) return null;
+        const x1 = api.coord([startMs, 0])[0];
+        const x2 = api.coord([endMs, 0])[0];
+        const left = Math.max(coordSys.x, Math.min(x1, x2));
+        const right = Math.min(coordSys.x + coordSys.width, Math.max(x1, x2));
+        if (right < coordSys.x || left > coordSys.x + coordSys.width) return null;
+        const width = Math.max(3, right - left);
+        const centerX = left + width / 2;
+        const bottomY = coordSys.y + coordSys.height;
+
+        const children: Array<Record<string, unknown>> = [
+          {
+            type: 'rect',
+            shape: {
+              x: left,
+              y: coordSys.y,
+              width,
+              height: coordSys.height,
+            },
+            style: { fill: bandFill },
+          },
+          {
+            type: 'rect',
+            shape: {
+              x: left,
+              y: bottomY - 4,
+              width,
+              height: 4,
+              r: 2,
+            },
+            style: { fill: barFill },
+          },
+        ];
+
+        const glyph = glyphs[idx] ?? '⚡';
+        const label = labels[idx] ?? 'Workout';
+
+        // Draw sport symbol badge along the x-axis
+        if (centerX - lastGlyphX >= 18) {
+          lastGlyphX = centerX;
+          if (width >= 60) {
+            const pillW = Math.min(width, 96);
+            children.push(
+              {
+                type: 'rect',
+                shape: {
+                  x: centerX - pillW / 2,
+                  y: bottomY - 21,
+                  width: pillW,
+                  height: 15,
+                  r: 7,
+                },
+                style: { fill: badgeBg, stroke: badgeBorder, lineWidth: 1 },
+              },
+              {
+                type: 'text',
+                style: {
+                  text: `${glyph} ${label}`,
+                  x: centerX,
+                  y: bottomY - 13.5,
+                  fill: labelColor,
+                  font: '500 10px sans-serif',
+                  textAlign: 'center',
+                  textVerticalAlign: 'middle',
+                  width: pillW - 8,
+                  overflow: 'truncate',
+                },
+              },
+            );
+          } else {
+            children.push(
+              {
+                type: 'circle',
+                shape: {
+                  cx: centerX,
+                  cy: bottomY - 13,
+                  r: 8,
+                },
+                style: { fill: badgeBg, stroke: badgeBorder, lineWidth: 1 },
+              },
+              {
+                type: 'text',
+                style: {
+                  text: glyph,
+                  x: centerX,
+                  y: bottomY - 12.5,
+                  font: '10px sans-serif',
+                  textAlign: 'center',
+                  textVerticalAlign: 'middle',
+                },
+              },
+            );
+          }
+        }
+
+        return { type: 'group', children } as never;
+      },
+      data: markerData,
+    });
+  }
+
   return {
     dataZoom: [
       {
@@ -1318,9 +1471,69 @@ function buildChartOption(
     ],
     tooltip: {
       trigger: 'axis',
+      confine: true,
+      transitionDuration: 0,
       backgroundColor: tooltipBg,
       borderColor: tooltipBorder,
       textStyle: { color: tooltipText, fontSize: 12 },
+      extraCssText: 'box-shadow: 0 8px 24px rgba(0,0,0,0.35);',
+      formatter:
+        config.chartKind === 'line' && workoutMarkers && workoutMarkers.length > 0
+          ? (params: unknown) => {
+              const items = (Array.isArray(params) ? params : [params]) as Array<{
+                seriesName?: string;
+                marker?: string;
+                value?: [number, number] | number;
+                axisValue?: number;
+              }>;
+              const dataItems = items.filter((it) => it.seriesName !== '__workout_markers__');
+              const tsMs =
+                typeof items[0]?.axisValue === 'number'
+                  ? items[0].axisValue
+                  : Array.isArray(dataItems[0]?.value)
+                    ? dataItems[0].value[0]
+                    : Number.NaN;
+              const header = Number.isFinite(tsMs)
+                ? new Date(tsMs).toLocaleString('sv-SE', { hour12: false }).slice(0, 19)
+                : '';
+              const rows = dataItems.flatMap((it) => {
+                const rawVal = Array.isArray(it.value) ? it.value[1] : it.value;
+                if (typeof rawVal !== 'number' || !Number.isFinite(rawVal)) {
+                  return [];
+                }
+                let formatted: string;
+                if (config.unit === 'min' && rawVal >= 60) {
+                  formatted = formatMinutes(rawVal);
+                } else {
+                  const dec = config.decimals ?? 1;
+                  const unit = config.unit ? ` ${config.unit}` : '';
+                  formatted = `${formatNum(rawVal, dec)}${unit}`;
+                }
+                return [
+                  `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span>${it.marker ?? ''}${it.seriesName ?? ''}</span><strong>${formatted}</strong></div>`,
+                ];
+              });
+              const activeWorkout = Number.isFinite(tsMs)
+                ? workoutMarkers.find((w) => tsMs >= w.startMs && tsMs <= w.endMs)
+                : undefined;
+              const workoutFooter = activeWorkout
+                ? (() => {
+                    const fmtT = (ms: number) =>
+                      new Date(ms).toLocaleTimeString('en-GB', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        hour12: false,
+                      });
+                    const durMins = Math.max(1, (activeWorkout.endMs - activeWorkout.startMs) / 60_000);
+                    return `<div style="margin-top:6px;padding-top:5px;border-top:1px solid ${tooltipBorder};color:${isDark ? '#38bdf8' : '#0284c7'};font-size:11px">${getWorkoutGlyph(activeWorkout.label)} <strong>${activeWorkout.label}</strong> · ${fmtT(activeWorkout.startMs)}-${fmtT(activeWorkout.endMs)} (${formatMinutes(durMins)})<div style="opacity:0.75;font-size:10px">Click marker to open in Activity</div></div>`;
+                  })()
+                : '';
+              if (rows.length === 0 && !workoutFooter) {
+                return '';
+              }
+              return `<div style="font-size:12px"><div style="margin-bottom:4px;opacity:0.75">${header}</div>${rows.join('')}${workoutFooter}</div>`;
+            }
+          : undefined,
       valueFormatter: (val) => {
         if (typeof val !== 'number' || !Number.isFinite(val)) return String(val ?? '-');
         if (config.unit === 'min' && val >= 60) {
@@ -1332,16 +1545,24 @@ function buildChartOption(
       },
     },
     legend:
-      echartsSeries.length > 1
+      echartsSeries.filter((s) => s.name !== '__workout_markers__').length > 1
         ? {
           top: 0,
           right: 8,
           itemWidth: 12,
           itemHeight: 8,
           textStyle: { color: axisColor, fontSize: 11 },
+          data: echartsSeries
+            .map((s) => s.name)
+            .filter((n): n is string => typeof n === 'string' && n !== '__workout_markers__'),
         }
         : undefined,
-    grid: { top: echartsSeries.length > 1 ? 28 : 14, right: 16, bottom: 26, left: 44 },
+    grid: {
+      top: echartsSeries.filter((s) => s.name !== '__workout_markers__').length > 1 ? 28 : 14,
+      right: 16,
+      bottom: 26,
+      left: 44,
+    },
     xAxis: {
       type: 'time',
       min: timeWindow[0],
@@ -2052,6 +2273,16 @@ export function PatientDashboard({
   const [selectedSleepStageSourceId, setSelectedSleepStageSourceId] = useState<string | null>(null);
   const [cumulativeViewMode, setCumulativeViewMode] = useState<CumulativeViewMode>('auto');
   const [showZoomControls, setShowZoomControls] = useState<boolean>(false);
+  const [showWorkoutMarkers, setShowWorkoutMarkers] = useState<boolean>(() =>
+    loadSessionValue<boolean>('wearables.dashboard.showWorkoutMarkers', true),
+  );
+  const [focusedWorkout, setFocusedWorkout] = useState<{ startMs: number; nonce: number } | null>(
+    null,
+  );
+
+  useEffect(() => {
+    saveSessionValue('wearables.dashboard.showWorkoutMarkers', showWorkoutMarkers);
+  }, [showWorkoutMarkers]);
 
   // User-defined range presets & sliding window step
   const [customPresets, setCustomPresets] = useState<RangePreset[]>(() => loadCustomRangePresets());
@@ -2285,6 +2516,56 @@ export function PatientDashboard({
       .filter((s) => s.points.length > 0);
   }, [data.series, isSourceFiltered, effectiveSourceSet, customWindowMs]);
 
+  const workoutOverlayRanges = useMemo<WorkoutMarkerRange[]>(() => {
+    const raw: WorkoutMarkerRange[] = [];
+    for (const s of filteredSeries) {
+      if (s.metric !== 'WORKOUT') continue;
+      for (const pt of s.points) {
+        const dur =
+          typeof pt.durationMinutes === 'number' && pt.durationMinutes > 0
+            ? pt.durationMinutes
+            : pt.value > 0
+              ? pt.value
+              : 0;
+        if (dur <= 0) continue;
+        const startMs = new Date(pt.ts).getTime();
+        if (!Number.isFinite(startMs)) continue;
+        if (s.sourceId === 'garmin' && !pt.activityType && startMs % 86_400_000 === 0) continue;
+        const cleaned = (pt.activityType ?? '')
+          .trim()
+          .replace(/^WORKOUT_ACTIVITY_TYPE_/i, '')
+          .replace(/^ACTIVITY_TYPE_/i, '')
+          .replace(/^EXERCISE_TYPE_/i, '');
+        const label =
+          !cleaned || cleaned.toUpperCase() === 'OTHER' || cleaned.toUpperCase() === 'WORKOUT'
+            ? 'Workout'
+            : cleaned
+                .toLowerCase()
+                .split(/[_\s-]+/)
+                .filter(Boolean)
+                .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+                .join(' ');
+        raw.push({ startMs, endMs: startMs + dur * 60_000, label });
+      }
+    }
+    if (raw.length === 0) return [];
+    raw.sort((a, b) => a.startMs - b.startMs);
+    const merged: WorkoutMarkerRange[] = [raw[0]];
+    for (let i = 1; i < raw.length; i += 1) {
+      const cur = raw[i];
+      const last = merged[merged.length - 1];
+      if (cur.startMs <= last.endMs) {
+        last.endMs = Math.max(last.endMs, cur.endMs);
+        if (last.label === 'Workout' && cur.label !== 'Workout') {
+          last.label = cur.label;
+        }
+      } else {
+        merged.push({ ...cur });
+      }
+    }
+    return merged;
+  }, [filteredSeries]);
+
   const metricGroups = useMemo<MetricGroup[]>(() => {
     const byMetric = new Map<string, MetricSeries[]>();
     for (const s of filteredSeries) {
@@ -2476,6 +2757,7 @@ export function PatientDashboard({
                   compareSources,
                   isDark,
                   activeTimeWindow,
+                  showWorkoutMarkers ? workoutOverlayRanges : undefined,
                 );
     const singleSource =
       group.series.length === 1
@@ -2760,6 +3042,7 @@ export function PatientDashboard({
             sourceMap={sourceMap}
             isDark={isDark}
             onInspectRange={onZoomRangeChange}
+            focusedWorkout={focusedWorkout}
           />
         ) : isSingleNightSleepSchedule ? (
           renderSingleNightScheduleView(scheduleEntries)
@@ -2786,6 +3069,19 @@ export function PatientDashboard({
                 cumulativeResult !== null
                 ? undefined
                 : onZoomRangeChange
+            }
+            onSeriesClick={
+              group.config.chartKind === 'line'
+                ? (params) => {
+                    if (params.seriesName === '__workout_markers__' && Array.isArray(params.value)) {
+                      const startMs = Number(params.value[0]);
+                      if (Number.isFinite(startMs)) {
+                        setFocusedWorkout((prev) => ({ startMs, nonce: (prev?.nonce ?? 0) + 1 }));
+                        setActiveTab('activity');
+                      }
+                    }
+                  }
+                : undefined
             }
           />
         )}
@@ -3586,6 +3882,19 @@ export function PatientDashboard({
                   >
                     Zoom controls
                   </button>
+                  {workoutOverlayRanges.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowWorkoutMarkers((v) => !v)}
+                      title="Show workout time bands on line charts"
+                      className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${showWorkoutMarkers
+                          ? 'border-sky-500/40 bg-sky-500/15 text-sky-400'
+                          : 'border-border/40 text-muted-foreground/70 hover:text-muted-foreground'
+                        }`}
+                    >
+                      Workout markers
+                    </button>
+                  ) : null}
                 </div>
                 <div className="inline-flex items-center gap-2">
                   <div className="inline-flex items-center gap-1.5">

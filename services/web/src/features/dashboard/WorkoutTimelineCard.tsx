@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { EChartsOption } from 'echarts';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { EChartBox } from './EChartBox';
@@ -36,6 +36,7 @@ type WorkoutTimelineCardProps = {
   sourceMap: Map<string, SourceInfo>;
   isDark: boolean;
   onInspectRange?: (range: [number, number]) => void;
+  focusedWorkout?: { startMs: number; nonce: number } | null;
 };
 
 const WINDOW_PAD_MS = 30_000;
@@ -579,10 +580,13 @@ export function WorkoutTimelineCard({
   sourceMap,
   isDark,
   onInspectRange,
+  focusedWorkout,
 }: WorkoutTimelineCardProps) {
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
+  const [highlightedKey, setHighlightedKey] = useState<string | null>(null);
   const [selectedSport, setSelectedSport] = useState<string | null>(null);
   const [showAllSessions, setShowAllSessions] = useState<boolean>(false);
+  const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
   const sessions = useMemo(() => {
     const deduped = new Map<string, WorkoutSession>();
@@ -672,6 +676,35 @@ export function WorkoutTimelineCard({
     }
   };
 
+  useEffect(() => {
+    if (!focusedWorkout || sessions.length === 0) return;
+    const { startMs } = focusedWorkout;
+    const match = sessions.find(
+      (s) => Math.abs(s.startMs - startMs) <= 5 * 60_000 || (startMs >= s.startMs && startMs <= s.endMs),
+    );
+    if (!match) return;
+    setSelectedSport(null);
+    const idx = sessions.indexOf(match);
+    if (idx >= INITIAL_VISIBLE_SESSIONS) {
+      setShowAllSessions(true);
+    }
+    setExpandedKey(match.key);
+    setHighlightedKey(match.key);
+    if (onInspectRange) {
+      onInspectRange([match.startMs - 5 * 60_000, match.endMs + 5 * 60_000]);
+    }
+    const scrollTimer = setTimeout(() => {
+      rowRefs.current.get(match.key)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 60);
+    const glowTimer = setTimeout(() => {
+      setHighlightedKey((cur) => (cur === match.key ? null : cur));
+    }, 1800);
+    return () => {
+      clearTimeout(scrollTimer);
+      clearTimeout(glowTimer);
+    };
+  }, [focusedWorkout, sessions, onInspectRange]);
+
   return (
     <div className="space-y-3 pt-1">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -726,13 +759,20 @@ export function WorkoutTimelineCard({
         {visibleSessions.map((s) => {
           const widthPct = Math.max(8, Math.round((s.durationMins / maxMins) * 100));
           const isExpanded = expandedKey === s.key;
+          const isHighlighted = highlightedKey === s.key;
           return (
             <div
               key={s.key}
-              className={`overflow-hidden rounded-lg border transition-colors ${
-                isExpanded
-                  ? 'border-primary/40 bg-muted/30'
-                  : 'border-border/60 bg-muted/20 hover:bg-muted/35'
+              ref={(el) => {
+                if (el) rowRefs.current.set(s.key, el);
+                else rowRefs.current.delete(s.key);
+              }}
+              className={`overflow-hidden rounded-lg border transition-all duration-500 ${
+                isHighlighted
+                  ? 'border-sky-400 bg-sky-500/10 ring-2 ring-sky-400/60 shadow-[0_0_22px_rgba(56,189,248,0.35)]'
+                  : isExpanded
+                    ? 'border-primary/40 bg-muted/30'
+                    : 'border-border/60 bg-muted/20 hover:bg-muted/35'
               }`}
             >
               <button
