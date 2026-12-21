@@ -209,6 +209,10 @@ class OuraProvider(BaseCloudProvider):
                         inst, dur = self._parse_sleep(sleep_data)
                         instantaneous_list.extend(inst)
                         duration_list.extend(dur)
+                except httpx.HTTPStatusError as e:
+                    if e.response is not None and e.response.status_code in (401, 429):
+                        raise
+                    logger.warning("Failed to fetch Oura sleep: %s", e)
                 except Exception as e:
                     logger.warning("Failed to fetch Oura sleep: %s", e)
 
@@ -223,6 +227,10 @@ class OuraProvider(BaseCloudProvider):
                     if readiness_data is not None:
                         inst = self._parse_daily_readiness(readiness_data)
                         instantaneous_list.extend(inst)
+                except httpx.HTTPStatusError as e:
+                    if e.response is not None and e.response.status_code in (401, 429):
+                        raise
+                    logger.warning("Failed to fetch Oura readiness: %s", e)
                 except Exception as e:
                     logger.warning("Failed to fetch Oura readiness: %s", e)
 
@@ -237,6 +245,10 @@ class OuraProvider(BaseCloudProvider):
                     if hr_data is not None:
                         inst = self._parse_heart_rate(hr_data)
                         instantaneous_list.extend(inst)
+                except httpx.HTTPStatusError as e:
+                    if e.response is not None and e.response.status_code in (401, 429):
+                        raise
+                    logger.warning("Failed to fetch Oura heart rate: %s", e)
                 except Exception as e:
                     logger.warning("Failed to fetch Oura heart rate: %s", e)
 
@@ -252,6 +264,10 @@ class OuraProvider(BaseCloudProvider):
                         cum, dur = self._parse_workouts(workout_data)
                         cumulative_list.extend(cum)
                         duration_list.extend(dur)
+                except httpx.HTTPStatusError as e:
+                    if e.response is not None and e.response.status_code in (401, 429):
+                        raise
+                    logger.warning("Failed to fetch Oura workouts: %s", e)
                 except Exception as e:
                     logger.warning("Failed to fetch Oura workouts: %s", e)
 
@@ -266,6 +282,10 @@ class OuraProvider(BaseCloudProvider):
                     if spo2_data is not None:
                         inst = self._parse_spo2(spo2_data)
                         instantaneous_list.extend(inst)
+                except httpx.HTTPStatusError as e:
+                    if e.response is not None and e.response.status_code in (401, 429):
+                        raise
+                    logger.warning("Failed to fetch Oura SpO2: %s", e)
                 except Exception as e:
                     logger.warning("Failed to fetch Oura SpO2: %s", e)
 
@@ -279,6 +299,10 @@ class OuraProvider(BaseCloudProvider):
                     )
                     if activity_data is not None:
                         cumulative_list.extend(self._parse_daily_activity(activity_data))
+                except httpx.HTTPStatusError as e:
+                    if e.response is not None and e.response.status_code in (401, 429):
+                        raise
+                    logger.warning("Failed to fetch Oura daily activity: %s", e)
                 except Exception as e:
                     logger.warning("Failed to fetch Oura daily activity: %s", e)
 
@@ -292,6 +316,10 @@ class OuraProvider(BaseCloudProvider):
                     )
                     if vo2_data is not None:
                         instantaneous_list.extend(self._parse_vo2_max(vo2_data))
+                except httpx.HTTPStatusError as e:
+                    if e.response is not None and e.response.status_code in (401, 429):
+                        raise
+                    logger.warning("Failed to fetch Oura VO2 max: %s", e)
                 except Exception as e:
                     logger.warning("Failed to fetch Oura VO2 max: %s", e)
 
@@ -347,6 +375,8 @@ class OuraProvider(BaseCloudProvider):
             if next_token:
                 query["next_token"] = next_token
             resp = await client.get(f"{base_endpoint}?{urlencode(query)}", headers=headers)
+            if resp.status_code in (401, 429):
+                resp.raise_for_status()
             if resp.status_code != 200:
                 if not items:
                     logger.warning("Oura %s returned %s", base_endpoint, resp.status_code)
