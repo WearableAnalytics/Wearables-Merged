@@ -1425,6 +1425,7 @@ function aggregateCumulativeDay(points: MetricSeries['points'][number][]): DayCu
 type CumulativeChartResult = {
   option: EChartsOption;
   effectiveMode: 'daily' | 'hourly';
+  hasAnyIntraday: boolean;
   dailyOnlyBadges: Array<{ sourceId: string; label: string; color: string; total: number }>;
 };
 
@@ -1565,6 +1566,7 @@ function buildCumulativeBarOption(
 
     return {
       effectiveMode: 'hourly',
+      hasAnyIntraday: true,
       dailyOnlyBadges,
       option: {
         tooltip: {
@@ -1644,6 +1646,7 @@ function buildCumulativeBarOption(
 
   return {
     effectiveMode: 'daily',
+    hasAnyIntraday,
     dailyOnlyBadges: [],
     option: {
       tooltip: {
@@ -2583,7 +2586,7 @@ export function PatientDashboard({
                 ))}
               </div>
             ) : null}
-            {cumulativeResult ? (
+            {cumulativeResult && cumulativeResult.hasAnyIntraday ? (
               <>
                 <div className="inline-flex items-center rounded-md border border-border bg-muted/30 p-0.5 text-[11px]">
                   {(
