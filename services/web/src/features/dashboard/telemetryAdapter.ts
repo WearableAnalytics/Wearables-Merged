@@ -660,8 +660,17 @@ function buildDashboardPayloadFromItems(
 
   for (const item of allItems) {
     if (!item.timestamp || !item.measurement) continue;
-    const metric = normalizeMetricKey(item.measurement);
+    const rawMeasurementKey = item.measurement
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
     const { id: sourceId, deviceHint } = extractSource(item.tags, item.fields);
+    // Apple Health EXERCISE_TIME records 1-minute Exercise ticks, not discrete workout sessions
+    const metric =
+      sourceId === 'apple_health' && rawMeasurementKey === 'EXERCISE_TIME'
+        ? 'EXERCISE_MINUTES'
+        : normalizeMetricKey(item.measurement);
 
     const existingSource = sourcesMap.get(sourceId);
     if (!existingSource) {
