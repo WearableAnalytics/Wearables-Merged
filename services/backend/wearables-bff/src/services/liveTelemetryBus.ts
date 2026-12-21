@@ -4,9 +4,58 @@ import { randomBytes } from 'node:crypto';
 import config from '../config.js';
 import { logger } from '../logger.js';
 
-const DEBOUNCE_MS = 1500;
+const DEBOUNCE_MS = 2000;
 const LP_PATIENT_REGEX =
   /(?:^|,)(?:patient-id|patient_id|device-id)=(?:Patient\/)?([^,\s]+)|(?:^|,)device-id-reference=Patient\/([^,\s]+)/;
+const LP_TRAILING_TS_REGEX = /\s(\d{10,19})\s*$/;
+
+function parseEpochToMs(rawDigits: string): number | null {
+  const n = Number(rawDigits);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  if (rawDigits.length >= 18) return Math.floor(n / 1_000_000); // nanoseconds
+  if (rawDigits.length >= 15) return Math.floor(n / 1_000); // microseconds
+  if (rawDigits.length >= 12) return Math.floor(n); // milliseconds
+  return Math.floor(n * 1_000); // seconds
+}
+
+function extractTimestampRangeFromMessage(
+  raw: string,
+): { earliestMs: number; latestMs: number } | null {
+  let earliestMs = Infinity;
+  let latestMs = -Infinity;
+
+  if (raw.startsWith('{')) {
+    try {
+      const obj = JSON.parse(raw) as Record<string, unknown>;
+      const rawTs = obj.timestamp ?? obj.time ?? obj.ts;
+      if (typeof rawTs === 'string') {
+        const ms = Date.parse(rawTs);
+        if (Number.isFinite(ms)) return { earliestMs: ms, latestMs: ms };
+      } else if (typeof rawTs === 'number' && Number.isFinite(rawTs)) {
+        const ms = parseEpochToMs(String(Math.trunc(rawTs)));
+        if (ms !== null) return { earliestMs: ms, latestMs: ms };
+      }
+    } catch {
+      
+    }
+    return null;
+  }
+
+  for (const line of raw.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const match = LP_TRAILING_TS_REGEX.exec(trimmed);
+    if (!match) continue;
+    const ms = parseEpochToMs(match[1]);
+    if (ms === null) continue;
+    if (ms < earliestMs) earliestMs = ms;
+    if (ms > latestMs) latestMs = ms;
+  }
+
+  return Number.isFinite(earliestMs) && Number.isFinite(latestMs)
+    ? { earliestMs, latestMs }
+    : null;
+}
 
 function extractPatientIdFromMessage(raw: string): string | null {
   const lpMatch = LP_PATIENT_REGEX.exec(raw);
@@ -35,7 +84,7 @@ function extractPatientIdFromMessage(raw: string): string | null {
 class LiveTelemetryBus {
   private clientsByPatient = new Map<string, Set<Response>>();
   private debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  private pendingLatestTs = new Map<string, string>();
+  private pendingRanges = new Map<string, { earliestMs: number; latestMs: number }>();
   private consumer: Consumer | null = null;
   private consumerStarting: Promise<void> | null = null;
 
@@ -68,7 +117,7 @@ class LiveTelemetryBus {
             clearTimeout(timer);
             this.debounceTimers.delete(patientId);
           }
-          this.pendingLatestTs.delete(patientId);
+          this.pendingRanges.delete(patientId);
         }
       }
       if (this.totalClients === 0) {
@@ -77,19 +126,35 @@ class LiveTelemetryBus {
     };
   }
 
-  notifyPatient(patientId: string, latestTimestamp?: string, immediate = false): void {
+  notifyPatient(
+    patientId: string,
+    latestTimestamp?: string,
+    immediate = false,
+    earliestTimestamp?: string,
+  ): void {
     const clients = this.clientsByPatient.get(patientId);
     if (!clients || clients.size === 0) return;
 
-    const ts = latestTimestamp || new Date().toISOString();
-    this.pendingLatestTs.set(patientId, ts);
+    const nowMs = Date.now();
+    const parsedLatest = latestTimestamp ? Date.parse(latestTimestamp) : nowMs;
+    const latestMs = Number.isFinite(parsedLatest) ? parsedLatest : nowMs;
+    const parsedEarliest = earliestTimestamp ? Date.parse(earliestTimestamp) : latestMs;
+    const earliestMs = Number.isFinite(parsedEarliest) ? parsedEarliest : latestMs;
+
+    const existing = this.pendingRanges.get(patientId);
+    if (existing) {
+      existing.earliestMs = Math.min(existing.earliestMs, earliestMs);
+      existing.latestMs = Math.max(existing.latestMs, latestMs);
+    } else {
+      this.pendingRanges.set(patientId, { earliestMs, latestMs });
+    }
 
     if (immediate) {
       this.flushPatient(patientId);
       return;
     }
 
-    // Debounce bursts and give  ~1.5s to commit the write
+    // Debounce bursts and give ~2s to commit the write
     if (!this.debounceTimers.has(patientId)) {
       const timer = setTimeout(() => {
         this.debounceTimers.delete(patientId);
@@ -102,10 +167,17 @@ class LiveTelemetryBus {
   private flushPatient(patientId: string): void {
     const clients = this.clientsByPatient.get(patientId);
     if (!clients || clients.size === 0) return;
-    const latestTimestamp = this.pendingLatestTs.get(patientId) ?? new Date().toISOString();
-    this.pendingLatestTs.delete(patientId);
+    const range = this.pendingRanges.get(patientId);
+    this.pendingRanges.delete(patientId);
+    const nowIso = new Date().toISOString();
+    const latestTimestamp = range ? new Date(range.latestMs).toISOString() : nowIso;
+    const earliestTimestamp = range ? new Date(range.earliestMs).toISOString() : latestTimestamp;
 
-    const payload = `event: telemetry\ndata: ${JSON.stringify({ patientId, latestTimestamp })}\n\n`;
+    const payload = `event: telemetry\ndata: ${JSON.stringify({
+      patientId,
+      earliestTimestamp,
+      latestTimestamp,
+    })}\n\n`;
     for (const client of clients) {
       if (!client.writableEnded) {
         client.write(payload);
@@ -135,7 +207,17 @@ class LiveTelemetryBus {
             const raw = message.value.toString('utf8');
             const patientId = extractPatientIdFromMessage(raw);
             if (!patientId || !this.clientsByPatient.has(patientId)) return;
-            this.notifyPatient(patientId, new Date().toISOString(), false);
+            const range = extractTimestampRangeFromMessage(raw);
+            if (range) {
+              this.notifyPatient(
+                patientId,
+                new Date(range.latestMs).toISOString(),
+                false,
+                new Date(range.earliestMs).toISOString(),
+              );
+            } else {
+              this.notifyPatient(patientId, new Date().toISOString(), false);
+            }
           },
         });
         this.consumer = consumer;

@@ -18,6 +18,8 @@ import {
   fetchCaseTelemetry,
   fetchHighResZoomSlice,
   fetchLatestCaseTelemetryTimestamp,
+  getLatestCachedTelemetryMs,
+  invalidateCaseTelemetryRange,
   type TelemetryProgressInfo,
 } from './telemetryAdapter';
 import type { DashboardPayload } from './types';
@@ -66,6 +68,8 @@ export function CaseDashboardPage() {
   const [refreshTick, setRefreshTick] = useState<number>(0);
   const [notes, setNotes] = useState<string>('');
   const zoomAbortRef = useRef<AbortController | null>(null);
+  const customRangeRef = useRef(customRange);
+  customRangeRef.current = customRange;
 
   useMessageToast('error', 'case-dashboard-error', error);
   useMessageToast('error', 'case-dashboard-telemetry-error', telemetryError);
@@ -152,6 +156,7 @@ export function CaseDashboardPage() {
         }
       },
       fullResolution,
+      liveMode || refreshTick > 0,
     )
       .then((payload) => {
         if (!controller.signal.aborted) {
@@ -194,20 +199,47 @@ export function CaseDashboardPage() {
 
     const onTelemetry = (ev: MessageEvent) => {
       try {
-        const parsed = JSON.parse(String(ev.data)) as { latestTimestamp?: string };
+        const parsed = JSON.parse(String(ev.data)) as {
+          earliestTimestamp?: string;
+          latestTimestamp?: string;
+        };
+        const nowMs = Date.now();
         const latestMs = parsed.latestTimestamp
           ? new Date(parsed.latestTimestamp).getTime()
-          : Date.now();
+          : nowMs;
+        const earliestMs = parsed.earliestTimestamp
+          ? new Date(parsed.earliestTimestamp).getTime()
+          : Number.NaN;
         if (Number.isNaN(latestMs)) return;
 
-        setCustomRange((prev) => {
-          const widthMs = prev
-            ? Math.max(60_000, prev.end.getTime() - prev.start.getTime())
-            : rangeDays * 86400_000;
-          const nextEnd = new Date(Math.max(latestMs + 1000, Date.now()));
-          const nextStart = new Date(nextEnd.getTime() - widthMs);
-          return { start: nextStart, end: nextEnd };
-        });
+        const currentCustom = customRangeRef.current;
+        const visibleStartMs = currentCustom
+          ? currentCustom.start.getTime()
+          : nowMs - rangeDays * 86400_000;
+        const nextEndMs = currentCustom
+          ? Math.max(currentCustom.end.getTime(), latestMs + 1000, nowMs)
+          : Math.max(latestMs + 1000, nowMs);
+
+        const fallbackFromMs =
+          getLatestCachedTelemetryMs(activeCaseId) ?? nowMs - 15 * 60_000;
+        const rawFromMs = Number.isFinite(earliestMs)
+          ? Math.min(earliestMs, fallbackFromMs)
+          : fallbackFromMs;
+        const invalidateFromMs = Math.max(visibleStartMs, rawFromMs - 60_000);
+        invalidateCaseTelemetryRange(activeCaseId, invalidateFromMs, nextEndMs + 1000);
+
+        if (currentCustom) {
+          // Custom range: keep start fixed and extend
+          setCustomRange((prev) => {
+            if (!prev) return prev;
+            const extendedEnd = new Date(
+              Math.max(prev.end.getTime(), latestMs + 1000, Date.now()),
+            );
+            return { start: prev.start, end: extendedEnd };
+          });
+        }
+        
+        setRefreshTick((t) => t + 1);
       } catch {
         // ignore false SSE payload
       }
