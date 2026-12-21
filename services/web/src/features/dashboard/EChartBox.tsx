@@ -157,9 +157,11 @@ export function EChartBox({
       savedZoom && Array.isArray(option.dataZoom) && option.dataZoom.length > 0
         ? {
             ...option,
-            dataZoom: option.dataZoom.map((dz, idx) =>
-              idx === 0 ? { ...dz, start: savedZoom[0], end: savedZoom[1] } : dz,
-            ),
+            dataZoom: option.dataZoom.map((dz) => ({
+              ...dz,
+              start: savedZoom[0],
+              end: savedZoom[1],
+            })),
           }
         : option;
 
