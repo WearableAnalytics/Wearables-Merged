@@ -214,9 +214,8 @@ function DateTimeSplitInput({
   return (
     <div
       ref={containerRef}
-      className={`relative inline-flex items-center rounded-lg border border-border bg-background px-2 py-1 text-xs text-foreground ${
-        disabled ? 'opacity-50' : ''
-      }`}
+      className={`relative inline-flex items-center rounded-lg border border-border bg-background px-2 py-1 text-xs text-foreground ${disabled ? 'opacity-50' : ''
+        }`}
     >
       <input
         type="date"
@@ -262,11 +261,10 @@ function DateTimeSplitInput({
                     ref={active ? activeHourRef : null}
                     type="button"
                     onClick={() => update(datePart, `${h}:${minutePart}`)}
-                    className={`w-full rounded px-1.5 py-1 text-center text-xs transition-colors ${
-                      active
+                    className={`w-full rounded px-1.5 py-1 text-center text-xs transition-colors ${active
                         ? 'bg-primary text-primary-foreground font-semibold'
                         : 'hover:bg-muted/70 text-foreground'
-                    }`}
+                      }`}
                   >
                     {h}
                   </button>
@@ -282,11 +280,10 @@ function DateTimeSplitInput({
                     ref={active ? activeMinRef : null}
                     type="button"
                     onClick={() => update(datePart, `${hourPart}:${m}`)}
-                    className={`w-full rounded px-1.5 py-1 text-center text-xs transition-colors ${
-                      active
+                    className={`w-full rounded px-1.5 py-1 text-center text-xs transition-colors ${active
                         ? 'bg-primary text-primary-foreground font-semibold'
                         : 'hover:bg-muted/70 text-foreground'
-                    }`}
+                      }`}
                   >
                     {m}
                   </button>
@@ -437,6 +434,7 @@ function pickBestSleepSeries(series: MetricSeries[]): MetricSeries {
 }
 
 type SleepDurationViewMode = 'stages' | 'schedule' | 'total';
+type CumulativeViewMode = 'auto' | 'daily' | 'hourly';
 
 type SleepNightSummary = {
   label: string;
@@ -503,10 +501,10 @@ function extractSleepNightSummaries(sleepStageSeries: MetricSeries): SleepNightS
     const isDup = (dateCounts.get(n.baseDate) ?? 0) > 1;
     const timeSuffix = isDup
       ? ` ${new Date(n.startMs).toLocaleTimeString('en-GB', {
-          hour: '2-digit',
-          minute: '2-digit',
-          hour12: false,
-        })}`
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      })}`
       : '';
     return {
       label: `${n.baseDate}${timeSuffix}`,
@@ -604,12 +602,12 @@ function buildSleepStagesStackedOption(
       markArea:
         i === 0 && referenceBand
           ? {
-              silent: true,
-              itemStyle: {
-                color: isDark ? 'rgba(34,197,94,0.06)' : 'rgba(34,197,94,0.07)',
-              },
-              data: [[{ yAxis: referenceBand[0] }, { yAxis: referenceBand[1] }]],
-            }
+            silent: true,
+            itemStyle: {
+              color: isDark ? 'rgba(34,197,94,0.06)' : 'rgba(34,197,94,0.07)',
+            },
+            data: [[{ yAxis: referenceBand[0] }, { yAxis: referenceBand[1] }]],
+          }
           : undefined,
     })),
   };
@@ -915,9 +913,8 @@ function renderSingleReadingView(
                     style={{ left: `${refStartPct}%`, width: `${refWidthPct}%` }}
                   />
                   <div
-                    className={`absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-background ${
-                      inRef ? 'bg-emerald-500' : 'bg-amber-500'
-                    }`}
+                    className={`absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-background ${inRef ? 'bg-emerald-500' : 'bg-amber-500'
+                      }`}
                     style={{ left: `${markerPct}%` }}
                   />
                 </div>
@@ -927,9 +924,8 @@ function renderSingleReadingView(
                       Ref {refBand[0]}-{refBand[1]} {config.unit}
                     </span>
                     <span
-                      className={`font-medium ${
-                        inRef ? 'text-emerald-500' : 'text-amber-500'
-                      }`}
+                      className={`font-medium ${inRef ? 'text-emerald-500' : 'text-amber-500'
+                        }`}
                     >
                       · {row.value < refBand[0] ? 'Below ref' : row.value > refBand[1] ? 'Above ref' : 'In ref'}
                     </span>
@@ -1096,12 +1092,12 @@ function buildSleepScheduleOption(
     },
     legend: multi
       ? {
-          top: 0,
-          right: 0,
-          itemWidth: 10,
-          itemHeight: 10,
-          textStyle: { color: axisColor, fontSize: 11 },
-        }
+        top: 0,
+        right: 0,
+        itemWidth: 10,
+        itemHeight: 10,
+        textStyle: { color: axisColor, fontSize: 11 },
+      }
       : undefined,
     grid: { top: multi ? 28 : 16, right: 16, bottom: 26, left: 48 },
     xAxis: {
@@ -1419,12 +1415,12 @@ function buildChartOption(
           markArea:
             config.referenceBand && series.indexOf(s) === 0
               ? {
-                  silent: true,
-                  itemStyle: {
-                    color: isDark ? 'rgba(34,197,94,0.06)' : 'rgba(34,197,94,0.07)',
-                  },
-                  data: [[{ yAxis: config.referenceBand[0] }, { yAxis: config.referenceBand[1] }]],
-                }
+                silent: true,
+                itemStyle: {
+                  color: isDark ? 'rgba(34,197,94,0.06)' : 'rgba(34,197,94,0.07)',
+                },
+                data: [[{ yAxis: config.referenceBand[0] }, { yAxis: config.referenceBand[1] }]],
+              }
               : undefined,
         });
       }
@@ -1478,12 +1474,12 @@ function buildChartOption(
     legend:
       echartsSeries.length > 1
         ? {
-            top: 0,
-            right: 8,
-            itemWidth: 12,
-            itemHeight: 8,
-            textStyle: { color: axisColor, fontSize: 11 },
-          }
+          top: 0,
+          right: 8,
+          itemWidth: 12,
+          itemHeight: 8,
+          textStyle: { color: axisColor, fontSize: 11 },
+        }
         : undefined,
     grid: { top: echartsSeries.length > 1 ? 28 : 14, right: 16, bottom: 26, left: 44 },
     xAxis: {
@@ -1503,23 +1499,383 @@ function buildChartOption(
   };
 }
 
+function isMidnightSummaryPoint(ts: string): boolean {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return false;
+  const isUtcMidnight =
+    d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0;
+  const isLocalMidnight =
+    d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0;
+  return isUtcMidnight || isLocalMidnight;
+}
+
+function toLocalDayKey(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function formatDayKeyLabel(dayKey: string): string {
+  const [y, m, d] = dayKey.split('-').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1).toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+  });
+}
+
+type DayCumulativeAggregation = {
+  total: number;
+  isDailySummaryOnly: boolean;
+  excludeMidnightFromHourly: boolean;
+};
+
+function aggregateCumulativeDay(points: MetricSeries['points'][number][]): DayCumulativeAggregation {
+  const midnight: MetricSeries['points'][number][] = [];
+  const intraday: MetricSeries['points'][number][] = [];
+  for (const pt of points) {
+    if (isMidnightSummaryPoint(pt.ts)) midnight.push(pt);
+    else intraday.push(pt);
+  }
+  if (intraday.length === 0) {
+    const total = midnight.length > 0 ? Math.max(...midnight.map((p) => p.value)) : 0;
+    return { total, isDailySummaryOnly: true, excludeMidnightFromHourly: true };
+  }
+  const intradaySum = intraday.reduce((sum, p) => sum + p.value, 0);
+  if (midnight.length === 0) {
+    return { total: intradaySum, isDailySummaryOnly: false, excludeMidnightFromHourly: false };
+  }
+  const midnightMax = Math.max(...midnight.map((p) => p.value));
+  // If midnight point looks like a daily summary overlapping intraday epochs take the max instead of summing to avoid double counting
+  if (midnightMax >= intradaySum * 0.4) {
+    return {
+      total: Math.max(midnightMax, intradaySum),
+      isDailySummaryOnly: false,
+      excludeMidnightFromHourly: true,
+    };
+  }
+  const midnightSum = midnight.reduce((sum, p) => sum + p.value, 0);
+  return {
+    total: midnightSum + intradaySum,
+    isDailySummaryOnly: false,
+    excludeMidnightFromHourly: false,
+  };
+}
+
+type CumulativeChartResult = {
+  option: EChartsOption;
+  effectiveMode: 'daily' | 'hourly';
+  dailyOnlyBadges: Array<{ sourceId: string; label: string; color: string; total: number }>;
+};
+
+function buildCumulativeBarOption(
+  group: MetricGroup,
+  sourceMap: Map<string, SourceInfo>,
+  compareSources: boolean,
+  isDark: boolean,
+  requestedMode: 'daily' | 'hourly',
+): CumulativeChartResult {
+  const { config, series } = group;
+  const axisColor = isDark ? '#94a3b8' : '#64748b';
+  const splitLineColor = isDark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.08)';
+  const tooltipBg = isDark ? '#0f172a' : '#ffffff';
+  const tooltipBorder = isDark ? '#334155' : '#e2e8f0';
+  const tooltipText = isDark ? '#f8fafc' : '#0f172a';
+  const decimals = config.decimals ?? 0;
+
+  // Group every source points by local calendar day and aggregate each day
+  const perSourceDays = series.map((s) => {
+    const byDay = new Map<string, MetricSeries['points'][number][]>();
+    for (const pt of s.points) {
+      const d = new Date(pt.ts);
+      if (Number.isNaN(d.getTime())) continue;
+      const key = toLocalDayKey(d);
+      const list = byDay.get(key) ?? [];
+      list.push(pt);
+      byDay.set(key, list);
+    }
+    const dayAgg = new Map<string, DayCumulativeAggregation>();
+    for (const [dayKey, pts] of byDay.entries()) {
+      dayAgg.set(dayKey, aggregateCumulativeDay(pts));
+    }
+    const src = sourceMap.get(s.sourceId);
+    return {
+      sourceId: s.sourceId,
+      label: src?.label ?? s.sourceId,
+      color: getSourceColor(s.sourceId, src?.color),
+      byDay,
+      dayAgg,
+    };
+  });
+
+  // Check if any source actually has intraday points for hourly mode
+  const dailyOnlyBadges: Array<{ sourceId: string; label: string; color: string; total: number }> =
+    [];
+  const hasAnyIntraday = perSourceDays.some((entry) =>
+    Array.from(entry.dayAgg.values()).some((agg) => !agg.isDailySummaryOnly),
+  );
+  const effectiveMode: 'daily' | 'hourly' =
+    requestedMode === 'hourly' && hasAnyIntraday ? 'hourly' : 'daily';
+
+  const useCompare = compareSources || series.length === 1;
+
+  if (effectiveMode === 'hourly') {
+    const hourKeysSet = new Set<string>();
+    const hourMapBySource = new Map<string, Map<string, number>>();
+    const distinctDays = new Set<string>();
+
+    for (const entry of perSourceDays) {
+      const hourMap = new Map<string, number>();
+      let hasIntradayForSource = false;
+      let latestDailyTotal = 0;
+      let latestDayKey = '';
+
+      for (const [dayKey, pts] of entry.byDay.entries()) {
+        const agg = entry.dayAgg.get(dayKey);
+        if (!agg) continue;
+        if (dayKey >= latestDayKey) {
+          latestDayKey = dayKey;
+          latestDailyTotal = agg.total;
+        }
+        if (agg.isDailySummaryOnly) continue;
+        hasIntradayForSource = true;
+        for (const pt of pts) {
+          if (agg.excludeMidnightFromHourly && isMidnightSummaryPoint(pt.ts)) continue;
+          const d = new Date(pt.ts);
+          const hKey = `${dayKey} ${String(d.getHours()).padStart(2, '0')}:00`;
+          distinctDays.add(dayKey);
+          hourKeysSet.add(hKey);
+          hourMap.set(hKey, (hourMap.get(hKey) ?? 0) + pt.value);
+        }
+      }
+
+      if (!hasIntradayForSource && latestDailyTotal > 0) {
+        dailyOnlyBadges.push({
+          sourceId: entry.sourceId,
+          label: entry.label,
+          color: entry.color,
+          total: latestDailyTotal,
+        });
+      } else {
+        hourMapBySource.set(entry.sourceId, hourMap);
+      }
+    }
+
+    const sortedHours = Array.from(hourKeysSet).sort();
+    const multiDay = distinctDays.size > 1;
+    const xLabels = sortedHours.map((k) => {
+      const [dayKey, hhmm] = k.split(' ');
+      return multiDay ? `${formatDayKeyLabel(dayKey)} ${hhmm}` : hhmm;
+    });
+
+    const echartsSeries: SeriesOption[] = [];
+    if (useCompare) {
+      for (const entry of perSourceDays) {
+        const hourMap = hourMapBySource.get(entry.sourceId);
+        if (!hourMap) continue;
+        echartsSeries.push({
+          name: entry.label,
+          type: 'bar',
+          barMaxWidth: 20,
+          itemStyle: { color: entry.color, borderRadius: [4, 4, 0, 0] },
+          data: sortedHours.map((k) => {
+            const v = hourMap.get(k);
+            return v !== undefined ? Number(v.toFixed(decimals)) : null;
+          }),
+        });
+      }
+    } else {
+      echartsSeries.push({
+        name: 'Combined',
+        type: 'bar',
+        barMaxWidth: 22,
+        itemStyle: { color: '#0A66C2', borderRadius: [4, 4, 0, 0] },
+        data: sortedHours.map((k) => {
+          const vals: number[] = [];
+          for (const hm of hourMapBySource.values()) {
+            const v = hm.get(k);
+            if (v !== undefined) vals.push(v);
+          }
+          if (vals.length === 0) return null;
+          const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+          return Number(avg.toFixed(decimals));
+        }),
+      });
+    }
+
+    return {
+      effectiveMode: 'hourly',
+      dailyOnlyBadges,
+      option: {
+        tooltip: {
+          trigger: 'axis',
+          axisPointer: { type: 'shadow' },
+          backgroundColor: tooltipBg,
+          borderColor: tooltipBorder,
+          textStyle: { color: tooltipText, fontSize: 12 },
+          valueFormatter: (val) =>
+            typeof val === 'number'
+              ? `${formatNum(val, decimals)}${config.unit ? ` ${config.unit}` : ''}`
+              : '—',
+        },
+        legend:
+          echartsSeries.length > 1
+            ? {
+              top: 0,
+              right: 8,
+              itemWidth: 10,
+              itemHeight: 8,
+              textStyle: { color: axisColor, fontSize: 11 },
+            }
+            : undefined,
+        grid: { top: echartsSeries.length > 1 ? 30 : 14, right: 16, bottom: 26, left: 48 },
+        xAxis: {
+          type: 'category',
+          data: xLabels,
+          axisLabel: { color: axisColor, fontSize: 11 },
+          axisLine: { lineStyle: { color: splitLineColor } },
+        },
+        yAxis: {
+          type: 'value',
+          axisLabel: { color: axisColor, fontSize: 11 },
+          splitLine: { lineStyle: { color: splitLineColor } },
+        },
+        series: echartsSeries,
+      },
+    };
+  }
+
+  // Daily mode
+  const allDayKeys = Array.from(
+    new Set(perSourceDays.flatMap((entry) => Array.from(entry.dayAgg.keys()))),
+  ).sort();
+  const xLabels = allDayKeys.map(formatDayKeyLabel);
+
+  const echartsSeries: SeriesOption[] = [];
+  if (useCompare) {
+    for (const entry of perSourceDays) {
+      echartsSeries.push({
+        name: entry.label,
+        type: 'bar',
+        barMaxWidth: 22,
+        itemStyle: { color: entry.color, borderRadius: [4, 4, 0, 0] },
+        data: allDayKeys.map((dayKey) => {
+          const agg = entry.dayAgg.get(dayKey);
+          return agg ? Number(agg.total.toFixed(decimals)) : null;
+        }),
+      });
+    }
+  } else {
+    echartsSeries.push({
+      name: 'Combined',
+      type: 'bar',
+      barMaxWidth: 26,
+      itemStyle: { color: '#0A66C2', borderRadius: [4, 4, 0, 0] },
+      data: allDayKeys.map((dayKey) => {
+        const vals = perSourceDays
+          .map((entry) => entry.dayAgg.get(dayKey)?.total)
+          .filter((v): v is number => typeof v === 'number');
+        if (vals.length === 0) return null;
+        const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+        return Number(avg.toFixed(decimals));
+      }),
+    });
+  }
+
+  return {
+    effectiveMode: 'daily',
+    dailyOnlyBadges: [],
+    option: {
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        backgroundColor: tooltipBg,
+        borderColor: tooltipBorder,
+        textStyle: { color: tooltipText, fontSize: 12 },
+        valueFormatter: (val) =>
+          typeof val === 'number'
+            ? `${formatNum(val, decimals)}${config.unit ? ` ${config.unit}` : ''}`
+            : '—',
+      },
+      legend:
+        echartsSeries.length > 1
+          ? {
+            top: 0,
+            right: 8,
+            itemWidth: 10,
+            itemHeight: 8,
+            textStyle: { color: axisColor, fontSize: 11 },
+          }
+          : undefined,
+      grid: { top: echartsSeries.length > 1 ? 30 : 14, right: 16, bottom: 26, left: 52 },
+      xAxis: {
+        type: 'category',
+        data: xLabels,
+        axisLabel: { color: axisColor, fontSize: 11 },
+        axisLine: { lineStyle: { color: splitLineColor } },
+      },
+      yAxis: {
+        type: 'value',
+        axisLabel: { color: axisColor, fontSize: 11 },
+        splitLine: { lineStyle: { color: splitLineColor } },
+      },
+      series: echartsSeries,
+    },
+  };
+}
+
 function summarizeGroup(group: MetricGroup) {
   const allPoints = group.series.flatMap((s) => s.points);
   if (allPoints.length === 0) return null;
   const sorted = [...allPoints].sort(
     (a, b) => new Date(a.ts).getTime() - new Date(b.ts).getTime(),
   );
-  const values = sorted.map((p) => p.value);
   const latest = sorted[sorted.length - 1];
-  const mean = values.reduce((a, b) => a + b, 0) / values.length;
-  const min = Math.min(...values);
-  const max = Math.max(...values);
 
   const baselines = group.series
     .map((s) => s.baselineMean)
     .filter((v): v is number => typeof v === 'number');
   const baseline =
     baselines.length > 0 ? baselines.reduce((a, b) => a + b, 0) / baselines.length : undefined;
+
+  if (group.config.kpiMode === 'daily_sum') {
+    const dailyTotals: number[] = [];
+    for (const s of group.series) {
+      const byDay = new Map<string, MetricSeries['points'][number][]>();
+      for (const pt of s.points) {
+        const d = new Date(pt.ts);
+        if (Number.isNaN(d.getTime())) continue;
+        const key = toLocalDayKey(d);
+        const list = byDay.get(key) ?? [];
+        list.push(pt);
+        byDay.set(key, list);
+      }
+      for (const pts of byDay.values()) {
+        dailyTotals.push(aggregateCumulativeDay(pts).total);
+      }
+    }
+    if (dailyTotals.length > 0) {
+      const mean = dailyTotals.reduce((a, b) => a + b, 0) / dailyTotals.length;
+      const min = Math.min(...dailyTotals);
+      const max = Math.max(...dailyTotals);
+      const delta = baseline !== undefined ? mean - baseline : undefined;
+      return {
+        primaryValue: mean,
+        secondaryLatest: latest.valueSecondary,
+        mean,
+        min,
+        max,
+        baseline,
+        delta,
+        count: allPoints.length,
+      };
+    }
+  }
+
+  const values = sorted.map((p) => p.value);
+  const mean = values.reduce((a, b) => a + b, 0) / values.length;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
 
   const primaryValue = group.config.kpiMode === 'latest' ? latest.value : mean;
   const delta = baseline !== undefined ? primaryValue - baseline : undefined;
@@ -1636,6 +1992,7 @@ export function PatientDashboard({
   const [selectedSleepNightIdx, setSelectedSleepNightIdx] = useState<number | null>(null);
   const [sleepDurationView, setSleepDurationView] = useState<SleepDurationViewMode>('stages');
   const [selectedSleepStageSourceId, setSelectedSleepStageSourceId] = useState<string | null>(null);
+  const [cumulativeViewMode, setCumulativeViewMode] = useState<CumulativeViewMode>('auto');
   const [showZoomControls, setShowZoomControls] = useState<boolean>(false);
 
   // User-defined range presets & sliding window step
@@ -1896,8 +2253,8 @@ export function PatientDashboard({
 
   const effectiveTab: ActiveTab =
     activeTab === 'overview' ||
-    activeTab === 'table' ||
-    availableCategories.includes(activeTab)
+      activeTab === 'table' ||
+      availableCategories.includes(activeTab)
       ? activeTab
       : 'overview';
 
@@ -1970,9 +2327,9 @@ export function PatientDashboard({
     const activeSleepIdx =
       sleepSessions.length > 0
         ? Math.min(
-            sleepSessions.length - 1,
-            Math.max(0, selectedSleepNightIdx ?? sleepSessions.length - 1),
-          )
+          sleepSessions.length - 1,
+          Math.max(0, selectedSleepNightIdx ?? sleepSessions.length - 1),
+        )
         : 0;
     const activeSleepSeries = sleepSessions[activeSleepIdx] ?? bestSleepSeries;
     const effectiveGroup: MetricGroup =
@@ -2001,6 +2358,8 @@ export function PatientDashboard({
       sleepDurationView === 'schedule' &&
       scheduleUniqueNightCount === 1;
     const isCategorySleepDuration = hasSleepDurationModes && sleepDurationView !== 'total';
+    const isCumulativeBarMetric =
+      group.config.kpiMode === 'daily_sum' && group.config.chartKind === 'bar';
 
     const totalPointsInGroup = group.series.reduce((sum, s) => sum + s.points.length, 0);
     const isSingleReadingGroup =
@@ -2010,18 +2369,38 @@ export function PatientDashboard({
       totalPointsInGroup >= 1 &&
       group.series.every((s) => s.points.length <= 1);
 
+    const windowSpanHours = (activeTimeWindow[1] - activeTimeWindow[0]) / 3_600_000;
+    const requestedCumulativeMode: 'daily' | 'hourly' =
+      cumulativeViewMode === 'auto'
+        ? windowSpanHours <= 36
+          ? 'hourly'
+          : 'daily'
+        : cumulativeViewMode;
+    const cumulativeResult =
+      isCumulativeBarMetric && !isSingleReadingGroup
+        ? buildCumulativeBarOption(
+          effectiveGroup,
+          sourceMap,
+          compareSources,
+          isDark,
+          requestedCumulativeMode,
+        )
+        : null;
+
     const option =
       isSingleNightSleepStages && singleNightSummary
         ? buildSleepSingleNightDonutOption(singleNightSummary, isDark)
         : hasSleepDurationModes && sleepDurationView === 'stages' && activeSleepStageEntry
           ? buildSleepStagesStackedOption(
-              activeSleepStageEntry.nights,
-              isDark,
-              group.config.referenceBand,
-            )
+            activeSleepStageEntry.nights,
+            isDark,
+            group.config.referenceBand,
+          )
           : hasSleepDurationModes && sleepDurationView === 'schedule'
             ? buildSleepScheduleOption(scheduleEntries, isDark)
-            : buildChartOption(
+            : cumulativeResult
+              ? cumulativeResult.option
+              : buildChartOption(
                 effectiveGroup,
                 sourceMap,
                 compareSources,
@@ -2078,19 +2457,18 @@ export function PatientDashboard({
                       key={mode.id}
                       type="button"
                       onClick={() => setSleepDurationView(mode.id)}
-                      className={`rounded px-2 py-0.5 font-medium transition-colors ${
-                        sleepDurationView === mode.id
+                      className={`rounded px-2 py-0.5 font-medium transition-colors ${sleepDurationView === mode.id
                           ? 'bg-primary text-primary-foreground'
                           : 'text-muted-foreground hover:text-foreground'
-                      }`}
+                        }`}
                     >
                       {mode.label}
                     </button>
                   ))}
                 </div>
                 {sleepStageSourceEntries.length > 1 &&
-                (sleepDurationView === 'stages' ||
-                  (sleepDurationView === 'schedule' && !compareSources)) ? (
+                  (sleepDurationView === 'stages' ||
+                    (sleepDurationView === 'schedule' && !compareSources)) ? (
                   <div className="inline-flex items-center gap-0.5 rounded-md border border-border bg-muted/30 p-0.5 text-[11px]">
                     {sleepStageSourceEntries.map((entry) => {
                       const active = activeSleepStageEntry?.sourceId === entry.sourceId;
@@ -2099,11 +2477,10 @@ export function PatientDashboard({
                           key={entry.sourceId}
                           type="button"
                           onClick={() => setSelectedSleepStageSourceId(entry.sourceId)}
-                          className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium transition-colors ${
-                            active
+                          className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium transition-colors ${active
                               ? 'bg-muted text-foreground'
                               : 'text-muted-foreground hover:text-foreground'
-                          }`}
+                            }`}
                         >
                           <span
                             className="h-2 w-2 rounded-full"
@@ -2113,6 +2490,50 @@ export function PatientDashboard({
                         </button>
                       );
                     })}
+                  </div>
+                ) : null}
+              </>
+            ) : null}
+            {cumulativeResult ? (
+              <>
+                <div className="inline-flex items-center rounded-md border border-border bg-muted/30 p-0.5 text-[11px]">
+                  {(
+                    [
+                      { id: 'daily', label: 'Daily' },
+                      { id: 'hourly', label: 'Hourly' },
+                    ] as const
+                  ).map((mode) => (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => setCumulativeViewMode(mode.id)}
+                      className={`rounded px-2 py-0.5 font-medium transition-colors ${cumulativeResult.effectiveMode === mode.id
+                          ? 'bg-primary text-primary-foreground'
+                          : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                    >
+                      {mode.label}
+                    </button>
+                  ))}
+                </div>
+                {cumulativeResult.dailyOnlyBadges.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                    {cumulativeResult.dailyOnlyBadges.map((badge) => (
+                      <span
+                        key={badge.sourceId}
+                        title="Daily total only (provider does not expose hourly values)"
+                        className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/30 px-2 py-0.5"
+                      >
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: badge.color }}
+                        />
+                        <span className="font-medium text-foreground">{badge.label}:</span>
+                        <span className="tabular-nums">
+                          {formatNum(badge.total, group.config.decimals ?? 0)}/d
+                        </span>
+                      </span>
+                    ))}
                   </div>
                 ) : null}
               </>
@@ -2171,11 +2592,10 @@ export function PatientDashboard({
             <span className="text-[11px] text-muted-foreground">
               {group.config.unit || CATEGORY_LABELS[group.config.category]}
               {group.config.referenceBand
-                ? ` · Ref ${group.config.referenceBand[0]}-${group.config.referenceBand[1]}${
-                    group.config.ageAdjustedReference && patientAge !== null
-                      ? ` (age ${patientAge})`
-                      : ''
-                  }`
+                ? ` · Ref ${group.config.referenceBand[0]}-${group.config.referenceBand[1]}${group.config.ageAdjustedReference && patientAge !== null
+                  ? ` (age ${patientAge})`
+                  : ''
+                }`
                 : ''}
               {singleSource ? ` · ${singleSource}` : ''}
             </span>
@@ -2252,14 +2672,18 @@ export function PatientDashboard({
             option={option}
             height={isWide ? 220 : 250}
             group={
-              group.config.chartKind === 'hypnogram' || isCategorySleepDuration
+              group.config.chartKind === 'hypnogram' ||
+                isCategorySleepDuration ||
+                cumulativeResult !== null
                 ? undefined
                 : 'patient-dashboard'
             }
             isDark={isDark}
             showZoomControls={showZoomControls}
             onZoomRangeChange={
-              group.config.chartKind === 'hypnogram' || isCategorySleepDuration
+              group.config.chartKind === 'hypnogram' ||
+                isCategorySleepDuration ||
+                cumulativeResult !== null
                 ? undefined
                 : onZoomRangeChange
             }
@@ -2309,7 +2733,7 @@ export function PatientDashboard({
                 const unit = group.config.unit ? ` ${group.config.unit}` : '';
                 const valueText =
                   group.config.chartKind === 'blood_pressure' &&
-                  summary.secondaryLatest !== undefined
+                    summary.secondaryLatest !== undefined
                     ? `${formatNum(summary.primaryValue, 0)}/${formatNum(summary.secondaryLatest, 0)}`
                     : formatNum(summary.primaryValue, dec);
                 return (
@@ -2519,13 +2943,12 @@ export function PatientDashboard({
                         return next.length === 0 || next.length >= data.sources.length ? [] : next;
                       })
                     }
-                    className={`w-full rounded-lg px-2.5 py-2 text-left transition-colors ${
-                      isSelected
+                    className={`w-full rounded-lg px-2.5 py-2 text-left transition-colors ${isSelected
                         ? 'bg-primary/12 ring-1 ring-primary/40'
                         : hasMultipleSources
                           ? 'hover:bg-muted/60'
                           : ''
-                    } ${isDimmed ? 'opacity-50' : ''}`}
+                      } ${isDimmed ? 'opacity-50' : ''}`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
@@ -2559,8 +2982,8 @@ export function PatientDashboard({
             </div>
 
             {hasMultipleSources &&
-            hasOverlappingMetrics &&
-            (!isSourceFiltered || effectiveSourceIds.length > 1) ? (
+              hasOverlappingMetrics &&
+              (!isSourceFiltered || effectiveSourceIds.length > 1) ? (
               <div className="border-t border-border/60 pt-2.5 print:hidden">
                 <button
                   type="button"
@@ -2591,11 +3014,10 @@ export function PatientDashboard({
                 <button
                   type="button"
                   onClick={() => setActiveTab('overview')}
-                  className={`px-3 py-1.5 text-sm font-medium transition-colors rounded-md ${
-                    effectiveTab === 'overview'
+                  className={`px-3 py-1.5 text-sm font-medium transition-colors rounded-md ${effectiveTab === 'overview'
                       ? 'text-foreground bg-muted/70'
                       : 'text-muted-foreground hover:text-foreground hover:bg-muted/40'
-                  }`}
+                    }`}
                 >
                   Overview
                 </button>
@@ -2607,11 +3029,10 @@ export function PatientDashboard({
                       key={cat}
                       type="button"
                       onClick={() => setActiveTab(cat)}
-                      className={`px-3 py-1.5 text-sm font-medium transition-colors rounded-md ${
-                        isActive
+                      className={`px-3 py-1.5 text-sm font-medium transition-colors rounded-md ${isActive
                           ? 'text-foreground bg-muted/70'
                           : 'text-muted-foreground hover:text-foreground hover:bg-muted/40'
-                      }`}
+                        }`}
                     >
                       {CATEGORY_LABELS[cat]}
                       <span className="ml-1.5 text-xs opacity-60">{count}</span>
@@ -2621,11 +3042,10 @@ export function PatientDashboard({
                 <button
                   type="button"
                   onClick={() => setActiveTab('table')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium transition-colors rounded-md ${
-                    effectiveTab === 'table'
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium transition-colors rounded-md ${effectiveTab === 'table'
                       ? 'text-foreground bg-muted/70'
                       : 'text-muted-foreground hover:text-foreground hover:bg-muted/40'
-                  }`}
+                    }`}
                 >
                   <Table2 className="h-3.5 w-3.5" />
                   Table
@@ -2645,11 +3065,10 @@ export function PatientDashboard({
                           onCustomRangeChange?.(null);
                           onRangeDaysChange(opt.days);
                         }}
-                        className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                          !customRangeOpen && Math.abs(rangeDays - opt.days) < 1e-4
+                        className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${!customRangeOpen && Math.abs(rangeDays - opt.days) < 1e-4
                             ? 'bg-primary text-primary-foreground'
                             : 'text-muted-foreground hover:text-foreground'
-                        }`}
+                          }`}
                       >
                         {opt.label}
                       </button>
@@ -2658,11 +3077,10 @@ export function PatientDashboard({
                       type="button"
                       onClick={() => setPresetMenuOpen((v) => !v)}
                       title="Add or manage custom range presets"
-                      className={`inline-flex items-center justify-center rounded-md px-1.5 py-1 text-xs font-medium transition-colors ${
-                        presetMenuOpen
+                      className={`inline-flex items-center justify-center rounded-md px-1.5 py-1 text-xs font-medium transition-colors ${presetMenuOpen
                           ? 'bg-muted text-foreground'
                           : 'text-muted-foreground hover:text-foreground'
-                      }`}
+                        }`}
                     >
                       <Plus className="h-3.5 w-3.5" />
                     </button>
@@ -2683,11 +3101,10 @@ export function PatientDashboard({
                           if (customRange) onCustomRangeChange?.(null);
                         }
                       }}
-                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                        customRangeOpen
+                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${customRangeOpen
                           ? 'bg-primary text-primary-foreground'
                           : 'text-muted-foreground hover:text-foreground'
-                      }`}
+                        }`}
                     >
                       <CalendarRange className="h-3 w-3" />
                       Custom
@@ -2708,11 +3125,10 @@ export function PatientDashboard({
                                 key={sug.label}
                                 type="button"
                                 onClick={() => addAndSelectPreset(sug)}
-                                className={`rounded-md border px-2 py-0.5 text-xs font-medium transition-colors ${
-                                  exists
+                                className={`rounded-md border px-2 py-0.5 text-xs font-medium transition-colors ${exists
                                     ? 'border-primary/40 bg-primary/15 text-primary'
                                     : 'border-border bg-muted/30 text-muted-foreground hover:text-foreground'
-                                }`}
+                                  }`}
                               >
                                 +{sug.label}
                               </button>
@@ -2807,11 +3223,10 @@ export function PatientDashboard({
                         setStepMenuOpen((v) => !v);
                       }}
                       title="Configure slide step size"
-                      className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium transition-colors ${
-                        stepMenuOpen
+                      className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium transition-colors ${stepMenuOpen
                           ? 'bg-muted text-foreground'
                           : 'text-muted-foreground hover:text-foreground'
-                      }`}
+                        }`}
                     >
                       ±{windowStep.label}
                     </button>
@@ -2842,11 +3257,10 @@ export function PatientDashboard({
                                   setWindowStep(opt);
                                   setStepMenuOpen(false);
                                 }}
-                                className={`rounded-md border px-2 py-0.5 text-xs font-medium transition-colors ${
-                                  active
+                                className={`rounded-md border px-2 py-0.5 text-xs font-medium transition-colors ${active
                                     ? 'border-primary/40 bg-primary/15 text-primary'
                                     : 'border-border bg-muted/30 text-muted-foreground hover:text-foreground'
-                                }`}
+                                  }`}
                               >
                                 ±{opt.label}
                               </button>
@@ -2921,16 +3335,14 @@ export function PatientDashboard({
                     type="button"
                     onClick={() => onLiveModeChange(!liveMode)}
                     title={liveMode ? 'Live updates active' : 'Enable live updates'}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                      liveMode
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${liveMode
                         ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
                         : 'border-border bg-muted/30 text-muted-foreground hover:text-foreground'
-                    }`}
+                      }`}
                   >
                     <span
-                      className={`h-2 w-2 rounded-full ${
-                        liveMode ? 'bg-emerald-500 animate-pulse' : 'bg-muted-foreground/40'
-                      }`}
+                      className={`h-2 w-2 rounded-full ${liveMode ? 'bg-emerald-500 animate-pulse' : 'bg-muted-foreground/40'
+                        }`}
                     />
                     Live
                   </button>
@@ -2948,11 +3360,11 @@ export function PatientDashboard({
                   </Button>
                 ) : null}
                 {rangeDays !== 7 ||
-                customRange ||
-                customRangeOpen ||
-                isSourceFiltered ||
-                activeTab !== 'overview' ||
-                !compareSources ? (
+                  customRange ||
+                  customRangeOpen ||
+                  isSourceFiltered ||
+                  activeTab !== 'overview' ||
+                  !compareSources ? (
                   <Button
                     type="button"
                     size="icon"
@@ -3039,9 +3451,8 @@ export function PatientDashboard({
                         type="button"
                         disabled={isInvalid}
                         onClick={() => applyCustomRange(customFrom, customTo, customEndLive)}
-                        className={`inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1 text-xs font-medium text-primary-foreground transition-all hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 ${
-                          isDirty && !isInvalid ? 'ring-2 ring-primary/40' : 'opacity-75'
-                        }`}
+                        className={`inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1 text-xs font-medium text-primary-foreground transition-all hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 ${isDirty && !isInvalid ? 'ring-2 ring-primary/40' : 'opacity-75'
+                          }`}
                       >
                         {isDirty && !isInvalid ? (
                           <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
@@ -3068,52 +3479,50 @@ export function PatientDashboard({
                   <button
                     type="button"
                     onClick={() => setShowZoomControls((v) => !v)}
-                    className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
-                      showZoomControls
+                    className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${showZoomControls
                         ? 'border-primary/40 bg-primary/15 text-primary'
                         : 'border-border/40 text-muted-foreground/70 hover:text-muted-foreground'
-                    }`}
+                      }`}
                   >
                     Zoom controls
                   </button>
                 </div>
                 <div className="inline-flex items-center gap-2">
                   <div className="inline-flex items-center gap-1.5">
-                  <Clock className="h-3 w-3 opacity-70" />
-                  <span>
-                  {new Date(activeTimeWindow[0]).toLocaleDateString('en-GB', {
-                    day: '2-digit',
-                    month: 'short',
-                    year: 'numeric',
-                  })}{' '}
-                  {new Date(activeTimeWindow[0]).toLocaleTimeString('en-GB', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    hour12: false,
-                  })}{' '}
-                  -{' '}
-                  {new Date(activeTimeWindow[1]).toLocaleDateString('en-GB', {
-                    day: '2-digit',
-                    month: 'short',
-                    year: 'numeric',
-                  })}{' '}
-                  {new Date(activeTimeWindow[1]).toLocaleTimeString('en-GB', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    hour12: false,
-                  })}
-                  </span>
+                    <Clock className="h-3 w-3 opacity-70" />
+                    <span>
+                      {new Date(activeTimeWindow[0]).toLocaleDateString('en-GB', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                      })}{' '}
+                      {new Date(activeTimeWindow[0]).toLocaleTimeString('en-GB', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        hour12: false,
+                      })}{' '}
+                      -{' '}
+                      {new Date(activeTimeWindow[1]).toLocaleDateString('en-GB', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                      })}{' '}
+                      {new Date(activeTimeWindow[1]).toLocaleTimeString('en-GB', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        hour12: false,
+                      })}
+                    </span>
                   </div>
                   {onFullResolutionChange ? (
                     <button
                       type="button"
                       onClick={() => onFullResolutionChange(!fullResolution)}
                       title="Show all raw points without downsampling (may be slower for large ranges)"
-                      className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
-                        fullResolution
+                      className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${fullResolution
                           ? 'border-primary/40 bg-primary/15 text-primary'
                           : 'border-border/40 text-muted-foreground/70 hover:text-muted-foreground'
-                      }`}
+                        }`}
                     >
                       Full res
                     </button>
@@ -3133,7 +3542,7 @@ export function PatientDashboard({
                     const dec = group.config.decimals ?? 0;
                     const valueText =
                       group.config.chartKind === 'blood_pressure' &&
-                      summary.secondaryLatest !== undefined
+                        summary.secondaryLatest !== undefined
                         ? `${formatNum(summary.primaryValue, 0)}/${formatNum(summary.secondaryLatest, 0)}`
                         : formatNum(summary.primaryValue, dec);
                     const delta = summary.delta;
@@ -3323,9 +3732,8 @@ export function PatientDashboard({
                     <img
                       src={qrDataUrl}
                       alt="Case QR Code"
-                      className={`h-full w-full select-none transition-all duration-200 ${
-                        qrRevealed ? 'blur-0' : 'blur-md scale-95 opacity-80'
-                      }`}
+                      className={`h-full w-full select-none transition-all duration-200 ${qrRevealed ? 'blur-0' : 'blur-md scale-95 opacity-80'
+                        }`}
                     />
                     {!qrRevealed ? (
                       <span className="absolute inset-0 flex items-center justify-center bg-black/25">

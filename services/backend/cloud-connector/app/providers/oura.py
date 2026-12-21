@@ -743,7 +743,7 @@ class OuraProvider(BaseCloudProvider):
                     periodStart=p_start,
                     periodEnd=p_end,
                     duration=86400,
-                    metadata={"provider": "oura"},
+                    metadata={"provider": "oura", "granularity": "daily"},
                 )
             )
         return cum
