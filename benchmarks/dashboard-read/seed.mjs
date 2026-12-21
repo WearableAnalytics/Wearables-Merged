@@ -1,3 +1,6 @@
+import {resolve} from "node:path";
+import {fileURLToPath} from "node:url";
+
 const hour = 3600000;
 const day = 24 * hour;
 const iso = ms => new Date(ms).toISOString();
@@ -16,6 +19,8 @@ export function seedBatch(end) {
   };
 }
 
-const end = Date.parse(process.env.BENCH_END);
-if (!Number.isFinite(end)) throw Error('Set BENCH_END to the UTC end of the observation window');
-console.log(JSON.stringify(seedBatch(end)));
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const end = Date.parse(process.env.BENCH_END);
+  if (!Number.isFinite(end)) throw Error('Set BENCH_END to the UTC end of the observation window');
+  console.log(JSON.stringify(seedBatch(end)));
+}

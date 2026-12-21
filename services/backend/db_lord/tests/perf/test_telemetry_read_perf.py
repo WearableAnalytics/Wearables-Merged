@@ -150,6 +150,8 @@ def _print_report_summary(report: dict[str, object]) -> None:
     print("\nTelemetry benchmark summary")
     print(f"target_field_rows={report['target_field_rows']}")
 
+    print("Storage repository samples:", json.dumps(report["storage_read_samples"]))
+
     ordered_metrics = (
         ("current_structured", "REST structured page"),
         ("current_graphql_structured", "GraphQL structured page"),
@@ -192,6 +194,25 @@ class TestTelemetryReadPerf:
         measurement = f"perf_sensor_{uuid7().hex[:10]}"
         _ids, start = await _seed_perf_measurement(integration_telemetry_repo, measurement)
         end = start + timedelta(seconds=_POINT_COUNT + 10)
+
+        # Time the storage repository independently of the HTTP and GraphQL routes.
+        # This includes the InfluxDB request and repository result conversion.
+        storage_samples = []
+        for seconds in (86_400, 7 * 86_400, 30 * 86_400):
+            window_end = start + timedelta(seconds=seconds)
+            for _ in range(5):
+                started = perf_counter()
+                result = await integration_telemetry_repo.read_window(
+                    measurement=measurement, start=start, end=window_end, limit=_PAGE_SIZE
+                )
+                elapsed_ms = (perf_counter() - started) * 1000
+                assert len(result.items) == _PAGE_SIZE
+                storage_samples.append({
+                    "days": seconds // 86_400,
+                    "elapsed_ms": elapsed_ms,
+                    "item_count": len(result.items),
+                    "has_more": result.has_more,
+                })
 
         graphql_query = """
             query TelemetryWindow($measurement: String!, $start: AwareDateTime!, $end: AwareDateTime!, $limit: Int!) {
@@ -294,6 +315,7 @@ class TestTelemetryReadPerf:
 
         report = {
             "target_field_rows": _TARGET_FIELD_ROWS,
+            "storage_read_samples": storage_samples,
             "current_structured": {
                 "elapsed_s": current_structured["elapsed_s"],
                 "item_count": len(current_structured["body"]["items"]),
