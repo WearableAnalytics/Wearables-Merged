@@ -620,6 +620,8 @@ The script switches in both directions:
 
 Both cause a downtime of the whole platform, and the volumes are created anew: the data of Postgres, InfluxDB, Kafka and Grafana and the cloud-connector volume (`connections.json`) are lost. Argo CD itself stays installed in Helm mode, without applications.
 
+Kafka needs one extra step: Strimzi keeps the broker volumes when the Kafka cluster is deleted (`deleteClaim: false`), and neither Helm nor Argo CD owns them. The script therefore deletes them after the old cluster is gone and restarts the Strimzi operator, which can still be busy with the old cluster. Otherwise the new broker crashes with `Invalid cluster.id in … meta.properties`, because the old volume carries the id of the old cluster.
+
 ## 17. ML pipeline (optional)
 
 Brings real (generated) readings into the lakehouse: `wearables-lp` → Spark raw → bronze → silver (streaming, lakeFS branch `processed`) → the Argo cron merges `processed` into `main` every 30 minutes.

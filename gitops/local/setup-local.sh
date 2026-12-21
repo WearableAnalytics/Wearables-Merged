@@ -159,6 +159,24 @@ argocd_root_exists() {
   k get applications.argoproj.io wearables-local-root -n argocd >/dev/null 2>&1
 }
 
+# After a mode switch removed the Kafka cluster: delete its data as well.
+# Strimzi keeps the broker volumes (deleteClaim: false), and neither Helm nor
+# Argo CD owns them, so they would survive the switch. The next Kafka gets a
+# new cluster id and its broker crashes on the old volume ("Invalid cluster.id
+# in meta.properties"). The operator is restarted, because it can still be busy
+# with the old cluster (e.g. a rolling update of a broker that no longer
+# exists) and would not pick up the new one.
+reset_kafka() {
+  echo "removing the data of the old Kafka cluster"
+  k wait kafkas.kafka.strimzi.io/kafka -n kafka --for=delete --timeout="$TIMEOUT" >/dev/null 2>&1 || true
+  k wait pods -n kafka -l strimzi.io/cluster=kafka --for=delete --timeout="$TIMEOUT" >/dev/null 2>&1 || true
+  k delete pvc -n kafka -l strimzi.io/cluster=kafka,strimzi.io/kind=Kafka --ignore-not-found --timeout="$TIMEOUT"
+  if k get deployment strimzi-cluster-operator -n kafka >/dev/null 2>&1; then
+    k rollout restart deployment/strimzi-cluster-operator -n kafka >/dev/null
+    k rollout status deployment/strimzi-cluster-operator -n kafka --timeout="$TIMEOUT"
+  fi
+}
+
 # Helm mode on a cluster set up with --argocd: delete the applications. Their
 # finalizers make Argo CD delete the deployed resources first.
 remove_argocd_apps() {
@@ -169,12 +187,13 @@ remove_argocd_apps() {
   for entry in "${ARGOCD_APPS[@]}"; do
     k wait applications.argoproj.io/"${entry%%:*}" -n argocd --for=delete --timeout="$TIMEOUT" >/dev/null 2>&1 || true
   done
+  reset_kafka
 }
 
 # --argocd on a cluster set up in Helm mode: uninstall the Helm releases, so
 # Argo CD creates the resources itself.
 remove_helm_releases() {
-  local entry rest release namespace
+  local entry rest release namespace kafka_removed=false
   for entry in "${ARGOCD_APPS[@]}"; do
     rest="${entry#*:}"
     release="${rest%%:*}"
@@ -182,8 +201,14 @@ remove_helm_releases() {
     if h status "$release" --namespace "$namespace" >/dev/null 2>&1; then
       echo "uninstalling Helm release ${release} (${namespace})"
       h uninstall "$release" --namespace "$namespace" --wait --timeout "$TIMEOUT"
+      if [[ "$release" == "kafka" ]]; then
+        kafka_removed=true
+      fi
     fi
   done
+  if $kafka_removed; then
+    reset_kafka
+  fi
 }
 
 install_argocd() {
