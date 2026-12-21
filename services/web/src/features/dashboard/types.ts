@@ -1,6 +1,6 @@
 export type MetricCategory = 'vitals' | 'sleep' | 'activity' | 'body' | 'other';
 
-export type ChartKind = 'line' | 'bar' | 'hypnogram' | 'blood_pressure';
+export type ChartKind = 'line' | 'bar' | 'hypnogram' | 'blood_pressure' | 'workout_timeline';
 
 export type SleepStage = 'awake' | 'rem' | 'light' | 'deep';
 
@@ -21,6 +21,8 @@ export type DataPoint = {
   stage?: SleepStage;
   /** Optional explicit duration in minutes for sleep stage segments */
   durationMinutes?: number;
+  /** Optional workout/activity type (e.g. RUNNING, WALKING, CYCLING) */
+  activityType?: string;
 };
 
 export type MetricSeries = {

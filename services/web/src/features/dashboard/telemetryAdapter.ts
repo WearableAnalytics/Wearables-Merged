@@ -44,7 +44,14 @@ const METRIC_ALIASES: Record<string, string> = {
   ACTIVE_CALORIES: 'CALORIES',
   ACTIVE_ENERGY: 'CALORIES',
   ACTIVE_ENERGY_BURNED: 'CALORIES',
+  POLAR_WORKOUT_ENERGY: 'CALORIES',
   TOTAL_CALORIES: 'CALORIES',
+  POLAR_WORKOUT_DISTANCE: 'DISTANCE_WALKING_RUNNING',
+  EXERCISE_TIME: 'WORKOUT',
+  WORKOUT_ELAPSED_TIME: 'WORKOUT',
+  WORKOUT_ACTIVE_TIME: 'WORKOUT',
+  WORKOUT: 'WORKOUT',
+  EXERCISE_SESSION: 'WORKOUT',
   BODY_WEIGHT: 'BODY_WEIGHT',
   WEIGHT: 'BODY_WEIGHT',
   BODY_MASS: 'BODY_WEIGHT',
@@ -680,11 +687,24 @@ function buildDashboardPayloadFromItems(
 
     if (primaryVal === null && !sleepStage) continue;
 
+    const rawActivityType =
+      item.fields?.workout_sport ??
+      item.fields?.workout_activity_type ??
+      item.fields?.sport ??
+      item.tags?.workout_sport ??
+      item.tags?.workout_activity_type ??
+      item.tags?.sport;
+    const activityType =
+      typeof rawActivityType === 'string' && rawActivityType.trim().length > 0
+        ? rawActivityType.trim()
+        : undefined;
+
     const point: DataPoint = {
       ts: item.timestamp,
       value: primaryVal ?? 0,
       ...(secondaryVal !== undefined ? { valueSecondary: secondaryVal } : {}),
       ...(sleepStage ? { sleepStage } : {}),
+      ...(activityType ? { activityType } : {}),
       ...(parseNumeric(item.fields?.duration_minutes ?? item.fields?.duration) !== null
         ? {
           durationMinutes:

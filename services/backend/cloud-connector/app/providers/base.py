@@ -34,10 +34,14 @@ def _payload_measurement_count(payload: IngestPayload) -> int:
 
 
 def payload_latest_timestamp(payload: IngestPayload) -> Optional[datetime]:
-    """Returns the latest UTC timestamp across all measurements in IngestPayload"""
+    """Returns the latest UTC timestamp across intraday/event measurements in IngestPayload
+    """
     m = payload.measurements
     latest: Optional[datetime] = None
     for item in (*m.instantaneous, *m.cumulative, *m.duration, *m.waveforms):
+        meta = getattr(item, "metadata", None)
+        if isinstance(meta, dict) and meta.get("granularity") == "daily":
+            continue
         for attr in ("timestamp", "endTime", "startTime"):
             val = getattr(item, attr, None)
             if isinstance(val, datetime):

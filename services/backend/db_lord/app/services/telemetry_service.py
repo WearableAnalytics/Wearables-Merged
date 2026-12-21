@@ -24,6 +24,16 @@ class TelemetryService:
     async def record_batch(self, items_in: Iterable[TelemetryCreate]) -> None:
         await self.repo.write_batch(items_in)
 
+    async def latest_timestamp(
+        self,
+        measurement: str | None = None,
+        start: datetime | None = None,
+        end: datetime | None = None,
+        tags: TelemetryTags | None = None,
+        bucket: str | None = None,
+    ) -> datetime | None:
+        return await self.repo.latest_timestamp(measurement, start, end, tags, bucket)
+
     async def read_window(
         self,
         measurement: str | None = None,

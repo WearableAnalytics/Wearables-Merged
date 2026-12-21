@@ -11,7 +11,12 @@ from influxdb_client.client.query_api_async import QueryApiAsync
 
 from app.core.config import settings
 from app.core.utils import ordered_unique, to_utc
-from app.db.influx.telemetry.queries import build_flux_query, normalize_measurement, resolve_bucket
+from app.db.influx.telemetry.queries import (
+    build_flux_query,
+    build_latest_flux_query,
+    normalize_measurement,
+    resolve_bucket,
+)
 from app.telemetry.constants import TELEMETRY_MAX_LIMIT
 from app.telemetry.types import (
     RawTelemetryItem,
@@ -42,6 +47,38 @@ class TelemetryReader:
         self._query_api = query_api
         self._default_bucket = default_bucket
         self._max_limit = max_limit
+
+    async def latest_timestamp(
+        self,
+        measurement: str | None,
+        start: datetime | None,
+        end: datetime | None,
+        tags: TelemetryTags | None,
+        bucket: str | None,
+    ) -> datetime | None:
+        """Return the newest measurement timestamp across all matching series without scanning full rows"""
+        bucket_name = resolve_bucket(self._default_bucket, bucket)
+        normalized_measurement = normalize_measurement(measurement)
+        effective_start = to_utc(start) if start is not None else datetime(1970, 1, 1, tzinfo=UTC)
+        effective_end = to_utc(end) if end is not None else datetime.now(UTC)
+        if effective_start >= effective_end:
+            return None
+        flux, params = build_latest_flux_query(
+            bucket=bucket_name,
+            measurement=normalized_measurement,
+            start=effective_start,
+            end=effective_end,
+            tags=tags,
+        )
+        latest: datetime | None = None
+        async for values in self._iter_query_values(flux, params):
+            raw_time = values.get("_time")
+            if raw_time is None:
+                continue
+            dt = to_utc(raw_time)
+            if latest is None or dt > latest:
+                latest = dt
+        return latest
 
     async def read_window(
         self,

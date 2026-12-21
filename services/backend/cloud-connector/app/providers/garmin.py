@@ -856,6 +856,7 @@ class GarminProvider(BaseCloudProvider):
                         periodStart=p_start,
                         periodEnd=p_end,
                         duration=duration,
+                        metadata={"provider": "garmin", "granularity": "daily"},
                     )
                 )
 
@@ -963,6 +964,7 @@ class GarminProvider(BaseCloudProvider):
                         periodStart=p_start,
                         periodEnd=p_end,
                         duration=duration,
+                        metadata={"provider": "garmin", "granularity": "epoch"},
                     )
                 )
 

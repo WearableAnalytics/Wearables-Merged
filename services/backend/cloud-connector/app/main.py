@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import secrets
+import zlib
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, time, timedelta, timezone
 from typing import Any, Dict, List, Optional
@@ -231,23 +232,34 @@ async def run_periodic_sync_once(
                                 publish_payload=_publish_one,
                             )
                             gap_filled = True
-                    latest_ts = _parse_utc_iso(result.get("latest_data_at")) or effective_now
-                    active_store.update_last_data_at(provider_name, patient_id, latest_ts)
+                    latest_ts = _parse_utc_iso(result.get("latest_data_at"))
+                    if latest_ts is not None:
+                        active_store.update_last_data_at(provider_name, patient_id, latest_ts)
 
                 reconcile_hours = runtime_settings.periodic_sync_reconcile_interval_hours
                 if reconcile_hours > 0:
                     last_reconciled_dt = _parse_utc_iso(
                         fresh_conn.get("last_reconciled_at")
                         or conn.get("last_reconciled_at")
-                        or conn.get("linked_at")
                     )
+                    if last_reconciled_dt is None:
+                        linked_dt = _parse_utc_iso(conn.get("linked_at"))
+                        if linked_dt is not None:
+                            # Deterministically stagger the first reconcile across the interval per patient
+                            # so large deployments do not burst all reconciliations in the same cycle.
+                            stagger_span = max(1, int(reconcile_hours * 3600))
+                            offset_sec = zlib.crc32(f"{provider_name}:{patient_id}".encode("utf-8")) % stagger_span
+                            last_reconciled_dt = linked_dt - timedelta(seconds=offset_sec)
                     if last_reconciled_dt is None or (effective_now - last_reconciled_dt) >= timedelta(hours=reconcile_hours):
                         reconcile_cap = effective_now - timedelta(days=runtime_settings.periodic_sync_reconcile_lookback_days)
-                        reconcile_start = max(
-                            last_data_dt - overlap if last_data_dt is not None else reconcile_cap,
-                            reconcile_cap,
-                            min_allowed,
+                        # Always reconcile at least the last 48h (and further back if last_data_dt is older)
+                        min_reconcile_window = effective_now - timedelta(hours=48)
+                        candidate_start = (
+                            min(last_data_dt - overlap, min_reconcile_window)
+                            if last_data_dt is not None
+                            else reconcile_cap
                         )
+                        reconcile_start = max(candidate_start, reconcile_cap, min_allowed)
                         if not gap_filled and reconcile_start < effective_start:
                             reconcile_result = await provider.request_backfill(
                                 patient_id=patient_id,
@@ -260,8 +272,9 @@ async def run_periodic_sync_once(
                                 publish_payload=_publish_one,
                             )
                             if reconcile_result.get("records_published", 0) > 0:
-                                rec_ts = _parse_utc_iso(reconcile_result.get("latest_data_at")) or effective_start
-                                active_store.update_last_data_at(provider_name, patient_id, rec_ts)
+                                rec_ts = _parse_utc_iso(reconcile_result.get("latest_data_at"))
+                                if rec_ts is not None:
+                                    active_store.update_last_data_at(provider_name, patient_id, rec_ts)
                         active_store.update_last_reconciled_at(provider_name, patient_id, effective_now)
 
                 synced += 1
@@ -282,6 +295,7 @@ class _PeriodicSyncWorker:
     def __init__(self) -> None:
         self._task: Optional[asyncio.Task] = None
         self._stop_event: Optional[asyncio.Event] = None
+        self._last_oura_renew_at: Optional[datetime] = None
 
     def start(self) -> None:
         if not get_settings().periodic_sync_enabled:
@@ -319,6 +333,17 @@ class _PeriodicSyncWorker:
                     logger.info("Periodic REST sync cycle complete: %s", stats)
             except Exception as exc:
                 logger.warning("Periodic REST sync cycle error: %s", exc)
+
+            now_utc = datetime.now(timezone.utc)
+            if self._last_oura_renew_at is None or (now_utc - self._last_oura_renew_at) >= timedelta(hours=24):
+                try:
+                    oura_provider = get_provider("oura")
+                    renew_fn = getattr(oura_provider, "renew_expiring_webhook_subscriptions", None)
+                    if callable(renew_fn):
+                        await renew_fn()
+                    self._last_oura_renew_at = now_utc
+                except Exception as exc:
+                    logger.warning("Oura webhook auto-renewal check failed: %s", exc)
 
             interval = get_settings().periodic_sync_interval_seconds
             try:
