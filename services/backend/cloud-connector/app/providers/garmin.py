@@ -925,6 +925,7 @@ class GarminProvider(BaseCloudProvider):
                         startTime=p_start,
                         endTime=datetime.fromtimestamp(start_ts + total_ex_sec, tz=timezone.utc),
                         durationMinutes=ex_min,
+                        metadata={"provider": "garmin", "granularity": "daily"},
                     )
                 )
 
@@ -1318,11 +1319,17 @@ class GarminProvider(BaseCloudProvider):
                 DurationMeasurement(
                     type="EXERCISE_TIME",
                     value=duration_min,
-                    unit="MINUTES",
+                    unit="MINUTE",
                     startTime=s_start,
                     endTime=s_end,
                     durationMinutes=duration_min,
                     sourceRecordId=source_rec_id,
+                    metadata={
+                        "provider": "garmin",
+                        "sport": activity_type,
+                        "activityType": activity_type,
+                        "activityName": activity_name,
+                    },
                 )
             )
 

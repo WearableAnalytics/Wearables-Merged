@@ -732,13 +732,25 @@ function buildDashboardPayloadFromItems(
 
     if (primaryVal === null && !sleepStage) continue;
 
+    const rawGranularity = item.fields?.granularity ?? item.tags?.granularity;
+    if (
+      metric === 'WORKOUT' &&
+      typeof rawGranularity === 'string' &&
+      rawGranularity.trim().toLowerCase() === 'daily'
+    ) {
+      continue;
+    }
+
     const rawActivityType =
       item.fields?.workout_sport ??
       item.fields?.workout_activity_type ??
       item.fields?.sport ??
+      item.fields?.activity_type ??
+      item.fields?.activityType ??
       item.tags?.workout_sport ??
       item.tags?.workout_activity_type ??
-      item.tags?.sport;
+      item.tags?.sport ??
+      item.tags?.activityType;
     const activityType =
       typeof rawActivityType === 'string' && rawActivityType.trim().length > 0
         ? rawActivityType.trim()

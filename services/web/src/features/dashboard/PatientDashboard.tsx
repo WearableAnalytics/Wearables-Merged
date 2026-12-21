@@ -693,15 +693,18 @@ function renderWorkoutTimelineView(
   group: MetricGroup,
   sourceMap: Map<string, SourceInfo>,
 ) {
-  const sessions: Array<{
-    key: string;
-    activityLabel: string;
-    startMs: number;
-    endMs: number;
-    durationMins: number;
-    sourceLabel: string;
-    color: string;
-  }> = [];
+  const deduped = new Map<
+    string,
+    {
+      key: string;
+      activityLabel: string;
+      startMs: number;
+      endMs: number;
+      durationMins: number;
+      sourceLabel: string;
+      color: string;
+    }
+  >();
 
   for (const s of group.series) {
     const src = sourceMap.get(s.sourceId);
@@ -718,9 +721,22 @@ function renderWorkoutTimelineView(
       if (dur <= 0) continue;
       const startMs = new Date(pt.ts).getTime();
       if (!Number.isFinite(startMs)) continue;
-      sessions.push({
+      // Skip legacy untyped Garmin midnight daily-activity summaries (00:00:00Z)
+      const isUntypedMidnightSummary =
+        s.sourceId === 'garmin' &&
+        !pt.activityType &&
+        startMs % 86_400_000 === 0;
+      if (isUntypedMidnightSummary) continue;
+
+      const activityLabel = formatWorkoutType(pt.activityType);
+      const dedupeKey = `${s.sourceId}|${Math.round(startMs / 60_000)}|${Math.round(dur)}`;
+      const existing = deduped.get(dedupeKey);
+      if (existing && (existing.activityLabel !== 'Workout' || activityLabel === 'Workout')) {
+        continue;
+      }
+      deduped.set(dedupeKey, {
         key: `${s.sourceId}-${pt.ts}-${i}`,
-        activityLabel: formatWorkoutType(pt.activityType),
+        activityLabel,
         startMs,
         endMs: startMs + dur * 60_000,
         durationMins: dur,
@@ -729,6 +745,8 @@ function renderWorkoutTimelineView(
       });
     }
   }
+
+  const sessions = Array.from(deduped.values());
 
   sessions.sort((a, b) => b.startMs - a.startMs);
   const totalMins = sessions.reduce((acc, s) => acc + s.durationMins, 0);

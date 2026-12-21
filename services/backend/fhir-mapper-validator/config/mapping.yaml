@@ -1730,6 +1730,20 @@ measurement:
           target: extension[11].url
           optional: false
           type: string
+        - name: durationGranularity
+          rawSource: measurements.duration.metadata.granularity
+          target: extension[12].valueString
+          optional: true
+          type: string
+          lineProtocol:
+            type: field
+            name: granularity
+            mandatory: false
+        - name: sourceUrl12
+          value: https://wearableanalytics.github.io/fhir/StructureDefinition/granularity
+          target: extension[12].url
+          optional: false
+          type: string
       mappings:
         - fieldName: valueSystem
           valueType: string
