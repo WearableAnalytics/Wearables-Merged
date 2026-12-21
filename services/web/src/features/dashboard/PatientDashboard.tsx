@@ -3517,13 +3517,20 @@ export function PatientDashboard({
                   {onFullResolutionChange ? (
                     <button
                       type="button"
+                      aria-pressed={fullResolution}
                       onClick={() => onFullResolutionChange(!fullResolution)}
-                      title="Show all raw points without downsampling (may be slower for large ranges)"
-                      className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${fullResolution
-                          ? 'border-primary/40 bg-primary/15 text-primary'
-                          : 'border-border/40 text-muted-foreground/70 hover:text-muted-foreground'
-                        }`}
+                      title={
+                        fullResolution
+                          ? 'Full resolution active - click to switch back to auto downsampling'
+                          : 'Auto downsampling (>48h) - click to load all raw points'
+                      }
+                      className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+                        fullResolution
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'border-border/50 text-muted-foreground/70 hover:border-border hover:text-foreground'
+                      }`}
                     >
+                      {fullResolution ? <Check className="h-2.5 w-2.5" /> : null}
                       Full res
                     </button>
                   ) : null}

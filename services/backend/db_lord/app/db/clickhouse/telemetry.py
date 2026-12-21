@@ -354,10 +354,19 @@ class ClickHouseTelemetryRepo:
         max_points: int | None = None,
     ):
         if max_points is not None and limit is None:
-            async for item in self._stream_downsampled_dense(
-                measurement, start, end, tags, fields, bucket, max_points
-            ):
-                yield item
+            yielded_dense = False
+            try:
+                async for item in self._stream_downsampled_dense(
+                    measurement, start, end, tags, fields, bucket, max_points
+                ):
+                    yielded_dense = True
+                    yield item
+            except ApiException:
+                if yielded_dense:
+                    raise
+                async for item in self._stream(False, measurement, start, end, tags, fields, limit, bucket):
+                    yield item
+                return
             async for item in self._stream(
                 False,
                 measurement,
