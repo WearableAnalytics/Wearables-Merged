@@ -479,4 +479,28 @@
     width: var(--ui-control-height);
     height: var(--ui-control-height);
   }
+
+  .animate-loading-indeterminate {
+    animation: loading-indeterminate 1.3s ease-in-out infinite;
+  }
+}
+
+@keyframes loading-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  50% {
+    transform: translateX(65%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-loading-indeterminate {
+    animation: none;
+    transform: translateX(0);
+    width: 100%;
+  }
 }
