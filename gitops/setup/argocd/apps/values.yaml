@@ -90,6 +90,11 @@ apps:
   - name: mapper-validator
     path: gitops/apps/services/mapper-validator
     namespace: kafka
+  # Dummy hospital FHIR server with synthetic patients (prune: false protects its volume)
+  - name: fhir-dummy
+    path: gitops/apps/services/fhir-dummy
+    namespace: fhir-dummy
+    prune: false
   - name: wearables-bff
     path: gitops/apps/services/wearables-bff
     namespace: wearables-bff

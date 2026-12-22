@@ -74,7 +74,7 @@ Not verified yet:
 |---|---|---|
 | Docker memory | 4 GB | 8 GB (measured: ~6.9 GB in use) |
 | Free Docker disk | ~15 GB | ~25 GB |
-| Free host ports | 80, 3003, 5432, 8000, 8086, 8088, 29092 | + 8001, 8333 |
+| Free host ports | 80, 3003, 5432, 8000, 8086, 8088, 8090, 29092 | + 8001, 8333 |
 
 Docker Desktop: *Settings → Resources* sets memory and the disk limit. The disk is shared with every other project on the machine; `docker system df` shows what is using it.
 
@@ -150,6 +150,8 @@ Outside production, the BFF logs an `ADMIN_EMAILS` address in directly when you 
 ### Test patients
 
 Cases are created from hospital case ids. The hospital lookup is mocked in `services/backend/wearables-bff/src/mockData.ts`, so only these ids exist: `C-123456`, `C-654321`, `C-000000`, `C-000001`, `C-000010`, `C-000100`, `C-001000`, `C-010000`. Creating a case also creates the patient in db_lord; its patient id is shown in the UI.
+
+The stack also starts `fhir-dummy` (Blaze, http://localhost:8090/fhir), a FHIR server with synthetic patients from `gitops/apps/services/fhir-dummy/files/seed.json`. The BFF does not use it yet.
 
 ## Sending data
 

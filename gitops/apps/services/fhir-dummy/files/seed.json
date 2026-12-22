@@ -1,0 +1,1579 @@
+{
+  "resourceType": "Bundle",
+  "type": "transaction",
+  "entry": [
+    {
+      "fullUrl": "https://example.org/fhir/Patient/patient-c-123456",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "patient-c-123456",
+        "meta": {
+          "tag": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+              "code": "HTEST"
+            }
+          ]
+        },
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "MR"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/patient-number",
+            "value": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+          }
+        ],
+        "name": [
+          {
+            "use": "official",
+            "family": "Mustermann",
+            "given": [
+              "Max"
+            ]
+          }
+        ],
+        "birthDate": "1980-01-01"
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Patient/patient-c-123456"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Encounter/case-c-123456",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "case-c-123456",
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "VN"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/case-number",
+            "value": "C-123456"
+          }
+        ],
+        "status": "in-progress",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "IMP"
+        },
+        "type": [
+          {
+            "coding": [
+              {
+                "system": "http://fhir.de/CodeSystem/Kontaktebene",
+                "code": "einrichtungskontakt"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "Patient/patient-c-123456"
+        },
+        "period": {
+          "start": "2026-12-01"
+        }
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Encounter/case-c-123456"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Patient/patient-c-654321",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "patient-c-654321",
+        "meta": {
+          "tag": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+              "code": "HTEST"
+            }
+          ]
+        },
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "MR"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/patient-number",
+            "value": "b2c3d4e5-f6a7-8901-bcde-f12345678901"
+          }
+        ],
+        "name": [
+          {
+            "use": "official",
+            "family": "Doe",
+            "given": [
+              "Jane"
+            ]
+          }
+        ],
+        "birthDate": "1975-05-20"
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Patient/patient-c-654321"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Encounter/case-c-654321",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "case-c-654321",
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "VN"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/case-number",
+            "value": "C-654321"
+          }
+        ],
+        "status": "in-progress",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "IMP"
+        },
+        "type": [
+          {
+            "coding": [
+              {
+                "system": "http://fhir.de/CodeSystem/Kontaktebene",
+                "code": "einrichtungskontakt"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "Patient/patient-c-654321"
+        },
+        "period": {
+          "start": "2026-12-01"
+        }
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Encounter/case-c-654321"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Patient/patient-c-000000",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "patient-c-000000",
+        "meta": {
+          "tag": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+              "code": "HTEST"
+            }
+          ]
+        },
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "MR"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/patient-number",
+            "value": "d2c3d4e5-f6a7-8901-bbbb-f12345678901"
+          }
+        ],
+        "name": [
+          {
+            "use": "official",
+            "family": "Doe",
+            "given": [
+              "Blubb"
+            ]
+          }
+        ],
+        "birthDate": "1975-05-20"
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Patient/patient-c-000000"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Encounter/case-c-000000",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "case-c-000000",
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "VN"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/case-number",
+            "value": "C-000000"
+          }
+        ],
+        "status": "in-progress",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "IMP"
+        },
+        "type": [
+          {
+            "coding": [
+              {
+                "system": "http://fhir.de/CodeSystem/Kontaktebene",
+                "code": "einrichtungskontakt"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "Patient/patient-c-000000"
+        },
+        "period": {
+          "start": "2026-12-01"
+        }
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Encounter/case-c-000000"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Patient/patient-c-000001",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "patient-c-000001",
+        "meta": {
+          "tag": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+              "code": "HTEST"
+            }
+          ]
+        },
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "MR"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/patient-number",
+            "value": "4fd113e6-15cc-4d6f-9f06-047858966a77"
+          }
+        ],
+        "name": [
+          {
+            "use": "official",
+            "family": "C.",
+            "given": [
+              "Daniil"
+            ]
+          }
+        ],
+        "birthDate": "1975-05-20"
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Patient/patient-c-000001"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Encounter/case-c-000001",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "case-c-000001",
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "VN"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/case-number",
+            "value": "C-000001"
+          }
+        ],
+        "status": "in-progress",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "IMP"
+        },
+        "type": [
+          {
+            "coding": [
+              {
+                "system": "http://fhir.de/CodeSystem/Kontaktebene",
+                "code": "einrichtungskontakt"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "Patient/patient-c-000001"
+        },
+        "period": {
+          "start": "2026-12-01"
+        }
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Encounter/case-c-000001"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Patient/patient-c-000010",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "patient-c-000010",
+        "meta": {
+          "tag": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+              "code": "HTEST"
+            }
+          ]
+        },
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "MR"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/patient-number",
+            "value": "4f05d6d4-c1c8-441a-a5b8-8044f839d0dd"
+          }
+        ],
+        "name": [
+          {
+            "use": "official",
+            "family": "M.",
+            "given": [
+              "Jakob"
+            ]
+          }
+        ],
+        "birthDate": "1975-05-20"
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Patient/patient-c-000010"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Encounter/case-c-000010",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "case-c-000010",
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "VN"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/case-number",
+            "value": "C-000010"
+          }
+        ],
+        "status": "in-progress",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "IMP"
+        },
+        "type": [
+          {
+            "coding": [
+              {
+                "system": "http://fhir.de/CodeSystem/Kontaktebene",
+                "code": "einrichtungskontakt"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "Patient/patient-c-000010"
+        },
+        "period": {
+          "start": "2026-12-01"
+        }
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Encounter/case-c-000010"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Patient/patient-c-000100",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "patient-c-000100",
+        "meta": {
+          "tag": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+              "code": "HTEST"
+            }
+          ]
+        },
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "MR"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/patient-number",
+            "value": "a05841c9-b35a-49da-9fee-d90f86ca23b0"
+          }
+        ],
+        "name": [
+          {
+            "use": "official",
+            "family": "S.",
+            "given": [
+              "Constantin"
+            ]
+          }
+        ],
+        "birthDate": "1975-05-20"
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Patient/patient-c-000100"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Encounter/case-c-000100",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "case-c-000100",
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "VN"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/case-number",
+            "value": "C-000100"
+          }
+        ],
+        "status": "in-progress",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "IMP"
+        },
+        "type": [
+          {
+            "coding": [
+              {
+                "system": "http://fhir.de/CodeSystem/Kontaktebene",
+                "code": "einrichtungskontakt"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "Patient/patient-c-000100"
+        },
+        "period": {
+          "start": "2026-12-01"
+        }
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Encounter/case-c-000100"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Patient/patient-c-001000",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "patient-c-001000",
+        "meta": {
+          "tag": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+              "code": "HTEST"
+            }
+          ]
+        },
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "MR"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/patient-number",
+            "value": "b0932ff6-cd30-4a1a-89e6-892a46829488"
+          }
+        ],
+        "name": [
+          {
+            "use": "official",
+            "family": "G.",
+            "given": [
+              "Linus"
+            ]
+          }
+        ],
+        "birthDate": "1975-05-20"
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Patient/patient-c-001000"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Encounter/case-c-001000",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "case-c-001000",
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "VN"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/case-number",
+            "value": "C-001000"
+          }
+        ],
+        "status": "in-progress",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "IMP"
+        },
+        "type": [
+          {
+            "coding": [
+              {
+                "system": "http://fhir.de/CodeSystem/Kontaktebene",
+                "code": "einrichtungskontakt"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "Patient/patient-c-001000"
+        },
+        "period": {
+          "start": "2026-12-01"
+        }
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Encounter/case-c-001000"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Patient/patient-c-010000",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "patient-c-010000",
+        "meta": {
+          "tag": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+              "code": "HTEST"
+            }
+          ]
+        },
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "MR"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/patient-number",
+            "value": "d3e01719-08fe-4dba-8467-e7f9f7d6318e"
+          }
+        ],
+        "name": [
+          {
+            "use": "official",
+            "family": "S.",
+            "given": [
+              "Lukas"
+            ]
+          }
+        ],
+        "birthDate": "1975-05-20"
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Patient/patient-c-010000"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Encounter/case-c-010000",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "case-c-010000",
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "VN"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/case-number",
+            "value": "C-010000"
+          }
+        ],
+        "status": "in-progress",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "IMP"
+        },
+        "type": [
+          {
+            "coding": [
+              {
+                "system": "http://fhir.de/CodeSystem/Kontaktebene",
+                "code": "einrichtungskontakt"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "Patient/patient-c-010000"
+        },
+        "period": {
+          "start": "2026-12-01"
+        }
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Encounter/case-c-010000"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Patient/patient-c-100000",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "patient-c-100000",
+        "meta": {
+          "tag": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+              "code": "HTEST"
+            }
+          ]
+        },
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "MR"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/patient-number",
+            "value": "11225aac-6afc-4938-aad9-cdc0aebe51aa"
+          }
+        ],
+        "name": [
+          {
+            "use": "official",
+            "family": "R.",
+            "given": [
+              "Robin"
+            ]
+          }
+        ],
+        "birthDate": "1975-05-20"
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Patient/patient-c-100000"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Encounter/case-c-100000",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "case-c-100000",
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "VN"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/case-number",
+            "value": "C-100000"
+          }
+        ],
+        "status": "in-progress",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "IMP"
+        },
+        "type": [
+          {
+            "coding": [
+              {
+                "system": "http://fhir.de/CodeSystem/Kontaktebene",
+                "code": "einrichtungskontakt"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "Patient/patient-c-100000"
+        },
+        "period": {
+          "start": "2026-12-01"
+        }
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Encounter/case-c-100000"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Patient/patient-c-100001",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "patient-c-100001",
+        "meta": {
+          "tag": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+              "code": "HTEST"
+            }
+          ]
+        },
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "MR"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/patient-number",
+            "value": "bd217cf5-7d09-4f06-84d7-f496cd7a8edb"
+          }
+        ],
+        "name": [
+          {
+            "use": "official",
+            "family": "R.",
+            "given": [
+              "Oskar"
+            ]
+          }
+        ],
+        "birthDate": "1975-05-20"
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Patient/patient-c-100001"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Encounter/case-c-100001",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "case-c-100001",
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "VN"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/case-number",
+            "value": "C-100001"
+          }
+        ],
+        "status": "in-progress",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "IMP"
+        },
+        "type": [
+          {
+            "coding": [
+              {
+                "system": "http://fhir.de/CodeSystem/Kontaktebene",
+                "code": "einrichtungskontakt"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "Patient/patient-c-100001"
+        },
+        "period": {
+          "start": "2026-12-01"
+        }
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Encounter/case-c-100001"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Patient/patient-same-name-1",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "patient-same-name-1",
+        "meta": {
+          "tag": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+              "code": "HTEST"
+            }
+          ]
+        },
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "MR"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/patient-number",
+            "value": "900001"
+          }
+        ],
+        "name": [
+          {
+            "use": "official",
+            "family": "Musterfrau",
+            "given": [
+              "Erika"
+            ]
+          }
+        ],
+        "gender": "female",
+        "birthDate": "1964-08-12"
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Patient/patient-same-name-1"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Encounter/case-1000001",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "case-1000001",
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "VN"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/case-number",
+            "value": "1000001"
+          }
+        ],
+        "status": "in-progress",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "IMP"
+        },
+        "type": [
+          {
+            "coding": [
+              {
+                "system": "http://fhir.de/CodeSystem/Kontaktebene",
+                "code": "einrichtungskontakt"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "Patient/patient-same-name-1"
+        },
+        "period": {
+          "start": "2026-12-01"
+        }
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Encounter/case-1000001"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Patient/patient-same-name-2",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "patient-same-name-2",
+        "meta": {
+          "tag": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+              "code": "HTEST"
+            }
+          ]
+        },
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "MR"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/patient-number",
+            "value": "900002"
+          }
+        ],
+        "name": [
+          {
+            "use": "official",
+            "family": "Musterfrau",
+            "given": [
+              "Erika"
+            ]
+          }
+        ],
+        "gender": "female",
+        "birthDate": "1991-03-02"
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Patient/patient-same-name-2"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Encounter/case-1000002",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "case-1000002",
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "VN"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/case-number",
+            "value": "1000002"
+          }
+        ],
+        "status": "in-progress",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "IMP"
+        },
+        "type": [
+          {
+            "coding": [
+              {
+                "system": "http://fhir.de/CodeSystem/Kontaktebene",
+                "code": "einrichtungskontakt"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "Patient/patient-same-name-2"
+        },
+        "period": {
+          "start": "2026-12-01"
+        }
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Encounter/case-1000002"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Patient/patient-two-cases",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "patient-two-cases",
+        "meta": {
+          "tag": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+              "code": "HTEST"
+            }
+          ]
+        },
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "MR"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/patient-number",
+            "value": "900003"
+          }
+        ],
+        "name": [
+          {
+            "use": "official",
+            "family": "Beispiel",
+            "given": [
+              "Hans"
+            ]
+          }
+        ],
+        "gender": "male",
+        "birthDate": "1957-11-30"
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Patient/patient-two-cases"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Encounter/case-1000003",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "case-1000003",
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "VN"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/case-number",
+            "value": "1000003"
+          }
+        ],
+        "status": "finished",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "IMP"
+        },
+        "type": [
+          {
+            "coding": [
+              {
+                "system": "http://fhir.de/CodeSystem/Kontaktebene",
+                "code": "einrichtungskontakt"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "Patient/patient-two-cases"
+        },
+        "period": {
+          "start": "2026-06-01",
+          "end": "2026-06-20"
+        }
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Encounter/case-1000003"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Encounter/case-1000004",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "case-1000004",
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "VN"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/case-number",
+            "value": "1000004"
+          }
+        ],
+        "status": "in-progress",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "IMP"
+        },
+        "type": [
+          {
+            "coding": [
+              {
+                "system": "http://fhir.de/CodeSystem/Kontaktebene",
+                "code": "einrichtungskontakt"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "Patient/patient-two-cases"
+        },
+        "period": {
+          "start": "2026-12-01"
+        }
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Encounter/case-1000004"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Patient/patient-levels",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "patient-levels",
+        "meta": {
+          "tag": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+              "code": "HTEST"
+            }
+          ]
+        },
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "MR"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/patient-number",
+            "value": "900004"
+          }
+        ],
+        "name": [
+          {
+            "use": "official",
+            "family": "Testperson",
+            "given": [
+              "Kim"
+            ]
+          }
+        ],
+        "gender": "other",
+        "birthDate": "2001-02-28"
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Patient/patient-levels"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Encounter/case-1000005",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "case-1000005",
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "VN"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/case-number",
+            "value": "1000005"
+          }
+        ],
+        "status": "in-progress",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "IMP"
+        },
+        "type": [
+          {
+            "coding": [
+              {
+                "system": "http://fhir.de/CodeSystem/Kontaktebene",
+                "code": "einrichtungskontakt"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "Patient/patient-levels"
+        },
+        "period": {
+          "start": "2026-12-01"
+        }
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Encounter/case-1000005"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Encounter/case-1000005-department",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "case-1000005-department",
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "VN"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/case-number",
+            "value": "1000005"
+          }
+        ],
+        "status": "in-progress",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "IMP"
+        },
+        "type": [
+          {
+            "coding": [
+              {
+                "system": "http://fhir.de/CodeSystem/Kontaktebene",
+                "code": "abteilungskontakt"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "Patient/patient-levels"
+        },
+        "period": {
+          "start": "2026-12-01"
+        },
+        "partOf": {
+          "reference": "Encounter/case-1000005"
+        }
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Encounter/case-1000005-department"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Encounter/case-1000005-ward",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "case-1000005-ward",
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "VN"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/case-number",
+            "value": "1000005"
+          }
+        ],
+        "status": "in-progress",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "IMP"
+        },
+        "type": [
+          {
+            "coding": [
+              {
+                "system": "http://fhir.de/CodeSystem/Kontaktebene",
+                "code": "versorgungsstellenkontakt"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "Patient/patient-levels"
+        },
+        "period": {
+          "start": "2026-12-01"
+        },
+        "partOf": {
+          "reference": "Encounter/case-1000005-department"
+        }
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Encounter/case-1000005-ward"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Patient/patient-birth-year",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "patient-birth-year",
+        "meta": {
+          "tag": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+              "code": "HTEST"
+            }
+          ]
+        },
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "MR"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/patient-number",
+            "value": "900005"
+          }
+        ],
+        "name": [
+          {
+            "use": "official",
+            "family": "Platzhalter",
+            "given": [
+              "Ali"
+            ]
+          }
+        ],
+        "gender": "male",
+        "birthDate": "1948"
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Patient/patient-birth-year"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Encounter/case-1000006",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "case-1000006",
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "VN"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/case-number",
+            "value": "1000006"
+          }
+        ],
+        "status": "in-progress",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "IMP"
+        },
+        "type": [
+          {
+            "coding": [
+              {
+                "system": "http://fhir.de/CodeSystem/Kontaktebene",
+                "code": "einrichtungskontakt"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "Patient/patient-birth-year"
+        },
+        "period": {
+          "start": "2026-12-01"
+        }
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Encounter/case-1000006"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Patient/patient-minimal",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "patient-minimal",
+        "meta": {
+          "tag": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+              "code": "HTEST"
+            }
+          ]
+        },
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "MR"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/patient-number",
+            "value": "900006"
+          }
+        ],
+        "name": [
+          {
+            "use": "official",
+            "family": "Dummy",
+            "given": [
+              "Unbekannt"
+            ]
+          }
+        ]
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Patient/patient-minimal"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Encounter/case-1000007",
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "case-1000007",
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "VN"
+                }
+              ]
+            },
+            "system": "https://example.org/fhir/sid/case-number",
+            "value": "1000007"
+          }
+        ],
+        "status": "in-progress",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "IMP"
+        },
+        "type": [
+          {
+            "coding": [
+              {
+                "system": "http://fhir.de/CodeSystem/Kontaktebene",
+                "code": "einrichtungskontakt"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "Patient/patient-minimal"
+        },
+        "period": {
+          "start": "2026-12-01"
+        }
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Encounter/case-1000007"
+      }
+    }
+  ]
+}
