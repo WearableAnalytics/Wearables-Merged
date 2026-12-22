@@ -851,6 +851,8 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
               builder: (context) {
                 final activeCloud = state.connectedCloudProviders;
                 final availableCloud = state.availableCloudProviders;
+                final reauthCloud = state.cloudProvidersNeedingReauth;
+                final hasReauth = reauthCloud.isNotEmpty;
                 return Card(
                   child: Column(
                     children: [
@@ -883,17 +885,30 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
                           ).copyWith(dividerColor: Colors.transparent),
                           child: ExpansionTile(
                             key: const Key('active_cloud_providers_dropdown'),
-                            leading: const Icon(
-                              Symbols.cloud_done_sharp,
-                              color: AppColors.success,
+                            initiallyExpanded: hasReauth,
+                            leading: Icon(
+                              hasReauth
+                                  ? Symbols.warning_sharp
+                                  : Symbols.cloud_done_sharp,
+                              color: hasReauth
+                                  ? AppColors.coral
+                                  : AppColors.success,
                             ),
                             title: Text(
                               'Active cloud connections (${activeCloud.length})',
                             ),
                             subtitle: Text(
-                              activeCloud.map((p) => p.name).join(', '),
+                              hasReauth
+                                  ? 'Reconnect needed: ${reauthCloud.map((p) => p.name).join(', ')}'
+                                  : activeCloud.map((p) => p.name).join(', '),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
+                              style: hasReauth
+                                  ? const TextStyle(
+                                      color: AppColors.coral,
+                                      fontWeight: FontWeight.w600,
+                                    )
+                                  : null,
                             ),
                             tilePadding: const EdgeInsets.symmetric(
                               horizontal: 20,
@@ -912,6 +927,9 @@ class _StudyPageState extends State<StudyPage> with WidgetsBindingObserver {
                                   provider: activeCloud[i],
                                   connectionEnabled: state.isCloudConnectionEnabled(activeCloud[i].id),
                                   connected: true,
+                                  needsReauth: state.cloudNeedsReauth(
+                                    activeCloud[i].id,
+                                  ),
                                   busy: state.isCloudBusy(activeCloud[i].id),
                                   supportsHistoricalBackfill:
                                       state.isCloudHistorySupported(
@@ -1104,6 +1122,7 @@ class _CloudProviderTile extends StatelessWidget {
     required this.connected,
     required this.connectionEnabled,
     required this.busy,
+    this.needsReauth = false,
     this.supportsHistoricalBackfill = false,
     this.backfillEnabled = false,
     this.hasHistoricalPermission = false,
@@ -1117,6 +1136,7 @@ class _CloudProviderTile extends StatelessWidget {
   final bool connected;
   final bool connectionEnabled;
   final bool busy;
+  final bool needsReauth;
   final bool supportsHistoricalBackfill;
   final bool backfillEnabled;
   final bool hasHistoricalPermission;
@@ -1173,20 +1193,54 @@ class _CloudProviderTile extends StatelessWidget {
             ],
           );
 
+    final statusIconColor = needsReauth ? AppColors.coral : AppColors.success;
+    final statusSubtitle = needsReauth
+        ? Text(
+            'Connection expired - tap Reconnect to resume sync',
+            style: const TextStyle(
+              color: AppColors.coral,
+              fontWeight: FontWeight.w600,
+            ),
+          )
+        : Text(
+            connectionEnabled
+                ? 'Direct cloud sync active'
+                : '${provider.displayName} sharing is paused.',
+          );
+
+    final reconnectAction = needsReauth && connectionEnabled
+        ? Padding(
+            padding: const EdgeInsets.fromLTRB(60, 2, 20, 8),
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.coral,
+                side: const BorderSide(color: AppColors.coral),
+              ),
+              onPressed: busy ? null : onConnect,
+              icon: const Icon(Symbols.refresh_sharp, size: 18),
+              label: Text('Reconnect ${provider.name}'),
+            ),
+          )
+        : null;
+
     if (!supportsHistoricalBackfill) {
-      return ListTile(
+      final tile = ListTile(
         leading: Icon(
           provider.icon ?? Symbols.watch_sharp,
-          color: AppColors.success,
+          color: statusIconColor,
         ),
         title: Text(provider.displayName),
-        subtitle: Text(
-          connectionEnabled
-              ? 'Direct cloud sync active'
-              : '${provider.displayName} sharing is paused.',
-        ),
-        onTap: provider.id == 'polar' && !busy ? onConnect : null,
+        subtitle: statusSubtitle,
+        onTap: (needsReauth || provider.id == 'polar') && !busy
+            ? onConnect
+            : null,
         trailing: trailingWidget,
+      );
+      if (reconnectAction == null) return tile;
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [tile, reconnectAction],
       );
     }
 
@@ -1199,17 +1253,16 @@ class _CloudProviderTile extends StatelessWidget {
           minVerticalPadding: 2,
           leading: Icon(
             provider.icon ?? Symbols.watch_sharp,
-            color: AppColors.success,
+            color: statusIconColor,
           ),
           title: Text(provider.displayName),
-          subtitle: Text(
-            connectionEnabled
-                ? 'Direct cloud sync active'
-                : '${provider.displayName} sharing is paused.',
-          ),
-          onTap: provider.id == 'polar' && !busy ? onConnect : null,
+          subtitle: statusSubtitle,
+          onTap: (needsReauth || provider.id == 'polar') && !busy
+              ? onConnect
+              : null,
           trailing: trailingWidget,
         ),
+        ?reconnectAction,
         Padding(
           padding: const EdgeInsets.fromLTRB(60, 2, 20, 10),
           child: Material(

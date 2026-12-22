@@ -1,5 +1,12 @@
 import { API_BASE_PATH } from '@/api/defaultApi';
-import type { DashboardPayload, DataPoint, MetricSeries, SleepStage, SourceInfo } from './types';
+import type {
+  CloudConnectionInfo,
+  DashboardPayload,
+  DataPoint,
+  MetricSeries,
+  SleepStage,
+  SourceInfo,
+} from './types';
 
 type RawMeasurementPoint = {
   timestamp: string;
@@ -932,4 +939,65 @@ function buildDashboardPayloadFromItems(
     sources: finalizedSources,
     series: Array.from(seriesMap.values()),
   };
+}
+
+export async function fetchCaseConnections(
+  caseId: string,
+  signal?: AbortSignal,
+): Promise<CloudConnectionInfo[]> {
+  try {
+    const response = await fetch(
+      `${API_BASE_PATH}/cases/${encodeURIComponent(caseId)}/connections`,
+      {
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+        signal,
+      },
+    );
+    if (!response.ok) return [];
+    const data = (await response.json()) as { connections?: CloudConnectionInfo[] };
+    return Array.isArray(data.connections) ? data.connections : [];
+  } catch {
+    return [];
+  }
+}
+
+export function mergeCloudConnectionsIntoSources(
+  sources: SourceInfo[],
+  connections: CloudConnectionInfo[],
+): SourceInfo[] {
+  if (!connections.length) return sources;
+
+  const byCanonical = new Map<string, CloudConnectionInfo>();
+  for (const conn of connections) {
+    byCanonical.set(canonicalSourceId(conn.provider), conn);
+  }
+
+  const matched = new Set<string>();
+  const merged = sources.map((src) => {
+    const canon = canonicalSourceId(src.id);
+    const conn = byCanonical.get(canon);
+    if (!conn) return src;
+    matched.add(canon);
+    return {
+      ...src,
+      authStatus: conn.authStatus,
+      authError: conn.authError,
+      authFailedAt: conn.authFailedAt,
+    };
+  });
+
+  for (const [canon, conn] of byCanonical.entries()) {
+    if (matched.has(canon) || conn.authStatus !== 'reauth_required') continue;
+    merged.push({
+      id: canon,
+      label: formatSourceLabel(canon),
+      lastSyncedAt: conn.lastSyncedAt ?? conn.linkedAt ?? '',
+      authStatus: conn.authStatus,
+      authError: conn.authError,
+      authFailedAt: conn.authFailedAt,
+    });
+  }
+
+  return merged;
 }

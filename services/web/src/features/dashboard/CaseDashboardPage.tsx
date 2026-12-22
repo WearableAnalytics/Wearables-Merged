@@ -17,14 +17,16 @@ import {
 } from './dashboardSession';
 import {
   clearCaseTelemetryCache,
+  fetchCaseConnections,
   fetchCaseTelemetry,
   fetchHighResZoomSlice,
   fetchLatestCaseTelemetryTimestamp,
   getLatestCachedTelemetryMs,
   invalidateCaseTelemetryRange,
+  mergeCloudConnectionsIntoSources,
   type TelemetryProgressInfo,
 } from './telemetryAdapter';
-import type { DashboardPayload } from './types';
+import type { CloudConnectionInfo, DashboardPayload } from './types';
 
 const GENERAL_GRAFANA_UID = 'wearables-health-real';
 
@@ -50,6 +52,7 @@ export function CaseDashboardPage() {
   const [caseData, setCaseData] = useState<Case | null>(null);
   const [patient, setPatient] = useState<Patient | null>(null);
   const [telemetry, setTelemetry] = useState<DashboardPayload | null>(null);
+  const [cloudConnections, setCloudConnections] = useState<CloudConnectionInfo[]>([]);
   const [loadingCase, setLoadingCase] = useState(true);
   const [loadingTelemetry, setLoadingTelemetry] = useState(false);
   const [telemetryProgress, setTelemetryProgress] = useState<TelemetryProgressInfo | null>(null);
@@ -327,6 +330,17 @@ export function CaseDashboardPage() {
     [caseData?.caseId, caseData?.patientId, customRange, rangeDays, telemetry?.generatedAt],
   );
 
+  useEffect(() => {
+    if (!caseData?.caseId) return;
+    const controller = new AbortController();
+    void fetchCaseConnections(caseData.caseId, controller.signal).then((conns) => {
+      if (!controller.signal.aborted) {
+        setCloudConnections(conns);
+      }
+    });
+    return () => controller.abort();
+  }, [caseData?.caseId, refreshTick]);
+
   const hasChunkProgress = Boolean(telemetryProgress && telemetryProgress.totalChunks > 1);
   const chunkProgressRatio =
     hasChunkProgress && telemetryProgress
@@ -369,12 +383,16 @@ export function CaseDashboardPage() {
     ? `${appRuntimeConfig.grafanaProxyUrl}/embed?deviceId=${encodeURIComponent(caseToken)}&dashboardUid=${GENERAL_GRAFANA_UID}`
     : undefined;
 
-  const dashboardData: DashboardPayload = telemetry ?? {
+  const baseDashboardData: DashboardPayload = telemetry ?? {
     patientId: caseData.patientId,
     rangeDays,
     generatedAt: new Date().toISOString(),
     sources: [],
     series: [],
+  };
+  const dashboardData: DashboardPayload = {
+    ...baseDashboardData,
+    sources: mergeCloudConnectionsIntoSources(baseDashboardData.sources, cloudConnections),
   };
 
   return (

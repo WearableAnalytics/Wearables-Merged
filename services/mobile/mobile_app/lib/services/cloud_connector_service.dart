@@ -264,6 +264,9 @@ class CloudConnectionStatus {
     this.linkedAt,
     this.permissions = const [],
     this.allowPreAuthHistory = false,
+    this.authStatus = 'ok',
+    this.authError,
+    this.authFailedAt,
   });
 
   final bool connected;
@@ -273,6 +276,11 @@ class CloudConnectionStatus {
   final DateTime? linkedAt;
   final List<String> permissions;
   final bool allowPreAuthHistory;
+  final String authStatus;
+  final String? authError;
+  final DateTime? authFailedAt;
+
+  bool get needsReauth => authStatus == 'reauth_required';
 
   bool get hasHistoricalPermission =>
       permissions.contains('HISTORICAL_DATA_EXPORT');
@@ -508,6 +516,13 @@ class CloudConnectorService {
       permissions:
           permsRaw is List ? permsRaw.whereType<String>().toList() : const [],
       allowPreAuthHistory: item['allow_pre_auth_history'] == true,
+      authStatus: item['auth_status'] == 'reauth_required'
+          ? 'reauth_required'
+          : 'ok',
+      authError: item['auth_error'] as String?,
+      authFailedAt: item['auth_failed_at'] is String
+          ? DateTime.tryParse(item['auth_failed_at'] as String)
+          : null,
     );
   }
 

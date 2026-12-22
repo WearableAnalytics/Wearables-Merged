@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { EChartsOption, SeriesOption } from 'echarts';
 import QRCode from 'qrcode';
 import {
+  AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
   CalendarRange,
@@ -3365,6 +3366,19 @@ export function PatientDashboard({
                         </span>
                       )}
                     </div>
+                    {src.authStatus === 'reauth_required' ? (
+                      <div
+                        title={
+                          src.authError
+                            ? `Patient needs to reconnect ${src.label} in the mobile app (${src.authError})`
+                            : `Patient needs to reconnect ${src.label} in the mobile app`
+                        }
+                        className="mt-1 pl-4 flex items-center gap-1 text-[11px] font-medium text-amber-500"
+                      >
+                        <AlertTriangle className="h-3 w-3 shrink-0" />
+                        <span>Reconnect needed</span>
+                      </div>
+                    ) : null}
                     {src.deviceHint ? (
                       <p
                         title={src.deviceHint.replace(/\n/g, ' · ')}

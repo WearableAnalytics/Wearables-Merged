@@ -21,6 +21,7 @@ import {
 } from './services/index.js';
 import { databaseApiClient, type TelemetryPoint } from './clients/databaseApi.js';
 import { liveTelemetryBus } from './services/liveTelemetryBus.js';
+import { tokenService } from './services/tokenService.js';
 import type {
   CasesFromHospitalCasePostRequest,
   CasesVerifyTokenPostRequest,
@@ -154,6 +155,82 @@ app.get(route('/cases/:caseId'), async (req, res) => {
   } catch (error) {
     logger.error('Error fetching case', error as Error);
     return sendError(res, 500, 'Internal server error');
+  }
+});
+
+app.get(route('/cases/:caseId/connections'), async (req, res) => {
+  try {
+    const caseRecord = await caseService.getCase(req.params.caseId);
+    if (!caseRecord) {
+      return sendError(res, 404, 'Case not found', 'NOT_FOUND');
+    }
+
+    if (!config.cloudConnectorUrl) {
+      return res.json({
+        caseId: caseRecord.caseId,
+        patientId: caseRecord.patientId,
+        connections: [],
+      });
+    }
+
+    const serviceJwt = tokenService.generateShortLivedCaseToken(
+      caseRecord.caseId,
+      caseRecord.patientId,
+      60,
+    );
+    const response = await fetch(`${config.cloudConnectorUrl}/connections`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${serviceJwt}`,
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(5000),
+    });
+
+    if (!response.ok) {
+      logger.warn('Failed to fetch cloud connections for case', {
+        caseId: caseRecord.caseId,
+        status: response.status,
+      });
+      return res.json({
+        caseId: caseRecord.caseId,
+        patientId: caseRecord.patientId,
+        connections: [],
+        unavailable: true,
+      });
+    }
+
+    const payload = (await response.json()) as {
+      connections?: Array<Record<string, unknown>>;
+    };
+    const rawList = Array.isArray(payload.connections) ? payload.connections : [];
+    const connections = rawList
+      .filter((c): c is Record<string, unknown> => Boolean(c && typeof c.provider === 'string'))
+      .map((c) => ({
+        provider: String(c.provider),
+        authStatus: c.auth_status === 'reauth_required' ? 'reauth_required' : 'ok',
+        authError: typeof c.auth_error === 'string' ? c.auth_error : null,
+        authFailedAt: typeof c.auth_failed_at === 'string' ? c.auth_failed_at : null,
+        lastSyncedAt: typeof c.last_synced_at === 'string' ? c.last_synced_at : null,
+        linkedAt: typeof c.linked_at === 'string' ? c.linked_at : null,
+        expiresAt: typeof c.expires_at === 'number' ? c.expires_at : null,
+      }));
+
+    return res.json({
+      caseId: caseRecord.caseId,
+      patientId: caseRecord.patientId,
+      connections,
+    });
+  } catch (error) {
+    logger.warn('Error fetching cloud connections for case', {
+      caseId: req.params.caseId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return res.json({
+      caseId: req.params.caseId,
+      connections: [],
+      unavailable: true,
+    });
   }
 });
 
