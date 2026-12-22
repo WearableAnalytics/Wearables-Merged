@@ -197,6 +197,9 @@ class OuraProvider(BaseCloudProvider):
             end_dt_str = end.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
             async with httpx.AsyncClient(timeout=15.0) as client:
+                # Track whether the access token already succeeded on any endpoint in this sync
+                any_endpoint_succeeded = False
+
                 # Sleep data (sleep periods & stages)
                 try:
                     sleep_data = await self._fetch_paginated(
@@ -206,11 +209,13 @@ class OuraProvider(BaseCloudProvider):
                         headers,
                     )
                     if sleep_data is not None:
+                        any_endpoint_succeeded = True
                         inst, dur = self._parse_sleep(sleep_data)
                         instantaneous_list.extend(inst)
                         duration_list.extend(dur)
                 except httpx.HTTPStatusError as e:
-                    if e.response is not None and e.response.status_code in (401, 429):
+                    status = e.response.status_code if e.response is not None else None
+                    if status == 429 or (status == 401 and not any_endpoint_succeeded):
                         raise
                     logger.warning("Failed to fetch Oura sleep: %s", e)
                 except Exception as e:
@@ -225,10 +230,12 @@ class OuraProvider(BaseCloudProvider):
                         headers,
                     )
                     if readiness_data is not None:
+                        any_endpoint_succeeded = True
                         inst = self._parse_daily_readiness(readiness_data)
                         instantaneous_list.extend(inst)
                 except httpx.HTTPStatusError as e:
-                    if e.response is not None and e.response.status_code in (401, 429):
+                    status = e.response.status_code if e.response is not None else None
+                    if status == 429 or (status == 401 and not any_endpoint_succeeded):
                         raise
                     logger.warning("Failed to fetch Oura readiness: %s", e)
                 except Exception as e:
@@ -243,10 +250,12 @@ class OuraProvider(BaseCloudProvider):
                         headers,
                     )
                     if hr_data is not None:
+                        any_endpoint_succeeded = True
                         inst = self._parse_heart_rate(hr_data)
                         instantaneous_list.extend(inst)
                 except httpx.HTTPStatusError as e:
-                    if e.response is not None and e.response.status_code in (401, 429):
+                    status = e.response.status_code if e.response is not None else None
+                    if status == 429 or (status == 401 and not any_endpoint_succeeded):
                         raise
                     logger.warning("Failed to fetch Oura heart rate: %s", e)
                 except Exception as e:
@@ -261,11 +270,13 @@ class OuraProvider(BaseCloudProvider):
                         headers,
                     )
                     if workout_data is not None:
+                        any_endpoint_succeeded = True
                         cum, dur = self._parse_workouts(workout_data)
                         cumulative_list.extend(cum)
                         duration_list.extend(dur)
                 except httpx.HTTPStatusError as e:
-                    if e.response is not None and e.response.status_code in (401, 429):
+                    status = e.response.status_code if e.response is not None else None
+                    if status == 429 or (status == 401 and not any_endpoint_succeeded):
                         raise
                     logger.warning("Failed to fetch Oura workouts: %s", e)
                 except Exception as e:
@@ -280,12 +291,14 @@ class OuraProvider(BaseCloudProvider):
                         headers,
                     )
                     if spo2_data is not None:
+                        any_endpoint_succeeded = True
                         inst = self._parse_spo2(spo2_data)
                         instantaneous_list.extend(inst)
                 except httpx.HTTPStatusError as e:
-                    if e.response is not None and e.response.status_code in (401, 429):
+                    status = e.response.status_code if e.response is not None else None
+                    if status == 429 or (status == 401 and not any_endpoint_succeeded):
                         raise
-                    logger.warning("Failed to fetch Oura SpO2: %s", e)
+                    logger.info("Skipping Oura SpO2 (HTTP %s, likely missing scope)", status)
                 except Exception as e:
                     logger.warning("Failed to fetch Oura SpO2: %s", e)
 
@@ -298,9 +311,11 @@ class OuraProvider(BaseCloudProvider):
                         headers,
                     )
                     if activity_data is not None:
+                        any_endpoint_succeeded = True
                         cumulative_list.extend(self._parse_daily_activity(activity_data))
                 except httpx.HTTPStatusError as e:
-                    if e.response is not None and e.response.status_code in (401, 429):
+                    status = e.response.status_code if e.response is not None else None
+                    if status == 429 or (status == 401 and not any_endpoint_succeeded):
                         raise
                     logger.warning("Failed to fetch Oura daily activity: %s", e)
                 except Exception as e:
@@ -315,11 +330,13 @@ class OuraProvider(BaseCloudProvider):
                         headers,
                     )
                     if vo2_data is not None:
+                        any_endpoint_succeeded = True
                         instantaneous_list.extend(self._parse_vo2_max(vo2_data))
                 except httpx.HTTPStatusError as e:
-                    if e.response is not None and e.response.status_code in (401, 429):
+                    status = e.response.status_code if e.response is not None else None
+                    if status == 429 or (status == 401 and not any_endpoint_succeeded):
                         raise
-                    logger.warning("Failed to fetch Oura VO2 max: %s", e)
+                    logger.info("Skipping Oura VO2 max (HTTP %s, likely missing scope)", status)
                 except Exception as e:
                     logger.warning("Failed to fetch Oura VO2 max: %s", e)
 
