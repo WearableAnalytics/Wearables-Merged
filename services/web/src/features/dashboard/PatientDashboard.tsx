@@ -310,8 +310,9 @@ function insertGapsForLine(points: Array<[number, number]>): Array<[number, numb
   }
   if (diffs.length === 0) return points;
   diffs.sort((a, b) => a - b);
-  const medianStep = diffs[Math.floor(diffs.length / 2)];
-  const gapThreshold = Math.max(medianStep * 2.5, 1000 * 60 * 60 * 5);
+  // Use 75th percentile instead of median so dense intraday bursts (e.g. workouts)
+  const typicalStep = diffs[Math.min(diffs.length - 1, Math.floor(diffs.length * 0.75))];
+  const gapThreshold = Math.max(typicalStep * 2.5, 1000 * 60 * 60 * 5);
 
   const out: Array<[number, number | null]> = [points[0]];
   for (let i = 1; i < points.length; i += 1) {

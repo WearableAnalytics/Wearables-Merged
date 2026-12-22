@@ -129,7 +129,7 @@ export function generateSimulatedDashboard(
   rangeDays: number,
 ): DashboardPayload {
   const nowMs = Date.now();
-  const stepHours = rangeDays <= 1 ? 0.5 : rangeDays <= 7 ? 2 : 6;
+  const stepHours = rangeDays <= 1 ? 0.5 : rangeDays <= 7 ? 2 : 4;
   const rand = seededRandom(scenarioId.length * 997 + rangeDays * 31);
 
   const sources: SourceInfo[] = [];
