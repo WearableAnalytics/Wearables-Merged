@@ -8,7 +8,7 @@ from typing import Dict, Any, Mapping, Optional, List, Callable
 from urllib.parse import urlencode
 import httpx
 
-from .base import BaseCloudProvider, attach_source_device_id, extract_device_model
+from .base import BaseCloudProvider, attach_source_device_id, extract_device_model, keep_local_offset
 from ..models import (
     IngestPayload,
     DeviceInfo,
@@ -22,6 +22,13 @@ from ..models import (
 from ..config import get_settings
 
 logger = logging.getLogger(__name__)
+
+
+def _local_offset(item: Dict[str, Any]) -> Any:
+    """Garmin sends the local offset in seconds next to the UTC start time"""
+    offset = item.get("startTimeOffsetInSeconds")
+    return offset if offset is not None else item.get("measurementTimeOffsetInSeconds")
+
 
 GARMIN_BACKFILL_ENDPOINTS: Dict[str, str] = {
     "dailies": "backfill/dailies",
@@ -725,7 +732,7 @@ class GarminProvider(BaseCloudProvider):
     def _parse_pulse_ox(self, data: Any) -> List[InstantaneousMeasurement]:
         results = []
         items = data if isinstance(data, list) else [data]
-        for item in items:
+        for item in keep_local_offset(items, _local_offset, results):
             start_ts = item.get("startTimeInSeconds", 0)
             time_offsets = item.get("timeOffsetSpo2Values") or {}
             for offset_str, val in time_offsets.items():
@@ -757,7 +764,7 @@ class GarminProvider(BaseCloudProvider):
     def _parse_respiration(self, data: Any) -> List[InstantaneousMeasurement]:
         results = []
         items = data if isinstance(data, list) else [data]
-        for item in items:
+        for item in keep_local_offset(items, _local_offset, results):
             start_ts = item.get("startTimeInSeconds", 0)
             time_offsets = item.get("timeOffsetEpochToBreaths") or item.get("timeOffsetRespirationSamples") or {}
             for offset_str, val in time_offsets.items():
@@ -776,7 +783,7 @@ class GarminProvider(BaseCloudProvider):
     def _parse_hrv(self, data: Any) -> List[InstantaneousMeasurement]:
         results = []
         items = data if isinstance(data, list) else [data]
-        for item in items:
+        for item in keep_local_offset(items, _local_offset, results):
             start_ts = item.get("startTimeInSeconds", 0)
             time_offsets = item.get("hrvValues") or {}
             for offset_str, val in time_offsets.items():
@@ -812,7 +819,7 @@ class GarminProvider(BaseCloudProvider):
         latest_steps = 0
 
         items = data if isinstance(data, list) else [data]
-        for item in items:
+        for item in keep_local_offset(items, _local_offset, inst_results, cum_results, dur_results):
             start_ts = item.get("startTimeInSeconds", 0)
             duration = int(item.get("durationInSeconds", 86400))
             if start_ts <= 0:
@@ -935,7 +942,7 @@ class GarminProvider(BaseCloudProvider):
         inst_results = []
         cum_results = []
         items = data if isinstance(data, list) else [data]
-        for item in items:
+        for item in keep_local_offset(items, _local_offset, inst_results, cum_results):
             start_ts = item.get("startTimeInSeconds", 0)
             duration = int(item.get("durationInSeconds", 900))
             if start_ts <= 0:
@@ -1000,7 +1007,7 @@ class GarminProvider(BaseCloudProvider):
         dur_results: List[DurationMeasurement] = []
         inst_results: List[InstantaneousMeasurement] = []
         items = data if isinstance(data, list) else [data]
-        for item in items:
+        for item in keep_local_offset(items, _local_offset, inst_results, dur_results):
             start_ts = item.get("startTimeInSeconds", 0)
             duration_sec = int(item.get("durationInSeconds", 0) or 0)
             if start_ts <= 0 or duration_sec <= 0:
@@ -1079,7 +1086,7 @@ class GarminProvider(BaseCloudProvider):
     def _parse_stress(self, data: Any) -> List[InstantaneousMeasurement]:
         results = []
         items = data if isinstance(data, list) else [data]
-        for item in items:
+        for item in keep_local_offset(items, _local_offset, results):
             start_ts = item.get("startTimeInSeconds", 0)
             stress_offsets = item.get("timeOffsetStressLevelValues") or {}
             for offset_str, val in stress_offsets.items():
@@ -1110,7 +1117,7 @@ class GarminProvider(BaseCloudProvider):
     def _parse_body_comps(self, data: Any) -> List[InstantaneousMeasurement]:
         results = []
         items = data if isinstance(data, list) else [data]
-        for item in items:
+        for item in keep_local_offset(items, _local_offset, results):
             ts_sec = item.get("measurementTimeInSeconds") or item.get("startTimeInSeconds", 0)
             if ts_sec <= 0:
                 continue
@@ -1151,7 +1158,7 @@ class GarminProvider(BaseCloudProvider):
     def _parse_blood_pressures(self, data: Any) -> List[InstantaneousMeasurement]:
         results = []
         items = data if isinstance(data, list) else [data]
-        for item in items:
+        for item in keep_local_offset(items, _local_offset, results):
             ts_sec = item.get("measurementTimeInSeconds") or item.get("startTimeInSeconds", 0)
             if ts_sec <= 0:
                 continue
@@ -1192,7 +1199,7 @@ class GarminProvider(BaseCloudProvider):
     def _parse_skin_temp(self, data: Any) -> List[InstantaneousMeasurement]:
         results = []
         items = data if isinstance(data, list) else [data]
-        for item in items:
+        for item in keep_local_offset(items, _local_offset, results):
             ts_sec = item.get("startTimeInSeconds", 0)
             if ts_sec <= 0:
                 continue
@@ -1212,7 +1219,7 @@ class GarminProvider(BaseCloudProvider):
     def _parse_user_metrics(self, data: Any) -> List[InstantaneousMeasurement]:
         results = []
         items = data if isinstance(data, list) else [data]
-        for item in items:
+        for item in keep_local_offset(items, _local_offset, results):
             ts_sec = item.get("startTimeInSeconds", 0)
             ts = datetime.fromtimestamp(ts_sec, tz=timezone.utc) if ts_sec > 0 else datetime.now(timezone.utc)
             vo2 = item.get("vo2Max") or item.get("vo2MaxCycling")
@@ -1232,7 +1239,7 @@ class GarminProvider(BaseCloudProvider):
         inst_results: List[InstantaneousMeasurement] = []
         wav_results: List[WaveformMeasurement] = []
         items = data if isinstance(data, list) else [data]
-        for item in items:
+        for item in keep_local_offset(items, _local_offset, inst_results):
             start_ts = item.get("startTimeInSeconds") or item.get("recordingTimestamp", 0)
             if start_ts <= 0:
                 continue
@@ -1297,7 +1304,7 @@ class GarminProvider(BaseCloudProvider):
         activity_steps = 0
 
         items = data if isinstance(data, list) else [data]
-        for item in items:
+        for item in keep_local_offset(items, _local_offset, inst_results, cum_results, dur_results):
             if not isinstance(item, dict):
                 continue
             start_ts = item.get("startTimeInSeconds", 0)

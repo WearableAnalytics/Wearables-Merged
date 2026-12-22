@@ -8,7 +8,7 @@ from typing import Dict, Any, Optional, List, Callable
 from urllib.parse import urlencode
 import httpx
 
-from .base import BaseCloudProvider, attach_source_device_id, extract_device_model
+from .base import BaseCloudProvider, attach_source_device_id, extract_device_model, keep_local_offset
 from ..models import (
     IngestPayload,
     DeviceInfo,
@@ -461,7 +461,7 @@ class WhoopProvider(BaseCloudProvider):
 
         records = data.get("records", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
 
-        for rec in records:
+        for rec in keep_local_offset(records, lambda r: r.get("timezone_offset"), inst, dur):
             if not isinstance(rec, dict):
                 continue
 
@@ -589,7 +589,7 @@ class WhoopProvider(BaseCloudProvider):
 
         records = data.get("records", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
 
-        for rec in records:
+        for rec in keep_local_offset(records, lambda r: r.get("timezone_offset"), inst, cum, dur):
             if not isinstance(rec, dict):
                 continue
 

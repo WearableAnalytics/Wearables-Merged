@@ -1,3 +1,4 @@
+import '../health_data_formatter.dart';
 import 'health_upload.dart';
 
 bool isPolarAdvertisement(String? name, Iterable<int> companyIds) =>
@@ -140,6 +141,7 @@ HealthUpload polarUpload({
               'unit': metric.unit,
               'value': samples[i].value,
               'timestamp': samples[i].time.toUtc().toIso8601String(),
+              'localUtcOffset': localUtcOffset(samples[i].time.toLocal()),
               // Live notifications have no persistent provider record ID. Retries reuse this capture.
               'sourceRecordId': '$key-$i', 'sourceDeviceId': device,
             },

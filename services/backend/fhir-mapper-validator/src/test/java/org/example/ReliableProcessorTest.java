@@ -100,6 +100,16 @@ public class ReliableProcessorTest {
     }
 
     @Test
+    public void signedReadingKeepsItsLocalOffset() throws Exception {
+        ReliableProcessor processor = new ReliableProcessor(mapper, graphs, KEY, "a".repeat(64));
+        JsonObject data = data("HEART_RATE", "2026-10-30T10:15:00Z");
+        data.getAsJsonObject("measurements").getAsJsonArray("instantaneous").get(0).getAsJsonObject()
+                .addProperty("localUtcOffset", "+01:00");
+        String line = result(processor.process(input(data))).get("lineProtocol").getAsString();
+        assertTrue(line, line.contains("local_utc_offset=\"+01:00\""));
+    }
+
+    @Test
     public void tamperedInputCannotProduceAnAuthenticatedOutcome() throws Exception {
         ReliableProcessor processor = new ReliableProcessor(mapper, graphs, KEY, "a".repeat(64));
         String wire = input(data("HEART_RATE", "2026-10-30T10:15:00Z"));

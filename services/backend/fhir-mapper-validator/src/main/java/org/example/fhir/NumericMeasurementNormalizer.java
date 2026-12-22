@@ -1,6 +1,7 @@
 package org.example.fhir;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import org.example.fhir.model.MappingYaml;
 import org.example.fhir.model.MeasurementPathConfig;
@@ -125,6 +126,8 @@ final class NumericMeasurementNormalizer {
         if (!reading.has("inputUnit")) reading.addProperty("inputUnit", inputUnit);
         reading.addProperty("value", value);
         reading.addProperty("unit", canonicalUnit);
+        // Optional context: an unusable offset is dropped, the reading is kept.
+        if (reading.has("localUtcOffset") && !isOffset(reading.get("localUtcOffset"))) reading.remove("localUtcOffset");
         String startKey = category.equals("instantaneous") ? "timestamp"
                 : category.equals("cumulative") ? "periodStart" : "startTime";
         String originalStart = reading.get(startKey).getAsString();
@@ -148,6 +151,10 @@ final class NumericMeasurementNormalizer {
                 .flatMap(m -> m.getMap().stream()).filter(entry -> key.equals(entry.getKey()))
                 .map(entry -> entry.getValue()).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Unsupported " + name + " value: " + key));
+    }
+
+    private static boolean isOffset(JsonElement value) {
+        return value.isJsonPrimitive() && value.getAsString().matches("[+-](?:0\\d|1[0-4]):[0-5]\\d");
     }
 
     private static boolean hasOffset(String timestamp) {
