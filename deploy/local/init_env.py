@@ -71,14 +71,15 @@ def configure(path):
             text += "\n" + replacement + "\n"
     with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, prefix=".local-env-", delete=False) as output:
         temporary = Path(output.name)
-        try:
-            os.chmod(temporary, 0o600)
-            output.write(text)
-            output.flush()
-            os.fsync(output.fileno())
-            os.replace(temporary, path)
-        finally:
-            temporary.unlink(missing_ok=True)
+        output.write(text)
+        output.flush()
+        os.fsync(output.fileno())
+    try:
+        # Windows cannot replace a file that is still open.
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
