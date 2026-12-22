@@ -152,6 +152,7 @@ const optionalUrlEnv = (name: string): string | undefined => {
 };
 const clinicalChatApiUrl = optionalUrlEnv('CLINICAL_CHAT_API_URL');
 const clinicalSchedulerApiUrl = optionalUrlEnv('CLINICAL_SCHEDULER_API_URL');
+const cloudConnectorUrl = optionalUrlEnv('CLOUD_CONNECTOR_URL');
 
 // Strict env-driven auth/token configuration.
 const authSessionExpirySeconds = requirePositiveIntEnv(
@@ -365,6 +366,7 @@ export const config = {
   mapperAdminUrl,
   clinicalChatApiUrl,
   clinicalSchedulerApiUrl,
+  cloudConnectorUrl,
   databaseApi: {
     baseUrl: databaseApiUrl,
     timeout: databaseApiTimeout,

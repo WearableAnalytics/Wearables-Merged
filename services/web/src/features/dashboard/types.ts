@@ -4,12 +4,27 @@ export type ChartKind = 'line' | 'bar' | 'hypnogram' | 'blood_pressure' | 'worko
 
 export type SleepStage = 'awake' | 'rem' | 'light' | 'deep';
 
+export type SourceAuthStatus = 'ok' | 'reauth_required';
+
 export type SourceInfo = {
   id: string;
   label: string;
   color?: string;
   lastSyncedAt: string;
   deviceHint?: string;
+  authStatus?: SourceAuthStatus;
+  authError?: string | null;
+  authFailedAt?: string | null;
+};
+
+export type CloudConnectionInfo = {
+  provider: string;
+  authStatus: SourceAuthStatus;
+  authError: string | null;
+  authFailedAt: string | null;
+  lastSyncedAt: string | null;
+  linkedAt: string | null;
+  expiresAt: number | null;
 };
 
 export type DataPoint = {
