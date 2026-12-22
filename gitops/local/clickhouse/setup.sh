@@ -70,6 +70,8 @@ postgres_args=(postgres gitops/apps/platform/prod-postgres --namespace "$namespa
 # The catalog hook needs the views created by the db-lord migration.
 "${helm_local[@]}" upgrade --install "${postgres_args[@]}" --no-hooks
 python3 "$local_files/prepare.py" ingestion "$state"
+# The extraction-service image needs its copy of the FHIR mapping.
+python3 scripts/sync-measurement-mapping.py
 for service in importservice db-lord mapper-validator extraction-service; do
   case "$service" in
     db-lord) source_directory=db_lord ;;
