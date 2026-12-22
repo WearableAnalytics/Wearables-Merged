@@ -10,7 +10,8 @@ import { ThemeProvider } from './context/ThemeContext';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter>
+    {/* Navigations must apply immediately, or an expired session skips its logout page. */}
+    <BrowserRouter useTransitions={false}>
       <AuthProvider>
         <ThemeProvider>
           <ActiveCaseProvider>
