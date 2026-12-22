@@ -804,9 +804,27 @@ function buildDashboardPayloadFromItems(
     series.points.push(point);
   }
 
-  // Sort points per series
+  // Sort and deduplicate exact (timestamp, value) duplicates per series (e.g. replayed webhooks)
   for (const series of seriesMap.values()) {
     series.points.sort((a, b) => new Date(a.ts).getTime() - new Date(b.ts).getTime());
+    if (series.points.length > 1) {
+      const deduped: DataPoint[] = [];
+      for (const pt of series.points) {
+        const prev = deduped[deduped.length - 1];
+        if (
+          prev &&
+          prev.ts === pt.ts &&
+          prev.value === pt.value &&
+          prev.valueSecondary === pt.valueSecondary &&
+          prev.stage === pt.stage &&
+          prev.activityType === pt.activityType
+        ) {
+          continue;
+        }
+        deduped.push(pt);
+      }
+      series.points = deduped;
+    }
   }
 
   // Synthesize a combined SLEEP_STAGE hypnogram series per source from individual stage segments

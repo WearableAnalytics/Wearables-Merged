@@ -1028,6 +1028,8 @@ type WorkoutMarkerRange = {
   startMs: number;
   endMs: number;
   label: string;
+  sources: string[];
+  preferredSourceId?: string;
 };
 
 function getWorkoutGlyph(label: string): string {
@@ -1342,7 +1344,7 @@ function buildChartOption(
       type: 'custom',
       silent: false,
       cursor: 'pointer',
-      z: 2,
+      z: 6,
       legendHoverLink: false,
       tooltip: { show: false },
       clip: false,
@@ -1527,7 +1529,11 @@ function buildChartOption(
                         hour12: false,
                       });
                     const durMins = Math.max(1, (activeWorkout.endMs - activeWorkout.startMs) / 60_000);
-                    return `<div style="margin-top:6px;padding-top:5px;border-top:1px solid ${tooltipBorder};color:${isDark ? '#38bdf8' : '#0284c7'};font-size:11px">${getWorkoutGlyph(activeWorkout.label)} <strong>${activeWorkout.label}</strong> · ${fmtT(activeWorkout.startMs)}-${fmtT(activeWorkout.endMs)} (${formatMinutes(durMins)})<div style="opacity:0.75;font-size:10px">Click marker to open in Activity</div></div>`;
+                    const srcText =
+                      activeWorkout.sources.length > 0
+                        ? ` · ${activeWorkout.sources.join(', ')}`
+                        : '';
+                    return `<div style="margin-top:6px;padding-top:5px;border-top:1px solid ${tooltipBorder};color:${isDark ? '#38bdf8' : '#0284c7'};font-size:11px">${getWorkoutGlyph(activeWorkout.label)} <strong>${activeWorkout.label}</strong> · ${fmtT(activeWorkout.startMs)}-${fmtT(activeWorkout.endMs)} (${formatMinutes(durMins)})${srcText}<div style="opacity:0.75;font-size:10px">Click marker to open in Activity</div></div>`;
                   })()
                 : '';
               if (rows.length === 0 && !workoutFooter) {
@@ -2278,9 +2284,12 @@ export function PatientDashboard({
   const [showWorkoutMarkers, setShowWorkoutMarkers] = useState<boolean>(() =>
     loadSessionValue<boolean>('wearables.dashboard.showWorkoutMarkers', true),
   );
-  const [focusedWorkout, setFocusedWorkout] = useState<{ startMs: number; nonce: number } | null>(
-    null,
-  );
+  const [focusedWorkout, setFocusedWorkout] = useState<{
+    startMs: number;
+    sourceId?: string;
+    label?: string;
+    nonce: number;
+  } | null>(null);
 
   useEffect(() => {
     saveSessionValue('wearables.dashboard.showWorkoutMarkers', showWorkoutMarkers);
@@ -2547,26 +2556,39 @@ export function PatientDashboard({
                 .filter(Boolean)
                 .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
                 .join(' ');
-        raw.push({ startMs, endMs: startMs + dur * 60_000, label });
+        const srcLabel = sourceMap.get(s.sourceId)?.label ?? s.sourceId;
+        raw.push({
+          startMs,
+          endMs: startMs + dur * 60_000,
+          label,
+          sources: [srcLabel],
+          preferredSourceId: s.sourceId,
+        });
       }
     }
     if (raw.length === 0) return [];
     raw.sort((a, b) => a.startMs - b.startMs);
-    const merged: WorkoutMarkerRange[] = [raw[0]];
+    const merged: WorkoutMarkerRange[] = [{ ...raw[0], sources: [...raw[0].sources] }];
     for (let i = 1; i < raw.length; i += 1) {
       const cur = raw[i];
       const last = merged[merged.length - 1];
-      if (cur.startMs <= last.endMs) {
+      if (cur.startMs <= last.endMs + 2 * 60_000) {
         last.endMs = Math.max(last.endMs, cur.endMs);
         if (last.label === 'Workout' && cur.label !== 'Workout') {
           last.label = cur.label;
+          last.preferredSourceId = cur.preferredSourceId;
+        }
+        for (const srcName of cur.sources) {
+          if (!last.sources.includes(srcName)) {
+            last.sources.push(srcName);
+          }
         }
       } else {
-        merged.push({ ...cur });
+        merged.push({ ...cur, sources: [...cur.sources] });
       }
     }
     return merged;
-  }, [filteredSeries]);
+  }, [filteredSeries, sourceMap]);
 
   const metricGroups = useMemo<MetricGroup[]>(() => {
     const byMetric = new Map<string, MetricSeries[]>();
@@ -3077,8 +3099,17 @@ export function PatientDashboard({
                 ? (params) => {
                     if (params.seriesName === '__workout_markers__' && Array.isArray(params.value)) {
                       const startMs = Number(params.value[0]);
+                      const markerIdx = Number(params.value[2]);
+                      const marker = Number.isFinite(markerIdx)
+                        ? workoutOverlayRanges[markerIdx]
+                        : undefined;
                       if (Number.isFinite(startMs)) {
-                        setFocusedWorkout((prev) => ({ startMs, nonce: (prev?.nonce ?? 0) + 1 }));
+                        setFocusedWorkout((prev) => ({
+                          startMs,
+                          sourceId: marker?.preferredSourceId,
+                          label: marker?.label,
+                          nonce: (prev?.nonce ?? 0) + 1,
+                        }));
                         setActiveTab('activity');
                       }
                     }

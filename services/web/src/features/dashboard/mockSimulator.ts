@@ -267,6 +267,14 @@ export function generateSimulatedDashboard(
         activityType: idx % 2 === 0 ? 'WALKING' : 'YOGA',
       };
     });
+    // Include one overlapping multi-provider workout
+    if (garminWorkoutPts.length > 0) {
+      ouraWorkoutPts.unshift({
+        tsMs: garminWorkoutPts[0].tsMs,
+        dur: garminWorkoutPts[0].dur,
+        activityType: 'WORKOUT',
+      });
+    }
 
     series.push({
       metric: 'WORKOUT',
