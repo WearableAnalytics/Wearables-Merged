@@ -195,7 +195,16 @@ class HealthSyncService {
       }
       final uploader = HealthUploader(client: client, endpoint: targetEndpoint);
       final lastSendTime = await StorageService.getLastDataSendTime();
-      final from = lastSendTime ?? await StorageService.getInitialSyncStart();
+      final initialStart = await StorageService.getInitialSyncStart();
+      // On iOS, overlap by 6h so delayed Apple sync -> HealthKit writes are not skipped when they arrive after the previous sync checkpoint
+      // TODO: Replace with incremental HealthKit change tracking once supported by the `health` package on iOS (or via native Swift HKAnchoredObjectQuery).
+      const iosDelayedSyncLookback = Duration(hours: 6);
+      final rawFrom = lastSendTime != null
+          ? (Platform.isIOS
+              ? lastSendTime.subtract(iosDelayedSyncLookback)
+              : lastSendTime)
+          : initialStart;
+      final from = rawFrom.isBefore(initialStart) ? initialStart : rawFrom;
 
       final midnight = DateTime(now.year, now.month, now.day);
       String? lastError;
@@ -209,17 +218,140 @@ class HealthSyncService {
         lastError = 'Failed to read step count: $e';
       }
 
+      int totalSent = 0;
+      int totalAvailable = 0;
+      SyncActivityNotifier.reportProgress(0);
+      final fallbackDeviceModel = await _resolvePhoneModel();
+
+      // On Android, prefer Health Connect's native incremental Changes API so delayed writes from third-party apps are captured regardless of timestamp
+      if (Platform.isAndroid && lastSendTime != null) {
+        final storedToken = await StorageService.getHealthConnectChangesToken();
+        if (storedToken != null) {
+          var currentToken = storedToken;
+          var tokenExpired = false;
+          var hasMore = true;
+
+          while (hasMore) {
+            if (!await DeviceLockService.isDeviceUnlocked()) {
+              return complete(_locked(from, now, totalSent, totalAvailable));
+            }
+            HealthChangesResponse? response;
+            try {
+              response = await _health.getChanges(changesToken: currentToken);
+            } catch (e) {
+              if (_isProtectedDataError(e)) {
+                return complete(_locked(from, now, totalSent, totalAvailable));
+              }
+              lastError = 'Failed to read Health Connect changes: $e';
+              break;
+            }
+            if (response == null || response.changesTokenExpired) {
+              tokenExpired = true;
+              await StorageService.clearHealthConnectChangesToken();
+              break;
+            }
+
+            final upserted = _health.removeDuplicates(response.upsertedDataPoints);
+            totalAvailable += upserted.length;
+            final nextToken = response.nextChangesToken.isNotEmpty
+                ? response.nextChangesToken
+                : currentToken;
+
+            if (upserted.isNotEmpty) {
+              try {
+                final uploads = prepareHealthUploads(
+                  points: upserted,
+                  collectorId: collectorId,
+                  platform: 'Android',
+                  from: from,
+                  to: now,
+                  lastSendTime: lastSendTime,
+                  stepsToday: steps,
+                  fallbackDeviceModel: fallbackDeviceModel,
+                );
+                final serialized = uploads.fold<int>(
+                  0,
+                  (n, upload) => n + upload.readingCount,
+                );
+                if (serialized < upserted.length) {
+                  lastError =
+                      '${upserted.length - serialized} readings in incremental sync '
+                      'could not be serialized and were skipped.';
+                }
+                await deliverHealthUploads(
+                  uploads: uploads,
+                  send: (upload) => uploader.send(upload, deviceId),
+                  saveReceipt: (receipt) =>
+                      StorageService.saveUploadReceipt(deviceId, receipt.document),
+                  onAccepted: (count) => totalSent += count,
+                  checkpoint: () =>
+                      StorageService.setHealthConnectChangesToken(nextToken),
+                );
+              } catch (e) {
+                if (e is UploadHttpException && e.statusCode == 401) {
+                  await StorageService.markCodeRejected(deviceId);
+                  return complete(
+                    _codeRejected(from, now, totalSent, totalAvailable),
+                  );
+                }
+                lastError = 'Upload failed: $e';
+                break;
+              }
+            } else {
+              await StorageService.setHealthConnectChangesToken(nextToken);
+            }
+
+            currentToken = nextToken;
+            hasMore = response.hasMore && response.nextChangesToken.isNotEmpty;
+          }
+
+          if (!tokenExpired) {
+            if (lastError == null) {
+              await StorageService.updateLastDataSendTime(now);
+            }
+            SyncActivityNotifier.reportProgress(1);
+            if (totalAvailable == 0 && lastError == null) {
+              return complete(
+                HealthSyncResult(
+                  status: HealthSyncStatus.nothingToSend,
+                  totalSent: 0,
+                  totalAvailable: 0,
+                  rangeStart: from,
+                  rangeEnd: now,
+                ),
+              );
+            }
+            return complete(
+              HealthSyncResult(
+                status: _determineStatus(totalSent, totalAvailable, lastError),
+                totalSent: totalSent,
+                totalAvailable: totalAvailable,
+                rangeStart: from,
+                rangeEnd: now,
+                lastError: lastError,
+              ),
+            );
+          }
+        }
+      }
+
+      // Health Connect changes token BEFORE the day-window backfill so any records written during the backfill are picked up on the next sync
+      String? freshChangesToken;
+      if (Platform.isAndroid) {
+        try {
+          freshChangesToken = await _health.getChangesToken(types: types);
+        } catch (e) {
+          debugPrint('Unable to mint Health Connect changes token: $e');
+        }
+      }
+
       // Work through the range one day at a time and store progress after
       // each day, so an interrupted sync resumes where it stopped instead of
       // re-sending everything (and a failed batch is retried, not skipped).
       final totalSeconds = now.difference(from).inSeconds.clamp(1, 1 << 31);
-      int totalSent = 0;
-      int totalAvailable = 0;
-      SyncActivityNotifier.reportProgress(0);
 
       // The next day is read from HealthKit while the current one uploads,
       // so reading and uploading overlap instead of taking turns.
-      final fallbackDeviceModel = await _resolvePhoneModel();
       final windows = _dayWindows(from, now);
       Future<_DayRead>? nextRead = windows.isEmpty
           ? null
@@ -289,6 +421,13 @@ class HealthSyncService {
         SyncActivityNotifier.reportProgress(
           end.difference(from).inSeconds / totalSeconds,
         );
+      }
+
+      if (Platform.isAndroid &&
+          lastError == null &&
+          freshChangesToken != null &&
+          freshChangesToken.isNotEmpty) {
+        await StorageService.setHealthConnectChangesToken(freshChangesToken);
       }
 
       if (totalAvailable == 0) {
