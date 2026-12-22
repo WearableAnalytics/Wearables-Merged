@@ -184,6 +184,15 @@ jobs:
           echo "tag=$TAG" >> $GITHUB_OUTPUT
           echo "title=$TITLE" >> $GITHUB_OUTPUT
 
+      - name: Recreate rolling release when both platforms succeed
+        if: needs.build-android.result == 'success' && needs.build-ios.result == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "${{ steps.meta.outputs.tag }}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release delete "${{ steps.meta.outputs.tag }}" --repo "${{ github.repository }}" --yes --cleanup-tag
+          fi
+
       - name: Publish or Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
