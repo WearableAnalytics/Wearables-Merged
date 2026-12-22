@@ -399,8 +399,6 @@ class ClickHouseTelemetryRepo:
         # The query stopped at the end of the last timestamp, past the limit; older rows may remain.
         start, _ = TelemetryReader._requested_time_bounds(start, end)
         conditions, params = self._filters(measurement, tags, fields)
-        if only_non_downsampled:
-            conditions.append(NON_DOWNSAMPLED_SQL)
         older = await self._latest_before(
             await self.dataset(bucket), conditions, params, max(ns(start), -(2**63)), ns(page[-1]["timestamp"])
         )

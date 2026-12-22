@@ -1,14 +1,14 @@
-name: Stage foundation checks
+name: CI Unit & Contract Checks
 
 on:
   pull_request:
-    branches: [stage/ws2627]
+    branches: [main, stage/ws2627]
     paths-ignore:
       - ".github/workflows/mobile-build.yml"
       - "docs/**"
       - "*.md"
   push:
-    branches: [stage/ws2627]
+    branches: [main, stage/ws2627]
     paths-ignore:
       - ".github/workflows/mobile-build.yml"
       - "docs/**"
