@@ -116,6 +116,9 @@ class HealthSyncService {
       final types = Platform.isIOS
           ? iosHealthDataTypes
           : androidHealthDataTypes;
+      final permissionTypes = Platform.isIOS
+          ? iosHealthDataTypes
+          : androidHealthPermissionTypes;
       if (await StorageService.isLinkedCodeRejected()) {
         return complete(_codeRejected(now, now, 0, 0));
       }
@@ -123,13 +126,13 @@ class HealthSyncService {
         return complete(_codeExpired(now, now, 0, 0));
       }
 
-      final permissions = permissionsFor(types);
+      final permissions = permissionsFor(permissionTypes);
       // iOS never reveals whether read access was granted (always null), so
       // only an explicit "no" counts as missing; HealthKit simply returns no
       // data for types the user declined. Treating null as denied made every
       // background wake-up report missing access.
       final hasAccess = await _health.hasPermissions(
-        types,
+        permissionTypes,
         permissions: permissions,
       );
       if (hasAccess != true) {
@@ -148,7 +151,10 @@ class HealthSyncService {
 
         final granted =
             !requestPermissions ||
-            await _health.requestAuthorization(types, permissions: permissions);
+            await _health.requestAuthorization(
+              permissionTypes,
+              permissions: permissions,
+            );
         if (!granted) {
           return complete(
             HealthSyncResult(

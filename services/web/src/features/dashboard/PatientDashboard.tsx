@@ -31,6 +31,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { useTheme } from '@/context/ThemeContext';
 import { EChartBox } from './EChartBox';
+import { WorkoutTimelineCard } from './WorkoutTimelineCard';
 import {
   loadCustomRangePresets,
   loadSessionValue,
@@ -310,8 +311,9 @@ function insertGapsForLine(points: Array<[number, number]>): Array<[number, numb
   }
   if (diffs.length === 0) return points;
   diffs.sort((a, b) => a - b);
-  const medianStep = diffs[Math.floor(diffs.length / 2)];
-  const gapThreshold = Math.max(medianStep * 2.5, 1000 * 60 * 60 * 5);
+  // Use 75th percentile instead of median so dense intraday bursts (e.g. workouts)
+  const typicalStep = diffs[Math.min(diffs.length - 1, Math.floor(diffs.length * 0.75))];
+  const gapThreshold = Math.max(typicalStep * 2.5, 1000 * 60 * 60 * 5);
 
   const out: Array<[number, number | null]> = [points[0]];
   for (let i = 1; i < points.length; i += 1) {
@@ -435,6 +437,7 @@ function pickBestSleepSeries(series: MetricSeries[]): MetricSeries {
 }
 
 type SleepDurationViewMode = 'stages' | 'schedule' | 'total';
+type SleepSegmentViewMode = 'nightly' | 'segments';
 type CumulativeViewMode = 'auto' | 'daily' | 'hourly';
 
 type SleepNightSummary = {
@@ -676,148 +679,6 @@ function buildSleepSingleNightDonutOption(
       },
     ],
   };
-}
-
-function formatWorkoutType(raw?: string): string {
-  if (!raw) return 'Workout';
-  const cleaned = raw.trim();
-  if (!cleaned) return 'Workout';
-  return cleaned
-    .toLowerCase()
-    .split(/[_\s-]+/)
-    .filter(Boolean)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(' ');
-}
-
-function renderWorkoutTimelineView(
-  group: MetricGroup,
-  sourceMap: Map<string, SourceInfo>,
-) {
-  const sessions: Array<{
-    key: string;
-    activityLabel: string;
-    startMs: number;
-    endMs: number;
-    durationMins: number;
-    sourceLabel: string;
-    color: string;
-  }> = [];
-
-  for (const s of group.series) {
-    const src = sourceMap.get(s.sourceId);
-    const color = getSourceColor(s.sourceId, src?.color);
-    const sourceLabel = src?.label ?? s.sourceId;
-    for (let i = 0; i < s.points.length; i += 1) {
-      const pt = s.points[i];
-      const dur =
-        typeof pt.durationMinutes === 'number' && pt.durationMinutes > 0
-          ? pt.durationMinutes
-          : pt.value > 0
-            ? pt.value
-            : 0;
-      if (dur <= 0) continue;
-      const startMs = new Date(pt.ts).getTime();
-      if (!Number.isFinite(startMs)) continue;
-      sessions.push({
-        key: `${s.sourceId}-${pt.ts}-${i}`,
-        activityLabel: formatWorkoutType(pt.activityType),
-        startMs,
-        endMs: startMs + dur * 60_000,
-        durationMins: dur,
-        sourceLabel,
-        color,
-      });
-    }
-  }
-
-  sessions.sort((a, b) => b.startMs - a.startMs);
-  const totalMins = sessions.reduce((acc, s) => acc + s.durationMins, 0);
-  const maxMins = Math.max(1, ...sessions.map((s) => s.durationMins));
-
-  const bySport = new Map<string, number>();
-  for (const s of sessions) {
-    bySport.set(s.activityLabel, (bySport.get(s.activityLabel) ?? 0) + 1);
-  }
-  const topSports = Array.from(bySport.entries())
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 5);
-
-  const fmtDate = (ms: number) =>
-    new Date(ms).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
-  const fmtTime = (ms: number) =>
-    new Date(ms).toLocaleTimeString('en-GB', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    });
-
-  return (
-    <div className="space-y-3 pt-1">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-        <span>
-          <strong className="text-foreground">{sessions.length}</strong>{' '}
-          {sessions.length === 1 ? 'session' : 'sessions'} ·{' '}
-          <strong className="text-foreground">{formatMinutes(totalMins)}</strong> total
-        </span>
-        {topSports.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {topSports.map(([sport, count]) => (
-              <span
-                key={sport}
-                className="rounded-full border border-border/70 bg-muted/30 px-2 py-0.5 text-[11px] text-foreground"
-              >
-                {sport} ({count})
-              </span>
-            ))}
-          </div>
-        ) : null}
-      </div>
-
-      <div className="max-h-[260px] space-y-1.5 overflow-y-auto pr-1">
-        {sessions.map((s) => {
-          const widthPct = Math.max(8, Math.round((s.durationMins / maxMins) * 100));
-          return (
-            <div
-              key={s.key}
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-lg border border-border/60 bg-muted/20 px-3 py-2 text-xs sm:grid-cols-[150px_1fr_auto]"
-            >
-              <div className="min-w-0">
-                <div className="truncate font-medium text-foreground">{s.activityLabel}</div>
-                <div className="text-[11px] text-muted-foreground">
-                  {fmtDate(s.startMs)} · {fmtTime(s.startMs)} - {fmtTime(s.endMs)}
-                </div>
-              </div>
-              <div className="hidden sm:block">
-                <div className="h-2 w-full rounded-full bg-muted/50 overflow-hidden">
-                  <div
-                    className="h-full rounded-full"
-                    style={{
-                      width: `${widthPct}%`,
-                      backgroundColor: s.color,
-                      opacity: 0.85,
-                    }}
-                  />
-                </div>
-              </div>
-              <div className="flex items-center gap-2.5 text-right">
-                <span className="font-semibold tabular-nums text-foreground">
-                  {formatMinutes(s.durationMins)}
-                </span>
-                <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: s.color }}
-                  />
-                  <span className="hidden md:inline">{s.sourceLabel}</span>
-                </span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
 }
 
 function renderSingleReadingView(
@@ -1163,12 +1024,32 @@ function buildSleepScheduleOption(
   };
 }
 
+type WorkoutMarkerRange = {
+  startMs: number;
+  endMs: number;
+  label: string;
+};
+
+function getWorkoutGlyph(label: string): string {
+  const lower = label.toLowerCase();
+  if (/run|jog|sprint|marathon|trail|treadmill/.test(lower)) return '🏃';
+  if (/walk|hik|stroll/.test(lower)) return '🚶';
+  if (/cycl|bik|spin/.test(lower)) return '🚴';
+  if (/swim/.test(lower)) return '🏊';
+  if (/yoga|pilates|stretch|mobility/.test(lower)) return '🧘';
+  if (/strength|weight|gym|lift|crossfit|functional/.test(lower)) return '🏋';
+  if (/row|kayak|paddle/.test(lower)) return '🚣';
+  if (/ski|snowboard/.test(lower)) return '⛷';
+  return '⚡';
+}
+
 function buildChartOption(
   group: MetricGroup,
   sourceMap: Map<string, SourceInfo>,
   compareSources: boolean,
   isDark: boolean,
   timeWindow: [number, number],
+  workoutMarkers?: WorkoutMarkerRange[],
 ): EChartsOption {
   const { config, series } = group;
   const axisColor = isDark ? '#94a3b8' : '#64748b';
@@ -1445,6 +1326,139 @@ function buildChartOption(
     });
   }
 
+  if (config.chartKind === 'line' && workoutMarkers && workoutMarkers.length > 0) {
+    const bandFill = isDark ? 'rgba(56, 189, 248, 0.08)' : 'rgba(2, 132, 199, 0.08)';
+    const barFill = isDark ? 'rgba(56, 189, 248, 0.85)' : 'rgba(2, 132, 199, 0.85)';
+    const badgeBg = isDark ? 'rgba(15, 23, 42, 0.92)' : 'rgba(255, 255, 255, 0.94)';
+    const badgeBorder = isDark ? 'rgba(56, 189, 248, 0.55)' : 'rgba(2, 132, 199, 0.45)';
+    const labelColor = isDark ? 'rgba(186, 230, 253, 0.95)' : 'rgba(3, 105, 161, 0.95)';
+    const markerData = workoutMarkers.map((w, idx) => [w.startMs, w.endMs, idx]);
+    const labels = workoutMarkers.map((w) => w.label);
+    const glyphs = workoutMarkers.map((w) => getWorkoutGlyph(w.label));
+    let lastGlyphX = -Infinity;
+
+    echartsSeries.push({
+      name: '__workout_markers__',
+      type: 'custom',
+      silent: false,
+      cursor: 'pointer',
+      z: 2,
+      legendHoverLink: false,
+      tooltip: { show: false },
+      clip: false,
+      encode: { x: [0, 1], y: -1 },
+      renderItem: (params, api) => {
+        if (params.dataIndex === 0) lastGlyphX = -Infinity;
+        const startMs = api.value(0) as number;
+        const endMs = api.value(1) as number;
+        const idx = api.value(2) as number;
+        const coordSys = params.coordSys as unknown as {
+          x: number;
+          y: number;
+          width: number;
+          height: number;
+        };
+        if (!coordSys) return null;
+        const x1 = api.coord([startMs, 0])[0];
+        const x2 = api.coord([endMs, 0])[0];
+        const left = Math.max(coordSys.x, Math.min(x1, x2));
+        const right = Math.min(coordSys.x + coordSys.width, Math.max(x1, x2));
+        if (right < coordSys.x || left > coordSys.x + coordSys.width) return null;
+        const width = Math.max(3, right - left);
+        const centerX = left + width / 2;
+        const bottomY = coordSys.y + coordSys.height;
+
+        const children: Array<Record<string, unknown>> = [
+          {
+            type: 'rect',
+            shape: {
+              x: left,
+              y: coordSys.y,
+              width,
+              height: coordSys.height,
+            },
+            style: { fill: bandFill },
+          },
+          {
+            type: 'rect',
+            shape: {
+              x: left,
+              y: bottomY - 4,
+              width,
+              height: 4,
+              r: 2,
+            },
+            style: { fill: barFill },
+          },
+        ];
+
+        const glyph = glyphs[idx] ?? '⚡';
+        const label = labels[idx] ?? 'Workout';
+
+        // Draw sport symbol badge along the x-axis
+        if (centerX - lastGlyphX >= 18) {
+          lastGlyphX = centerX;
+          if (width >= 60) {
+            const pillW = Math.min(width, 96);
+            children.push(
+              {
+                type: 'rect',
+                shape: {
+                  x: centerX - pillW / 2,
+                  y: bottomY - 21,
+                  width: pillW,
+                  height: 15,
+                  r: 7,
+                },
+                style: { fill: badgeBg, stroke: badgeBorder, lineWidth: 1 },
+              },
+              {
+                type: 'text',
+                style: {
+                  text: `${glyph} ${label}`,
+                  x: centerX,
+                  y: bottomY - 13.5,
+                  fill: labelColor,
+                  font: '500 10px sans-serif',
+                  textAlign: 'center',
+                  textVerticalAlign: 'middle',
+                  width: pillW - 8,
+                  overflow: 'truncate',
+                },
+              },
+            );
+          } else {
+            children.push(
+              {
+                type: 'circle',
+                shape: {
+                  cx: centerX,
+                  cy: bottomY - 13,
+                  r: 8,
+                },
+                style: { fill: badgeBg, stroke: badgeBorder, lineWidth: 1 },
+              },
+              {
+                type: 'text',
+                style: {
+                  text: glyph,
+                  x: centerX,
+                  y: bottomY - 12.5,
+                  font: '10px sans-serif',
+                  textAlign: 'center',
+                  textVerticalAlign: 'middle',
+                },
+              },
+            );
+          }
+        }
+
+        return { type: 'group', children } as never;
+      },
+      data: markerData,
+    });
+  }
+
   return {
     dataZoom: [
       {
@@ -1459,9 +1473,69 @@ function buildChartOption(
     ],
     tooltip: {
       trigger: 'axis',
+      confine: true,
+      transitionDuration: 0,
       backgroundColor: tooltipBg,
       borderColor: tooltipBorder,
       textStyle: { color: tooltipText, fontSize: 12 },
+      extraCssText: 'box-shadow: 0 8px 24px rgba(0,0,0,0.35);',
+      formatter:
+        config.chartKind === 'line' && workoutMarkers && workoutMarkers.length > 0
+          ? (params: unknown) => {
+              const items = (Array.isArray(params) ? params : [params]) as Array<{
+                seriesName?: string;
+                marker?: string;
+                value?: [number, number] | number;
+                axisValue?: number;
+              }>;
+              const dataItems = items.filter((it) => it.seriesName !== '__workout_markers__');
+              const tsMs =
+                typeof items[0]?.axisValue === 'number'
+                  ? items[0].axisValue
+                  : Array.isArray(dataItems[0]?.value)
+                    ? dataItems[0].value[0]
+                    : Number.NaN;
+              const header = Number.isFinite(tsMs)
+                ? new Date(tsMs).toLocaleString('sv-SE', { hour12: false }).slice(0, 19)
+                : '';
+              const rows = dataItems.flatMap((it) => {
+                const rawVal = Array.isArray(it.value) ? it.value[1] : it.value;
+                if (typeof rawVal !== 'number' || !Number.isFinite(rawVal)) {
+                  return [];
+                }
+                let formatted: string;
+                if (config.unit === 'min' && rawVal >= 60) {
+                  formatted = formatMinutes(rawVal);
+                } else {
+                  const dec = config.decimals ?? 1;
+                  const unit = config.unit ? ` ${config.unit}` : '';
+                  formatted = `${formatNum(rawVal, dec)}${unit}`;
+                }
+                return [
+                  `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span>${it.marker ?? ''}${it.seriesName ?? ''}</span><strong>${formatted}</strong></div>`,
+                ];
+              });
+              const activeWorkout = Number.isFinite(tsMs)
+                ? workoutMarkers.find((w) => tsMs >= w.startMs && tsMs <= w.endMs)
+                : undefined;
+              const workoutFooter = activeWorkout
+                ? (() => {
+                    const fmtT = (ms: number) =>
+                      new Date(ms).toLocaleTimeString('en-GB', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        hour12: false,
+                      });
+                    const durMins = Math.max(1, (activeWorkout.endMs - activeWorkout.startMs) / 60_000);
+                    return `<div style="margin-top:6px;padding-top:5px;border-top:1px solid ${tooltipBorder};color:${isDark ? '#38bdf8' : '#0284c7'};font-size:11px">${getWorkoutGlyph(activeWorkout.label)} <strong>${activeWorkout.label}</strong> · ${fmtT(activeWorkout.startMs)}-${fmtT(activeWorkout.endMs)} (${formatMinutes(durMins)})<div style="opacity:0.75;font-size:10px">Click marker to open in Activity</div></div>`;
+                  })()
+                : '';
+              if (rows.length === 0 && !workoutFooter) {
+                return '';
+              }
+              return `<div style="font-size:12px"><div style="margin-bottom:4px;opacity:0.75">${header}</div>${rows.join('')}${workoutFooter}</div>`;
+            }
+          : undefined,
       valueFormatter: (val) => {
         if (typeof val !== 'number' || !Number.isFinite(val)) return String(val ?? '-');
         if (config.unit === 'min' && val >= 60) {
@@ -1473,16 +1547,24 @@ function buildChartOption(
       },
     },
     legend:
-      echartsSeries.length > 1
+      echartsSeries.filter((s) => s.name !== '__workout_markers__').length > 1
         ? {
           top: 0,
           right: 8,
           itemWidth: 12,
           itemHeight: 8,
           textStyle: { color: axisColor, fontSize: 11 },
+          data: echartsSeries
+            .map((s) => s.name)
+            .filter((n): n is string => typeof n === 'string' && n !== '__workout_markers__'),
         }
         : undefined,
-    grid: { top: echartsSeries.length > 1 ? 28 : 14, right: 16, bottom: 26, left: 44 },
+    grid: {
+      top: echartsSeries.filter((s) => s.name !== '__workout_markers__').length > 1 ? 28 : 14,
+      right: 16,
+      bottom: 26,
+      left: 44,
+    },
     xAxis: {
       type: 'time',
       min: timeWindow[0],
@@ -1566,6 +1648,7 @@ function aggregateCumulativeDay(points: MetricSeries['points'][number][]): DayCu
 type CumulativeChartResult = {
   option: EChartsOption;
   effectiveMode: 'daily' | 'hourly';
+  hasAnyIntraday: boolean;
   dailyOnlyBadges: Array<{ sourceId: string; label: string; color: string; total: number }>;
 };
 
@@ -1706,6 +1789,7 @@ function buildCumulativeBarOption(
 
     return {
       effectiveMode: 'hourly',
+      hasAnyIntraday: true,
       dailyOnlyBadges,
       option: {
         tooltip: {
@@ -1785,6 +1869,7 @@ function buildCumulativeBarOption(
 
   return {
     effectiveMode: 'daily',
+    hasAnyIntraday,
     dailyOnlyBadges: [],
     option: {
       tooltip: {
@@ -1825,6 +1910,174 @@ function buildCumulativeBarOption(
   };
 }
 
+function aggregateSleepDurationByNight(points: MetricSeries['points']): {
+  nights: Array<{
+    dayKey: string;
+    label: string;
+    totalHours: number;
+    segmentCount: number;
+    sortMs: number;
+  }>;
+  hasMultiSegmentNight: boolean;
+} {
+  const valid = points
+    .map((pt) => ({ tsMs: new Date(pt.ts).getTime(), val: pt.value }))
+    .filter((p) => Number.isFinite(p.tsMs) && Number.isFinite(p.val) && p.val > 0)
+    .sort((a, b) => a.tsMs - b.tsMs);
+
+  if (valid.length === 0) return { nights: [], hasMultiSegmentNight: false };
+
+  const GAP_MS = 3 * 3_600_000;
+  const clusters: Array<{ startMs: number; endMs: number; totalHours: number; count: number }> = [];
+  for (const p of valid) {
+    const segEnd = p.tsMs + p.val * 3_600_000;
+    const last = clusters[clusters.length - 1];
+    if (last && p.tsMs - last.endMs <= GAP_MS) {
+      last.endMs = Math.max(last.endMs, segEnd);
+      last.totalHours += p.val;
+      last.count += 1;
+    } else {
+      clusters.push({ startMs: p.tsMs, endMs: segEnd, totalHours: p.val, count: 1 });
+    }
+  }
+
+  // Merge clusters that belong to the same wake-up calendar day
+  const byDay = new Map<
+    string,
+    { label: string; totalHours: number; segmentCount: number; sortMs: number }
+  >();
+  for (const c of clusters) {
+    const wakeDate = new Date(c.endMs);
+    const dayKey = toLocalDayKey(wakeDate);
+    const label = wakeDate.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+    const existing = byDay.get(dayKey);
+    if (existing) {
+      existing.totalHours += c.totalHours;
+      existing.segmentCount += c.count;
+    } else {
+      byDay.set(dayKey, {
+        label,
+        totalHours: c.totalHours,
+        segmentCount: c.count,
+        sortMs: c.endMs,
+      });
+    }
+  }
+
+  const nights = Array.from(byDay.entries())
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([dayKey, entry]) => ({
+      dayKey,
+      label: entry.label,
+      totalHours: Math.round(entry.totalHours * 100) / 100,
+      segmentCount: entry.segmentCount,
+      sortMs: entry.sortMs,
+    }));
+
+  const hasMultiSegmentNight = nights.some((n) => n.segmentCount > 1);
+  return { nights, hasMultiSegmentNight };
+}
+
+function buildSleepNightlyBarOption(
+  group: MetricGroup,
+  sourceMap: Map<string, SourceInfo>,
+  compareSources: boolean,
+  isDark: boolean,
+): { option: EChartsOption; hasRawSegments: boolean } {
+  const axisColor = isDark ? '#9ca3af' : '#6b7280';
+  const splitLineColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.08)';
+  const tooltipBg = isDark ? 'rgba(15,23,42,0.96)' : 'rgba(255,255,255,0.98)';
+  const tooltipBorder = isDark ? 'rgba(148,163,184,0.22)' : 'rgba(15,23,42,0.12)';
+  const tooltipText = isDark ? '#f1f5f9' : '#0f172a';
+
+  const activeSeries =
+    compareSources || group.series.length <= 1 ? group.series : [group.series[0]];
+
+  let hasRawSegments = false;
+  const allDays = new Map<string, string>();
+  const perSource = activeSeries.map((s) => {
+    const agg = aggregateSleepDurationByNight(s.points);
+    if (agg.hasMultiSegmentNight) hasRawSegments = true;
+    const byDay = new Map<string, { totalHours: number; segmentCount: number }>();
+    for (const n of agg.nights) {
+      allDays.set(n.dayKey, n.label);
+      byDay.set(n.dayKey, { totalHours: n.totalHours, segmentCount: n.segmentCount });
+    }
+    const src = sourceMap.get(s.sourceId);
+    return {
+      sourceId: s.sourceId,
+      label: src?.label ?? s.sourceId,
+      color: getSourceColor(s.sourceId, src?.color),
+      byDay,
+    };
+  });
+
+  const sortedDayKeys = Array.from(allDays.keys()).sort();
+  const xLabels = sortedDayKeys.map((k) => allDays.get(k) ?? k);
+  const refBand = group.config.referenceBand;
+
+  const echartsSeries: SeriesOption[] = perSource.map((src, idx) => ({
+    name: src.label,
+    type: 'bar',
+    barMaxWidth: 28,
+    itemStyle: { color: src.color, borderRadius: [4, 4, 0, 0] },
+    data: sortedDayKeys.map((dk) => {
+      const entry = src.byDay.get(dk);
+      return entry ? entry.totalHours : null;
+    }),
+    markArea:
+      idx === 0 && refBand
+        ? {
+            silent: true,
+            itemStyle: {
+              color: isDark ? 'rgba(34, 197, 94, 0.08)' : 'rgba(34, 197, 94, 0.09)',
+            },
+            data: [[{ yAxis: refBand[0] }, { yAxis: refBand[1] }]],
+          }
+        : undefined,
+  }));
+
+  return {
+    hasRawSegments,
+    option: {
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        backgroundColor: tooltipBg,
+        borderColor: tooltipBorder,
+        textStyle: { color: tooltipText, fontSize: 12 },
+        valueFormatter: (val) =>
+          typeof val === 'number' ? `${formatNum(val, 1)} h` : '—',
+      },
+      legend:
+        echartsSeries.length > 1
+          ? {
+              top: 0,
+              right: 8,
+              itemWidth: 10,
+              itemHeight: 8,
+              textStyle: { color: axisColor, fontSize: 11 },
+            }
+          : undefined,
+      grid: { top: echartsSeries.length > 1 ? 30 : 14, right: 16, bottom: 26, left: 46 },
+      xAxis: {
+        type: 'category',
+        data: xLabels,
+        axisLabel: { color: axisColor, fontSize: 11 },
+        axisLine: { lineStyle: { color: splitLineColor } },
+      },
+      yAxis: {
+        type: 'value',
+        name: 'h',
+        nameTextStyle: { color: axisColor, fontSize: 11 },
+        axisLabel: { color: axisColor, fontSize: 11 },
+        splitLine: { lineStyle: { color: splitLineColor } },
+      },
+      series: echartsSeries,
+    },
+  };
+}
+
 function summarizeGroup(group: MetricGroup) {
   const allPoints = group.series.flatMap((s) => s.points);
   if (allPoints.length === 0) return null;
@@ -1838,6 +2091,32 @@ function summarizeGroup(group: MetricGroup) {
     .filter((v): v is number => typeof v === 'number');
   const baseline =
     baselines.length > 0 ? baselines.reduce((a, b) => a + b, 0) / baselines.length : undefined;
+
+  if (group.config.metric === 'SLEEP_DURATION') {
+    const nightlyTotals: number[] = [];
+    for (const s of group.series) {
+      const agg = aggregateSleepDurationByNight(s.points);
+      for (const n of agg.nights) {
+        nightlyTotals.push(n.totalHours);
+      }
+    }
+    if (nightlyTotals.length > 0) {
+      const mean = nightlyTotals.reduce((a, b) => a + b, 0) / nightlyTotals.length;
+      const min = Math.min(...nightlyTotals);
+      const max = Math.max(...nightlyTotals);
+      const delta = baseline !== undefined ? mean - baseline : undefined;
+      return {
+        primaryValue: mean,
+        secondaryLatest: latest.valueSecondary,
+        mean,
+        min,
+        max,
+        baseline,
+        delta,
+        latestTs: latest.ts,
+      };
+    }
+  }
 
   if (group.config.kpiMode === 'daily_sum') {
     const dailyTotals: number[] = [];
@@ -1992,9 +2271,20 @@ export function PatientDashboard({
   const [customEndLive, setCustomEndLive] = useState<boolean>(false);
   const [selectedSleepNightIdx, setSelectedSleepNightIdx] = useState<number | null>(null);
   const [sleepDurationView, setSleepDurationView] = useState<SleepDurationViewMode>('stages');
+  const [sleepSegmentView, setSleepSegmentView] = useState<SleepSegmentViewMode>('nightly');
   const [selectedSleepStageSourceId, setSelectedSleepStageSourceId] = useState<string | null>(null);
   const [cumulativeViewMode, setCumulativeViewMode] = useState<CumulativeViewMode>('auto');
   const [showZoomControls, setShowZoomControls] = useState<boolean>(false);
+  const [showWorkoutMarkers, setShowWorkoutMarkers] = useState<boolean>(() =>
+    loadSessionValue<boolean>('wearables.dashboard.showWorkoutMarkers', true),
+  );
+  const [focusedWorkout, setFocusedWorkout] = useState<{ startMs: number; nonce: number } | null>(
+    null,
+  );
+
+  useEffect(() => {
+    saveSessionValue('wearables.dashboard.showWorkoutMarkers', showWorkoutMarkers);
+  }, [showWorkoutMarkers]);
 
   // User-defined range presets & sliding window step
   const [customPresets, setCustomPresets] = useState<RangePreset[]>(() => loadCustomRangePresets());
@@ -2228,6 +2518,56 @@ export function PatientDashboard({
       .filter((s) => s.points.length > 0);
   }, [data.series, isSourceFiltered, effectiveSourceSet, customWindowMs]);
 
+  const workoutOverlayRanges = useMemo<WorkoutMarkerRange[]>(() => {
+    const raw: WorkoutMarkerRange[] = [];
+    for (const s of filteredSeries) {
+      if (s.metric !== 'WORKOUT') continue;
+      for (const pt of s.points) {
+        const dur =
+          typeof pt.durationMinutes === 'number' && pt.durationMinutes > 0
+            ? pt.durationMinutes
+            : pt.value > 0
+              ? pt.value
+              : 0;
+        if (dur <= 0) continue;
+        const startMs = new Date(pt.ts).getTime();
+        if (!Number.isFinite(startMs)) continue;
+        if (s.sourceId === 'garmin' && !pt.activityType && startMs % 86_400_000 === 0) continue;
+        const cleaned = (pt.activityType ?? '')
+          .trim()
+          .replace(/^WORKOUT_ACTIVITY_TYPE_/i, '')
+          .replace(/^ACTIVITY_TYPE_/i, '')
+          .replace(/^EXERCISE_TYPE_/i, '');
+        const label =
+          !cleaned || cleaned.toUpperCase() === 'OTHER' || cleaned.toUpperCase() === 'WORKOUT'
+            ? 'Workout'
+            : cleaned
+                .toLowerCase()
+                .split(/[_\s-]+/)
+                .filter(Boolean)
+                .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+                .join(' ');
+        raw.push({ startMs, endMs: startMs + dur * 60_000, label });
+      }
+    }
+    if (raw.length === 0) return [];
+    raw.sort((a, b) => a.startMs - b.startMs);
+    const merged: WorkoutMarkerRange[] = [raw[0]];
+    for (let i = 1; i < raw.length; i += 1) {
+      const cur = raw[i];
+      const last = merged[merged.length - 1];
+      if (cur.startMs <= last.endMs) {
+        last.endMs = Math.max(last.endMs, cur.endMs);
+        if (last.label === 'Workout' && cur.label !== 'Workout') {
+          last.label = cur.label;
+        }
+      } else {
+        merged.push({ ...cur });
+      }
+    }
+    return merged;
+  }, [filteredSeries]);
+
   const metricGroups = useMemo<MetricGroup[]>(() => {
     const byMetric = new Map<string, MetricSeries[]>();
     for (const s of filteredSeries) {
@@ -2388,6 +2728,16 @@ export function PatientDashboard({
         )
         : null;
 
+    const nightlySleepResult =
+      group.config.metric === 'SLEEP_DURATION' &&
+      !hasSleepDurationModes &&
+      !isSingleReadingGroup
+        ? buildSleepNightlyBarOption(effectiveGroup, sourceMap, compareSources, isDark)
+        : null;
+    const isNightlySleepBarActive =
+      nightlySleepResult !== null &&
+      (!nightlySleepResult.hasRawSegments || sleepSegmentView === 'nightly');
+
     const option =
       isSingleNightSleepStages && singleNightSummary
         ? buildSleepSingleNightDonutOption(singleNightSummary, isDark)
@@ -2399,15 +2749,18 @@ export function PatientDashboard({
           )
           : hasSleepDurationModes && sleepDurationView === 'schedule'
             ? buildSleepScheduleOption(scheduleEntries, isDark)
-            : cumulativeResult
-              ? cumulativeResult.option
-              : buildChartOption(
-                effectiveGroup,
-                sourceMap,
-                compareSources,
-                isDark,
-                activeTimeWindow,
-              );
+            : isNightlySleepBarActive && nightlySleepResult
+              ? nightlySleepResult.option
+              : cumulativeResult
+                ? cumulativeResult.option
+                : buildChartOption(
+                  effectiveGroup,
+                  sourceMap,
+                  compareSources,
+                  isDark,
+                  activeTimeWindow,
+                  showWorkoutMarkers ? workoutOverlayRanges : undefined,
+                );
     const singleSource =
       group.series.length === 1
         ? sourceMap.get(group.series[0].sourceId)?.label ?? group.series[0].sourceId
@@ -2495,7 +2848,29 @@ export function PatientDashboard({
                 ) : null}
               </>
             ) : null}
-            {cumulativeResult ? (
+            {nightlySleepResult && nightlySleepResult.hasRawSegments ? (
+              <div className="inline-flex items-center rounded-md border border-border bg-muted/30 p-0.5 text-[11px]">
+                {(
+                  [
+                    { id: 'nightly', label: 'Nightly' },
+                    { id: 'segments', label: 'Segments' },
+                  ] as const
+                ).map((mode) => (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    onClick={() => setSleepSegmentView(mode.id)}
+                    className={`rounded px-2 py-0.5 font-medium transition-colors ${sleepSegmentView === mode.id
+                        ? 'bg-primary text-primary-foreground'
+                        : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            {cumulativeResult && cumulativeResult.hasAnyIntraday ? (
               <>
                 <div className="inline-flex items-center rounded-md border border-border bg-muted/30 p-0.5 text-[11px]">
                   {(
@@ -2663,7 +3038,14 @@ export function PatientDashboard({
             </div>
           </div>
         ) : isWorkoutTimeline ? (
-          renderWorkoutTimelineView(effectiveGroup, sourceMap)
+          <WorkoutTimelineCard
+            workoutSeries={effectiveGroup.series}
+            allSeries={data.series}
+            sourceMap={sourceMap}
+            isDark={isDark}
+            onInspectRange={onZoomRangeChange}
+            focusedWorkout={focusedWorkout}
+          />
         ) : isSingleNightSleepSchedule ? (
           renderSingleNightScheduleView(scheduleEntries)
         ) : isSingleReadingGroup ? (
@@ -2675,6 +3057,7 @@ export function PatientDashboard({
             group={
               group.config.chartKind === 'hypnogram' ||
                 isCategorySleepDuration ||
+                isNightlySleepBarActive ||
                 cumulativeResult !== null
                 ? undefined
                 : 'patient-dashboard'
@@ -2684,9 +3067,23 @@ export function PatientDashboard({
             onZoomRangeChange={
               group.config.chartKind === 'hypnogram' ||
                 isCategorySleepDuration ||
+                isNightlySleepBarActive ||
                 cumulativeResult !== null
                 ? undefined
                 : onZoomRangeChange
+            }
+            onSeriesClick={
+              group.config.chartKind === 'line'
+                ? (params) => {
+                    if (params.seriesName === '__workout_markers__' && Array.isArray(params.value)) {
+                      const startMs = Number(params.value[0]);
+                      if (Number.isFinite(startMs)) {
+                        setFocusedWorkout((prev) => ({ startMs, nonce: (prev?.nonce ?? 0) + 1 }));
+                        setActiveTab('activity');
+                      }
+                    }
+                  }
+                : undefined
             }
           />
         )}
@@ -3500,6 +3897,19 @@ export function PatientDashboard({
                   >
                     Zoom controls
                   </button>
+                  {workoutOverlayRanges.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowWorkoutMarkers((v) => !v)}
+                      title="Show workout time bands on line charts"
+                      className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${showWorkoutMarkers
+                          ? 'border-sky-500/40 bg-sky-500/15 text-sky-400'
+                          : 'border-border/40 text-muted-foreground/70 hover:text-muted-foreground'
+                        }`}
+                    >
+                      Workout markers
+                    </button>
+                  ) : null}
                 </div>
                 <div className="inline-flex items-center gap-2">
                   <div className="inline-flex items-center gap-1.5">

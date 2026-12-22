@@ -2,6 +2,7 @@ import { useCallback, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import { Navbar } from './components/custom/navbar/Navbar';
+import { PageLoadingBar } from './components/custom/PageLoadingBar';
 import { Routing } from './Routing';
 import { useAuth } from './context/AuthContext';
 import { useTheme } from './context/ThemeContext';
@@ -90,6 +91,7 @@ function App() {
 
   return (
     <div className="min-h-screen bg-background text-foreground">
+      <PageLoadingBar />
       <SessionMonitor />
       <DocumentTitle />
       <Navbar navigate={navigate} location={location} />

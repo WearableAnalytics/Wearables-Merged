@@ -287,6 +287,19 @@ const REGISTRY: Record<string, MetricConfig> = {
     order: 72,
     decimals: 0,
   },
+  EXERCISE_MINUTES: {
+    metric: 'EXERCISE_MINUTES',
+    label: 'Exercise Minutes',
+    shortLabel: 'Exercise',
+    unit: 'min',
+    category: 'activity',
+    chartKind: 'bar',
+    showKpi: false,
+    kpiMode: 'daily_sum',
+    higherIsBetter: true,
+    order: 73,
+    decimals: 0,
+  },
   DISTANCE_WALKING_RUNNING: {
     metric: 'DISTANCE_WALKING_RUNNING',
     label: 'Walking & Running Distance',
@@ -493,6 +506,13 @@ export function getMetricConfig(
   }
   const label = fallbackLabel || humanizeMetricKey(key);
   const category = inferFallbackCategory(key);
+  const isCumulativeFallback =
+    key.includes('STEP') ||
+    key.includes('CALORIE') ||
+    key.includes('ENERGY') ||
+    key.includes('DISTANCE') ||
+    key.includes('FLIGHT') ||
+    key.includes('FLOOR');
   return {
     metric: key,
     label,
@@ -501,9 +521,9 @@ export function getMetricConfig(
     category,
     chartKind: category === 'activity' || category === 'sleep' ? 'bar' : 'line',
     showKpi: true,
-    kpiMode: 'latest',
+    kpiMode: isCumulativeFallback ? 'daily_sum' : 'latest',
     order: 200,
-    decimals: 1,
+    decimals: isCumulativeFallback ? 0 : 1,
   };
 }
 

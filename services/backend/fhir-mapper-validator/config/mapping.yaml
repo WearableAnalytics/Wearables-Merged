@@ -1210,6 +1210,8 @@ measurement:
               value: 93819-1
             - key: basal-energy-burned
               value: 55424-6
+            - key: total-calories-burned
+              value: 41981-2
             - key: distance-walking-running
               value: 93817-5
             - key: distance-cycling
@@ -1232,6 +1234,8 @@ measurement:
             - key: 93819-1
               value: http://loinc.org/
             - key: 55424-6
+              value: http://loinc.org/
+            - key: 41981-2
               value: http://loinc.org/
             - key: 93817-5
               value: http://loinc.org/
@@ -1256,6 +1260,8 @@ measurement:
               value: Calories burned during activity
             - key: 55424-6
               value: Calories burned pedometer
+            - key: 41981-2
+              value: Calories burned total
             - key: 93817-5
               value: Running distance
             - key: distance-cycling
@@ -1278,6 +1284,8 @@ measurement:
             - key: 93819-1
               value: 55421-2
             - key: 55424-6
+              value: 55421-2
+            - key: 41981-2
               value: 55421-2
             - key: 93817-5
               value: 55412-1
@@ -1343,6 +1351,8 @@ measurement:
             - key: 93819-1
               value: kcal
             - key: 55424-6
+              value: kcal
+            - key: 41981-2
               value: kcal
             - key: 93817-5
               value: m
@@ -1728,6 +1738,20 @@ measurement:
         - name: sourceUrl11
           value: https://wearableanalytics.github.io/fhir/StructureDefinition/workout_activity_type
           target: extension[11].url
+          optional: false
+          type: string
+        - name: durationGranularity
+          rawSource: measurements.duration.metadata.granularity
+          target: extension[12].valueString
+          optional: true
+          type: string
+          lineProtocol:
+            type: field
+            name: granularity
+            mandatory: false
+        - name: sourceUrl12
+          value: https://wearableanalytics.github.io/fhir/StructureDefinition/granularity
+          target: extension[12].url
           optional: false
           type: string
       mappings:

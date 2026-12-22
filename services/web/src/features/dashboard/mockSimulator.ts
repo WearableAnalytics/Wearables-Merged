@@ -129,7 +129,7 @@ export function generateSimulatedDashboard(
   rangeDays: number,
 ): DashboardPayload {
   const nowMs = Date.now();
-  const stepHours = rangeDays <= 1 ? 0.5 : rangeDays <= 7 ? 2 : 6;
+  const stepHours = rangeDays <= 1 ? 0.5 : rangeDays <= 7 ? 2 : 4;
   const rand = seededRandom(scenarioId.length * 997 + rangeDays * 31);
 
   const sources: SourceInfo[] = [];
@@ -246,37 +246,92 @@ export function generateSimulatedDashboard(
       ),
     });
 
-    // Workouts from Garmin & Oura
+    // Workouts from Garmin & Oura (plus test HR, distance & calories during each workout)
     const workoutTypes = ['RUNNING', 'WALKING', 'CYCLING', 'STRENGTH_TRAINING'];
     const workoutDays = Math.max(1, Math.min(rangeDays, 14));
+    const garminWorkoutPts = Array.from({ length: workoutDays }, (_, idx) => {
+      const tsMs = nowMs - (idx * 1.4 + 0.2) * 86400_000;
+      const dur = 25 + Math.round(rand() * 40);
+      return {
+        tsMs,
+        dur,
+        activityType: workoutTypes[idx % workoutTypes.length],
+      };
+    });
+    const ouraWorkoutPts = Array.from({ length: Math.max(1, Math.floor(workoutDays / 2)) }, (_, idx) => {
+      const tsMs = nowMs - (idx * 2.1 + 0.5) * 86400_000;
+      const dur = 20 + Math.round(rand() * 25);
+      return {
+        tsMs,
+        dur,
+        activityType: idx % 2 === 0 ? 'WALKING' : 'YOGA',
+      };
+    });
+
     series.push({
       metric: 'WORKOUT',
       sourceId: 'garmin',
-      points: Array.from({ length: workoutDays }, (_, idx) => {
-        const tsMs = nowMs - (idx * 1.4 + 0.2) * 86400_000;
-        const dur = 25 + Math.round(rand() * 40);
-        return {
-          ts: new Date(tsMs).toISOString(),
-          value: dur,
-          durationMinutes: dur,
-          activityType: workoutTypes[idx % workoutTypes.length],
-        };
-      }),
+      points: garminWorkoutPts.map((w) => ({
+        ts: new Date(w.tsMs).toISOString(),
+        value: w.dur,
+        durationMinutes: w.dur,
+        activityType: w.activityType,
+      })),
     });
     series.push({
       metric: 'WORKOUT',
       sourceId: 'oura',
-      points: Array.from({ length: Math.max(1, Math.floor(workoutDays / 2)) }, (_, idx) => {
-        const tsMs = nowMs - (idx * 2.1 + 0.5) * 86400_000;
-        const dur = 20 + Math.round(rand() * 25);
-        return {
-          ts: new Date(tsMs).toISOString(),
-          value: dur,
-          durationMinutes: dur,
-          activityType: idx % 2 === 0 ? 'WALKING' : 'YOGA',
-        };
-      }),
+      points: ouraWorkoutPts.map((w) => ({
+        ts: new Date(w.tsMs).toISOString(),
+        value: w.dur,
+        durationMinutes: w.dur,
+        activityType: w.activityType,
+      })),
     });
+
+    const appendWorkoutIntraday = (
+      sourceId: string,
+      workouts: Array<{ tsMs: number; dur: number; activityType: string }>,
+    ) => {
+      const hrSeries = series.find((s) => s.metric === 'HEART_RATE' && s.sourceId === sourceId);
+      const distPts: Array<{ ts: string; value: number }> = [];
+      const calPts: Array<{ ts: string; value: number }> = [];
+      for (const w of workouts) {
+        const isHigh = w.activityType === 'RUNNING' || w.activityType === 'CYCLING';
+        const baseHr = isHigh ? 136 : w.activityType === 'STRENGTH_TRAINING' ? 118 : 102;
+        const peakBump = isHigh ? 30 : 18;
+        const stepsCount = Math.max(4, Math.floor(w.dur / 4));
+        if (hrSeries) {
+          for (let s = 0; s <= stepsCount; s += 1) {
+            const frac = s / stepsCount;
+            const curve = Math.sin(frac * Math.PI);
+            const bpm = Math.round(baseHr + curve * peakBump + (rand() - 0.5) * 8);
+            hrSeries.points.push({
+              ts: new Date(w.tsMs + frac * w.dur * 60_000).toISOString(),
+              value: bpm,
+            });
+          }
+        }
+        const kcal = Math.round(w.dur * (isHigh ? 10.5 : 5.2) + rand() * 35);
+        calPts.push({ ts: new Date(w.tsMs).toISOString(), value: kcal });
+        if (w.activityType === 'RUNNING' || w.activityType === 'WALKING' || w.activityType === 'CYCLING') {
+          const speedKmh = w.activityType === 'CYCLING' ? 23 : w.activityType === 'RUNNING' ? 10.4 : 5.2;
+          const distM = Math.round((w.dur / 60) * speedKmh * 1000);
+          distPts.push({ ts: new Date(w.tsMs).toISOString(), value: distM });
+        }
+      }
+      if (hrSeries) {
+        hrSeries.points.sort((a, b) => a.ts.localeCompare(b.ts));
+      }
+      if (distPts.length > 0) {
+        series.push({ metric: 'DISTANCE_WALKING_RUNNING', sourceId, unit: 'm', points: distPts });
+      }
+      if (calPts.length > 0) {
+        series.push({ metric: 'CALORIES', sourceId, unit: 'kcal', points: calPts });
+      }
+    };
+    appendWorkoutIntraday('garmin', garminWorkoutPts);
+    appendWorkoutIntraday('oura', ouraWorkoutPts);
 
     // Body weight from Withings
     series.push({
