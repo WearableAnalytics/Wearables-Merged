@@ -18,6 +18,27 @@ async def accept(repo, batch, claims, key=None):
     return await repo.accept(parse_upload(json.dumps(batch).encode(), claims, key, repo.settings))
 
 
+async def claim(repo):
+    jobs = await repo.claim_batch(1)
+    return jobs[0] if jobs else None
+
+
+async def finish(repo, job, broker):
+    await repo.finish_batch([job], [broker])
+
+
+async def apply(repo, result):
+    [outcome] = await repo.apply_results([result])
+    return outcome
+
+
+async def event_codes():
+    """The runtime role cannot read the event log, so use the migration login."""
+    async with await AsyncConnection.connect(os.environ["INGEST_TEST_DATABASE_URL"]) as conn:
+        rows = await (await conn.execute("SELECT code FROM ingestion.events ORDER BY code")).fetchall()
+    return [code for (code,) in rows]
+
+
 async def result_for(repo, record_id, line=None, error=None):
     async with repo.pool.connection() as conn:
         row = await (
@@ -47,8 +68,8 @@ async def result_for(repo, record_id, line=None, error=None):
 
 async def test_concurrent_owner_retries_advance_a_rejected_record_only_once(repository, batch, claims):
     upload_id, _ = await accept(repository, batch, claims)
-    job = await repository.claim()
-    await repository.apply_result(await result_for(repository, job["record_id"], error="synthetic_rejection"))
+    job = await claim(repository)
+    await apply(repository, await result_for(repository, job["record_id"], error="synthetic_rejection"))
     results = await asyncio.gather(repository.retry(upload_id, claims), repository.retry(upload_id, claims))
     assert sorted(results) == [0, 1]
     async with repository.pool.connection() as conn:
@@ -69,7 +90,7 @@ async def test_committed_archive_survives_repository_reopen(repository, batch, c
     try:
         receipt = await reopened.receipt(upload_id, claims)
         assert receipt["status"] == "archived" and receipt["brokerConfirmedCount"] == 0
-        assert await reopened.claim() is not None
+        assert await claim(reopened) is not None
     finally:
         await reopened.close()
 
@@ -78,8 +99,8 @@ async def test_concurrent_same_key_produces_one_archive_and_one_job(repository, 
     results = await asyncio.gather(*(accept(repository, batch, claims, "retry-42") for _ in range(6)))
     assert len({r[0] for r in results}) == 1
     assert sum(not r[1] for r in results) == 1
-    assert await repository.claim() is not None
-    assert await repository.claim() is None
+    assert await claim(repository) is not None
+    assert await claim(repository) is None
 
 
 async def test_changed_bytes_with_same_key_are_rejected(repository, batch, claims):
@@ -123,7 +144,7 @@ async def test_case_and_participant_scope_cannot_read_or_retry_another_upload(re
 
 async def test_worker_keeps_sender_and_attested_participant_separate(repository, batch, claims):
     await accept(repository, batch, claims)
-    job = await repository.claim()
+    job = await claim(repository)
     body = verify(job["wire"], repository.settings.decode_key(repository.settings.signing_key_b64), INPUT_KIND)
     assert body["data"]["deviceInfo"]["deviceId"] == "phone-installation-9"
     assert body["data"]["participantId"] == claims["patientId"]
@@ -132,32 +153,32 @@ async def test_worker_keeps_sender_and_attested_participant_separate(repository,
 
 async def test_expired_lease_is_reclaimed_and_old_worker_cannot_confirm_it(repository, batch, claims):
     await accept(repository, batch, claims)
-    first = await repository.claim()
+    first = await claim(repository)
     async with repository.pool.connection() as conn:
         await conn.execute("UPDATE ingestion.outbox SET lease_until=clock_timestamp()-interval '1 second'")
-    second = await repository.claim()
+    second = await claim(repository)
     assert first["lease_id"] != second["lease_id"]
-    await repository.finish(first, (0, 12))
+    await finish(repository, first, (0, 12))
     async with repository.pool.connection() as conn:
         row = await (await conn.execute("SELECT state,lease_id FROM ingestion.outbox")).fetchone()
         assert row["state"] == "leased" and row["lease_id"] == second["lease_id"]
-    await repository.finish(second, (0, 13))
+    await finish(repository, second, (0, 13))
 
 
 async def test_results_are_idempotent_and_publication_is_not_storage_proof(repository, batch, claims):
     upload_id, _ = await accept(repository, batch, claims)
-    job = await repository.claim()
-    await repository.finish(job, (0, 1))
+    job = await claim(repository)
+    await finish(repository, job, (0, 1))
     result = await result_for(repository, job["record_id"])
-    assert await repository.apply_result(result) == "normalized"
-    assert await repository.apply_result(result) == "duplicate"
-    projection = await repository.claim()
+    assert await apply(repository, result) == "normalized"
+    assert await apply(repository, result) == "duplicate"
+    projection = await claim(repository)
     assert projection["stage"] == "projection"
     wire = projection["wire"].decode()
     prefix, rest = wire.split(" ", 1)
     assert "ingestion-source=" in prefix and "ingestion_record_id=" not in prefix
     assert 'ingestion_record_id="' in rest and 'ingestion_raw_sha256="' in rest
-    await repository.finish(projection, (1, 2))
+    await finish(repository, projection, (1, 2))
     receipt = await repository.receipt(upload_id, claims)
     assert receipt["normalizedCount"] == 1 and receipt["storedConfirmedCount"] == 0
     row = (await repository.unconfirmed())[0]
@@ -169,9 +190,9 @@ async def test_distinct_source_records_cannot_overwrite_the_same_database_point(
     upload_id, _ = await accept(repository, batch, claims)
     batch["measurements"]["instantaneous"][0]["sourceRecordId"] = "different-record-same-instant"
     await accept(repository, batch, claims)
-    first, second = await repository.claim(), await repository.claim()
-    assert await repository.apply_result(await result_for(repository, first["record_id"])) == "normalized"
-    assert await repository.apply_result(await result_for(repository, second["record_id"])) == "rejected"
+    first, second = await claim(repository), await claim(repository)
+    assert await apply(repository, await result_for(repository, first["record_id"])) == "normalized"
+    assert await apply(repository, await result_for(repository, second["record_id"])) == "rejected"
     async with repository.pool.connection() as conn:
         row = await (
             await conn.execute("SELECT error_code FROM ingestion.records WHERE id=%s", (second["record_id"],))
@@ -183,42 +204,42 @@ async def test_two_sources_can_report_the_same_time_without_overwriting(reposito
     await accept(repository, batch, claims)
     batch["sourceId"] = "provider-account-other"
     await accept(repository, batch, claims)
-    first, second = await repository.claim(), await repository.claim()
-    assert await repository.apply_result(await result_for(repository, first["record_id"])) == "normalized"
-    assert await repository.apply_result(await result_for(repository, second["record_id"])) == "normalized"
+    first, second = await claim(repository), await claim(repository)
+    assert await apply(repository, await result_for(repository, first["record_id"])) == "normalized"
+    assert await apply(repository, await result_for(repository, second["record_id"])) == "normalized"
 
 
 async def test_retry_fences_old_processing_generation(repository, batch, claims):
     upload_id, _ = await accept(repository, batch, claims)
-    job = await repository.claim()
+    job = await claim(repository)
     old = await result_for(repository, job["record_id"])
-    await repository.apply_result(await result_for(repository, job["record_id"], error="mapping_failed"))
+    await apply(repository, await result_for(repository, job["record_id"], error="mapping_failed"))
     assert await repository.retry(upload_id, claims) == 1
-    assert await repository.apply_result(old) == "stale"
-    new = await repository.claim()
+    assert await apply(repository, old) == "stale"
+    new = await claim(repository)
     assert new["generation"] == 2
-    assert await repository.apply_result(await result_for(repository, new["record_id"])) == "normalized"
+    assert await apply(repository, await result_for(repository, new["record_id"])) == "normalized"
     assert await repository.retry(upload_id, claims) == 0
 
 
 async def test_lost_processing_result_is_replayed_from_the_archive(repository, batch, claims):
     await accept(repository, batch, claims)
-    job = await repository.claim()
-    await repository.finish(job, (0, 10))
+    job = await claim(repository)
+    await finish(repository, job, (0, 10))
     async with repository.pool.connection() as conn:
         await conn.execute("UPDATE ingestion.outbox SET updated_at=clock_timestamp()-interval '1 hour'")
     await repository.recover_stalled()
-    replay = await repository.claim()
+    replay = await claim(repository)
     assert replay["wire"] == job["wire"]
     assert replay["record_id"] == job["record_id"] and replay["generation"] == job["generation"]
 
 
 async def test_conflicting_processor_version_is_visible_without_overwriting_a_result(repository, batch, claims):
     upload_id, _ = await accept(repository, batch, claims)
-    job = await repository.claim()
+    job = await claim(repository)
     first = await result_for(repository, job["record_id"])
-    await repository.apply_result(first)
-    assert await repository.apply_result({**first, "mapperVersion": "b" * 64}) == "conflict"
+    await apply(repository, first)
+    assert await apply(repository, {**first, "mapperVersion": "b" * 64}) == "conflict"
     assert (await repository.receipt(upload_id, claims))["conflictCount"] == 1
     async with repository.pool.connection() as conn:
         row = await (await conn.execute("SELECT mapper_version FROM ingestion.records")).fetchone()
@@ -227,32 +248,33 @@ async def test_conflicting_processor_version_is_visible_without_overwriting_a_re
 
 async def test_normalized_projection_requires_the_accepted_patient(repository, batch, claims):
     upload_id, _ = await accept(repository, batch, claims)
-    job = await repository.claim()
+    job = await claim(repository)
     result = await result_for(
         repository,
         job["record_id"],
         line=f"heart-rate,device-id-reference=Patient/{uuid4()} value=72 1793355300000000000",
     )
-    await repository.apply_result(result)
+    await apply(repository, result)
     assert (await repository.receipt(upload_id, claims))["rejectedCount"] == 1
-    assert await repository.claim() is None
+    assert await claim(repository) is None
 
 
 async def test_missing_old_points_do_not_starve_new_storage_observations(repository, batch, claims):
     point = batch["measurements"]["instantaneous"][0]
     batch["measurements"]["instantaneous"] = [{**point, "sourceRecordId": f"reading-{i}"} for i in range(17)]
     await accept(repository, batch, claims)
-    jobs = [await repository.claim() for _ in range(17)]
+    jobs = [await claim(repository) for _ in range(17)]
     for index, job in enumerate(jobs):
-        await repository.apply_result(
+        await apply(
+            repository,
             await result_for(
                 repository,
                 job["record_id"],
                 line=f"heart-rate,device-id-reference=Patient/{claims['patientId']} value=72 {1793355300000000000 + index}",
-            )
+            ),
         )
     for _ in range(17):
-        await repository.finish(await repository.claim(), (0, 42))
+        await finish(repository, await claim(repository), (0, 42))
     first = await repository.unconfirmed()
     second = await repository.unconfirmed()
     assert len(first) == 16 and len(second) == 1
@@ -263,17 +285,18 @@ async def _normalized_records(repository, batch, claims, count):
     point = batch["measurements"]["instantaneous"][0]
     batch["measurements"]["instantaneous"] = [{**point, "sourceRecordId": f"reading-{i}"} for i in range(count)]
     upload_id, _ = await accept(repository, batch, claims)
-    jobs = [await repository.claim() for _ in range(count)]
+    jobs = [await claim(repository) for _ in range(count)]
     for index, job in enumerate(jobs):
-        await repository.apply_result(
+        await apply(
+            repository,
             await result_for(
                 repository,
                 job["record_id"],
                 line=f"heart-rate,device-id-reference=Patient/{claims['patientId']} value=72 {1793355300000000000 + index}",
-            )
+            ),
         )
     for _ in range(count):
-        await repository.finish(await repository.claim(), (0, 42))
+        await finish(repository, await claim(repository), (0, 42))
     return upload_id
 
 
@@ -364,3 +387,109 @@ async def test_records_past_the_give_up_age_are_no_longer_checked(repository, ba
             await conn.execute("SELECT count(*) FROM ingestion.events WHERE code='storage_unverified'")
         ).fetchone()
     assert events[0] == 2
+
+
+def _readings(batch, count):
+    point = batch["measurements"]["instantaneous"][0]
+    batch["measurements"]["instantaneous"] = [{**point, "sourceRecordId": f"reading-{i}"} for i in range(count)]
+
+
+async def test_batches_are_claimed_once_and_finished_individually(repository, batch, claims):
+    _readings(batch, 5)
+    await accept(repository, batch, claims)
+    first, second = await asyncio.gather(repository.claim_batch(3), repository.claim_batch(3))
+    jobs = first + second
+    assert len({job["record_id"] for job in jobs}) == len(jobs) == 5
+    assert await repository.claim_batch(3) == []
+    await repository.finish_batch(jobs, [(0, 7), None, (1, 0), None, (2, 3)])
+    async with repository.pool.connection() as conn:
+        rows = await (
+            await conn.execute(
+                "SELECT record_id,state,broker_offset,error_code,available_at>clock_timestamp() AS later "
+                "FROM ingestion.outbox"
+            )
+        ).fetchall()
+    stored = {row["record_id"]: row for row in rows}
+    assert [stored[job["record_id"]]["state"] for job in jobs] == [
+        "confirmed",
+        "pending",
+        "confirmed",
+        "pending",
+        "confirmed",
+    ]
+    assert stored[jobs[2]["record_id"]]["broker_offset"] == 0
+    retry = stored[jobs[1]["record_id"]]
+    assert retry["error_code"] == "broker_delivery_failed" and retry["later"]
+    codes = await event_codes()
+    assert codes.count("raw_broker_confirmed") == 3 and codes.count("raw_delivery_failed") == 2
+
+
+async def test_a_job_is_blocked_after_its_last_attempt(repository, batch, claims):
+    upload_id, _ = await accept(repository, batch, claims)
+    job = await claim(repository)
+    await repository.finish_batch([{**job, "attempts": repository.settings.max_attempts - 1}], [None])
+    assert (await repository.receipt(upload_id, claims))["processingState"] == "blocked"
+
+
+async def test_one_batch_of_results_can_hold_every_outcome(repository, batch, claims):
+    _readings(batch, 4)
+    upload_id, _ = await accept(repository, batch, claims)
+    normalized, collision, rejected, stale = await repository.claim_batch(4)
+    first = await result_for(repository, normalized["record_id"])
+    outcomes = await repository.apply_results(
+        [
+            first,
+            await result_for(repository, collision["record_id"]),
+            await result_for(repository, rejected["record_id"], error="mapping_failed"),
+            {**await result_for(repository, stale["record_id"]), "generation": 2},
+            {**first, "recordId": str(uuid4())},
+            first,
+            {**first, "mapperVersion": "b" * 64},
+            {**first, "mapperVersion": "c" * 64},
+        ]
+    )
+    assert outcomes == ["normalized", "rejected", "rejected", "stale", "stale", "duplicate", "conflict", "conflict"]
+    receipt = await repository.receipt(upload_id, claims)
+    counts = [receipt[f"{name}Count"] for name in ("normalized", "rejected", "conflict")]
+    assert counts == [1, 2, 1]
+    assert await event_codes() == [
+        "archived",
+        "normalized",
+        "processing_result_conflict",
+        "rejected_mapping_failed",
+        "rejected_projection_collision",
+    ]
+    assert [job["record_id"] for job in await repository.claim_batch(4)] == [normalized["record_id"]]
+
+
+async def test_parallel_batches_give_a_point_to_one_record(repository, batch, claims):
+    _readings(batch, 40)
+    await accept(repository, batch, claims)
+    jobs = await repository.claim_batch(40)
+    line = "heart-rate,device-id-reference=Patient/{} value=72 {}"
+    results = [
+        await result_for(repository, job["record_id"], line=line.format(claims["patientId"], 10**18 + index % 20))
+        for index, job in enumerate(jobs)
+    ]
+    outcomes = await asyncio.gather(repository.apply_results(results[:20]), repository.apply_results(results[:19:-1]))
+    assert sorted(outcomes[0] + outcomes[1]) == ["normalized"] * 20 + ["rejected"] * 20
+
+
+async def test_an_upload_can_mix_known_and_new_records(repository, batch, claims):
+    _readings(batch, 3)
+    await accept(repository, batch, claims)
+    batch["timestamp"] = "2026-10-30T12:00:00Z"
+    _readings(batch, 5)
+    upload_id, replayed = await accept(repository, batch, claims)
+    assert not replayed and (await repository.receipt(upload_id, claims))["recordCount"] == 5
+    assert len(await repository.claim_batch(10)) == 5
+
+
+async def test_finishing_an_old_upload_comes_before_starting_a_new_one(repository, batch, claims):
+    _readings(batch, 1)
+    await accept(repository, batch, claims)
+    old = await claim(repository)
+    _readings(batch, 3)
+    await accept(repository, batch, claims)
+    await apply(repository, await result_for(repository, old["record_id"]))
+    assert [job["stage"] for job in await repository.claim_batch(1)] == ["projection"]
