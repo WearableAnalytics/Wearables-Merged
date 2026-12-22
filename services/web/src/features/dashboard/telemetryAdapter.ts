@@ -382,6 +382,43 @@ export function clearCaseTelemetryCache(caseId?: string): void {
   }
 }
 
+/**
+ * Removes [fromMs, toMs] from a case's cached coverage so newly arrived (including backdated) measurements 
+ */
+export function invalidateCaseTelemetryRange(
+  caseId: string,
+  fromMs: number,
+  toMs: number,
+): void {
+  const entry = telemetryRangeCache.get(caseId);
+  if (!entry || !Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs >= toMs) return;
+  const trim = (intervals: Array<[number, number]>): Array<[number, number]> => {
+    const out: Array<[number, number]> = [];
+    for (const [s, e] of intervals) {
+      if (e <= fromMs || s >= toMs) {
+        out.push([s, e]);
+      } else {
+        if (s < fromMs) out.push([s, fromMs]);
+        if (e > toMs) out.push([toMs, e]);
+      }
+    }
+    return out;
+  };
+  entry.covered = trim(entry.covered);
+  entry.fullResCovered = trim(entry.fullResCovered);
+}
+
+/** Returns the newest cached measurement timestamp (ms) for a case */
+export function getLatestCachedTelemetryMs(caseId: string): number | null {
+  const entry = telemetryRangeCache.get(caseId);
+  if (!entry || entry.itemsByKey.size === 0) return null;
+  let maxMs = -Infinity;
+  for (const { tsMs } of entry.itemsByKey.values()) {
+    if (tsMs > maxMs) maxMs = tsMs;
+  }
+  return Number.isFinite(maxMs) ? maxMs : null;
+}
+
 function mergeIntervals(intervals: Array<[number, number]>): Array<[number, number]> {
   if (intervals.length <= 1) return intervals.slice();
   const sorted = intervals
@@ -485,6 +522,7 @@ export async function fetchCaseTelemetry(
   customRange?: { start: Date; end: Date } | null,
   onProgress?: (payload: DashboardPayload, progress: TelemetryProgressInfo) => void,
   forceFullRes = false,
+  bypassTailTolerance = false,
 ): Promise<DashboardPayload> {
   const base = API_BASE_PATH.replace(/\/$/, '');
   const endDate = customRange ? customRange.end : new Date();
@@ -510,10 +548,11 @@ export async function fetchCaseTelemetry(
     [reqStartMs, reqEndMs],
     requireFullRes ? entry.fullResCovered : entry.covered,
   );
-  if (!customRange && missing.length > 0) {
+  if (!customRange && !bypassTailTolerance && missing.length > 0) {
     missing = missing.filter(([s, e]) => !(e === reqEndMs && e - s <= LIVE_TAIL_TOLERANCE_MS));
   }
 
+  const stableEndIso = new Date(reqEndMs).toISOString();
   const sliceCachedPayload = (): DashboardPayload => {
     const items: RawMeasurementPoint[] = [];
     for (const { tsMs, item } of entry.itemsByKey.values()) {
@@ -521,7 +560,7 @@ export async function fetchCaseTelemetry(
         items.push(item);
       }
     }
-    return buildDashboardPayloadFromItems(patientId, rangeDays, items);
+    return buildDashboardPayloadFromItems(patientId, rangeDays, items, stableEndIso);
   };
 
   if (missing.length > 0) {
@@ -609,13 +648,19 @@ export async function fetchHighResZoomSlice(
       items.push(item);
     }
   }
-  return buildDashboardPayloadFromItems(patientId, rangeDays, items);
+  return buildDashboardPayloadFromItems(
+    patientId,
+    rangeDays,
+    items,
+    new Date(activeEndMs).toISOString(),
+  );
 }
 
 function buildDashboardPayloadFromItems(
   patientId: string,
   rangeDays: number,
   allItems: RawMeasurementPoint[],
+  generatedAtIso?: string,
 ): DashboardPayload {
   const sourcesMap = new Map<string, SourceInfo>();
   const seriesMap = new Map<string, MetricSeries>();
@@ -849,7 +894,7 @@ function buildDashboardPayloadFromItems(
   return {
     patientId,
     rangeDays,
-    generatedAt: new Date().toISOString(),
+    generatedAt: generatedAtIso ?? new Date().toISOString(),
     sources: Array.from(sourcesMap.values()),
     series: Array.from(seriesMap.values()),
   };

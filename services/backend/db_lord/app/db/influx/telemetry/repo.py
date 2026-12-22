@@ -43,6 +43,22 @@ class TelemetryRepo:
             return
         await self._write_api.write(bucket=settings.INFLUX_BUCKET, record=batch)
 
+    async def latest_timestamp(
+        self,
+        measurement: str | None = None,
+        start: datetime | None = None,
+        end: datetime | None = None,
+        tags: TelemetryTags | None = None,
+        bucket: str | None = None,
+    ) -> datetime | None:
+        return await self._reader.latest_timestamp(
+            measurement=measurement,
+            start=start,
+            end=end,
+            tags=tags,
+            bucket=bucket,
+        )
+
     async def read_window(
         self,
         measurement: str | None = None,
