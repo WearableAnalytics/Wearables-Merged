@@ -1314,7 +1314,27 @@ class GarminProvider(BaseCloudProvider):
             activity_id = str(item.get("activityId") or item.get("summaryId") or "")
             source_rec_id = f"garmin-activity-{activity_id}" if activity_id else None
 
+            avg_hr = item.get("averageHeartRateInBeatsPerMinute")
+            max_hr = item.get("maxHeartRateInBeatsPerMinute")
+            avg_speed = item.get("averageSpeedInMetersPerSecond")
+            avg_pace = item.get("averagePaceInMinutesPerKilometer")
+
             # Workout duration -> EXERCISE_TIME
+            dur_meta: Dict[str, Any] = {
+                "provider": "garmin",
+                "sport": activity_type,
+                "activityType": activity_type,
+                "activityName": activity_name,
+            }
+            if avg_hr is not None and float(avg_hr) > 0:
+                dur_meta["avgHeartRate"] = float(avg_hr)
+            if max_hr is not None and float(max_hr) > 0:
+                dur_meta["maxHeartRate"] = float(max_hr)
+            if avg_speed is not None and float(avg_speed) > 0:
+                dur_meta["avgSpeedMps"] = float(avg_speed)
+            if avg_pace is not None and float(avg_pace) > 0:
+                dur_meta["avgPaceMinPerKm"] = float(avg_pace)
+
             dur_results.append(
                 DurationMeasurement(
                     type="EXERCISE_TIME",
@@ -1324,12 +1344,7 @@ class GarminProvider(BaseCloudProvider):
                     endTime=s_end,
                     durationMinutes=duration_min,
                     sourceRecordId=source_rec_id,
-                    metadata={
-                        "provider": "garmin",
-                        "sport": activity_type,
-                        "activityType": activity_type,
-                        "activityName": activity_name,
-                    },
+                    metadata=dur_meta,
                 )
             )
 
@@ -1363,25 +1378,9 @@ class GarminProvider(BaseCloudProvider):
                     )
                 )
 
-            # Heart rate during workout (Average & Max)
-            avg_hr = item.get("averageHeartRateInBeatsPerMinute")
-            max_hr = item.get("maxHeartRateInBeatsPerMinute")
-            if avg_hr is not None and float(avg_hr) > 0:
-                inst_results.append(
-                    InstantaneousMeasurement(
-                        type="HEART_RATE",
-                        value=float(avg_hr),
-                        unit="BEATS_PER_MINUTE",
-                        timestamp=s_start,
-                        sourceRecordId=source_rec_id,
-                        metadata={
-                            "activityType": activity_type,
-                            "activityName": activity_name,
-                            "maxHeartRate": float(max_hr) if max_hr else None,
-                            "isWorkoutAverage": True,
-                        },
-                    )
-                )
+            # Do not emit activity averageHeartRateInBeatsPerMinute as an instantaneous
+            # HEART_RATE point at s_start: Garmin already streams continuous HR samples,
+            # and placing the session average at startTime creates an artificial spike.
 
             # Steps in workout
             steps_val = item.get("steps")
