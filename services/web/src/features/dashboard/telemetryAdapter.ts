@@ -115,6 +115,19 @@ function asNonEmptyString(val: unknown): string | undefined {
   return typeof val === 'string' && val.trim() ? val.trim() : undefined;
 }
 
+const lastKnownDeviceHintByPatient = new Map<string, Map<string, string>>();
+
+function isGenericDeviceHint(val?: string): boolean {
+  if (!val) return true;
+  const trimmed = val.trim();
+  if (!trimmed) return true;
+  return (
+    trimmed === 'Cloud Connector' ||
+    /\b(cloud|api)\b/i.test(trimmed) ||
+    /^via\s+/i.test(trimmed)
+  );
+}
+
 const GENERIC_PLATFORM_TOKENS = new Set([
   'health_connect',
   'healthconnect',
@@ -685,15 +698,8 @@ function buildDashboardPayloadFromItems(
       if (new Date(item.timestamp).getTime() > new Date(existingSource.lastSyncedAt).getTime()) {
         existingSource.lastSyncedAt = item.timestamp;
       }
-      const existingIsGeneric =
-        !existingSource.deviceHint ||
-        existingSource.deviceHint === 'Cloud Connector' ||
-        /\bcloud\b/i.test(existingSource.deviceHint) ||
-        /^via\s+/i.test(existingSource.deviceHint);
-      const nextIsGeneric =
-        !deviceHint ||
-        deviceHint === 'Cloud Connector' ||
-        /\bcloud\b/i.test(deviceHint);
+      const existingIsGeneric = isGenericDeviceHint(existingSource.deviceHint);
+      const nextIsGeneric = isGenericDeviceHint(deviceHint) && !/^via\s+/i.test(deviceHint ?? '');
 
       if (deviceHint && !nextIsGeneric) {
         const splitHint = (val?: string) => {
@@ -701,32 +707,28 @@ function buildDashboardPayloadFromItems(
           const phone = lines.find((l) => /^via\s+/i.test(l));
           const origins = lines
             .filter((l) => !/^via\s+/i.test(l))
-            .flatMap((l) => l.split(',').map((s) => s.trim()).filter(Boolean));
+            .flatMap((l) => l.split(',').map((s) => s.trim()).filter(Boolean))
+            .filter((o) => !isGenericDeviceHint(o));
           return { origins, phone };
         };
         const cur = splitHint(existingSource.deviceHint);
         const nxt = splitHint(deviceHint);
-        const isHealthHub = sourceId === 'health_connect' || sourceId === 'apple_health';
-
-        if (isHealthHub) {
-          const mergedOrigins = [...cur.origins];
-          for (const o of nxt.origins) {
-            if (!mergedOrigins.some((m) => m.toLowerCase() === o.toLowerCase())) {
-              mergedOrigins.push(o);
-            }
+        const mergedOrigins = existingIsGeneric ? [] : [...cur.origins];
+        for (const o of nxt.origins) {
+          const lowerO = o.toLowerCase();
+          const existingIdx = mergedOrigins.findIndex((m) => {
+            const lowerM = m.toLowerCase();
+            return lowerM === lowerO || lowerM.includes(lowerO) || lowerO.includes(lowerM);
+          });
+          if (existingIdx === -1) {
+            mergedOrigins.push(o);
+          } else if (o.length > mergedOrigins[existingIdx].length) {
+            mergedOrigins[existingIdx] = o;
           }
-          const phone = cur.phone ?? nxt.phone;
-          const parts = [mergedOrigins.join(', '), phone].filter(Boolean);
-          if (parts.length > 0) existingSource.deviceHint = parts.join('\n');
-        } else if (
-          existingIsGeneric ||
-          (deviceHint.length > existingSource.deviceHint!.length &&
-            deviceHint.includes(existingSource.deviceHint!))
-        ) {
-          const phone = nxt.phone ?? cur.phone;
-          existingSource.deviceHint =
-            !nxt.phone && phone ? `${deviceHint}\n${phone}` : deviceHint;
         }
+        const phone = nxt.phone ?? cur.phone;
+        const parts = [mergedOrigins.join(', '), phone].filter(Boolean);
+        if (parts.length > 0) existingSource.deviceHint = parts.join('\n');
       }
     }
 
@@ -906,11 +908,28 @@ function buildDashboardPayloadFromItems(
     seriesMap.delete(key);
   }
 
+  let remembered = lastKnownDeviceHintByPatient.get(patientId);
+  if (!remembered) {
+    remembered = new Map<string, string>();
+    lastKnownDeviceHintByPatient.set(patientId, remembered);
+  }
+  const finalizedSources = Array.from(sourcesMap.values()).map((src) => {
+    if (src.deviceHint && !isGenericDeviceHint(src.deviceHint)) {
+      remembered!.set(src.id, src.deviceHint);
+      return src;
+    }
+    const cachedHint = remembered!.get(src.id);
+    if (cachedHint) {
+      return { ...src, deviceHint: cachedHint };
+    }
+    return src;
+  });
+
   return {
     patientId,
     rangeDays,
     generatedAt: generatedAtIso ?? new Date().toISOString(),
-    sources: Array.from(sourcesMap.values()),
+    sources: finalizedSources,
     series: Array.from(seriesMap.values()),
   };
 }
