@@ -30,7 +30,9 @@ cp -R gitops/apps/platform/internal-ca/. "$ca_chart"
 helm dependency build "$ca_chart"
 # Install the Bundle CRD and webhook certificate before Helm creates the Bundle; the
 # annotations let the release adopt them.
-"${helm_local[@]}" template wearables-internal-ca "$ca_chart" -n cert-manager \
+# cert-manager issues that certificate here: Helm would create a new one on every retry below.
+ca_args=("$ca_chart" -n cert-manager --set trust-manager.app.webhook.tls.helmCert.enabled=false)
+"${helm_local[@]}" template wearables-internal-ca "${ca_args[@]}" \
     --show-only charts/trust-manager/templates/crd-trust.cert-manager.io_bundles.yaml \
     --show-only charts/trust-manager/templates/certificate.yaml >"$ca_chart/prerequisites.yaml"
 "${kubectl_local[@]}" -n cert-manager apply -f "$ca_chart/prerequisites.yaml"
@@ -38,7 +40,7 @@ helm dependency build "$ca_chart"
     meta.helm.sh/release-name=wearables-internal-ca meta.helm.sh/release-namespace=cert-manager
 # The Bundle's admission webhook is in the same release; like Argo CD, retry once it serves.
 for attempt in 1 2 3; do
-  if "${helm_local[@]}" upgrade --install wearables-internal-ca "$ca_chart" -n cert-manager \
+  if "${helm_local[@]}" upgrade --install wearables-internal-ca "${ca_args[@]}" \
       --wait --timeout 5m; then
     break
   fi
