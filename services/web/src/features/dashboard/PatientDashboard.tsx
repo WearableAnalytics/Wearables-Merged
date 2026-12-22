@@ -264,8 +264,8 @@ function DateTimeSplitInput({
                     type="button"
                     onClick={() => update(datePart, `${h}:${minutePart}`)}
                     className={`w-full rounded px-1.5 py-1 text-center text-xs transition-colors ${active
-                        ? 'bg-primary text-primary-foreground font-semibold'
-                        : 'hover:bg-muted/70 text-foreground'
+                      ? 'bg-primary text-primary-foreground font-semibold'
+                      : 'hover:bg-muted/70 text-foreground'
                       }`}
                   >
                     {h}
@@ -283,8 +283,8 @@ function DateTimeSplitInput({
                     type="button"
                     onClick={() => update(datePart, `${hourPart}:${m}`)}
                     className={`w-full rounded px-1.5 py-1 text-center text-xs transition-colors ${active
-                        ? 'bg-primary text-primary-foreground font-semibold'
-                        : 'hover:bg-muted/70 text-foreground'
+                      ? 'bg-primary text-primary-foreground font-semibold'
+                      : 'hover:bg-muted/70 text-foreground'
                       }`}
                   >
                     {m}
@@ -1484,63 +1484,63 @@ function buildChartOption(
       formatter:
         config.chartKind === 'line' && workoutMarkers && workoutMarkers.length > 0
           ? (params: unknown) => {
-              const items = (Array.isArray(params) ? params : [params]) as Array<{
-                seriesName?: string;
-                marker?: string;
-                value?: [number, number] | number;
-                axisValue?: number;
-              }>;
-              const dataItems = items.filter((it) => it.seriesName !== '__workout_markers__');
-              const tsMs =
-                typeof items[0]?.axisValue === 'number'
-                  ? items[0].axisValue
-                  : Array.isArray(dataItems[0]?.value)
-                    ? dataItems[0].value[0]
-                    : Number.NaN;
-              const header = Number.isFinite(tsMs)
-                ? new Date(tsMs).toLocaleString('sv-SE', { hour12: false }).slice(0, 19)
-                : '';
-              const rows = dataItems.flatMap((it) => {
-                const rawVal = Array.isArray(it.value) ? it.value[1] : it.value;
-                if (typeof rawVal !== 'number' || !Number.isFinite(rawVal)) {
-                  return [];
-                }
-                let formatted: string;
-                if (config.unit === 'min' && rawVal >= 60) {
-                  formatted = formatMinutes(rawVal);
-                } else {
-                  const dec = config.decimals ?? 1;
-                  const unit = config.unit ? ` ${config.unit}` : '';
-                  formatted = `${formatNum(rawVal, dec)}${unit}`;
-                }
-                return [
-                  `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span>${it.marker ?? ''}${it.seriesName ?? ''}</span><strong>${formatted}</strong></div>`,
-                ];
-              });
-              const activeWorkout = Number.isFinite(tsMs)
-                ? workoutMarkers.find((w) => tsMs >= w.startMs && tsMs <= w.endMs)
-                : undefined;
-              const workoutFooter = activeWorkout
-                ? (() => {
-                    const fmtT = (ms: number) =>
-                      new Date(ms).toLocaleTimeString('en-GB', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                        hour12: false,
-                      });
-                    const durMins = Math.max(1, (activeWorkout.endMs - activeWorkout.startMs) / 60_000);
-                    const srcText =
-                      activeWorkout.sources.length > 0
-                        ? ` · ${activeWorkout.sources.join(', ')}`
-                        : '';
-                    return `<div style="margin-top:6px;padding-top:5px;border-top:1px solid ${tooltipBorder};color:${isDark ? '#38bdf8' : '#0284c7'};font-size:11px">${getWorkoutGlyph(activeWorkout.label)} <strong>${activeWorkout.label}</strong> · ${fmtT(activeWorkout.startMs)}-${fmtT(activeWorkout.endMs)} (${formatMinutes(durMins)})${srcText}<div style="opacity:0.75;font-size:10px">Click marker to open in Activity</div></div>`;
-                  })()
-                : '';
-              if (rows.length === 0 && !workoutFooter) {
-                return '';
+            const items = (Array.isArray(params) ? params : [params]) as Array<{
+              seriesName?: string;
+              marker?: string;
+              value?: [number, number] | number;
+              axisValue?: number;
+            }>;
+            const dataItems = items.filter((it) => it.seriesName !== '__workout_markers__');
+            const tsMs =
+              typeof items[0]?.axisValue === 'number'
+                ? items[0].axisValue
+                : Array.isArray(dataItems[0]?.value)
+                  ? dataItems[0].value[0]
+                  : Number.NaN;
+            const header = Number.isFinite(tsMs)
+              ? new Date(tsMs).toLocaleString('sv-SE', { hour12: false }).slice(0, 19)
+              : '';
+            const rows = dataItems.flatMap((it) => {
+              const rawVal = Array.isArray(it.value) ? it.value[1] : it.value;
+              if (typeof rawVal !== 'number' || !Number.isFinite(rawVal)) {
+                return [];
               }
-              return `<div style="font-size:12px"><div style="margin-bottom:4px;opacity:0.75">${header}</div>${rows.join('')}${workoutFooter}</div>`;
+              let formatted: string;
+              if (config.unit === 'min' && rawVal >= 60) {
+                formatted = formatMinutes(rawVal);
+              } else {
+                const dec = config.decimals ?? 1;
+                const unit = config.unit ? ` ${config.unit}` : '';
+                formatted = `${formatNum(rawVal, dec)}${unit}`;
+              }
+              return [
+                `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span>${it.marker ?? ''}${it.seriesName ?? ''}</span><strong>${formatted}</strong></div>`,
+              ];
+            });
+            const activeWorkout = Number.isFinite(tsMs)
+              ? workoutMarkers.find((w) => tsMs >= w.startMs && tsMs <= w.endMs)
+              : undefined;
+            const workoutFooter = activeWorkout
+              ? (() => {
+                const fmtT = (ms: number) =>
+                  new Date(ms).toLocaleTimeString('en-GB', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: false,
+                  });
+                const durMins = Math.max(1, (activeWorkout.endMs - activeWorkout.startMs) / 60_000);
+                const srcText =
+                  activeWorkout.sources.length > 0
+                    ? ` · ${activeWorkout.sources.join(', ')}`
+                    : '';
+                return `<div style="margin-top:6px;padding-top:5px;border-top:1px solid ${tooltipBorder};color:${isDark ? '#38bdf8' : '#0284c7'};font-size:11px">${getWorkoutGlyph(activeWorkout.label)} <strong>${activeWorkout.label}</strong> · ${fmtT(activeWorkout.startMs)}-${fmtT(activeWorkout.endMs)} (${formatMinutes(durMins)})${srcText}<div style="opacity:0.75;font-size:10px">Click marker to open in Activity</div></div>`;
+              })()
+              : '';
+            if (rows.length === 0 && !workoutFooter) {
+              return '';
             }
+            return `<div style="font-size:12px"><div style="margin-bottom:4px;opacity:0.75">${header}</div>${rows.join('')}${workoutFooter}</div>`;
+          }
           : undefined,
       valueFormatter: (val) => {
         if (typeof val !== 'number' || !Number.isFinite(val)) return String(val ?? '-');
@@ -2034,12 +2034,12 @@ function buildSleepNightlyBarOption(
     markArea:
       idx === 0 && refBand
         ? {
-            silent: true,
-            itemStyle: {
-              color: isDark ? 'rgba(34, 197, 94, 0.08)' : 'rgba(34, 197, 94, 0.09)',
-            },
-            data: [[{ yAxis: refBand[0] }, { yAxis: refBand[1] }]],
-          }
+          silent: true,
+          itemStyle: {
+            color: isDark ? 'rgba(34, 197, 94, 0.08)' : 'rgba(34, 197, 94, 0.09)',
+          },
+          data: [[{ yAxis: refBand[0] }, { yAxis: refBand[1] }]],
+        }
         : undefined,
   }));
 
@@ -2058,12 +2058,12 @@ function buildSleepNightlyBarOption(
       legend:
         echartsSeries.length > 1
           ? {
-              top: 0,
-              right: 8,
-              itemWidth: 10,
-              itemHeight: 8,
-              textStyle: { color: axisColor, fontSize: 11 },
-            }
+            top: 0,
+            right: 8,
+            itemWidth: 10,
+            itemHeight: 8,
+            textStyle: { color: axisColor, fontSize: 11 },
+          }
           : undefined,
       grid: { top: echartsSeries.length > 1 ? 30 : 14, right: 16, bottom: 26, left: 46 },
       xAxis: {
@@ -2551,11 +2551,11 @@ export function PatientDashboard({
           !cleaned || cleaned.toUpperCase() === 'OTHER' || cleaned.toUpperCase() === 'WORKOUT'
             ? 'Workout'
             : cleaned
-                .toLowerCase()
-                .split(/[_\s-]+/)
-                .filter(Boolean)
-                .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-                .join(' ');
+              .toLowerCase()
+              .split(/[_\s-]+/)
+              .filter(Boolean)
+              .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+              .join(' ');
         const srcLabel = sourceMap.get(s.sourceId)?.label ?? s.sourceId;
         raw.push({
           startMs,
@@ -2572,7 +2572,10 @@ export function PatientDashboard({
     for (let i = 1; i < raw.length; i += 1) {
       const cur = raw[i];
       const last = merged[merged.length - 1];
-      if (cur.startMs <= last.endMs + 2 * 60_000) {
+      const overlapMs = Math.min(last.endMs, cur.endMs) - Math.max(last.startMs, cur.startMs);
+      const minDurMs = Math.max(1, Math.min(last.endMs - last.startMs, cur.endMs - cur.startMs));
+      // Only merge into a single marker when two providers recorded the same workout (>= 50% overlap of the shorter session); keep back-to-back workouts separate
+      if (overlapMs >= minDurMs * 0.5) {
         last.endMs = Math.max(last.endMs, cur.endMs);
         if (last.label === 'Workout' && cur.label !== 'Workout') {
           last.label = cur.label;
@@ -2752,8 +2755,8 @@ export function PatientDashboard({
 
     const nightlySleepResult =
       group.config.metric === 'SLEEP_DURATION' &&
-      !hasSleepDurationModes &&
-      !isSingleReadingGroup
+        !hasSleepDurationModes &&
+        !isSingleReadingGroup
         ? buildSleepNightlyBarOption(effectiveGroup, sourceMap, compareSources, isDark)
         : null;
     const isNightlySleepBarActive =
@@ -2834,8 +2837,8 @@ export function PatientDashboard({
                       type="button"
                       onClick={() => setSleepDurationView(mode.id)}
                       className={`rounded px-2 py-0.5 font-medium transition-colors ${sleepDurationView === mode.id
-                          ? 'bg-primary text-primary-foreground'
-                          : 'text-muted-foreground hover:text-foreground'
+                        ? 'bg-primary text-primary-foreground'
+                        : 'text-muted-foreground hover:text-foreground'
                         }`}
                     >
                       {mode.label}
@@ -2854,8 +2857,8 @@ export function PatientDashboard({
                           type="button"
                           onClick={() => setSelectedSleepStageSourceId(entry.sourceId)}
                           className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium transition-colors ${active
-                              ? 'bg-muted text-foreground'
-                              : 'text-muted-foreground hover:text-foreground'
+                            ? 'bg-muted text-foreground'
+                            : 'text-muted-foreground hover:text-foreground'
                             }`}
                         >
                           <span
@@ -2883,8 +2886,8 @@ export function PatientDashboard({
                     type="button"
                     onClick={() => setSleepSegmentView(mode.id)}
                     className={`rounded px-2 py-0.5 font-medium transition-colors ${sleepSegmentView === mode.id
-                        ? 'bg-primary text-primary-foreground'
-                        : 'text-muted-foreground hover:text-foreground'
+                      ? 'bg-primary text-primary-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
                       }`}
                   >
                     {mode.label}
@@ -2906,8 +2909,8 @@ export function PatientDashboard({
                       type="button"
                       onClick={() => setCumulativeViewMode(mode.id)}
                       className={`rounded px-2 py-0.5 font-medium transition-colors ${cumulativeResult.effectiveMode === mode.id
-                          ? 'bg-primary text-primary-foreground'
-                          : 'text-muted-foreground hover:text-foreground'
+                        ? 'bg-primary text-primary-foreground'
+                        : 'text-muted-foreground hover:text-foreground'
                         }`}
                     >
                       {mode.label}
@@ -3097,23 +3100,23 @@ export function PatientDashboard({
             onSeriesClick={
               group.config.chartKind === 'line'
                 ? (params) => {
-                    if (params.seriesName === '__workout_markers__' && Array.isArray(params.value)) {
-                      const startMs = Number(params.value[0]);
-                      const markerIdx = Number(params.value[2]);
-                      const marker = Number.isFinite(markerIdx)
-                        ? workoutOverlayRanges[markerIdx]
-                        : undefined;
-                      if (Number.isFinite(startMs)) {
-                        setFocusedWorkout((prev) => ({
-                          startMs,
-                          sourceId: marker?.preferredSourceId,
-                          label: marker?.label,
-                          nonce: (prev?.nonce ?? 0) + 1,
-                        }));
-                        setActiveTab('activity');
-                      }
+                  if (params.seriesName === '__workout_markers__' && Array.isArray(params.value)) {
+                    const startMs = Number(params.value[0]);
+                    const markerIdx = Number(params.value[2]);
+                    const marker = Number.isFinite(markerIdx)
+                      ? workoutOverlayRanges[markerIdx]
+                      : undefined;
+                    if (Number.isFinite(startMs)) {
+                      setFocusedWorkout((prev) => ({
+                        startMs,
+                        sourceId: marker?.preferredSourceId,
+                        label: marker?.label,
+                        nonce: (prev?.nonce ?? 0) + 1,
+                      }));
+                      setActiveTab('activity');
                     }
                   }
+                }
                 : undefined
             }
           />
@@ -3373,10 +3376,10 @@ export function PatientDashboard({
                       })
                     }
                     className={`w-full rounded-lg px-2.5 py-2 text-left transition-colors ${isSelected
-                        ? 'bg-primary/12 ring-1 ring-primary/40'
-                        : hasMultipleSources
-                          ? 'hover:bg-muted/60'
-                          : ''
+                      ? 'bg-primary/12 ring-1 ring-primary/40'
+                      : hasMultipleSources
+                        ? 'hover:bg-muted/60'
+                        : ''
                       } ${isDimmed ? 'opacity-50' : ''}`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -3457,8 +3460,8 @@ export function PatientDashboard({
                   type="button"
                   onClick={() => setActiveTab('overview')}
                   className={`px-3 py-1.5 text-sm font-medium transition-colors rounded-md ${effectiveTab === 'overview'
-                      ? 'text-foreground bg-muted/70'
-                      : 'text-muted-foreground hover:text-foreground hover:bg-muted/40'
+                    ? 'text-foreground bg-muted/70'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/40'
                     }`}
                 >
                   Overview
@@ -3472,8 +3475,8 @@ export function PatientDashboard({
                       type="button"
                       onClick={() => setActiveTab(cat)}
                       className={`px-3 py-1.5 text-sm font-medium transition-colors rounded-md ${isActive
-                          ? 'text-foreground bg-muted/70'
-                          : 'text-muted-foreground hover:text-foreground hover:bg-muted/40'
+                        ? 'text-foreground bg-muted/70'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-muted/40'
                         }`}
                     >
                       {CATEGORY_LABELS[cat]}
@@ -3485,8 +3488,8 @@ export function PatientDashboard({
                   type="button"
                   onClick={() => setActiveTab('table')}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium transition-colors rounded-md ${effectiveTab === 'table'
-                      ? 'text-foreground bg-muted/70'
-                      : 'text-muted-foreground hover:text-foreground hover:bg-muted/40'
+                    ? 'text-foreground bg-muted/70'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/40'
                     }`}
                 >
                   <Table2 className="h-3.5 w-3.5" />
@@ -3508,8 +3511,8 @@ export function PatientDashboard({
                           onRangeDaysChange(opt.days);
                         }}
                         className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${!customRangeOpen && Math.abs(rangeDays - opt.days) < 1e-4
-                            ? 'bg-primary text-primary-foreground'
-                            : 'text-muted-foreground hover:text-foreground'
+                          ? 'bg-primary text-primary-foreground'
+                          : 'text-muted-foreground hover:text-foreground'
                           }`}
                       >
                         {opt.label}
@@ -3520,8 +3523,8 @@ export function PatientDashboard({
                       onClick={() => setPresetMenuOpen((v) => !v)}
                       title="Add or manage custom range presets"
                       className={`inline-flex items-center justify-center rounded-md px-1.5 py-1 text-xs font-medium transition-colors ${presetMenuOpen
-                          ? 'bg-muted text-foreground'
-                          : 'text-muted-foreground hover:text-foreground'
+                        ? 'bg-muted text-foreground'
+                        : 'text-muted-foreground hover:text-foreground'
                         }`}
                     >
                       <Plus className="h-3.5 w-3.5" />
@@ -3544,8 +3547,8 @@ export function PatientDashboard({
                         }
                       }}
                       className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${customRangeOpen
-                          ? 'bg-primary text-primary-foreground'
-                          : 'text-muted-foreground hover:text-foreground'
+                        ? 'bg-primary text-primary-foreground'
+                        : 'text-muted-foreground hover:text-foreground'
                         }`}
                     >
                       <CalendarRange className="h-3 w-3" />
@@ -3568,8 +3571,8 @@ export function PatientDashboard({
                                 type="button"
                                 onClick={() => addAndSelectPreset(sug)}
                                 className={`rounded-md border px-2 py-0.5 text-xs font-medium transition-colors ${exists
-                                    ? 'border-primary/40 bg-primary/15 text-primary'
-                                    : 'border-border bg-muted/30 text-muted-foreground hover:text-foreground'
+                                  ? 'border-primary/40 bg-primary/15 text-primary'
+                                  : 'border-border bg-muted/30 text-muted-foreground hover:text-foreground'
                                   }`}
                               >
                                 +{sug.label}
@@ -3666,8 +3669,8 @@ export function PatientDashboard({
                       }}
                       title="Configure slide step size"
                       className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium transition-colors ${stepMenuOpen
-                          ? 'bg-muted text-foreground'
-                          : 'text-muted-foreground hover:text-foreground'
+                        ? 'bg-muted text-foreground'
+                        : 'text-muted-foreground hover:text-foreground'
                         }`}
                     >
                       ±{windowStep.label}
@@ -3700,8 +3703,8 @@ export function PatientDashboard({
                                   setStepMenuOpen(false);
                                 }}
                                 className={`rounded-md border px-2 py-0.5 text-xs font-medium transition-colors ${active
-                                    ? 'border-primary/40 bg-primary/15 text-primary'
-                                    : 'border-border bg-muted/30 text-muted-foreground hover:text-foreground'
+                                  ? 'border-primary/40 bg-primary/15 text-primary'
+                                  : 'border-border bg-muted/30 text-muted-foreground hover:text-foreground'
                                   }`}
                               >
                                 ±{opt.label}
@@ -3778,8 +3781,8 @@ export function PatientDashboard({
                     onClick={() => onLiveModeChange(!liveMode)}
                     title={liveMode ? 'Live updates active' : 'Enable live updates'}
                     className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${liveMode
-                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                        : 'border-border bg-muted/30 text-muted-foreground hover:text-foreground'
+                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                      : 'border-border bg-muted/30 text-muted-foreground hover:text-foreground'
                       }`}
                   >
                     <span
@@ -3922,8 +3925,8 @@ export function PatientDashboard({
                     type="button"
                     onClick={() => setShowZoomControls((v) => !v)}
                     className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${showZoomControls
-                        ? 'border-primary/40 bg-primary/15 text-primary'
-                        : 'border-border/40 text-muted-foreground/70 hover:text-muted-foreground'
+                      ? 'border-primary/40 bg-primary/15 text-primary'
+                      : 'border-border/40 text-muted-foreground/70 hover:text-muted-foreground'
                       }`}
                   >
                     Zoom controls
@@ -3934,8 +3937,8 @@ export function PatientDashboard({
                       onClick={() => setShowWorkoutMarkers((v) => !v)}
                       title="Show workout time bands on line charts"
                       className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${showWorkoutMarkers
-                          ? 'border-sky-500/40 bg-sky-500/15 text-sky-400'
-                          : 'border-border/40 text-muted-foreground/70 hover:text-muted-foreground'
+                        ? 'border-sky-500/40 bg-sky-500/15 text-sky-400'
+                        : 'border-border/40 text-muted-foreground/70 hover:text-muted-foreground'
                         }`}
                     >
                       Workout markers
@@ -3979,11 +3982,10 @@ export function PatientDashboard({
                           ? 'Full resolution active - click to switch back to auto downsampling'
                           : 'Auto downsampling (>48h) - click to load all raw points'
                       }
-                      className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
-                        fullResolution
+                      className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${fullResolution
                           ? 'border-primary bg-primary text-primary-foreground'
                           : 'border-border/50 text-muted-foreground/70 hover:border-border hover:text-foreground'
-                      }`}
+                        }`}
                     >
                       {fullResolution ? <Check className="h-2.5 w-2.5" /> : null}
                       Full res
