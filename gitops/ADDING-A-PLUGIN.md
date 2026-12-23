@@ -21,7 +21,7 @@ plugins:
 ```
 
 This entry installs the example. It lives in the platform repository, which is public, so it needs only the Kafka
-password from section 3. It reads the stored 7 days of measurements and writes `status` messages for real patients,
+password from section 5. It reads the stored 7 days of measurements and writes `status` messages for real patients,
 no results.
 
 The topic `wearables-derived-v1` must exist before the first plugin is installed.
@@ -30,13 +30,16 @@ The topic `wearables-derived-v1` must exist before the first plugin is installed
 |---|---|
 | `name` | 2 to 39 lower case letters, digits and single `-`, not starting with `wearables` or `plugin`. No name may start with another plugin's name plus `-`, because rights and topics go by that prefix |
 | `title` | Shown in Argo CD |
-| `enabled` | `false` switches the plugin off (section 4). Default: `true` |
+| `enabled` | `false` switches the plugin off (section 6). Default: `true` |
 | `repoURL` | A repository of WearableAnalytics, with `https://` |
 | `revision` | A version tag (`v1.2.3`) or a full commit SHA. Branches are refused |
 | `path` | Directory of the chart in that repository |
 | `topics` | Own topics. Names start with `<name>-`. Each needs `partitions` and either `retentionHours` or `cleanup: compact` |
 | `internalTopics` | `true` for Kafka Streams: the plugin may create topics that start with `plugin-<name>-` |
-| `api`, `configRoles`, `exportRoles`, `dashboards`, `clickhouse` | Accepted, but **without any effect yet** |
+| `dashboards` | Offered on the patient page (section 3). Each has `id`, `title`, `description` and optionally `days` (time range at first, default 30) and `icon` (`activity`, `calendar`, `day-night`, `heart`, `sleep`, `wave`) |
+| `api` | `true`: the plugin has settings or an export (section 4) |
+| `configRoles`, `exportRoles` | Who may change the settings, and who may export the results of all patients: `admin`, `practitioner`, `researcher`. Default: `[admin]`. Need `api: true` |
+| `clickhouse` | `read`: a login that reads only the plugin's own results |
 
 A mistake stops the rendering with a message that names the plugin and the field. Check before the pull request:
 
@@ -72,10 +75,60 @@ The plugin's chart receives these values:
 | `platform.kafka.groupId` | Consumer group. Further groups start with this name plus `-`. Kafka Streams: use it as `application.id` |
 | `platform.kafka.inputTopic`, `.outputTopic` | `wearables-telemetry-v1` and `wearables-derived-v1` |
 | `platform.imagePullSecret` | Name for `imagePullSecrets` |
+| `platform.scopeId`, `.datasetId` | Results need both to appear in the patient dashboards |
+| `platform.clickhouse.url`, `.user`, `.passwordSecret`, `.view` | Only with `clickhouse: read`. The view has the plugin's results and nothing else |
 
 Format of the results: `gitops/apps/platform/clickhouse-telemetry/derived-message.md`.
 
-## 3. Secrets
+## 3. Dashboards
+
+The round button **Analyses** on the patient page lists the dashboards of all plugins and opens the chosen one for this
+patient. Admins and practitioners see it. Write `title` and `description` for clinicians: the description is the question that the
+dashboard answers, such as "How alike are the days, and how restless is each day?"
+
+The chart puts the dashboards into a ConfigMap in its own namespace:
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-dashboards
+  labels: {wearables.dev/dashboard: "true"}
+data:
+  {{- (.Files.Glob "dashboards/*.json").AsConfig | nindent 2 }}
+```
+
+| In the JSON | Rule |
+|---|---|
+| `uid` | The `id` of the entry. Starts with `<name>-` |
+| Variable `DS_CLICKHOUSE` | Type `datasource`, value `wearables-telemetry` |
+| Variable `deviceId` | The patient. The platform sets it |
+| Queries | `analytics.grafana_derived(patient = ${deviceId:sqlstring})` with `plugin = '<name>'`. The view returns only patients that the user may see, and only the newest computation of a window |
+
+- They always run in the Grafana on ClickHouse, whatever `telemetryBackend` says
+- A sidecar next to Grafana collects the ConfigMaps. Later changes appear without a restart; the first dashboard of a new
+  plugin restarts this Grafana once
+- Say in the dashboard when there is no result and why, and that it is for research and not a diagnosis
+
+## 4. Settings and export
+
+With `api: true` the plugin's chart has a Service `<name>-api` on port 8080. The BFF forwards
+`/api/plugins/<name>/…` to it, after it checked login and role. The plugin gets the user's email in `X-Platform-User` and its
+own public path in `X-Forwarded-Prefix`; it needs no login of its own. The page **Settings and export** in the web
+interface is built from these answers:
+
+| Path | Answer |
+|---|---|
+| `GET /config/schema` | `{analyses: [{id, title, description, schema: {properties: {<setting>: {title, description, type, default, minimum, maximum, enum}}}}]}`. `x-advanced: true` puts a setting under "More settings"; `x-unit` is `h` or `share` (shown in percent) |
+| `GET /config` | `{analyses: [{id, values, changedBy, changedAt}]}` |
+| `PUT /config/<analysis>`, `DELETE /config/<analysis>` | Change the values, or go back to the defaults. Answers with the new state |
+| `GET /config/changes` | `{data: [{changedAt, changedBy, analysis, setting, old, new}]}` |
+| `GET /export/results.csv` | Query: `from`, `to`, `patient`, `analysis` |
+| `GET /fhir/$export`, then `GET /fhir/export/<id>` | FHIR bulk export: 202 while it runs, then the list of files |
+
+Changes take effect without a restart. Publish each one as a `config_change` message, so it is stored with the results.
+
+## 5. Secrets
 
 The entry does not contain secrets. These are sealed once per plugin, best in the same pull request as the entry.
 General steps and `seal.sh check`: [`gitops/secrets/README.md`](secrets/README.md), section 5.
@@ -96,6 +149,14 @@ openssl rand -hex 24 | ./gitops/secrets/seal.sh shared PLUGIN_HELLO_KAFKA_PASSWO
 ```
 
 The namespace `plugin-<name>` is created by `<name>-base`. Until it exists, the `secrets` application fails and retries.
+
+**ClickHouse password**, only with `clickhouse: read`. The same procedure, with these two targets:
+
+```yaml
+  PLUGIN_HELLO_CLICKHOUSE_PASSWORD:
+    - clickhouse/plugin-hello-clickhouse/password
+    - plugin-hello/plugin-hello-clickhouse/password
+```
 
 **Read access to the repository**, only for private repositories. A Secret in `argocd`, for example `repo-plugin-hello`,
 with the label `argocd.argoproj.io/secret-type: repository` and these keys:
@@ -121,7 +182,7 @@ mkdir -p gitops/secrets/prod/argocd
 kubeseal --cert gitops/secrets/sealed-secrets-cert.pem --format yaml < secret.yaml > gitops/secrets/prod/argocd/repo-plugin-hello.yaml
 ```
 
-## 4. Switching off and removing
+## 6. Switching off and removing
 
 `enabled: false` and deleting the entry do the same:
 
@@ -130,6 +191,7 @@ kubeseal --cert gitops/secrets/sealed-secrets-cert.pem --format yaml < secret.ya
 | Workloads and the plugin's volumes | Stored results in ClickHouse |
 | Kafka user, so the login stops working | The plugin's topics and their messages |
 | Network rules, quota and limits | Namespace and sealed Secrets |
+| Dashboards, settings page and ClickHouse login | |
 
 - Deleting a `KafkaTopic` would delete its messages. The topics therefore carry `Prune=false,Delete=false`, and Argo CD
   leaves them alone. Switched on again, the plugin continues with them
