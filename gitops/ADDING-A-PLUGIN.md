@@ -38,7 +38,7 @@ The topic `wearables-derived-v1` must exist before the first plugin is installed
 | `path` | Directory of the chart in that repository |
 | `topics` | Own topics. Names start with `<name>-`. Each needs `partitions` and either `retentionHours` or `cleanup: compact` |
 | `internalTopics` | `true` for Kafka Streams: the plugin may create topics that start with `plugin-<name>-` |
-| `dashboards` | Offered on the patient page (section 3). Each has `id`, `title`, `description` and optionally `days` (time range at first, default 30), `sameScale` and `page` (see section 3) and `icon` (`activity`, `calendar`, `day-night`, `heart`, `sleep`, `watch`, `wave`) |
+| `dashboards` | Offered on the patient page (section 3). Each has `id`, `title`, `description` and optionally `days` (time range at first, default 30), `sameScale` and `page` (see section 3) and `icon` (`activity`, `book`, `calendar`, `day-night`, `heart`, `sleep`, `watch`, `wave`) |
 | `api` | `true`: the plugin has settings, an export (section 4) or own pages (section 3) |
 | `configRoles`, `exportRoles` | Who may change the settings, and who may export the results of all patients: `admin`, `practitioner`, `researcher`. Default: `[admin]`. `[]`: the plugin has none. Need `api: true` |
 | `clickhouse` | `read`: a login that reads only the plugin's own results |

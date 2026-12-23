@@ -230,13 +230,16 @@ test('settings: only changes are sent, shares are shown in percent, errors stay 
   };
   show(<PluginSettingsPage />);
   expect(await screen.findByText(/takes effect when a patient's next measurements arrive/)).toBeInTheDocument();
-  const coverage = await screen.findByLabelText('Wearing time needed');
-  expect(coverage).toHaveValue(30);
+  expect(screen.getByText('3 settings, all at their default')).toBeInTheDocument();
   await userEvent.click(screen.getByText('Earlier changes'));
   fireEvent(screen.getByText('Earlier changes').parentElement!, new Event('toggle')); // in case jsdom does not send it
   expect(await screen.findByText('50 %')).toBeInTheDocument();
   expect(screen.queryByText('Export the results')).toBeNull();
-  const save = screen.getByRole('button', { name: 'Save changes', hidden: true });
+  await userEvent.click(screen.getByRole('button', { name: 'Edit Daily rhythm, heart rate' }));
+  expect(screen.getByRole('dialog', { name: 'Daily rhythm, heart rate' })).toBeInTheDocument();
+  const coverage = screen.getByLabelText('Wearing time needed');
+  expect(coverage).toHaveValue(30);
+  const save = screen.getByRole('button', { name: 'Save changes' });
   expect(save).toBeDisabled();
 
   await userEvent.clear(coverage);
@@ -248,8 +251,29 @@ test('settings: only changes are sent, shares are shown in percent, errors stay 
   await userEvent.click(save);
   expect(requests.filter((r) => r.method === 'PUT')[1].body).toEqual({ minCoverageFraction: 0.55, imputation: 'LINEAR_SPLINE' });
 
-  await userEvent.click(await screen.findByRole('button', { name: 'Use the default settings', hidden: true }));
-  await waitFor(() => expect(screen.getByLabelText('Wearing time needed')).toHaveValue(30));
+  // the dialog closes, and the card shows what is different and who changed it
+  expect(await screen.findByText('Daily rhythm, heart rate: the new settings are saved.')).toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByText('55 %')).toBeInTheDocument();
+  expect(screen.getByText('Linear spline')).toBeInTheDocument();
+  expect(screen.getByText(/^Changed by dr\.weber@example\.test/)).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Edit Daily rhythm, heart rate' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Use the default settings' }));
+  expect(await screen.findByText('3 settings, all at their default')).toBeInTheDocument();
+});
+
+test('settings: the cards of one method stand together', async () => {
+  const analyses = ['Cosinor – heart rate', 'Wavelet – heart rate', 'Cosinor – steps', 'Missing data'].map((title, n) => ({ ...SCHEMA.analyses[0], id: `a${n}`, title }));
+  answers = {
+    'GET /api/plugins': { body: { plugins: [plugin({ canConfigure: true })] } },
+    'GET /api/plugins/chrono-wear/config/schema': { body: { analyses } },
+    'GET /api/plugins/chrono-wear/config': { body: { analyses: analyses.map(({ id }) => ({ ...settings({}).analyses[0], id })) } },
+  };
+  show(<PluginSettingsPage />);
+  await screen.findByRole('button', { name: 'Edit Missing data' });
+  expect(screen.getAllByRole('button', { name: /^Edit / }).map((button) => button.getAttribute('aria-label')))
+    .toEqual(['Edit Cosinor – heart rate', 'Edit Cosinor – steps', 'Edit Wavelet – heart rate', 'Edit Missing data']);
 });
 
 test('export: the table is a download, the FHIR file is prepared first', async () => {

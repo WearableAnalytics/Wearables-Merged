@@ -37,7 +37,7 @@ telemetryBackend: influxdb
 #         title: Cosinor analysis
 #         description: What are mesor, amplitude and acrophase?
 #         days: 30                  # time range shown at first
-#         icon: day-night           # activity, calendar, day-night, heart, sleep or wave
+#         icon: day-night           # activity, book, calendar, day-night, heart, sleep, watch or wave
 #     api: true                 # the BFF serves /api/plugins/<name>/ from the Service <name>-api
 #     configRoles: [admin]      # may change the settings; default admin
 #     exportRoles: [admin]      # may export the results of all patients; default admin

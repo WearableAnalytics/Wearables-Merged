@@ -75,7 +75,7 @@ ZEIT and EXPORT keep their names from the thesis. The platform already does the 
 
 ## Settings and export
 
-- Page **Settings and export**: change settings while the plugin runs. Every change is recorded with the user
+- Page **Settings and export**: one card per analysis, as in WATCH. **Edit** opens its settings, which change while the plugin runs. The card shows what differs from the default and who changed it. Every change is recorded with the user
 - Export: results as CSV, or as FHIR bulk export, of all or of one patient or analysis
 - By default only admins may change settings or export all patients
 
@@ -88,6 +88,7 @@ The round button **Circadian** on the patient page opens:
 - **Circadian rhythm index (CRI):** share of the wavelet power in the circadian band, and the power spectrum
 - **Scalogram:** wavelet power for every hour and period, as in the thesis, with the cone of influence. Captured once a day
 - **Data quality:** arriving and missing data, hours with data, late measurements, and why a result is missing
+- **Terms explained:** what the terms mean, with small drawings and the formulas
 
 The first three also show on a time axis which settings were changed.
 

@@ -2,7 +2,7 @@
 {{- $fields := list "name" "title" "enabled" "repoURL" "revision" "path" "topics" "internalTopics" }}
 {{- $optionalFields := list "api" "configRoles" "exportRoles" "dashboards" "clickhouse" "shortTitle" "icon" }}
 {{- /* services/web/src/features/plugins/analysisIcon.tsx */}}
-{{- $icons := list "activity" "calendar" "day-night" "heart" "sleep" "watch" "wave" }}
+{{- $icons := list "activity" "book" "calendar" "day-night" "heart" "sleep" "watch" "wave" }}
 {{- $dashboardIds := list }}
 {{- $names := list }}
 {{- range $index, $plugin := .Values.plugins }}

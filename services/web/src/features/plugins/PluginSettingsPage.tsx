@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download, SlidersHorizontal, X } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import { PageHeader } from '@/components/custom/PageHeader';
 import { StatusCallout } from '@/components/custom/StatusCallout';
@@ -13,6 +13,7 @@ import {
   type SettingSchema,
   type SettingValue,
 } from './api';
+import { useModalDialog } from './useModalDialog';
 import { usePlugins } from './usePlugins';
 
 const INPUT =
@@ -43,6 +44,18 @@ const differsFromDefault = (schema: AnalysisSchema, current: AnalysisSettings) =
   Object.entries(schema.schema.properties).some(
     ([name, field]) => field.default !== undefined && field.default !== current.values[name],
   );
+
+/** "Cosinor – heart rate" as method and measurement; other titles have no method. */
+const titleParts = (title: string) => {
+  const [method, ...rest] = title.split(' – ');
+  return rest.length > 0 ? { method, subject: rest.join(' – ') } : { method: null, subject: title };
+};
+
+/** The analyses of one method next to each other; otherwise in the plugin's order. */
+const byMethod = (schemas: AnalysisSchema[]) => {
+  const methods = [...new Set(schemas.map(({ title }) => titleParts(title).method))];
+  return methods.flatMap((method) => schemas.filter(({ title }) => titleParts(title).method === method));
+};
 
 /** A tag as it is, a commit shortened. */
 const shortVersion = (version: string) => (/^[0-9a-f]{40}$/.test(version) ? version.slice(0, 7) : version);
@@ -110,6 +123,8 @@ export function PluginSettingsPage() {
 function Settings({ plugin, onLoaded }: { plugin: Plugin; onLoaded: () => void }) {
   const [schemas, setSchemas] = useState<AnalysisSchema[] | null>(null);
   const [settings, setSettings] = useState<AnalysisSettings[]>([]);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -131,6 +146,8 @@ function Settings({ plugin, onLoaded }: { plugin: Plugin; onLoaded: () => void }
 
   if (error) return <StatusCallout tone="error" message={error} className="mt-4" />;
   if (!schemas) return <p className="text-sm text-muted-foreground">Loading the settings…</p>;
+  const edited = schemas.find(({ id }) => id === editing);
+  const editedSettings = settings.find(({ id }) => id === editing);
 
   return (
     <div className="mt-3">
@@ -138,33 +155,80 @@ function Settings({ plugin, onLoaded }: { plugin: Plugin; onLoaded: () => void }
         A change applies to all patients. It takes effect when a patient's next measurements arrive. Until then, you see
         the earlier results. Results for past periods stay as they are, unless new measurements arrive for them.
       </p>
-      <div className="mt-4 divide-y divide-border border-y border-border">
-        {schemas.map((schema) => {
+      <div role="status">{saved ? <StatusCallout tone="success" message={saved} className="mt-4" /> : null}</div>
+      <ul className="m-0 mt-4 grid list-none gap-4 p-0 sm:grid-cols-2 lg:grid-cols-3">
+        {byMethod(schemas).map((schema) => {
           const current = settings.find((entry) => entry.id === schema.id);
           return current ? (
-            <details key={schema.id}>
-              <summary className="cursor-pointer py-3 text-sm font-bold text-foreground">
-                {schema.title}
-                {current.changedAt && differsFromDefault(schema, current) ? (
-                  <span className="ml-2 font-normal text-muted-foreground">
-                    changed by {current.changedBy}, {formatTime(current.changedAt)}
-                  </span>
-                ) : null}
-              </summary>
-              <AnalysisForm
-                // a saved change starts the form anew
-                key={current.changedAt ?? ''}
-                plugin={plugin}
-                schema={schema}
-                current={current}
-                onChanged={setSettings}
-              />
-            </details>
+            <AnalysisCard
+              key={schema.id}
+              schema={schema}
+              current={current}
+              onEdit={() => {
+                setSaved(null);
+                setEditing(schema.id);
+              }}
+            />
           ) : null;
         })}
-      </div>
+      </ul>
+      {edited && editedSettings ? (
+        <AnalysisEditor
+          key={edited.id}
+          plugin={plugin}
+          schema={edited}
+          current={editedSettings}
+          onClose={() => setEditing(null)}
+          onChanged={(next, message) => {
+            setSettings(next);
+            setSaved(message);
+            setEditing(null);
+          }}
+        />
+      ) : null}
       <History plugin={plugin} schemas={schemas} />
     </div>
+  );
+}
+
+type AnalysisCardProps = { schema: AnalysisSchema; current: AnalysisSettings; onEdit: () => void };
+
+function AnalysisCard({ schema, current, onEdit }: AnalysisCardProps) {
+  const { method, subject } = titleParts(schema.title);
+  const fields = Object.entries(schema.schema.properties);
+  const different = fields.filter(([name, field]) => field.default !== undefined && field.default !== current.values[name]);
+
+  return (
+    <li className="flex flex-col rounded-2xl border border-border bg-background p-4">
+      <div className="flex min-h-6 items-center justify-between gap-2">
+        {method ? (
+          <span className="rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs font-bold text-foreground">{method}</span>
+        ) : null}
+        <code className="ml-auto truncate text-xs text-muted-foreground">{schema.id}</code>
+      </div>
+      <h3 className="m-0 mt-2 text-base font-bold text-foreground first-letter:uppercase">{subject}</h3>
+      {schema.description ? <p className="m-0 mt-1 text-sm text-muted-foreground">{schema.description}</p> : null}
+      {different.length > 0 ? (
+        <dl className="m-0 mt-3 space-y-1 text-sm">
+          {different.map(([name, field]) => (
+            <div key={name} className="flex justify-between gap-3">
+              <dt className="text-muted-foreground">{field.title ?? name}</dt>
+              <dd className="m-0 shrink-0 font-bold text-foreground">{withUnit(current.values[name], field)}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      <div className="mt-auto flex items-end justify-between gap-3 pt-4">
+        <p className="m-0 min-w-0 break-words text-xs text-muted-foreground">
+          {different.length === 0 ? `${fields.length} settings, all at their default` : null}
+          {different.length > 0 && current.changedAt ? `Changed by ${current.changedBy}, ${formatTime(current.changedAt)}` : null}
+        </p>
+        <Button variant="outline" size="sm" className="shrink-0" aria-label={`Edit ${schema.title}`} onClick={onEdit}>
+          <SlidersHorizontal aria-hidden />
+          Edit
+        </Button>
+      </div>
+    </li>
   );
 }
 
@@ -224,14 +288,16 @@ function History({ plugin, schemas }: { plugin: Plugin; schemas: AnalysisSchema[
   );
 }
 
-type AnalysisFormProps = {
+type AnalysisEditorProps = {
   plugin: Plugin;
   schema: AnalysisSchema;
   current: AnalysisSettings;
-  onChanged: (settings: AnalysisSettings[]) => void;
+  onClose: () => void;
+  onChanged: (settings: AnalysisSettings[], message: string) => void;
 };
 
-function AnalysisForm({ plugin, schema, current, onChanged }: AnalysisFormProps) {
+function AnalysisEditor({ plugin, schema, current, onClose, onChanged }: AnalysisEditorProps) {
+  const { dialogRef, close, closeOnBackdrop } = useModalDialog();
   const fields = Object.entries(schema.schema.properties);
   const initial = Object.fromEntries(fields.map(([name, field]) => [name, shown(current.values[name], field)]));
   const [draft, setDraft] = useState<Record<string, string>>(initial);
@@ -240,14 +306,13 @@ function AnalysisForm({ plugin, schema, current, onChanged }: AnalysisFormProps)
 
   const changed = fields.filter(([name]) => draft[name] !== initial[name]);
 
-  const run = async (action: () => Promise<AnalysisSettings[]>) => {
+  const run = async (action: () => Promise<AnalysisSettings[]>, message: string) => {
     setBusy(true);
     setError(null);
     try {
-      onChanged(await action());
+      onChanged(await action(), message);
     } catch (err) {
       setError(messageOf(err, 'The change could not be saved.'));
-    } finally {
       setBusy(false);
     }
   };
@@ -261,7 +326,7 @@ function AnalysisForm({ plugin, schema, current, onChanged }: AnalysisFormProps)
         return [name, isShare(field) ? Number(text) / 100 : Number(text)];
       }),
     );
-    void run(() => pluginsApi.save(plugin.name, schema.id, values));
+    void run(() => pluginsApi.save(plugin.name, schema.id, values), `${schema.title}: the new settings are saved.`);
   };
 
   const field = ([name, setting]: [string, SettingSchema]) => (
@@ -278,41 +343,68 @@ function AnalysisForm({ plugin, schema, current, onChanged }: AnalysisFormProps)
   const advanced = fields.filter(([, setting]) => setting['x-advanced']);
 
   return (
-    <form
-      aria-label={schema.title}
-      className="pb-5"
-      onSubmit={(event) => {
-        event.preventDefault();
-        save();
-      }}
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="editor-title"
+      onClose={onClose}
+      onClick={closeOnBackdrop}
+      className={
+        'm-auto max-h-[calc(100dvh-2rem)] w-[min(44rem,calc(100vw-2rem))] max-w-none overflow-hidden rounded-2xl border border-border ' +
+        'bg-card p-0 text-card-foreground shadow-[var(--shadow-modal)] backdrop:bg-[hsl(var(--slate-900)/0.6)]'
+      }
     >
-      {schema.description ? (
-        <p className="m-0 max-w-[70ch] text-sm text-muted-foreground">{schema.description}</p>
-      ) : null}
-      <div className="mt-4 grid gap-x-6 gap-y-5 md:grid-cols-2">{simple.map(field)}</div>
-      {advanced.length > 0 ? (
-        <details className="mt-5">
-          <summary className="cursor-pointer text-sm font-medium text-foreground">More settings</summary>
-          <div className="mt-4 grid gap-x-6 gap-y-5 md:grid-cols-2">{advanced.map(field)}</div>
-        </details>
-      ) : null}
-      {error ? <StatusCallout tone="error" message={error} className="mt-4" /> : null}
-      <div className="mt-5 flex flex-wrap gap-2">
-        <Button type="submit" disabled={busy || changed.length === 0}>
-          Save changes
-        </Button>
-        {changed.length > 0 ? (
-          <Button variant="outline" disabled={busy} onClick={() => setDraft(initial)}>
-            Undo
+      <form
+        className="flex max-h-[calc(100dvh-2rem)] flex-col"
+        onSubmit={(event) => {
+          event.preventDefault();
+          save();
+        }}
+      >
+        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-5 py-4">
+          <div>
+            <h2 id="editor-title" className="m-0 text-xl font-bold leading-tight text-foreground">
+              {schema.title}
+            </h2>
+            {schema.description ? <p className="m-0 mt-1 text-sm text-muted-foreground">{schema.description}</p> : null}
+          </div>
+          <Button variant="outline" size="icon" className="shrink-0" onClick={close} aria-label="Close settings">
+            <X aria-hidden />
           </Button>
-        ) : null}
-        {differsFromDefault(schema, current) ? (
-          <Button variant="ghost" disabled={busy} onClick={() => void run(() => pluginsApi.reset(plugin.name, schema.id))}>
-            Use the default settings
-          </Button>
-        ) : null}
-      </div>
-    </form>
+        </header>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          <div className="grid gap-x-6 gap-y-5 md:grid-cols-2">{simple.map(field)}</div>
+          {advanced.length > 0 ? (
+            <details className="mt-5">
+              <summary className="cursor-pointer text-sm font-medium text-foreground">More settings</summary>
+              <div className="mt-4 grid gap-x-6 gap-y-5 md:grid-cols-2">{advanced.map(field)}</div>
+            </details>
+          ) : null}
+        </div>
+        <footer className="shrink-0 border-t border-border px-5 py-4">
+          {error ? <StatusCallout tone="error" message={error} className="mb-4" /> : null}
+          <div className="flex flex-wrap justify-end gap-2">
+            {differsFromDefault(schema, current) ? (
+              <Button
+                variant="ghost"
+                className="mr-auto"
+                disabled={busy}
+                onClick={() =>
+                  void run(() => pluginsApi.reset(plugin.name, schema.id), `${schema.title}: the default settings are used again.`)
+                }
+              >
+                Use the default settings
+              </Button>
+            ) : null}
+            <Button variant="outline" disabled={busy} onClick={close}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy || changed.length === 0}>
+              Save changes
+            </Button>
+          </div>
+        </footer>
+      </form>
+    </dialog>
   );
 }
 

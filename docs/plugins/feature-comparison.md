@@ -15,7 +15,7 @@ What the two Bachelor's theses can do, and where it is now. As of 23 December 20
 | Interdaily stability (IS) and intradaily variability (IV) | ✅ | |
 | Growing windows, six ways to fill gaps, no result for thin data | ✅ | Late data is computed again; WATCH only counted it |
 | Distance as a third measurement | ✅ | |
-| Change settings while it runs | ✅ | With explanations and "Use the default settings" |
+| Change settings while it runs, one card per analysis | ✅ | Cards and edit window as in WATCH. New: explanations, what differs from the default, and who changed it and when |
 | Setting changes below the charts, on the same time axis | ✅ | Marks in the charts and a table "Changed settings"; also a list on the settings page |
 | CSV export of the results | ✅ | Filter by date, analysis and patient |
 | FHIR export of the results, with validation | ✅ | Same validator. Invalid resources go to a separate file |
