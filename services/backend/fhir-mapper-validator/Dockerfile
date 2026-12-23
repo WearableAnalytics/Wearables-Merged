@@ -25,9 +25,11 @@ RUN mkdir -p /app/logs
 # Bundle the single canonical mapping YAML with the matching binary; can be overridden via extraVolumes if needed
 COPY config/mapping.yaml /config/mapping.yaml
 
-# Allow configurable log level at build time; defaults to INFO
+# Allow configurable log level and image version metadata at build time
 ARG LOG_LEVEL=INFO
+ARG SERVICE_VERSION=dev
 ENV LOG_LEVEL=${LOG_LEVEL}
+ENV SERVICE_VERSION=${SERVICE_VERSION}
 ENV JAVA_TOOL_OPTIONS="-Xmx3500m"
 
 # Environment variables are set through k8s

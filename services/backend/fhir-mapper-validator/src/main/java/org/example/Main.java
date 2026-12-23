@@ -21,6 +21,7 @@ import org.apache.kafka.streams.kstream.Named;
 import org.apache.kafka.streams.kstream.Repartitioned;
 import org.example.admin.AdminHttpServer;
 import org.example.admin.MapperMetrics;
+import org.example.admin.MappingVersionSyncer;
 import org.example.admin.WarningMetricsAppender;
 import org.example.config.Environment;
 import org.example.config.KafkaConfig;
@@ -94,6 +95,20 @@ public class Main {
             } catch (Exception ex) {
                 log.warn("Could not start admin HTTP server on port {}: {}", Environment.ADMIN_PORT, ex.getMessage());
             }
+        }
+
+        if (Environment.DATABASE_API_URL != null && !Environment.DATABASE_API_URL.isBlank()) {
+            JsonObject summary = AdminHttpServer.buildMappingSummary(
+                    Environment.MAPPING_YAML_PATH,
+                    artifactVersion,
+                    Environment.TEMPLATE,
+                    Environment.VALIDATION_FREQUENCY
+            );
+            MappingVersionSyncer.syncAsync(
+                    Environment.DATABASE_API_URL,
+                    Environment.DATABASE_OPERATOR_TOKEN,
+                    summary
+            );
         }
 
         Topology topology = buildTopology(mapper, reliable, categoryGraphs, Environment.INPUT_TOPIC,

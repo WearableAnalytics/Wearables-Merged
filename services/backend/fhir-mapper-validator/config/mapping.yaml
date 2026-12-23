@@ -1,4 +1,3 @@
-version: 2.2.0
 numericContract: wearables-numeric/2
 metadata:
   fields:

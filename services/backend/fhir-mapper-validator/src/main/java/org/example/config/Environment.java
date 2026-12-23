@@ -24,6 +24,9 @@ public class Environment {
     public static final String MAPPING_YAML_PATH = setEnvWithDefault("MAPPING_YAML_PATH", "config/mapping.yaml");
     public static final int VALIDATION_FREQUENCY = parseInt(setEnvWithDefault("VALIDATION_FREQUENCY", "100"));
     public static final int ADMIN_PORT = parseInt(setEnvWithDefault("ADMIN_PORT", "8081"));
+    public static final String DATABASE_API_URL = setEnvWithDefault("DATABASE_API_URL", "");
+    public static final String DATABASE_OPERATOR_TOKEN = setEnvWithDefault("DATABASE_OPERATOR_TOKEN", "");
+    public static final String SERVICE_VERSION = setEnvWithDefault("SERVICE_VERSION", "");
 
     public static final MappingYaml TEMPLATE = ConfigLoader.loadConfig(MAPPING_YAML_PATH, MappingYaml.class);
 
