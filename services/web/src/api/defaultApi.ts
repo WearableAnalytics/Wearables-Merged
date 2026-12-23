@@ -58,6 +58,8 @@ export type AdminFhirMappingResponse = {
   mapping: {
     mappingPath: string;
     artifactVersion: string;
+    imageVersion?: string;
+    mappingContentHash?: string;
     numericContract: string;
     validationFrequency: number;
     rawYaml: string;
@@ -88,6 +90,24 @@ export type FhirDryRunResponse = {
   ok: boolean;
   isDlq: boolean;
   result: string;
+};
+
+export type FhirMappingVersionItem = {
+  id: string;
+  version: string;
+  imageVersion?: string;
+  artifactVersion: string;
+  numericContract: string;
+  sourceOfTruth: string;
+  syncedAt: string | null;
+  metricCount: number;
+  rawYaml: string;
+  isActive: boolean;
+};
+
+export type AdminFhirMappingVersionsResponse = {
+  activeVersion: string | null;
+  versions: FhirMappingVersionItem[];
 };
 
 export type LoincSearchResult = {
@@ -648,6 +668,33 @@ export class DefaultApi {
       throw error;
     }
     return data as AdminFhirMappingResponse;
+  };
+
+  getAdminFhirMappingVersions = async (): Promise<AdminFhirMappingVersionsResponse> => {
+    const response = await fetchWithAuthHandling(
+      `${API_BASE_PATH}/admin/fhir-mapping/versions`,
+      {
+        method: 'GET',
+        credentials: 'include',
+      },
+    );
+    const data = (await response
+      .json()
+      .catch(() => ({}))) as Partial<AdminFhirMappingVersionsResponse> & {
+      message?: string;
+      error?: string;
+    };
+    if (!response.ok) {
+      const error = new Error(
+        data.message ?? data.error ?? 'Unable to load FHIR mapping version history.',
+      ) as Error & { status?: number };
+      error.status = response.status;
+      throw error;
+    }
+    return {
+      activeVersion: data.activeVersion ?? null,
+      versions: Array.isArray(data.versions) ? data.versions : [],
+    };
   };
 
   runFhirMappingDryRun = async (

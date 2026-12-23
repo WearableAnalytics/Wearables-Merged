@@ -18,6 +18,7 @@ import {
   defaultApi,
   type AdminFhirMappingResponse,
   type FhirDryRunResponse,
+  type FhirMappingVersionItem,
   type FhirMetricEntry,
   type LoincSearchResult,
 } from '@/api/defaultApi';
@@ -335,13 +336,25 @@ export function AdminFhirMappingsPage() {
   const [dryRunLoading, setDryRunLoading] = useState(false);
   const [dryRunResult, setDryRunResult] = useState<FhirDryRunResponse | null>(null);
   const [dryRunError, setDryRunError] = useState<string | null>(null);
+  const [versions, setVersions] = useState<FhirMappingVersionItem[]>([]);
+  const [versionsError, setVersionsError] = useState<string | null>(null);
+  const [expandedVersionId, setExpandedVersionId] = useState<string | null>(null);
 
   const loadStatus = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setVersionsError(null);
     try {
       const res = await defaultApi.getAdminFhirMapping();
       setData(res);
+      try {
+        const versionRes = await defaultApi.getAdminFhirMappingVersions();
+        setVersions(versionRes.versions);
+      } catch (vErr) {
+        setVersionsError(
+          vErr instanceof Error ? vErr.message : 'Unable to load FHIR mapping version history.',
+        );
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load FHIR mapping status.');
     } finally {
@@ -1250,6 +1263,108 @@ export function AdminFhirMappingsPage() {
             <pre className="mt-1.5 max-h-56 overflow-auto font-mono whitespace-pre-wrap">{dryRunResult.result}</pre>
           </div>
         ) : null}
+      </section>
+
+      {/* Immutable DB Version History */}
+      <section className="rounded-xl border border-border bg-card p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold">Version History (Database)</h2>
+            <p className="text-xs text-muted-foreground">
+              Git remains the Single Source of Truth. Each deployed mapping.yaml content hash is stored immutably in Postgres.
+            </p>
+          </div>
+          {data?.mapping?.mappingContentHash ? (
+            <span
+              title={data.mapping.mappingContentHash}
+              className="rounded-md border border-border bg-muted/40 px-2.5 py-1 font-mono text-[11px] text-muted-foreground"
+            >
+              Active: {data.mapping.mappingContentHash.slice(0, 19)}…
+            </span>
+          ) : null}
+        </div>
+
+        {versionsError ? <StatusCallout tone="warning" message={versionsError} /> : null}
+
+        {versions.length === 0 && !versionsError ? (
+          <p className="text-xs text-muted-foreground">
+            No persisted mapping versions found in the database yet.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {versions.map((ver) => {
+              const isExpanded = expandedVersionId === ver.id;
+              const shortHash = ver.version.length > 23 ? `${ver.version.slice(0, 23)}…` : ver.version;
+              return (
+                <div
+                  key={ver.id}
+                  className="rounded-lg border border-border bg-background/60 p-3 text-xs space-y-2"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      {ver.imageVersion ? (
+                        <span className="rounded-md border border-border bg-muted/50 px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground">
+                          v{ver.imageVersion}
+                        </span>
+                      ) : null}
+                      <span className="font-mono font-medium text-foreground" title={ver.version}>
+                        {shortHash}
+                      </span>
+                      {ver.isActive ? (
+                        <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                          Active
+                        </span>
+                      ) : null}
+                      <span className="text-muted-foreground">
+                        {ver.metricCount} metrics
+                      </span>
+                      {ver.syncedAt ? (
+                        <span className="text-muted-foreground">
+                          · Synced {new Date(ver.syncedAt).toLocaleString()}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {ver.rawYaml ? (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2 text-xs"
+                            onClick={() =>
+                              setExpandedVersionId((cur) => (cur === ver.id ? null : ver.id))
+                            }
+                          >
+                            <FileCode2 className="mr-1 h-3.5 w-3.5" />
+                            {isExpanded ? 'Hide YAML' : 'View YAML'}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-2 text-xs"
+                            onClick={() =>
+                              downloadTextFile(
+                                `mapping-${ver.version.replace(/[^a-z0-9]/gi, '_').slice(0, 20)}.yaml`,
+                                ver.rawYaml,
+                              )
+                            }
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                          </Button>
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
+                  {isExpanded && ver.rawYaml ? (
+                    <pre className="max-h-72 overflow-auto rounded-md border border-border bg-muted/30 p-3 font-mono text-[11px] whitespace-pre">
+                      {ver.rawYaml}
+                    </pre>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
     </div>
   );
