@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { EChartsOption } from 'echarts';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { EChartBox } from './EChartBox';
-import { getMetricConfig, getSourceColor } from './metricRegistry';
-import type { MetricSeries, SourceInfo } from './types';
+import { getMetricConfig, getSourceColor } from '../metricRegistry';
+import type { MetricSeries, SourceInfo } from '../types';
 
 type WorkoutSession = {
   key: string;

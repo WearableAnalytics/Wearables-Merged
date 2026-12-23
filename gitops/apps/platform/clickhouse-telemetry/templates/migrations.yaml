@@ -5,11 +5,12 @@ Each file is applied once, in name order, and its checksum is recorded.
 */}}
 {{- $scope := .Values.scopeId | default "__SCOPE_UUID__" }}
 {{- $dataset := .Values.datasetId | default "__DATASET_UUID__" }}
+{{- $broker := required "Kafka broker is required" .Values.kafkaBroker }}
 {{- $migrations := dict }}
 {{- range $path, $_ := .Files.Glob "sql/migrations/*.sql" }}
 {{- $name := base $path | trimSuffix ".sql" }}
 {{- if not (regexMatch "^[0-9]{3}_[a-z0-9_]+$" $name) }}{{ fail (printf "invalid migration name %q" $name) }}{{ end }}
-{{- $text := $.Files.Get $path | replace "__SCOPE_UUID__" $scope | replace "__DATASET_UUID__" $dataset }}
+{{- $text := $.Files.Get $path | replace "__SCOPE_UUID__" $scope | replace "__DATASET_UUID__" $dataset | replace "'kafka:9092'" (printf "'%s'" $broker) }}
 {{- if contains "__SCOPE_UUID__" $text }}{{ fail (printf "set scopeId for migration %s" $name) }}{{ end }}
 {{- if contains "__DATASET_UUID__" $text }}{{ fail (printf "set datasetId for migration %s" $name) }}{{ end }}
 {{- $_ := set $migrations $name $text }}
@@ -43,7 +44,8 @@ data:
         --host "{{ .Release.Name }}.{{ .Release.Namespace }}.svc.cluster.local" --port 9440 \
         --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" "$@"
     }
-    # Wait for analytics.deduplicated_points, created by the last init script.
+    # Wait for the initial schema. The image accepts remote connections only after all init
+    # scripts. Do not wait for an object that a migration adds to an existing volume.
     for attempt in $(seq 1 60); do
       if [[ "$(client --query 'EXISTS TABLE analytics.deduplicated_points' 2>/dev/null)" == 1 ]]; then
         break
