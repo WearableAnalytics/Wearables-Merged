@@ -8,7 +8,7 @@ import { PluginPage } from './PluginPage';
 import { PluginSettingsPage } from './PluginSettingsPage';
 
 const RHYTHM = { id: 'chrono-wear-rhythm', title: 'Daily rhythm', description: 'When is the peak of the day?', days: 30, icon: 'day-night' };
-const REGULARITY = { id: 'chrono-wear-regularity', title: 'Regularity', description: 'How alike are the days?', days: 14 };
+const REGULARITY = { id: 'chrono-wear-regularity', title: 'Regularity', description: 'How stable is the rhythm?', days: 14 };
 const plugin = (changes = {}) => ({
   name: 'chrono-wear', title: 'Body clock', shortTitle: 'Wearable', icon: 'watch', version: 'v0.1.0', hasApi: true, dashboards: [RHYTHM, REGULARITY], canConfigure: false, canExport: false, ...changes,
 });
