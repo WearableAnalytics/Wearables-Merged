@@ -74,6 +74,23 @@ test('the round button opens an analysis of this patient', async () => {
   expect(screen.getByRole('button', { name: 'Wearable' })).toHaveFocus();
 });
 
+test('the switch opens the dashboard with fixed axes, where there is one', async () => {
+  answers['GET /api/plugins'] = { body: { plugins: [plugin({ dashboards: [{ ...RHYTHM, sameScale: true }, REGULARITY] })] } };
+  showButton();
+  await userEvent.click(await screen.findByRole('button', { name: 'Wearable' }));
+  await userEvent.click(screen.getByRole('button', { name: /Daily rhythm/ }));
+  const dialog = screen.getByRole('dialog');
+  const uid = () => new URL(dialog.querySelector('iframe')!.src, 'http://localhost').searchParams.get('dashboardUid');
+  await userEvent.click(within(dialog).getByRole('switch', { name: 'Same scale for comparing' }));
+  expect(uid()).toBe('chrono-wear-rhythm-same-scale');
+
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Regularity' }));
+  expect(uid()).toBe('chrono-wear-regularity');
+  expect(within(dialog).queryByRole('switch')).toBeNull();
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Daily rhythm' }));
+  expect(uid()).toBe('chrono-wear-rhythm-same-scale');
+});
+
 test('every plugin has its own button, menu and tabs; Escape closes the menu', async () => {
   const icu = plugin({
     name: 'chrono-icu', title: 'Body clock on the ward', shortTitle: 'ICU', canExport: true,

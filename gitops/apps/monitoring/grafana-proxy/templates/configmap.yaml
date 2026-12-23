@@ -13,6 +13,9 @@
 {{- range .Values.plugins }}
 {{- range .dashboards }}
 {{- $telemetry = append $telemetry .id }}
+{{- if .sameScale }}
+{{- $telemetry = append $telemetry (printf "%s-same-scale" .id) }}
+{{- end }}
 {{- end }}
 {{- end }}
 apiVersion: v1

@@ -10,12 +10,14 @@ export type AnalysisView = {
   /** time range shown at first */
   days?: number;
   icon?: string;
+  /** there is a second dashboard `<id>-same-scale` with fixed axes, for comparing */
+  sameScale?: boolean;
 };
 
 export type Plugin = {
   name: string;
   title: string;
-  /** on the round button; at most 12 characters */
+  /** on the round button; at most 14 characters */
   shortTitle: string;
   icon?: string;
   /** a version tag or a full commit */

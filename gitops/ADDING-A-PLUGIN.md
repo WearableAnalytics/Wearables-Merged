@@ -30,14 +30,14 @@ The topic `wearables-derived-v1` must exist before the first plugin is installed
 |---|---|
 | `name` | 2 to 39 lower case letters, digits and single `-`, not starting with `wearables` or `plugin`. No name may start with another plugin's name plus `-`, because rights and topics go by that prefix |
 | `title` | Shown in Argo CD, above the plugin's analyses and on the settings page |
-| `shortTitle`, `icon` | On the plugin's round button on the patient page: at most 12 characters, and one of the icons below. Default: `title`, shortened, and `activity` |
+| `shortTitle`, `icon` | On the plugin's round button on the patient page: at most 14 characters, two words go on two lines, and one of the icons below. Default: `title`, shortened, and `activity` |
 | `enabled` | `false` switches the plugin off (section 6). Default: `true` |
 | `repoURL` | A repository of WearableAnalytics, with `https://` |
 | `revision` | A version tag (`v1.2.3`) or a full commit SHA. Branches are refused |
 | `path` | Directory of the chart in that repository |
 | `topics` | Own topics. Names start with `<name>-`. Each needs `partitions` and either `retentionHours` or `cleanup: compact` |
 | `internalTopics` | `true` for Kafka Streams: the plugin may create topics that start with `plugin-<name>-` |
-| `dashboards` | Offered on the patient page (section 3). Each has `id`, `title`, `description` and optionally `days` (time range at first, default 30) and `icon` (`activity`, `calendar`, `day-night`, `heart`, `sleep`, `watch`, `wave`) |
+| `dashboards` | Offered on the patient page (section 3). Each has `id`, `title`, `description` and optionally `days` (time range at first, default 30), `sameScale` (see section 3) and `icon` (`activity`, `calendar`, `day-night`, `heart`, `sleep`, `watch`, `wave`) |
 | `api` | `true`: the plugin has settings or an export (section 4) |
 | `configRoles`, `exportRoles` | Who may change the settings, and who may export the results of all patients: `admin`, `practitioner`, `researcher`. Default: `[admin]`. Need `api: true` |
 | `clickhouse` | `read`: a login that reads only the plugin's own results |
@@ -86,6 +86,10 @@ Format of the results: `gitops/apps/platform/clickhouse-telemetry/derived-messag
 Every plugin with dashboards has its own round button on the patient page. It lists the dashboards of this plugin and opens the
 chosen one for this patient; the open analysis offers only the other dashboards of the same plugin. Admins and practitioners see it. Write `title` and `description` for clinicians: the description is the question that the
 dashboard answers, such as "How alike are the days, and how restless is each day?"
+
+**Comparing.** With `sameScale: true`, the open analysis has a switch "Same scale for comparing". It opens a second dashboard with
+the uid `<id>-same-scale`, which the plugin has to ship too: the same panels, but with fixed axes and lines in 10 % steps, so that
+two patients or two windows can be laid side by side. The `id` then has at most 29 characters. Generate both from one source.
 
 The chart puts the dashboards into a ConfigMap in its own namespace:
 

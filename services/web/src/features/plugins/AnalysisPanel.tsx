@@ -38,6 +38,7 @@ export function AnalysisPanel({
   const { isDark } = useTheme();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [chosenDays, setChosenDays] = useState<number | null>(null);
+  const [wantsSameScale, setWantsSameScale] = useState(false);
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
 
   useEffect(() => {
@@ -55,9 +56,10 @@ export function AnalysisPanel({
   const ranges = RANGES.some((range) => range.days === days)
     ? RANGES
     : [...RANGES, { days, label: `${days} days` }].sort((a, b) => a.days - b.days);
+  const sameScale = wantsSameScale && selected.sameScale === true;
   const url = `${appRuntimeConfig.grafanaProxyUrl}/embed?${new URLSearchParams({
     deviceId: caseToken,
-    dashboardUid: selected.id,
+    dashboardUid: sameScale ? `${selected.id}-same-scale` : selected.id,
     from: `now-${days}d`,
     to: 'now',
     theme: isDark ? 'dark' : 'light',
@@ -115,12 +117,29 @@ export function AnalysisPanel({
               <span />
             )}
             <p className="m-0 text-sm text-muted-foreground">For research. Not a diagnosis.</p>
-            <Choice
-              label="Time range"
-              options={ranges.map((range) => ({ key: String(range.days), label: range.label }))}
-              value={String(days)}
-              onChange={(key) => setChosenDays(Number(key))}
-            />
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              {selected.sameScale ? (
+                <label
+                  className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-foreground"
+                  title="Fixed axes with lines in 10 % steps. Use it to compare two patients or two windows side by side."
+                >
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={wantsSameScale}
+                    onChange={(event) => setWantsSameScale(event.target.checked)}
+                    className="h-4 w-4 accent-primary"
+                  />
+                  Same scale for comparing
+                </label>
+              ) : null}
+              <Choice
+                label="Time range"
+                options={ranges.map((range) => ({ key: String(range.days), label: range.label }))}
+                value={String(days)}
+                onChange={(key) => setChosenDays(Number(key))}
+              />
+            </div>
           </div>
         </header>
         <div className="relative min-h-0 flex-1">

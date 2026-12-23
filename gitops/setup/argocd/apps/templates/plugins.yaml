@@ -42,8 +42,8 @@
 {{- if or (hasPrefix "/" $plugin.path) (has ".." (splitList "/" $plugin.path)) }}
 {{- fail (printf "plugin %s: path must be a directory inside the plugin repository, got %q" $name $plugin.path) }}
 {{- end }}
-{{- if and (hasKey $plugin "shortTitle") (not (and (kindIs "string" $plugin.shortTitle) $plugin.shortTitle (le (len $plugin.shortTitle) 12))) }}
-{{- fail (printf "plugin %s: shortTitle must have 1 to 12 characters, it stands on a round button" $name) }}
+{{- if and (hasKey $plugin "shortTitle") (not (and (kindIs "string" $plugin.shortTitle) $plugin.shortTitle (le (len $plugin.shortTitle) 14))) }}
+{{- fail (printf "plugin %s: shortTitle must have 1 to 14 characters, it stands on a round button" $name) }}
 {{- end }}
 {{- if and (hasKey $plugin "icon") (not (has $plugin.icon $icons)) }}
 {{- fail (printf "plugin %s: icon must be one of %s" $name (join ", " $icons)) }}
@@ -68,7 +68,7 @@
 {{- fail (printf "plugin %s: each dashboard is a map with id, title and description" $name) }}
 {{- end }}
 {{- range $field, $_ := $dashboard }}
-{{- if not (has $field (list "id" "title" "description" "days" "icon")) }}
+{{- if not (has $field (list "id" "title" "description" "days" "icon" "sameScale")) }}
 {{- fail (printf "plugin %s: a dashboard has the unknown field %q" $name $field) }}
 {{- end }}
 {{- end }}
@@ -76,6 +76,14 @@
 {{- /* Grafana accepts at most 40 characters. The prefix keeps a plugin away from other dashboards. */}}
 {{- if not (and (hasPrefix (printf "%s-" $name) $id) (regexMatch "^[a-z0-9-]{3,40}$" $id)) }}
 {{- fail (printf "plugin %s: dashboard id %q must start with \"%s-\" and have at most 40 lower case letters, digits and \"-\"" $name $id $name) }}
+{{- end }}
+{{- if hasKey $dashboard "sameScale" }}
+{{- if not (kindIs "bool" $dashboard.sameScale) }}
+{{- fail (printf "plugin %s: dashboard %s: sameScale must be true or false" $name $id) }}
+{{- end }}
+{{- if and $dashboard.sameScale (gt (len $id) 29) }}
+{{- fail (printf "plugin %s: dashboard %s: with sameScale the id has at most 29 characters, because <id>-same-scale is a dashboard too" $name $id) }}
+{{- end }}
 {{- end }}
 {{- if has $id $dashboardIds }}
 {{- fail (printf "plugin %s: dashboard %s is listed twice" $name $id) }}

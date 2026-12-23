@@ -263,7 +263,7 @@ FULL = {
     "configRoles": ["admin"],
     "exportRoles": ["admin", "researcher"],
     "dashboards": [
-        {"id": "hello-overview", "title": "Overview", "description": "What does it show?", "days": 14},
+        {"id": "hello-overview", "title": "Overview", "description": "What does it show?", "days": 14, "sameScale": True},
         {"id": "hello-details", "title": "Details", "description": "And in detail?"},
     ],
     "clickhouse": "read",
@@ -324,7 +324,8 @@ def test_grafana_collects_the_dashboards_of_plugins_that_have_some():
 def test_plugin_dashboards_always_open_in_the_clickhouse_grafana(backend):
     config = resource(platform_chart("grafana-proxy", FULL, telemetryBackend=backend), "ConfigMap")["data"]
     telemetry = config["GRAFANA_TELEMETRY_DASHBOARD_IDS"].split(",")
-    assert {"hello-overview", "hello-details"} <= set(telemetry)
+    assert {"hello-overview", "hello-overview-same-scale", "hello-details"} <= set(telemetry)
+    assert "hello-details-same-scale" not in telemetry
     standard = {"wearables-health-real", "wearables-six-min", "adgf864"}
     assert (standard <= set(telemetry)) == (backend == "clickhouse")
     assert (standard <= set(config["GRAFANA_ALLOWED_DASHBOARD_IDS"].split(","))) == (backend == "influxdb")
@@ -409,7 +410,9 @@ def test_clickhouse_login_reads_only_the_view_of_its_plugin():
         ({"dashboards": [{"id": "hello-a", "title": "x", "description": "x", "days": 0}]}, "days must be at least 1"),
         ({"dashboards": [{"id": "hello-a", "title": "x", "description": "x", "icon": "star"}]}, "icon must be"),
         ({"icon": "star"}, "plugin hello: icon must be one of"),
-        ({"shortTitle": "Much too long"}, "shortTitle must have 1 to 12 characters"),
+        ({"shortTitle": "Really too long"}, "shortTitle must have 1 to 14 characters"),
+        ({"dashboards": [{"id": "hello-a", "title": "x", "description": "x", "sameScale": "yes"}]}, "sameScale must be true or false"),
+        ({"dashboards": [{"id": "hello-" + "x" * 24, "title": "x", "description": "x", "sameScale": True}]}, "at most 29 characters"),
     ],
 )
 def test_invalid_entries_fail_with_a_clear_message(change, message):

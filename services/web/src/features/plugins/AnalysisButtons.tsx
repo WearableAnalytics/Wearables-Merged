@@ -123,7 +123,7 @@ export function AnalysisButtons({ caseToken, patientLabel }: AnalysisButtonsProp
               )}
             >
               {isOpen ? <X aria-hidden className="h-6 w-6" /> : <AnalysisIcon name={plugin.icon} className="h-6 w-6" />}
-              <span className="max-w-[4.25rem] truncate text-[11px] font-bold leading-tight">{plugin.shortTitle}</span>
+              <span className="line-clamp-2 max-w-[4.25rem] text-center text-[11px] font-bold leading-[1.1]">{plugin.shortTitle}</span>
             </button>
           );
         })}
