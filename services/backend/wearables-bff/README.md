@@ -29,7 +29,7 @@ Verification: `npm run typecheck`, `npm test`, and the real PostgreSQL/BFF integ
 
 ## Hospital cases
 
-"Add Case" looks up the exact case number, either in a FHIR server or in the static list in `src/mockData.ts`.
+"Add Case" looks up the exact case number, either in a FHIR server or in the static list in `src/mockData.ts`. To switch the deployed platform to another server, see [Hospital FHIR Server](../../../docs/services/wearables-bff/hospital-fhir.md).
 
 | Setting | Meaning |
 |---|---|

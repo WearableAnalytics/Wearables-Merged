@@ -154,6 +154,7 @@ Cases are created from hospital case numbers. The BFF looks them up in `fhir-dum
 | Case number | Patient |
 |---|---|
 | `C-123456`, `C-654321`, `C-000000`, `C-000001`, `C-000010`, `C-000100`, `C-001000`, `C-010000`, `C-100000`, `C-100001` | One patient each |
+| `2000001` to `2000050` | 50 [demo patients](../../docs/services/wearables-bff/demo-patients.md) with German and English names |
 | `1000001`, `1000002` | Two different patients with the same name |
 | `1000003`, `1000004` | One patient with two cases |
 | `1000005` | Hospital, department and ward contact under one number |
