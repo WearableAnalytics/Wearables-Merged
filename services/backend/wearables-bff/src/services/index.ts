@@ -1,10 +1,15 @@
 import config from '../config.js';
-import { databaseApiClient } from '../clients/databaseApi.js';
+import {
+  databaseApiClient,
+  DatabaseApiError,
+  type Patient as DbPatient,
+} from '../clients/databaseApi.js';
 import * as mockData from '../mockData.js';
 import type {
   CaseStatusEnum,
   Patient,
 } from '../api/openapi-client/models/index.js';
+import { hospitalCaseService, type HospitalCaseRecord } from './hospitalCases.js';
 import { tokenService } from './tokenService.js';
 import { logger } from '../logger.js';
 
@@ -16,13 +21,6 @@ export interface CaseCreationResult {
     hospitalCaseId?: string;
     status: CaseStatusEnum;
     caseToken?: string | null;
-  };
-  patient: Patient | null;
-  hospitalCase?: {
-    hospitalCaseId: string;
-    firstName: string;
-    lastName: string;
-    birthDate: Date;
   };
 }
 
@@ -183,93 +181,53 @@ class CaseService {
       return mockData.createCaseFromHospital(hospitalCaseId);
     }
 
-    try {
-      const hospitalCase = mockData.findHospitalCase(hospitalCaseId);
-      if (!hospitalCase) {
-        return undefined;
-      }
+    const hospitalCase = await hospitalCaseService.findHospitalCase(hospitalCaseId);
+    if (!hospitalCase) {
+      return undefined;
+    }
 
-      const searchResult = await databaseApiClient.getPatients({
-        firstname: hospitalCase.firstName,
-        lastname: hospitalCase.lastName,
-      });
+    const patient = await this.findOrCreatePatient(hospitalCase);
 
-      let patient: Patient;
-
-      if (searchResult.length > 0) {
-        const dbPatient = searchResult[0];
-        patient = {
-          patientId: dbPatient.id,
-          firstName: dbPatient.name.split(' ')[0] || '',
-          lastName: dbPatient.name.split(' ').slice(1).join(' ') || '',
-          birthDate: dbPatient.dob ? new Date(dbPatient.dob) : null,
-        };
-      } else {
-        const newPatient = await databaseApiClient.createPatient({
-          charite_id: hospitalCase.uuid,
-          name: `${hospitalCase.firstName} ${hospitalCase.lastName}`,
-          sex: 'other',
-          dob: hospitalCase.birthDate.toISOString().split('T')[0],
-        });
-        patient = {
-          patientId: newPatient.id,
-          firstName: newPatient.name.split(' ')[0] || '',
-          lastName: newPatient.name.split(' ').slice(1).join(' ') || '',
-          birthDate: newPatient.dob ? new Date(newPatient.dob) : null,
-        };
-      }
-
-      const patientCases = await databaseApiClient.getPatientCases(
-        patient.patientId,
-      );
-      const existingCase = patientCases.find((c) =>
-        isActiveCaseStatus(c.status),
-      );
-
-      if (existingCase) {
-        const caseToken = tokenService.generateCaseToken(
-          existingCase.id,
-          existingCase.patient_id,
-        );
-
-        return {
-          created: false,
-          caseRecord: {
-            caseId: existingCase.id,
-            patientId: existingCase.patient_id,
-            hospitalCaseId,
-            status: normalizeCaseStatus(existingCase.status),
-            caseToken,
-          },
-          patient,
-          hospitalCase,
-        };
-      }
-
-      const newCase = await databaseApiClient.createCase({
+    // A patient has one active case. It is reused, also when another case number was entered.
+    const patientCases = await databaseApiClient.getPatientCases(patient.id);
+    const existingCase = patientCases.find((c) => isActiveCaseStatus(c.status));
+    const caseData =
+      existingCase ??
+      (await databaseApiClient.createCase({
         status: 'PLANNED',
-        patient_id: patient.patientId,
+        patient_id: patient.id,
+      }));
+
+    return {
+      created: !existingCase,
+      caseRecord: {
+        caseId: caseData.id,
+        patientId: caseData.patient_id,
+        hospitalCaseId,
+        status: normalizeCaseStatus(caseData.status),
+        caseToken: tokenService.generateCaseToken(caseData.id, caseData.patient_id),
+      },
+    };
+  }
+
+  /** Matches by charite_id only. Two patients can share a name. */
+  private async findOrCreatePatient(hospitalCase: HospitalCaseRecord): Promise<DbPatient> {
+    const existing = await databaseApiClient.findPatientByChariteId(hospitalCase.chariteId);
+    if (existing) return existing;
+    try {
+      return await databaseApiClient.createPatient({
+        charite_id: hospitalCase.chariteId,
+        // The platform splits names at the first space, so only the first given name is stored.
+        name: [hospitalCase.firstName.split(' ')[0], hospitalCase.lastName].filter(Boolean).join(' '),
+        ...(hospitalCase.sex ? { sex: hospitalCase.sex } : {}),
+        ...(hospitalCase.birthDate ? { dob: hospitalCase.birthDate } : {}),
       });
-
-      const caseToken = tokenService.generateCaseToken(
-        newCase.id,
-        newCase.patient_id,
-      );
-
-      return {
-        created: true,
-        caseRecord: {
-          caseId: newCase.id,
-          patientId: newCase.patient_id,
-          hospitalCaseId,
-          status: normalizeCaseStatus(newCase.status),
-          caseToken,
-        },
-        patient,
-        hospitalCase,
-      };
     } catch (error) {
-      logger.error('Error creating case from Hospital', error as Error);
+      // A parallel request created the same patient first.
+      if (error instanceof DatabaseApiError && error.status === 409) {
+        const created = await databaseApiClient.findPatientByChariteId(hospitalCase.chariteId);
+        if (created) return created;
+      }
       throw error;
     }
   }
@@ -320,12 +278,5 @@ class CaseService {
   }
 }
 
-class HospitalCaseService {
-  async findHospitalCase(hospitalCaseId: string) {
-    return mockData.findHospitalCase(hospitalCaseId);
-  }
-}
-
 export const patientService = new PatientService();
 export const caseService = new CaseService();
-export const hospitalCaseService = new HospitalCaseService();

@@ -191,6 +191,16 @@ class DatabaseApiClient {
     );
   }
 
+  /** The patient with this charite_id (unique in db_lord), or undefined. */
+  async findPatientByChariteId(chariteId: string): Promise<Patient | undefined> {
+    const patients = await this.listAll<Patient>(
+      '/patients/',
+      new URLSearchParams({ charite_id: chariteId }),
+    );
+    // Compare again: a server that ignores the filter would return every patient.
+    return patients.find((patient) => patient.charite_id?.toLowerCase() === chariteId);
+  }
+
   async getPatient(patientId: string): Promise<Patient> {
     return this.request<Patient>(`/patients/${patientId}`);
   }

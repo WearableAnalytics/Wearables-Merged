@@ -149,8 +149,9 @@ function ensurePatientForHospitalCase(hospitalCase: HospitalCaseWithUUID): Patie
   return patient;
 }
 
-export function buildPatientVerifier(patient: Patient) {
-  if (!patient.birthDate) throw new Error('Date of birth is required for this legacy verifier');
+/** Undefined when the birth date is unknown: the verifier contains day and month, which must not be made up. */
+export function buildPatientVerifier(patient: Patient): string | undefined {
+  if (!patient.birthDate) return undefined;
   const birthDateString = patient.birthDate.toISOString().split('T')[0];
   const [year, month, day] = birthDateString.split('-');
   const initials = `${patient.firstName.charAt(0)}${patient.lastName.charAt(0)}`.toUpperCase();

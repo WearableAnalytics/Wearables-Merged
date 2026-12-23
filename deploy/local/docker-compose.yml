@@ -387,6 +387,10 @@ services:
       DATABASE_API_TIMEOUT: 30000
       EXTRACTION_API_URL: http://extraction-service:8010
       USE_MOCK_DATA: "false"
+      HOSPITAL_CASE_SOURCE: fhir
+      FHIR_BASE_URL: http://fhir-dummy:8080/fhir
+      FHIR_CASE_ID_SYSTEM: https://example.org/fhir/sid/case-number
+      FHIR_PATIENT_ID_SYSTEM: https://example.org/fhir/sid/patient-number
       LOG_LEVEL: debug
       # Development sends no email. Use login_link.py for a one-use local link.
       MAILER_FROM_NAME: Wearables Platform
@@ -396,6 +400,8 @@ services:
         condition: service_healthy
       extraction-service:
         condition: service_started
+      fhir-dummy-seed:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:3001:3001" # local login-link helper, not a public deployment endpoint
     healthcheck:

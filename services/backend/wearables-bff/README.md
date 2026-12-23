@@ -26,3 +26,22 @@ The existing case, enrollment and extraction paths remain. Fine-grained case/stu
 Keep extraction, database and Grafana backends private. Grafana should use this BFF's `/api/me` for current session authority.
 
 Verification: `npm run typecheck`, `npm test`, and the real PostgreSQL/BFF integration test listed in the branch guide.
+
+## Hospital cases
+
+"Add Case" looks up the exact case number, either in a FHIR server or in the static list in `src/mockData.ts`.
+
+| Setting | Meaning |
+|---|---|
+| `HOSPITAL_CASE_SOURCE` | `mock` (default) or `fhir`. Production accepts only `fhir`, and `fhir` needs `USE_MOCK_DATA=false` |
+| `FHIR_BASE_URL` | FHIR base address, e.g. `http://localhost:8090/fhir` |
+| `FHIR_TIMEOUT_MS` | Time limit for one lookup, default 10000 |
+| `FHIR_CASE_ID_SYSTEM`, `FHIR_PATIENT_ID_SYSTEM` | Identifier systems of the case number and the patient number |
+| `FHIR_USERNAME`, `FHIR_PASSWORD` | Optional HTTP Basic login. Both or neither, HTTPS only |
+
+- **Query:** `Encounter?identifier=<system>|<number>&_include=Encounter:patient`. If several Encounters match, the hospital-level one (`einrichtungskontakt`) is used. Matches for different patients are an error.
+- **Patient matching:** by `charite_id`, never by name. It is the patient number if that is a UUID, otherwise the UUIDv5 of `<system>|<patient number>` (`src/services/hospitalCases.ts`). Changing the system, namespace or format detaches existing patients.
+- **Active case:** a patient's active case is reused, also when another case number was entered.
+- **Unknown birth date:** a missing or partial date is left out. Such a patient has no verifier, so `POST /cases/verify-token` answers 409 `BIRTH_DATE_UNKNOWN`.
+- **Errors:** 400 for an invalid number, 404 not found, 502 for FHIR errors or an unusable case, 504 for timeouts. There is no fallback to the static list.
+- **Logs:** no case numbers, names or FHIR responses.

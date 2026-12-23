@@ -149,9 +149,16 @@ Outside production, the BFF logs an `ADMIN_EMAILS` address in directly when you 
 
 ### Test patients
 
-Cases are created from hospital case ids. The hospital lookup is mocked in `services/backend/wearables-bff/src/mockData.ts`, so only these ids exist: `C-123456`, `C-654321`, `C-000000`, `C-000001`, `C-000010`, `C-000100`, `C-001000`, `C-010000`. Creating a case also creates the patient in db_lord; its patient id is shown in the UI.
+Cases are created from hospital case numbers. The BFF looks them up in `fhir-dummy` (Blaze, http://localhost:8090/fhir), a FHIR server with synthetic patients from `gitops/apps/services/fhir-dummy/files/seed.json`. Creating a case also creates the patient in db_lord; its patient id is shown in the UI.
 
-The stack also starts `fhir-dummy` (Blaze, http://localhost:8090/fhir), a FHIR server with synthetic patients from `gitops/apps/services/fhir-dummy/files/seed.json`. The BFF does not use it yet.
+| Case number | Patient |
+|---|---|
+| `C-123456`, `C-654321`, `C-000000`, `C-000001`, `C-000010`, `C-000100`, `C-001000`, `C-010000`, `C-100000`, `C-100001` | One patient each |
+| `1000001`, `1000002` | Two different patients with the same name |
+| `1000003`, `1000004` | One patient with two cases |
+| `1000005` | Hospital, department and ward contact under one number |
+| `1000006` | Only the birth year known |
+| `1000007` | No birth date and no gender |
 
 ## Sending data
 
@@ -204,6 +211,6 @@ With the `ml` profile, Spark also reads `wearables-lp`: bronze (Delta on Seaweed
 Found while testing this stack; these need development work rather than local configuration:
 
 1. **Patient id lost in the ML pipeline.** The mapper writes only `device-id-reference=Patient/<id>` to `wearables-lp`; Telegraf patches in `device-id`, but `bronze_to_silver.py` parses `device-id=` and gets an empty string.
-2. **Hospital cases are mocked.** `findHospitalCase` always reads `mockData.ts`, even with `USE_MOCK_DATA=false`.
+2. **Hospital lookup errors look alike.** "Add Case" shows the same message whether the FHIR server is down, too slow or returns an unusable case. The BFF does answer with different codes.
 3. **No persistent user database.** BFF users, roles, approvals, sessions and API tokens are in-memory maps.
 4. **Inconsistent Influx tags.** db_lord's `patient_id` / `case_id` filters find nothing because the data carries only `device-id`. extraction-service works around it. Case-to-device assignments in db_lord are not used by the pipeline.

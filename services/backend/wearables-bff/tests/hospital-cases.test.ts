@@ -1,0 +1,459 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { after, before, beforeEach, test } from 'node:test';
+import express from 'express';
+
+const CASE_SYSTEM = 'https://example.org/fhir/sid/case-number';
+const PATIENT_SYSTEM = 'https://example.org/fhir/sid/patient-number';
+const LEVELS = 'http://fhir.de/CodeSystem/Kontaktebene';
+const PATIENT_UUID = 'a1b2c3d4-e5f6-7890-abcd-ef1234567890';
+
+type Json = Record<string, unknown>;
+type Seen = { method: string; url: URL; headers: http.IncomingHttpHeaders; body?: Json };
+
+const readBody = async (req: http.IncomingMessage) => {
+  let raw = '';
+  for await (const chunk of req) raw += chunk;
+  return raw ? (JSON.parse(raw) as Json) : undefined;
+};
+const listen = async (server: http.Server) => {
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+};
+const json = (res: http.ServerResponse, status: number, body: unknown) => {
+  res.writeHead(status, { 'content-type': 'application/json' });
+  res.end(typeof body === 'string' ? body : JSON.stringify(body));
+};
+
+// ---- stub FHIR server
+let fhirSeen: Seen[] = [];
+let answerFhir: (req: http.IncomingMessage, res: http.ServerResponse) => void;
+const fhirServer = http.createServer((req, res) => {
+  fhirSeen.push({ method: req.method!, url: new URL(req.url!, 'http://stub'), headers: req.headers });
+  answerFhir(req, res);
+});
+
+// ---- stub db_lord with the rules that matter here: unique charite_id, filtered lists
+let patients: Json[] = [];
+let cases: Json[] = [];
+let dbWrites: Seen[] = [];
+let ignoreFilter = false;
+let onPatientPost: (() => void) | undefined;
+const dbServer = http.createServer(async (req, res) => {
+  const url = new URL(req.url!, 'http://stub');
+  const body = await readBody(req);
+  if (req.method === 'POST') dbWrites.push({ method: 'POST', url, headers: req.headers, body });
+  if (req.method === 'GET' && url.pathname === '/patients/') {
+    const wanted = url.searchParams.get('charite_id');
+    const items = patients.filter((p) => ignoreFilter || !wanted || p.charite_id === wanted);
+    return json(res, 200, { items, next_page: null });
+  }
+  if (req.method === 'POST' && url.pathname === '/patients/') {
+    onPatientPost?.();
+    if (patients.some((p) => p.charite_id === body!.charite_id))
+      return json(res, 409, { code: 'unique_violation', input: body });
+    const row = { id: `patient-${patients.length + 1}`, ...body };
+    patients.push(row);
+    return json(res, 201, row);
+  }
+  if (req.method === 'POST' && url.pathname === '/cases/') {
+    const row = { id: `case-${cases.length + 1}`, ...body };
+    cases.push(row);
+    return json(res, 201, row);
+  }
+  const [, kind, id, sub] = url.pathname.split('/');
+  if (kind === 'patients' && sub === 'cases')
+    return json(res, 200, cases.filter((c) => c.patient_id === id));
+  const row = (kind === 'patients' ? patients : cases).find((r) => r.id === id);
+  return row ? json(res, 200, row) : json(res, 404, {});
+});
+
+const fhirUrl = await listen(fhirServer);
+const dbUrl = await listen(dbServer);
+Object.assign(process.env, {
+  PORT: '5198',
+  NODE_ENV: 'development',
+  API_PREFIX: '/api',
+  USE_MOCK_DATA: 'false',
+  LOG_LEVEL: 'trace',
+  BACKEND_URL: 'http://127.0.0.1:5198',
+  FRONTEND_REDIRECT_URL: 'http://127.0.0.1:5199',
+  FRONTEND_ORIGINS: 'http://127.0.0.1:5199',
+  DATABASE_API_URL: dbUrl,
+  DATABASE_API_TIMEOUT: '1000',
+  AUTH_SESSION_EXPIRY_SECONDS: '3600',
+  MAGIC_LINK_EXPIRY_SECONDS: '600',
+  TOKEN_ISSUER: 'synthetic-hospital-unit',
+  JWT_SECRET: 'synthetic-hospital-unit-signing-key-at-least-32',
+  CONTROL_WRITE_TOKEN: 'synthetic-hospital-unit-writer',
+  API_TOKEN_SERVICE_TOKEN: 'synthetic-hospital-unit-token-service',
+  DATABASE_OPERATOR_TOKEN: 'synthetic-hospital-unit-database-operator-32',
+  HOSPITAL_CASE_SOURCE: 'fhir',
+  // The trailing slash must not cost the /fhir path.
+  FHIR_BASE_URL: `${fhirUrl}/fhir/`,
+  FHIR_TIMEOUT_MS: '150',
+  FHIR_CASE_ID_SYSTEM: CASE_SYSTEM,
+  FHIR_PATIENT_ID_SYSTEM: PATIENT_SYSTEM,
+  FHIR_USERNAME: '',
+  FHIR_PASSWORD: '',
+});
+const { default: router } = await import('../src/api/routes/hospitalCases.js');
+const { caseService } = await import('../src/services/index.js');
+const { toChariteId } = await import('../src/services/hospitalCases.js');
+const { FhirClient } = await import('../src/clients/fhirClient.js');
+
+const app = express();
+app.use(express.json());
+app.use('/api', router);
+const appServer = http.createServer(app);
+let base = '';
+
+const consoleMethods = ['log', 'warn', 'error'] as const;
+const originals = consoleMethods.map((m) => console[m]);
+let logs: string[] = [];
+
+before(async () => {
+  base = await listen(appServer);
+  for (const m of consoleMethods) console[m] = (...args: unknown[]) => void logs.push(args.join(' '));
+});
+after(() => {
+  consoleMethods.forEach((m, i) => (console[m] = originals[i]));
+  for (const server of [appServer, fhirServer, dbServer]) {
+    server.close();
+    server.closeAllConnections();
+  }
+});
+beforeEach(() => {
+  fhirSeen = [];
+  dbWrites = [];
+  patients = [];
+  cases = [];
+  logs = [];
+  ignoreFilter = false;
+  onPatientPost = undefined;
+  answerWith(patient(), encounter());
+});
+
+const patient = (changes: Json = {}): Json => ({
+  resourceType: 'Patient',
+  id: 'p1',
+  identifier: [{ system: PATIENT_SYSTEM, value: PATIENT_UUID }],
+  name: [{ use: 'official', family: 'Mustermann', given: ['Max'] }],
+  gender: 'male',
+  birthDate: '1980-01-01',
+  ...changes,
+});
+const encounter = (changes: Json = {}, level = 'einrichtungskontakt'): Json => ({
+  resourceType: 'Encounter',
+  id: `e-${level}`,
+  status: 'in-progress',
+  identifier: [{ system: CASE_SYSTEM, value: 'C-123456' }],
+  type: [{ coding: [{ system: LEVELS, code: level }] }],
+  subject: { reference: 'Patient/p1' },
+  ...changes,
+});
+const bundle = (resources: Json[], extra: Json = {}): Json => ({
+  resourceType: 'Bundle',
+  type: 'searchset',
+  entry: resources.map((resource) => ({ resource })),
+  ...extra,
+});
+const answerWith = (...resources: Json[]) => {
+  answerFhir = (_req, res) => json(res, 200, bundle(resources));
+};
+const lookup = async (id = 'C-123456') => {
+  const res = await fetch(`${base}/api/hospital/cases/${encodeURIComponent(id)}`);
+  return { status: res.status, body: (await res.json()) as Json };
+};
+const create = async (hospitalCaseId: unknown = 'C-123456') => {
+  const res = await fetch(`${base}/api/cases/from-hospital-case`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ hospitalCaseId }),
+  });
+  return { status: res.status, body: (await res.json()) as Json };
+};
+
+test('a case is found by its exact number and system', async () => {
+  const { status, body } = await lookup();
+  assert.equal(status, 200);
+  assert.deepEqual(body, {
+    hospitalCaseId: 'C-123456',
+    firstName: 'Max',
+    lastName: 'Mustermann',
+    birthDate: '1980-01-01',
+  });
+  const [{ url, headers }] = fhirSeen;
+  assert.equal(url.pathname, '/fhir/Encounter');
+  assert.equal(url.searchParams.get('identifier'), `${CASE_SYSTEM}|C-123456`);
+  assert.equal(url.searchParams.get('_include'), 'Encounter:patient');
+  assert.equal(headers.authorization, undefined);
+});
+
+test('an unknown number answers 404, also when total is null or entry is missing', async () => {
+  for (const body of [
+    bundle([]),
+    bundle([], { total: null }),
+    { resourceType: 'Bundle', type: 'searchset', total: null },
+  ]) {
+    answerFhir = (_req, res) => json(res, 200, body);
+    assert.equal((await lookup()).status, 404);
+    assert.equal((await create()).status, 404);
+  }
+  assert.equal(dbWrites.length, 0);
+});
+
+test('encounters without the requested number are not used', async () => {
+  answerWith(patient(), encounter({ identifier: [{ system: CASE_SYSTEM, value: 'C-999999' }] }));
+  assert.equal((await lookup()).status, 404);
+  answerWith(patient(), encounter({ identifier: [{ system: 'https://other.example', value: 'C-123456' }] }));
+  assert.equal((await lookup()).status, 404);
+  answerWith(patient(), encounter({ status: 'entered-in-error' }));
+  assert.equal((await lookup()).status, 404);
+});
+
+test('numbers that could match several cases never reach the FHIR server', async () => {
+  for (const id of ['C-1,C-2', 'x|C-1', 'C-*', 'C-1 C-2', 'C-1&_count=9', 'a'.repeat(65)]) {
+    assert.equal((await lookup(id)).status, 400, id);
+    assert.equal((await create(id)).status, 400, id);
+  }
+  assert.equal((await create(42)).status, 400);
+  assert.equal((await create('  ')).status, 400);
+  assert.equal(fhirSeen.length, 0);
+});
+
+test('with several encounters the hospital-level one decides', async () => {
+  answerWith(
+    encounter({ subject: undefined }, 'versorgungsstellenkontakt'),
+    encounter({ subject: { reference: `${fhirUrl}/fhir/Patient/p1/_history/3` } }, 'abteilungskontakt'),
+    encounter(),
+    patient(),
+  );
+  assert.equal((await lookup()).status, 200);
+});
+
+test('matches that point to different patients are an error, whatever their level', async () => {
+  answerWith(
+    encounter(),
+    encounter({ subject: { reference: 'Patient/p2' } }, 'abteilungskontakt'),
+    patient(),
+    patient({ id: 'p2' }),
+  );
+  for (const result of [await lookup(), await create()]) {
+    assert.equal(result.status, 502);
+    assert.equal(result.body.code, 'HOSPITAL_CASE_AMBIGUOUS');
+  }
+  assert.equal(dbWrites.length, 0);
+});
+
+test('a second result page is read, so it cannot hide another patient', async () => {
+  answerFhir = (req, res) =>
+    json(res, 200, req.url!.includes('page=2')
+      ? bundle([encounter({ subject: { reference: 'Patient/p2' } }), patient({ id: 'p2' })])
+      : bundle([encounter(), patient()], { link: [{ relation: 'next', url: `${fhirUrl}/fhir/Encounter?page=2` }] }));
+  assert.equal((await lookup()).body.code, 'HOSPITAL_CASE_AMBIGUOUS');
+  assert.equal(fhirSeen.length, 2);
+});
+
+test('endless pages and pages on another server are refused', async () => {
+  for (const url of [`${fhirUrl}/fhir/Encounter?again`, 'http://127.0.0.1:9/fhir/Encounter?page=2']) {
+    answerFhir = (_req, res) => json(res, 200, bundle([encounter(), patient()], { link: [{ relation: 'next', url }] }));
+    const { status, body } = await lookup();
+    assert.equal(status, 502);
+    assert.equal(body.code, 'FHIR_BAD_RESPONSE');
+  }
+});
+
+test('a missing patient, patient number or name is an error', async () => {
+  for (const resources of [
+    [encounter()],
+    [encounter({ subject: undefined }), patient()],
+    [encounter(), patient({ identifier: [{ system: 'https://other.example', value: '1' }] })],
+    [encounter(), patient({ name: [] })],
+  ]) {
+    answerWith(...resources);
+    const { status, body } = await lookup();
+    assert.equal(status, 502);
+    assert.equal(body.code, 'HOSPITAL_CASE_INCOMPLETE');
+  }
+});
+
+test('a missing or partial birth date stays unknown', async () => {
+  for (const birthDate of [undefined, '1948', '1948-05', '1948-02-31']) {
+    answerWith(patient({ birthDate }), encounter());
+    const { status, body } = await lookup();
+    assert.equal(status, 200);
+    // Left out, not null: the web client would show null as 1 January 1970.
+    assert.equal('birthDate' in body, false);
+  }
+  const created = await create();
+  assert.equal(created.status, 201);
+  assert.equal('dob' in dbWrites[0].body!, false);
+
+  // The verifier needs day and month, so there is none.
+  const verified = await caseService.verifyCaseToken(created.body.caseToken as string);
+  assert.equal(verified?.patientVerifier, undefined);
+  assert.equal(verified?.caseRecord.caseId, created.body.caseId);
+});
+
+test('gender becomes sex, and unknown is not stored as other', async () => {
+  for (const [gender, sex] of [
+    ['female', 'female'], ['male', 'male'], ['other', 'other'], ['unknown', undefined], [undefined, undefined],
+  ]) {
+    patients = [];
+    cases = [];
+    dbWrites = [];
+    answerWith(patient({ gender }), encounter());
+    assert.equal((await create()).status, 201);
+    assert.equal(dbWrites[0].body!.sex, sex);
+  }
+});
+
+test('the case is created for a new patient with the hospital identity', async () => {
+  answerWith(patient({ name: [{ use: 'maiden', family: 'Alt' }, { use: 'official', family: 'von Muster', given: ['Eva', 'Maria'] }] }), encounter());
+  const { status, body } = await create();
+  assert.equal(status, 201);
+  assert.deepEqual(dbWrites.map((w) => w.body), [
+    { charite_id: PATIENT_UUID, name: 'Eva von Muster', sex: 'male', dob: '1980-01-01' },
+    { status: 'PLANNED', patient_id: 'patient-1' },
+  ]);
+  assert.equal(body.patientId, 'patient-1');
+  assert.equal(body.caseId, 'case-1');
+});
+
+test('patients match by number and never by name', async () => {
+  patients = [{ id: 'same-name', charite_id: 'b2c3d4e5-f6a7-8901-bcde-f12345678901', name: 'Max Mustermann' }];
+  ignoreFilter = true; // as if db_lord did not know the filter
+  const { status, body } = await create();
+  assert.equal(status, 201);
+  assert.notEqual(body.patientId, 'same-name');
+});
+
+test('an active case is reused, also for another case number; a closed one is not', async () => {
+  patients = [{ id: 'known', charite_id: PATIENT_UUID, name: 'Max Mustermann' }];
+  cases = [{ id: 'old', patient_id: 'known', status: 'COMPLETED' }];
+  const first = await create();
+  assert.equal(first.status, 201);
+
+  answerWith(patient(), encounter({ identifier: [{ system: CASE_SYSTEM, value: '1000004' }] }));
+  const second = await create('1000004');
+  assert.equal(second.status, 200);
+  assert.equal(second.body.caseId, first.body.caseId);
+  assert.equal(second.body.patientId, 'known');
+});
+
+test('a patient created by a parallel request is used', async () => {
+  onPatientPost = () => {
+    patients = [{ id: 'parallel', charite_id: PATIENT_UUID, name: 'Max Mustermann' }];
+  };
+  const { status, body } = await create();
+  assert.equal(status, 201);
+  assert.equal(body.patientId, 'parallel');
+});
+
+test('a patient number maps to a stable UUID', () => {
+  assert.equal(toChariteId(PATIENT_SYSTEM, PATIENT_UUID.toUpperCase()), PATIENT_UUID);
+  // Computed with Python's uuid.uuid5. A change here would detach existing patients.
+  assert.equal(toChariteId(PATIENT_SYSTEM, '900001'), 'f8458564-af7b-52eb-9765-47a96f8985c1');
+});
+
+test('FHIR errors answer 502 and never fall back to the mock list', async () => {
+  const answers: [number, unknown][] = [
+    [401, {}], [403, {}], [404, {}], [500, 'Max Mustermann C-123456'],
+    [200, '<html>Max Mustermann C-123456</html>'], [200, 'null'], [200, { resourceType: 'OperationOutcome' }],
+  ];
+  for (const [status, body] of answers) {
+    answerFhir = (_req, res) => json(res, status, body);
+    assert.equal((await lookup()).status, 502, String(status));
+    assert.equal((await create()).status, 502, String(status));
+  }
+  answerFhir = (req) => req.socket.destroy();
+  assert.equal((await lookup()).status, 502);
+  answerFhir = (_req, res) => res.writeHead(302, { location: '/login' }).end();
+  assert.equal((await lookup()).status, 502);
+  assert.equal(dbWrites.length, 0);
+});
+
+test('a FHIR server that does not finish in time answers 504', async () => {
+  answerFhir = () => undefined;
+  assert.equal((await lookup()).status, 504);
+  answerFhir = (_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.write('{"resourceType":');
+  };
+  assert.equal((await lookup()).status, 504);
+});
+
+test('case numbers, names and FHIR or database responses are not logged', async () => {
+  await lookup();
+  await create();
+  answerFhir = (_req, res) => json(res, 200, 'Max Mustermann C-123456');
+  await lookup();
+  answerWith(patient(), encounter({ identifier: [] }));
+  await lookup();
+  // db_lord answers 409 and quotes the patient, and the patient is not found afterwards.
+  answerWith(patient(), encounter());
+  patients = [{ id: 'x', charite_id: PATIENT_UUID }];
+  const realFind = patients.filter;
+  patients.filter = (() => []) as typeof patients.filter;
+  assert.equal((await create()).status, 500);
+  patients.filter = realFind;
+  const output = logs.join('\n');
+  assert.match(output, /FHIR_BAD_RESPONSE/);
+  assert.match(output, /"databaseStatus":409/);
+  assert.doesNotMatch(output, /C-123456|Muster|Max|1980|a1b2c3d4/);
+});
+
+test('the login is sent as HTTP Basic auth', async () => {
+  const client = new FhirClient({
+    baseUrl: `${fhirUrl}/fhir`,
+    timeoutMs: 1000,
+    credentials: { username: 'reader', password: 'pässword:1' },
+  });
+  await client.searchEncountersByIdentifier(CASE_SYSTEM, 'C-123456');
+  const [scheme, value] = fhirSeen[0].headers.authorization!.split(' ');
+  assert.equal(scheme, 'Basic');
+  assert.equal(Buffer.from(value, 'base64').toString('utf8'), 'reader:pässword:1');
+});
+
+const startConfig = (changes: Record<string, string>) =>
+  spawnSync(process.execPath, ['--import', 'tsx', '-e', "import('./src/config.ts')"], {
+    env: { ...process.env, ...changes },
+    encoding: 'utf8',
+  });
+const production = {
+  NODE_ENV: 'production', BACKEND_URL: 'https://api.example.test',
+  FRONTEND_REDIRECT_URL: 'https://app.example.test', FRONTEND_ORIGINS: 'https://app.example.test',
+  DATABASE_API_URL: 'https://authority.example.test',
+};
+for (const [name, changes, error] of [
+  ['mock in production', { ...production, HOSPITAL_CASE_SOURCE: 'mock' }, /Production requires HOSPITAL_CASE_SOURCE=fhir/],
+  ['no source in production', { ...production, HOSPITAL_CASE_SOURCE: '' }, /Production requires HOSPITAL_CASE_SOURCE=fhir/],
+  ['an unknown source', { HOSPITAL_CASE_SOURCE: 'hl7' }, /must be one of: mock, fhir/],
+  ['mock patients with FHIR cases', { USE_MOCK_DATA: 'true' }, /requires USE_MOCK_DATA=false/],
+  ['a login over HTTP', { FHIR_USERNAME: 'reader', FHIR_PASSWORD: 'secret-value' }, /require an HTTPS FHIR_BASE_URL/],
+  ['a user without a password', { FHIR_BASE_URL: 'https://fhir.example.test', FHIR_USERNAME: 'reader' }, /must be set together/],
+  ['a login inside the URL', { FHIR_BASE_URL: 'https://a:b@fhir.example.test' }, /without credentials/],
+  ['a missing identifier system', { FHIR_PATIENT_ID_SYSTEM: '' }, /FHIR_PATIENT_ID_SYSTEM is required/],
+] as [string, Record<string, string>, RegExp][]) {
+  test(`the configuration refuses ${name}`, () => {
+    const result = startConfig(changes);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, error);
+    assert.doesNotMatch(result.stderr, /secret-value/);
+  });
+}
+
+test('the configuration accepts a login over HTTPS in production', () => {
+  const result = startConfig({
+    ...production, FHIR_BASE_URL: 'https://fhir.example.test/fhir', FHIR_USERNAME: 'reader', FHIR_PASSWORD: 'secret-value',
+  });
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('mock stays the default outside production', () => {
+  const result = startConfig({ HOSPITAL_CASE_SOURCE: '', FHIR_BASE_URL: '' });
+  assert.equal(result.status, 0, result.stderr);
+});
