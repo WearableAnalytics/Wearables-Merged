@@ -42,8 +42,8 @@ export type PluginOptions = {
 const PATH = /^\/([a-z][a-z0-9-]*)(\/(config|export|fhir)(?:\/[A-Za-z0-9_.$-]+)*)$/;
 const METHODS = { config: ['GET', 'PUT', 'DELETE'], export: ['GET'], fhir: ['GET', 'DELETE'] };
 const PAGE_TIMEOUT_MS = 30_000;
-// The page is code of the plugin. Without an origin of its own it has neither the session nor access to the web app, and
-// it can load and send nothing. The web app hands it the data.
+// The page is code of the plugin. Without an origin of its own it has neither the session nor access to the web app or
+// this API, and it can load nothing. It sees only the data that the web app hands it.
 const PAGE_POLICY =
   "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'";
 const RESPONSE_HEADERS = ['content-type', 'content-disposition', 'content-location', 'retry-after', 'x-progress'];

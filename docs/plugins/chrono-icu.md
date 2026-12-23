@@ -62,7 +62,7 @@ It does not read the platform's measurements.
 - Own namespace, Argo CD project and Kafka user
 - Network rules: the plugin reaches only its own pods, DNS, Kafka (port 9095) and ClickHouse (port 8443). Only its own pods, the BFF and Prometheus may reach it
 - Its ClickHouse login reads only its own results
-- The pages run in a sandbox: they have no session and cannot load or send anything
+- The pages run in a sandbox: they have no session, cannot call the platform, and see only the light plan, age and sex of the open patient
 
 ## Settings and export
 

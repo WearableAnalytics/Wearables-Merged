@@ -134,7 +134,10 @@ data:
 | `GET /page/<id>` | The page: one HTML file with all scripts, styles and pictures inside |
 | `GET /page/<id>/data` | JSON for the patient in the header `X-Platform-Patient` |
 
-- The page runs in a sandbox: it has no session, cannot reach the platform and can load or send nothing
+- The page runs in a sandbox: it has no session, cannot call the platform and can load nothing. It sees only the data that
+  the platform hands it. A sandbox cannot stop it from opening another address with this data, so review pages like other code
+- The platform checks the role and the case token of the open patient, as for its own case routes. The plugin's ClickHouse
+  login sees the plugin's results of all patients, so `/data` must return only those of `X-Platform-Patient`
 - It says `parent.postMessage({type: 'page-ready'}, '*')`. The platform answers with messages of the type `platform-data`
   that contain `theme` (`light` or `dark`), and `data` (the JSON from above) with `patient`, or `error`
 - `patient` has the recorded `age` and `sex` (`female`, `male`), if known, for drawings. The plugin's server does not get them

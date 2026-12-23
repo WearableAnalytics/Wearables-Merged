@@ -12,8 +12,8 @@ type PluginPageProps = {
 };
 
 /**
- * A page that the plugin brings itself. It is foreign code: the sandbox gives it no session, no network and no access to
- * this app. It says "page-ready" and gets the patient's data and the theme as messages (gitops/ADDING-A-PLUGIN.md).
+ * A page that the plugin brings itself. It is foreign code: the sandbox gives it no session and no access to this app or
+ * the API, so it sees only what it is sent here. It says "page-ready" and gets the patient's data and the theme as messages (gitops/ADDING-A-PLUGIN.md).
  */
 export function PluginPage({ plugin, id, title, caseToken }: PluginPageProps) {
   const { isDark } = useTheme();
