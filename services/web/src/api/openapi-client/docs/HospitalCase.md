@@ -10,6 +10,8 @@ Name | Type
 `firstName` | string
 `lastName` | string
 `birthDate` | Date
+`patientNumber` | string
+`sex` | string
 
 ## Example
 
@@ -22,6 +24,8 @@ const example = {
   "firstName": Max,
   "lastName": Mustermann,
   "birthDate": Tue Jan 01 01:00:00 CET 1980,
+  "patientNumber": 900001,
+  "sex": null,
 } satisfies HospitalCase
 
 console.log(example)

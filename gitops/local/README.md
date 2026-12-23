@@ -588,7 +588,7 @@ Then open http://wearables.localhost as `admin@example.com` (step 9): the naviga
 
 ## 16. Argo CD mode (optional)
 
-Production deploys the applications with Argo CD (`gitops/setup/argocd/`): the secrets (`gitops/secrets`), Postgres, InfluxDB, Kafka, db_lord, extraction-service, cloud-connector, importservice, mapper-validator, wearables-bff, the web frontend, llm-worker, Grafana and grafana-proxy. To try the same locally:
+Production deploys the applications with Argo CD (`gitops/setup/argocd/`): the secrets (`gitops/secrets`), Postgres, InfluxDB, Kafka, db_lord, extraction-service, cloud-connector, importservice, mapper-validator, fhir-dummy, wearables-bff, the web frontend, llm-worker, Grafana and grafana-proxy. To try the same locally:
 
 ```bash
 ./gitops/local/setup-local.sh --argocd --revision feat/my-branch   # default revision: main
