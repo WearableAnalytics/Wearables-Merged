@@ -1,0 +1,37 @@
+# Stands in for the hospital's FHIR server. Synthetic patients only (files/seed.json).
+image:
+  repository: samply/blaze
+  tag: "1.14.0"
+  pullPolicy: IfNotPresent
+
+# Loads files/seed.json after every install, upgrade or Argo CD sync. The ids are fixed,
+# so loading again overwrites the same patients and creates no duplicates.
+seed:
+  image:
+    repository: curlimages/curl
+    tag: "8.17.0"
+    pullPolicy: IfNotPresent
+
+service:
+  port: 8080
+
+storage:
+  size: 2Gi
+
+javaOptions: "-Xmx512m"
+blockCacheSizeMb: 64
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 768Mi
+  limits:
+    memory: 1536Mi
+
+# Blaze runs without login: only these pods and the seed Job reach it.
+networkPolicy:
+  enabled: true
+  from:
+    namespace: wearables-bff
+    podLabels:
+      app: wearables-bff

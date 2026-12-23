@@ -14,8 +14,17 @@
 {{- end }}
 {{- end }}
 {{- end }}
+{{- $fhir := .Values.hospitalFhir }}
+{{- if not $fhir.dummy }}
+{{- if not (hasPrefix "https://" $fhir.baseUrl) }}
+{{- fail "hospitalFhir.dummy=false requires an https:// hospitalFhir.baseUrl" }}
+{{- end }}
+{{- if not (and $fhir.caseIdSystem $fhir.patientIdSystem) }}
+{{- fail "hospitalFhir.dummy=false requires caseIdSystem and patientIdSystem" }}
+{{- end }}
+{{- end }}
 {{- range .Values.apps }}
-{{- if and (ne .enabled false) (or $.Values.production (not .productionOnly)) }}
+{{- if and (or $fhir.dummy (ne .name "fhir-dummy")) (ne .enabled false) (or $.Values.production (not .productionOnly)) }}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -51,13 +60,20 @@ spec:
       {{- end }}
       {{- end }}
       {{- end }}
-      {{- if or .telemetryBackend $plugins }}
+      {{- $realFhir := and .hospitalFhir (not $fhir.dummy) }}
+      {{- if or .telemetryBackend $plugins $realFhir }}
       valuesObject:
         {{- if .telemetryBackend }}
         telemetryBackend: {{ $.Values.telemetryBackend | quote }}
         {{- end }}
         {{- with $plugins }}
         plugins: {{ toJson . }}
+        {{- end }}
+        {{- if $realFhir }}
+        env:
+          FHIR_BASE_URL: {{ $fhir.baseUrl | quote }}
+          FHIR_CASE_ID_SYSTEM: {{ $fhir.caseIdSystem | quote }}
+          FHIR_PATIENT_ID_SYSTEM: {{ $fhir.patientIdSystem | quote }}
         {{- end }}
       {{- end }}
     {{- end }}

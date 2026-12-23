@@ -339,6 +339,19 @@ def test_bff_gets_the_list_and_restarts_when_it_changes():
     assert "PLUGINS" not in resource(platform_chart("wearables-bff", {**FULL, "enabled": False}), "ConfigMap")["data"]
 
 
+def test_bff_keeps_the_plugins_next_to_a_real_hospital_server():
+    fhir = {"dummy": False, "baseUrl": "https://fhir.example.test/fhir", "caseIdSystem": "urn:case", "patientIdSystem": "urn:patient"}
+    text = subprocess.run(
+        ["helm", "template", "review", str(APPS), "-f", "-"], check=True, capture_output=True, text=True,
+        input=yaml.safe_dump({"plugins": [FULL], "hospitalFhir": fhir}),
+    ).stdout
+    bff = next(part for part in text.split("\n---\n") if "path: gitops/apps/services/wearables-bff\n" in part)
+    assert bff.count("valuesObject:") == 1  # YAML readers silently keep only one of two
+    values = yaml.safe_load(bff)["spec"]["source"]["helm"]["valuesObject"]
+    assert values["plugins"][0]["name"] == FULL["name"]
+    assert values["env"]["FHIR_BASE_URL"] == fhir["baseUrl"]
+
+
 def test_clickhouse_login_reads_only_the_view_of_its_plugin():
     documents = platform_chart("clickhouse-telemetry", FULL, {**ENTRY, "name": "other"})
     setup = resource(documents, "ConfigMap", "clickhouse-telemetry-setup")["data"]

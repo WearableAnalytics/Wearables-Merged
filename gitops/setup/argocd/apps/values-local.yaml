@@ -12,3 +12,7 @@ production: false
 # No plugins locally: they need the SCRAM/TLS listener of Kafka and the internal CA, which
 # are off in this setup.
 plugins: []
+
+# A local cluster only ever uses synthetic patients.
+hospitalFhir:
+  dummy: true
