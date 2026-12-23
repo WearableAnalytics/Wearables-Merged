@@ -51,6 +51,8 @@ plugins: []
 # With telemetryBackend: clickhouse it shows all dashboards.
 telemetryGrafana:
   baseUrl: "http://grafana.grafana-telemetry.svc.cluster.local:3000"
+  # About the platform itself: only for administrators, on the page /admin/plugin-load
+  adminDashboardIds: "plugin-load,platform-plugins"
 
 grafana:
   # In-cluster Grafana URL (adjust release/namespace as needed)

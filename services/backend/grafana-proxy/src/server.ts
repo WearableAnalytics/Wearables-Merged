@@ -19,6 +19,8 @@ const TELEMETRY_PATH = '/telemetry';
 type Grafana = {
   mountPath: string;
   dashboardIds: Set<string>;
+  /** only for administrators, and not about a patient */
+  adminDashboardIds: Set<string>;
   embedParams: Record<string, string>;
   proxy: ReturnType<typeof createJwtProxy>;
 };
@@ -27,6 +29,16 @@ const grafanas: Grafana[] = [];
 
 const toDashboardIds = (ids: string[]): Set<string> =>
   new Set(ids.filter((id) => /^[A-Za-z0-9_-]+$/.test(id)));
+
+/** Whether a path names one of these dashboards, as /d/<id>, /api/dashboards/uid/<id> or in another way. */
+const names = (path: string, ids: Set<string>): boolean =>
+  path.split('/').some((part) => {
+    try {
+      return ids.has(decodeURIComponent(part));
+    } catch {
+      return true;
+    }
+  });
 
 const toPath = (prefix: string, suffix: string): string =>
   `${prefix}${suffix}` || '/';
@@ -136,6 +148,7 @@ if (
     grafanas.push({
       mountPath: telemetryPath,
       dashboardIds: toDashboardIds(config.grafanaTelemetryDashboardIds),
+      adminDashboardIds: toDashboardIds(config.grafanaAdminDashboardIds),
       embedParams: {},
       proxy: createJwtProxy({
         ...config,
@@ -148,6 +161,7 @@ if (
   grafanas.push({
     mountPath,
     dashboardIds: toDashboardIds(config.grafanaAllowedDashboardIds),
+    adminDashboardIds: new Set(),
     embedParams: { 'var-DS_INFLUXDB': config.grafanaDashboardDatasource },
     proxy: createJwtProxy(config),
   });
@@ -156,6 +170,37 @@ if (
     const sessionUser = await authorizeSession(req, config);
     if (!sessionUser) {
       res.status(401).json({ error: 'Missing or invalid session' });
+      return;
+    }
+
+    const theme = toGrafanaThemeValue(req.query.theme);
+    // The only interval on offer, so that nobody can make Grafana query every second.
+    const refresh: Record<string, string> = req.query.refresh === '30s' ? { refresh: '30s' } : {};
+    const kiosk = {
+      '_dash.hideTimePicker': 'true',
+      '_dash.hideVariables': 'true',
+      '_dash.hideLinks': 'true',
+    };
+    const dashboardId = toGrafanaDashboardIdValue(req.query.dashboardUid);
+    const redirect = (grafana: Grafana, id: string, params: Record<string, string>) => {
+      const path = toPath(grafana.mountPath, `/d/${encodeURIComponent(id)}/${encodeURIComponent(id)}`);
+      res.setHeader('Cache-Control', 'no-store');
+      // Full kiosk mode is enforced by presence of the `kiosk` flag.
+      res.redirect(302, `${path}?${new URLSearchParams({ orgId: config.grafanaOrgId || '1', ...params, ...refresh, ...kiosk })}&kiosk`);
+    };
+
+    const adminGrafana = grafanas.find((candidate) => dashboardId && candidate.adminDashboardIds.has(dashboardId));
+    if (adminGrafana && dashboardId) {
+      if (sessionUser.role !== 'admin') {
+        res.status(403).json({ error: 'Only for administrators' });
+        return;
+      }
+      redirect(adminGrafana, dashboardId, {
+        from: toGrafanaTimeValue(req.query.from, DEFAULT_FROM),
+        to: toGrafanaTimeValue(req.query.to, DEFAULT_TO),
+        theme,
+        timezone: 'browser',
+      });
       return;
     }
 
@@ -186,8 +231,6 @@ if (
 
     let from = toGrafanaTimeValue(req.query.from, DEFAULT_FROM);
     const to = toGrafanaTimeValue(req.query.to, DEFAULT_TO);
-    const theme = toGrafanaThemeValue(req.query.theme);
-    const dashboardId = toGrafanaDashboardIdValue(req.query.dashboardUid);
     if (!dashboardId) {
       res
         .status(400)
@@ -206,27 +249,14 @@ if (
       from = DEFAULT_FROM;
     }
 
-    const params = new URLSearchParams({
-      orgId: config.grafanaOrgId || '1',
+    redirect(grafana, dashboardId, {
       from,
       to,
       theme,
       timezone: 'browser',
       ...grafana.embedParams,
       'var-deviceId': resolvedDeviceId,
-      '_dash.hideTimePicker': 'true',
-      '_dash.hideVariables': 'true',
-      '_dash.hideLinks': 'true',
     });
-    const dashboardPath = toPath(
-      grafana.mountPath,
-      `/d/${encodeURIComponent(dashboardId)}/${encodeURIComponent(dashboardId)}`,
-    );
-
-    // Full kiosk mode is enforced by presence of the `kiosk` flag.
-    const redirectUrl = `${dashboardPath}?${params.toString()}&kiosk`;
-    res.setHeader('Cache-Control', 'no-store');
-    res.redirect(302, redirectUrl);
   });
 
   app.use(mountPath, async (req, res, next) => {
@@ -235,11 +265,16 @@ if (
       res.status(401).json({ error: 'Missing or invalid session' });
       return;
     }
+    res.locals.isAdmin = sessionUser.role === 'admin';
     next();
   });
-  for (const { mountPath: grafanaPath, dashboardIds, proxy } of grafanas) {
+  for (const { mountPath: grafanaPath, dashboardIds, adminDashboardIds, proxy } of grafanas) {
     app.use(grafanaPath, (req, res, next) => {
-      const isDashboard = Array.from(dashboardIds).some((dashboardId) => {
+      if (!res.locals.isAdmin && names(req.path, adminDashboardIds)) {
+        res.status(403).send('Forbidden');
+        return;
+      }
+      const isDashboard = [...dashboardIds, ...adminDashboardIds].some((dashboardId) => {
         const dashboardPath = `/d/${encodeURIComponent(dashboardId)}`;
         return (
           req.path === dashboardPath || req.path.startsWith(`${dashboardPath}/`)

@@ -184,9 +184,10 @@ test('each Grafana gets the requests of its own dashboards', async () => {
   const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   const listen = (server: import('node:http').Server) =>
     new Promise<number>((resolve) => server.listen(0, '127.0.0.1', () => resolve((server.address() as import('node:net').AddressInfo).port)));
-  const auth = http.createServer((_req, res) => {
+  const auth = http.createServer((req, res) => {
     res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ success: true, user: { id: 'staff', email: 'staff@example.test', status: 'approved', roles: ['practitioner'] } }));
+    const isAdmin = req.headers.cookie === 'jwt=synthetic-admin';
+    res.end(JSON.stringify({ success: true, user: { id: 'staff', email: 'staff@example.test', status: 'approved', isAdmin, roles: ['practitioner'] } }));
   });
   const grafana = (name: string) => http.createServer((req, res) => res.end(`${name} ${req.url}`));
   const influx = grafana('influx'), telemetry = grafana('telemetry');
@@ -196,9 +197,10 @@ test('each Grafana gets the requests of its own dashboards', async () => {
     NODE_ENV: 'development', PORT: String(port), PROXY_PREFIX: '/proxy', AUTH_API_URL: `http://127.0.0.1:${authPort}/api/me`,
     GRAFANA_BASE_URL: `http://127.0.0.1:${influxPort}`, GRAFANA_ALLOWED_DASHBOARD_IDS: 'health', GRAFANA_DASHBOARD_DATASOURCE: 'influx-uid',
     GRAFANA_TELEMETRY_BASE_URL: `http://127.0.0.1:${telemetryPort}`, GRAFANA_TELEMETRY_DASHBOARD_IDS: 'chrono-wear-rhythm',
+    GRAFANA_ADMIN_DASHBOARD_IDS: 'plugin-load',
     APP_JWT_SECRET: 'synthetic-graphana-case-token-key-32', GRAFANA_JWT_PRIVATE_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString() } });
-  const get = (path: string, accept = '*/*') =>
-    originalFetch(`http://127.0.0.1:${port}/proxy${path}`, { redirect: 'manual', headers: { Cookie: 'jwt=synthetic', Accept: accept } });
+  const get = (path: string, accept = '*/*', session = 'synthetic') =>
+    originalFetch(`http://127.0.0.1:${port}/proxy${path}`, { redirect: 'manual', headers: { Cookie: `jwt=${session}`, Accept: accept } });
   try {
     for (let n = 0; n < 100; n++) {
       try { if ((await originalFetch(`http://127.0.0.1:${port}/health`)).ok) break; } catch { /* still starting */ }
@@ -219,6 +221,24 @@ test('each Grafana gets the requests of its own dashboards', async () => {
     for (const [path, status] of [['/d/health/x', 200], ['/telemetry/d/chrono-wear-rhythm/x', 200], ['/d/chrono-wear-rhythm/x', 403],
       ['/telemetry/d/health/x', 403], ['/telemetry/explore', 403], ['/', 403]] as const)
       assert.equal((await get(path, 'text/html')).status, status, path);
+
+    // A repeated update: only the interval on offer.
+    assert.equal(new URL(plugin, 'http://x').searchParams.get('refresh'), null);
+    for (const [wish, refresh] of [['30s', '30s'], ['1s', null]] as const) {
+      const location = (await get(`/embed?deviceId=p1&dashboardUid=chrono-wear-rhythm&refresh=${wish}`)).headers.get('location')!;
+      assert.equal(new URL(location, 'http://x').searchParams.get('refresh'), refresh);
+    }
+
+    // The platform's own dashboards: administrators only, without a patient.
+    const admin = await get('/embed?dashboardUid=plugin-load&from=now-6h', '*/*', 'synthetic-admin');
+    assert.match(admin.headers.get('location') ?? '', /^\/proxy\/telemetry\/d\/plugin-load\/.*from=now-6h/);
+    assert.doesNotMatch(admin.headers.get('location') ?? '', /deviceId/);
+    assert.equal((await get('/embed?dashboardUid=plugin-load&deviceId=p1')).status, 403);
+    for (const path of ['/d/plugin-load/x', '/d/plugin%2Dload/x', '/api/dashboards/uid/plugin-load', '/apis/dashboard.grafana.app/v1/namespaces/default/dashboards/plugin-load/dto']) {
+      assert.equal((await get(`/telemetry${path}`)).status, 403, path);
+      assert.equal((await get(`/telemetry${path}`, '*/*', 'synthetic-admin')).status, 200, path);
+    }
+    assert.equal((await get('/telemetry/d/plugin-load/x', 'text/html', 'synthetic-admin')).status, 200);
   } finally {
     child.kill('SIGTERM');
     for (const server of [auth, influx, telemetry]) { server.closeAllConnections(); server.close(); }

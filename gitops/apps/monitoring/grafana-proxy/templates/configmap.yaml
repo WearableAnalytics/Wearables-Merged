@@ -38,6 +38,7 @@ data:
   GRAFANA_PATH_PREFIX: {{ .Values.grafana.pathPrefix | quote }}
   GRAFANA_TELEMETRY_BASE_URL: {{ .Values.telemetryGrafana.baseUrl | quote }}
   GRAFANA_TELEMETRY_DASHBOARD_IDS: {{ join "," $telemetry | quote }}
+  GRAFANA_ADMIN_DASHBOARD_IDS: {{ .Values.telemetryGrafana.adminDashboardIds | quote }}
   GRAFANA_TLS_SKIP_VERIFY: {{ .Values.grafana.tlsSkipVerify | quote }}
   GRAFANA_ALLOWED_DASHBOARD_IDS: {{ join "," $influx | quote }}
   GRAFANA_DASHBOARD_DATASOURCE: {{ .Values.grafana.dashboardDatasource | quote }}

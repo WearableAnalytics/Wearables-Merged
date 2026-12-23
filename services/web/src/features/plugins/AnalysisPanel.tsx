@@ -42,6 +42,7 @@ export function AnalysisPanel({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [chosenDays, setChosenDays] = useState<number | null>(null);
   const [wantsSameScale, setWantsSameScale] = useState(false);
+  const [live, setLive] = useState(false);
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
 
   useEffect(() => {
@@ -66,6 +67,7 @@ export function AnalysisPanel({
     from: `now-${days}d`,
     to: 'now',
     theme: isDark ? 'dark' : 'light',
+    ...(live ? { refresh: '30s' } : {}),
   }).toString()}`;
 
   return (
@@ -136,6 +138,19 @@ export function AnalysisPanel({
                   Fixed grid for comparing
                 </label>
               ) : null}
+              <label
+                className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-foreground"
+                title="Looks for new results every 30 seconds. Most results are new once an hour or once a day. Not for monitoring a patient."
+              >
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={live}
+                  onChange={(event) => setLive(event.target.checked)}
+                  className="h-4 w-4 accent-primary"
+                />
+                Update every 30 seconds
+              </label>
               {selected.page ? null : (
                 <Choice
                   label="Time range"
@@ -149,7 +164,7 @@ export function AnalysisPanel({
         </header>
         <div className="relative min-h-0 flex-1">
           {selected.page ? (
-            <PluginPage key={selected.id} plugin={pluginName} id={selected.id} title={`${selected.title}, ${patientLabel}`} caseToken={caseToken} />
+            <PluginPage key={selected.id} plugin={pluginName} id={selected.id} title={`${selected.title}, ${patientLabel}`} caseToken={caseToken} live={live} />
           ) : (
             <>
               {loadedUrl === url ? null : (
@@ -179,7 +194,7 @@ type ChoiceProps = {
   onChange: (key: string) => void;
 };
 
-function Choice({ label, options, value, onChange }: ChoiceProps) {
+export function Choice({ label, options, value, onChange }: ChoiceProps) {
   return (
     <div role="group" aria-label={label} className="inline-flex flex-wrap gap-1 rounded-xl bg-muted p-1">
       {options.map((option) => (

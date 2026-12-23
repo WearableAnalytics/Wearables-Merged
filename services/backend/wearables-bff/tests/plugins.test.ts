@@ -115,14 +115,16 @@ test('settings are only for configRoles, exports only for exportRoles', async ()
     [people.admin, '/chrono-wear/config', 200],
     [people.practitioner, '/chrono-wear/config', 403],
     [people.practitioner, '/chrono-wear/export/results.csv', 403],
-    [people.researcher, '/chrono-wear/config/schema', 403],
+    [people.researcher, '/chrono-wear/config', 403],
+    [people.researcher, '/chrono-wear/config/schema', 200],
+    [people.practitioner, '/chrono-wear/config/schema', 403],
     [people.researcher, '/chrono-wear/export/results.csv?patient=1', 200],
     [people.researcher, '/chrono-wear/fhir/$export', 200],
   ] as const) {
     user = person;
     assert.equal((await fetch(base + path)).status, status, `${person.email} ${path}`);
   }
-  assert.deepEqual(seen.map((s) => s.url), ['/config', '/export/results.csv?patient=1', '/fhir/$export']);
+  assert.deepEqual(seen.map((s) => s.url), ['/config', '/config/schema', '/export/results.csv?patient=1', '/fhir/$export']);
 });
 
 test('the user comes from the session, not from the request', async () => {

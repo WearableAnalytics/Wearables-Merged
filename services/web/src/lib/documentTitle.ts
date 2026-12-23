@@ -6,6 +6,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/account': 'Account',
   '/admin/approvals': 'Admin approvals',
   '/admin/fhir-mappings': 'FHIR mappings',
+  '/admin/plugin-load': 'Plugin load',
   '/researcher/api-access': 'API access',
   '/clinical/ask': 'Ask about a patient',
   '/clinical/handover': 'Shift handover',

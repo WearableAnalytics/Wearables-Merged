@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
-import { FileCode2, Menu, Shield, User } from 'lucide-react';
+import { FileCode2, Gauge, Menu, Shield, User } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useActiveCase } from '@/lib/activeCase';
 import { defaultApi } from '@/api/defaultApi';
@@ -178,6 +178,15 @@ export const Navbar: React.FC<NavbarProps> = ({
                 {isAdmin ? (
                   <>
                     <NavButton
+                      path="/admin/plugin-load"
+                      invertedColors={true}
+                      iconOnly
+                      className="ui-control-square p-0 flex items-center justify-center"
+                    >
+                      <Gauge className="h-5 w-5" aria-hidden />
+                      <span className="sr-only">Plugin load</span>
+                    </NavButton>
+                    <NavButton
                       path="/admin/fhir-mappings"
                       invertedColors={true}
                       iconOnly
@@ -313,6 +322,13 @@ export const Navbar: React.FC<NavbarProps> = ({
                         onClick={handleMobileLinkClick}
                       >
                         FHIR Mappings
+                      </NavButtonMobile>
+                      <NavButtonMobile
+                        path="/admin/plugin-load"
+                        className="w-full justify-start text-left"
+                        onClick={handleMobileLinkClick}
+                      >
+                        Plugin load
                       </NavButtonMobile>
                     </>
                   ) : null}

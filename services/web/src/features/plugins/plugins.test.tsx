@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { ThemeProvider } from '@/context/ThemeContext';
 import { AnalysisButtons } from './AnalysisButtons';
+import { PluginPage } from './PluginPage';
 import { PluginSettingsPage } from './PluginSettingsPage';
 
 const RHYTHM = { id: 'chrono-wear-rhythm', title: 'Daily rhythm', description: 'When is the peak of the day?', days: 30, icon: 'day-night' };
@@ -86,9 +87,48 @@ test('the switch opens the dashboard with fixed axes, where there is one', async
 
   await userEvent.click(within(dialog).getByRole('button', { name: 'Regularity' }));
   expect(uid()).toBe('chrono-wear-regularity');
-  expect(within(dialog).queryByRole('switch')).toBeNull();
+  expect(within(dialog).queryByRole('switch', { name: 'Fixed grid for comparing' })).toBeNull();
   await userEvent.click(within(dialog).getByRole('button', { name: 'Daily rhythm' }));
   expect(uid()).toBe('chrono-wear-rhythm-same-scale');
+});
+
+test('the results are updated every 30 seconds only when the user wants it', async () => {
+  answers['GET /api/plugins'] = { body: { plugins: [plugin()] } };
+  showButton();
+  await userEvent.click(await screen.findByRole('button', { name: 'Wearable' }));
+  await userEvent.click(screen.getByRole('button', { name: /Daily rhythm/ }));
+  const dialog = screen.getByRole('dialog');
+  const refresh = () => new URL(dialog.querySelector('iframe')!.src, 'http://localhost').searchParams.get('refresh');
+  expect(refresh()).toBeNull();
+  await userEvent.click(within(dialog).getByRole('switch', { name: 'Update every 30 seconds' }));
+  expect(refresh()).toBe('30s');
+});
+
+test('a page of the plugin gets new data every 30 seconds and keeps the old if that fails', async () => {
+  const path = 'POST /api/plugins/chrono-wear/page/room/data';
+  const element = (live: boolean) => (
+    <ThemeProvider>
+      <PluginPage plugin="chrono-wear" id="room" title="Room" caseToken="case-token" live={live} />
+    </ThemeProvider>
+  );
+  answers[path] = [{ body: { data: 1 } }, { body: { data: 2 } }, { status: 500, body: null }];
+  vi.useFakeTimers();
+  try {
+    const { rerender } = render(element(false));
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(requests).toHaveLength(1);
+    rerender(element(true));
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(requests).toHaveLength(2);
+    expect(screen.queryByText(/The update failed/)).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(screen.getByText(/The update failed/)).toBeInTheDocument();
+    rerender(element(false));
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(requests).toHaveLength(3);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test('every plugin has its own button, menu and tabs; Escape closes the menu', async () => {
@@ -226,6 +266,27 @@ test('export: the table is a download, the FHIR file is prepared first', async (
     .toHaveAttribute('href', '/api/plugins/chrono-wear/fhir/export/job-1/Observation.ndjson');
 });
 
+test('export: of one patient and one analysis', async () => {
+  const id = '8bec8899-facd-4a87-9f6e-35475f566afe';
+  answers = {
+    'GET /api/plugins': { body: { plugins: [plugin({ canExport: true })] } },
+    'GET /api/plugins/chrono-wear/config/schema': { body: { analyses: [{ id: 'cosinor', title: 'Daily rhythm', schema: { properties: {} } }] } },
+    [`GET /api/plugins/chrono-wear/fhir/$export?patient=${id}&analysis=cosinor`]: { status: 202, body: { id: 'job-1' } },
+    'GET /api/plugins/chrono-wear/fhir/export/job-1': { body: { output: [] } },
+  };
+  show(<PluginSettingsPage />);
+  await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Analysis' }), 'Daily rhythm');
+  const patient = screen.getByRole('textbox', { name: 'Patient ID' });
+  await userEvent.type(patient, id.slice(0, 8));
+  expect(screen.getByText(/This is not a patient ID/)).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Download CSV table' })).toBeNull();
+  await userEvent.type(patient, id.slice(8));
+  expect(screen.getByRole('link', { name: 'Download CSV table' }))
+    .toHaveAttribute('href', `/api/plugins/chrono-wear/export/results.csv?patient=${id}&analysis=cosinor`);
+  await userEvent.click(screen.getByRole('button', { name: 'Prepare FHIR file' }));
+  expect(await screen.findByText('There are no results for this choice.')).toBeInTheDocument();
+});
+
 test('someone without rights is told so', async () => {
   answers['GET /api/plugins'] = { body: { plugins: [plugin()] } };
   show(<PluginSettingsPage />);
@@ -241,5 +302,5 @@ test('settings: one section per plugin with its version, also for a plugin witho
   const ward = screen.getByRole('region', { name: 'On the ward' });
   expect(within(ward).getByText('chrono-icu, version aaaaaaa')).toBeInTheDocument();
   expect(within(ward).getByText(/fixed when it is installed/)).toBeInTheDocument();
-  expect(requests.map((request) => request.path)).toEqual(['/api/plugins']);
+  expect(requests.map((request) => request.path)).toEqual(['/api/plugins', '/api/plugins/chrono-wear/config/schema']);
 });

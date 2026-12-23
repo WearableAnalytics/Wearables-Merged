@@ -10,6 +10,7 @@ The Grafana chart provisions the generated files with
 this script, and copy `observability/dashboards/ml-dash-2026-04-11.json` next to
 them. `services/backend/importservice/tests/test_helm_deployment.py` fails when they
 differ.
+`plugin-load.json` is for administrators: how many messages the plugins store and how long that takes.
 Build the image from this directory's Dockerfile.
 
 On the staff proxy's Grafana (`values-telemetry.yaml`), `telemetryDatasource`

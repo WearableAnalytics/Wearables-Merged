@@ -297,6 +297,26 @@ def test_grafana_shows_plugin_results_with_the_access_rules_of_telemetry():
     assert rules["grafana_derived"].startswith(rules["grafana_telemetry"] + " ) WHERE kind NOT IN")
 
 
+def test_grafana_views_without_a_patient_are_for_staff_and_name_nobody():
+    sql = (ROOT / "gitops/apps/platform/clickhouse-telemetry/sql/grafana.sql").read_text()
+    for view in ("grafana_plugin_changes", "grafana_plugin_load"):
+        body = sql.split(f"VIEW analytics.{view}\n")[1].split(";")[0]
+        assert body.startswith("DEFINER = CURRENT_USER SQL SECURITY DEFINER AS")
+        assert "viewer IN (SELECT user_id FROM analytics.grafana_staff WHERE user_id = viewer)" in body
+        assert "scope_id = toUUID('__SCOPE_UUID__')" in body and "dataset_id = toUUID('__DATASET_UUID__')" in body
+        assert "changed_by" not in body and "patient_id AS" not in body
+        assert f"GRANT SELECT ON analytics.{view} TO telemetry_grafana_read" in sql
+
+
+def test_admin_dashboards_exist_and_are_not_offered_to_everyone():
+    config = resource(render_backend("monitoring/grafana-proxy", "clickhouse"), "ConfigMap")["data"]
+    ids = set(config["GRAFANA_ADMIN_DASHBOARD_IDS"].split(","))
+    chart = ROOT / "gitops/apps/monitoring/grafana"
+    provisioned = {json.loads(path.read_text())["uid"] for folder in ("dashboards", "telemetry-dashboards") for path in (chart / folder).glob("*.json")}
+    assert ids == {"plugin-load", "platform-plugins"} and ids <= provisioned
+    assert not ids & set((config["GRAFANA_TELEMETRY_DASHBOARD_IDS"] + "," + config["GRAFANA_ALLOWED_DASHBOARD_IDS"]).split(","))
+
+
 def test_plugin_results_topic_matches_the_clickhouse_reader():
     sql = (ROOT / "gitops/apps/platform/clickhouse-telemetry/sql/init/004_derived.sql").read_text()
     documents = render("platform/kafka", "--set", "kafka.authorization.type=simple", image=False)
@@ -485,7 +505,7 @@ def test_patient_dashboard_grafana_reads_ca_key_and_dashboards_from_git():
     )
     assert not any(d["kind"] in {"IngressRoute", "Certificate"} for d in documents)
     dashboards = resource(documents, "ConfigMap", "telemetry-patient-dashboards")["data"]
-    assert set(dashboards) == {"standard-dash-2026-04-11.json", "6mgt-dash-2026-04-11.json", "ml-dash-2026-04-11.json"}
+    assert set(dashboards) == {"standard-dash-2026-04-11.json", "6mgt-dash-2026-04-11.json", "ml-dash-2026-04-11.json", "plugin-load.json"}
     assert resource(documents, "ConfigMap", "grafana-staff-jwt")["data"]["key.pem"].strip() == "PEM"
     env = {e["name"]: e.get("valueFrom") for e in container(resource(documents, "Deployment"))["env"]}
     assert env["GRAFANA_CLICKHOUSE_CA"] == {"configMapKeyRef": {"name": "wearables-internal-ca", "key": "ca.crt"}}

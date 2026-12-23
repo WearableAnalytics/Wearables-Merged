@@ -9,17 +9,22 @@ type PluginPageProps = {
   id: string;
   title: string;
   caseToken: string;
+  /** asks for new data every 30 seconds while the browser tab is visible */
+  live: boolean;
 };
+
+const UPDATE_MS = 30_000;
 
 /**
  * A page that the plugin brings itself. It is foreign code: the sandbox gives it no session and no access to this app or
  * the API, so it sees only what it is sent here. It says "page-ready" and gets the patient's data and the theme as messages (gitops/ADDING-A-PLUGIN.md).
  */
-export function PluginPage({ plugin, id, title, caseToken }: PluginPageProps) {
+export function PluginPage({ plugin, id, title, caseToken, live }: PluginPageProps) {
   const { isDark } = useTheme();
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [ready, setReady] = useState(false);
   const [answer, setAnswer] = useState<object | null>(null);
+  const [outdated, setOutdated] = useState(false);
 
   const send = useCallback((message: object) => {
     // The sandboxed page has no origin that could be named here.
@@ -48,6 +53,28 @@ export function PluginPage({ plugin, id, title, caseToken }: PluginPageProps) {
   }, [plugin, id, caseToken]);
 
   useEffect(() => {
+    if (!live) return;
+    let cancelled = false;
+    const timer = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      pluginsApi.pageData(plugin, id, caseToken).then(
+        (result) => {
+          if (cancelled) return;
+          setAnswer(result);
+          setOutdated(false);
+        },
+        // the page keeps what it shows
+        () => !cancelled && setOutdated(true),
+      );
+    }, UPDATE_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      setOutdated(false);
+    };
+  }, [live, plugin, id, caseToken]);
+
+  useEffect(() => {
     if (ready) send({ theme: isDark ? 'dark' : 'light' });
   }, [ready, isDark, send]);
   useEffect(() => {
@@ -61,6 +88,11 @@ export function PluginPage({ plugin, id, title, caseToken }: PluginPageProps) {
           Loading…
         </p>
       )}
+      {outdated ? (
+        <p role="status" className="absolute inset-x-0 top-2 z-10 m-0 text-center text-sm font-medium text-destructive">
+          The update failed. You see the earlier results.
+        </p>
+      ) : null}
       <iframe
         ref={frameRef}
         src={`${API_BASE_PATH}/plugins/${plugin}/page/${id}`}

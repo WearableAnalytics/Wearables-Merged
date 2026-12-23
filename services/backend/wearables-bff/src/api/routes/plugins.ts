@@ -11,7 +11,7 @@ import { tokenService } from '../../services/tokenService.js';
  * Plugins of the platform (gitops/ADDING-A-PLUGIN.md), under `${API_PREFIX}/plugins`. Mounted behind the login check.
  *
  *   GET /                          the plugins with their dashboards, and what the user may do with each
- *   /<name>/config...              settings, for the plugin's configRoles
+ *   /<name>/config...              settings, for the plugin's configRoles; GET /config/schema also for exportRoles
  *   /<name>/export..., /<name>/fhir...   results of all patients, for its exportRoles
  *   GET /<name>/page/<dashboard id>      a page of the plugin itself, for those who see its dashboards
  *   POST /<name>/page/<dashboard id>/data   { caseToken }: what the page shows for this patient, for those who may see
@@ -159,7 +159,9 @@ export function pluginsRouter(plugins: Plugin[], options: PluginOptions = {}): e
       return;
     }
     const kind = area as keyof typeof METHODS;
-    if (!may(req.user, kind === 'config' ? plugin.configRoles : plugin.exportRoles)) {
+    // The names of the analyses are also needed to choose what to export.
+    const isSchema = path === '/config/schema' && req.method === 'GET';
+    if (!may(req.user, kind === 'config' ? plugin.configRoles : plugin.exportRoles) && !(isSchema && may(req.user, plugin.exportRoles))) {
       res.status(403).json({ error: 'You do not have permission to use this part of the plugin.' });
       return;
     }

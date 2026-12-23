@@ -19,6 +19,8 @@ const INPUT =
   'ui-control-h w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground ' +
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 const messageOf = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
 const formatTime = (value: string) =>
   new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -381,16 +383,38 @@ type FhirState = { state: 'idle' | 'preparing' | 'empty' } | { state: 'ready'; u
 function Export({ plugin }: { plugin: Plugin }) {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [patient, setPatient] = useState('');
+  const [analysis, setAnalysis] = useState('');
+  const [analyses, setAnalyses] = useState<AnalysisSchema[]>([]);
   const [fhir, setFhir] = useState<FhirState>({ state: 'idle' });
   const abortRef = useRef<AbortController | null>(null);
   useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => {
+    let cancelled = false;
+    // Without the list, the export still offers all analyses.
+    pluginsApi.schema(plugin.name).then((list) => !cancelled && setAnalyses(list), () => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [plugin.name]);
 
-  const range = {
+  const filter = {
+    patient: patient.trim() || undefined,
+    analysis: analysis || undefined,
     from: from ? new Date(`${from}T00:00:00`) : undefined,
     // the last day is included
     to: to ? new Date(new Date(`${to}T00:00:00`).setHours(24)) : undefined,
   };
-  const invalid = Boolean(from && to && from > to);
+  const invalid = from && to && from > to
+    ? '"From" must not be later than "To".'
+    : filter.patient && !UUID.test(filter.patient)
+      ? 'This is not a patient ID. It has 32 letters and digits in five groups, as in the exported files.'
+      : null;
+  const change = (set: (value: string) => void) => (event: { target: { value: string } }) => {
+    set(event.target.value);
+    abortRef.current?.abort();
+    setFhir({ state: 'idle' });
+  };
 
   const prepare = async () => {
     abortRef.current?.abort();
@@ -398,7 +422,7 @@ function Export({ plugin }: { plugin: Plugin }) {
     abortRef.current = controller;
     setFhir({ state: 'preparing' });
     try {
-      const url = await pluginsApi.prepareFhir(plugin.name, range, controller.signal);
+      const url = await pluginsApi.prepareFhir(plugin.name, filter, controller.signal);
       if (!controller.signal.aborted) setFhir(url ? { state: 'ready', url } : { state: 'empty' });
     } catch (err) {
       if (!controller.signal.aborted) {
@@ -413,11 +437,7 @@ function Export({ plugin }: { plugin: Plugin }) {
       <input
         type="date"
         value={value}
-        onChange={(event) => {
-          set(event.target.value);
-          abortRef.current?.abort();
-          setFhir({ state: 'idle' });
-        }}
+        onChange={change(set)}
         className={`${INPUT} mt-1.5 block font-normal`}
       />
     </label>
@@ -427,14 +447,40 @@ function Export({ plugin }: { plugin: Plugin }) {
     <div className="mt-6">
       <h3 className="m-0 text-base font-bold text-foreground">Export the results</h3>
       <p className="m-0 mt-1 max-w-[70ch] text-sm text-muted-foreground">
-        The files hold the results of all patients under their patient IDs. Treat them as health data.
+        The files hold the results under the patient IDs, of all patients unless you name one. Treat them as health data.
       </p>
       <div className="mt-4 flex flex-wrap items-end gap-3">
         {dateInput('From', from, setFrom)}
         {dateInput('To', to, setTo)}
+        {analyses.length > 0 ? (
+          <label className="text-sm font-medium text-foreground">
+            Analysis
+            <select value={analysis} onChange={change(setAnalysis)} className={`${INPUT} mt-1.5 block font-normal`}>
+              <option value="">All</option>
+              {analyses.map(({ id, title }) => (
+                <option key={id} value={id}>
+                  {title}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        <label className="text-sm font-medium text-foreground">
+          Patient ID
+          <input
+            value={patient}
+            onChange={change(setPatient)}
+            placeholder="All patients"
+            spellCheck={false}
+            autoComplete="off"
+            className={`${INPUT} mt-1.5 block w-[21rem] max-w-full font-normal`}
+          />
+        </label>
+      </div>
+      <div className="mt-4 flex flex-wrap items-end gap-3">
         {invalid ? null : (
           <Button asChild variant="outline">
-            <a href={pluginsApi.csvUrl(plugin.name, range)} download>
+            <a href={pluginsApi.csvUrl(plugin.name, filter)} download>
               <Download aria-hidden />
               Download CSV table
             </a>
@@ -448,13 +494,13 @@ function Export({ plugin }: { plugin: Plugin }) {
             </a>
           </Button>
         ) : (
-          <Button variant="outline" disabled={invalid || fhir.state === 'preparing'} onClick={() => void prepare()}>
+          <Button variant="outline" disabled={invalid !== null || fhir.state === 'preparing'} onClick={() => void prepare()}>
             {fhir.state === 'preparing' ? 'Preparing the FHIR file…' : 'Prepare FHIR file'}
           </Button>
         )}
       </div>
-      {invalid ? <StatusCallout tone="error" message={'"From" must not be later than "To".'} className="mt-3" /> : null}
-      {fhir.state === 'empty' ? <p className="m-0 mt-3 text-sm text-muted-foreground">There are no results in this period.</p> : null}
+      {invalid ? <StatusCallout tone="error" message={invalid} className="mt-3" /> : null}
+      {fhir.state === 'empty' ? <p className="m-0 mt-3 text-sm text-muted-foreground">There are no results for this choice.</p> : null}
       {fhir.state === 'failed' ? <StatusCallout tone="error" message={fhir.message} className="mt-3" /> : null}
     </div>
   );

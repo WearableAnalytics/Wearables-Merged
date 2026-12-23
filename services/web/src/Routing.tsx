@@ -9,6 +9,7 @@ import { LandingPage } from './pages/Landing';
 import { ErrorMagicLinkPage } from './pages/ErrorMagicLink';
 import { AdminApprovalsPage } from './pages/AdminApprovals';
 import { AdminFhirMappingsPage } from './pages/AdminFhirMappings';
+import { AdminPluginLoadPage } from './pages/AdminPluginLoad';
 import { AccountPage } from './pages/Account';
 import { AuthRequestSentPage } from './pages/AuthRequestSent';
 import { AccessPage } from './pages/Access';
@@ -116,6 +117,14 @@ export function Routing() {
         element={
           <PrivateRoute requireAdmin>
             <AdminFhirMappingsPage />
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path="/admin/plugin-load"
+        element={
+          <PrivateRoute requireAdmin>
+            <AdminPluginLoadPage />
           </PrivateRoute>
         }
       />

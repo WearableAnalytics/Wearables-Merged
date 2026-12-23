@@ -87,12 +87,15 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export type ExportRange = { from?: Date; to?: Date };
+/** What an export contains; without a patient or analysis, all of them. */
+export type ExportFilter = { from?: Date; to?: Date; patient?: string; analysis?: string };
 
-function rangeQuery({ from, to }: ExportRange): string {
+function filterQuery({ from, to, patient, analysis }: ExportFilter): string {
   const params = new URLSearchParams();
   if (from) params.set('from', from.toISOString());
   if (to) params.set('to', to.toISOString());
+  if (patient) params.set('patient', patient);
+  if (analysis) params.set('analysis', analysis);
   const query = params.toString();
   return query ? `?${query}` : '';
 }
@@ -106,14 +109,14 @@ export const pluginsApi = {
     (await request<{ analyses: AnalysisSettings[] }>(`/${name}/config/${analysis}`, 'PUT', values)).analyses,
   reset: async (name: string, analysis: string) =>
     (await request<{ analyses: AnalysisSettings[] }>(`/${name}/config/${analysis}`, 'DELETE')).analyses,
-  csvUrl: (name: string, range: ExportRange) => `${BASE}/${name}/export/results.csv${rangeQuery(range)}`,
+  csvUrl: (name: string, filter: ExportFilter) => `${BASE}/${name}/export/results.csv${filterQuery(filter)}`,
 
   /** What a page of the plugin shows for this patient; the page itself gets it unchanged. */
   pageData: (name: string, id: string, caseToken: string) => request<object>(`/${name}/page/${id}/data`, 'POST', { caseToken }),
 
   /** Prepares a FHIR bulk export. Returns the address of the file, or null if there are no results. */
-  prepareFhir: async (name: string, range: ExportRange, signal: AbortSignal): Promise<string | null> => {
-    const { id } = await request<{ id: string }>(`/${name}/fhir/$export${rangeQuery(range)}`);
+  prepareFhir: async (name: string, filter: ExportFilter, signal: AbortSignal): Promise<string | null> => {
+    const { id } = await request<{ id: string }>(`/${name}/fhir/$export${filterQuery(filter)}`);
     const path = `/${name}/fhir/export/${encodeURIComponent(id)}`;
     while (!signal.aborted) {
       const response = await fetch(`${BASE}${path}`, { credentials: 'include', signal });
