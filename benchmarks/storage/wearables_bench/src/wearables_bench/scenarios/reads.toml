@@ -7,15 +7,15 @@ copies = 5
 
 [[step]]
 name = "dashboard-week"
-load = [{ operation = "dashboard", rate = [1, 4, 8] }]
+load = [{ operation = "dashboard", rate = [0.2, 1, 4, 8] }]
 
 [[step]]
 name = "dashboard-month"
-load = [{ operation = "dashboard", rate = [1, 2], window_days = 28 }]
+load = [{ operation = "dashboard", rate = [0.2, 1], window_days = 28 }]
 
 [[step]]
 name = "latest"
-load = [{ operation = "latest", rate = [5, 20] }]
+load = [{ operation = "latest", rate = [1, 5, 20] }]
 
 [[step]]
 name = "stream-week"

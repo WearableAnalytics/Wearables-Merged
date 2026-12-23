@@ -62,11 +62,12 @@ SELECT
     t.strings['ingestion_mapper_version'],
     'bulk-load',
     0,
-    rowNumberInAllBlocks(),
+    r.number,
     0,
     1,
     0,
-    rowNumberInAllBlocks()
+    r.number
 FROM wearables_bench.readings AS r
-INNER JOIN wearables_bench.patients AS p ON p.persona = r.patient_id
+INNER JOIN wearables_bench.patients AS p ON p.persona = r.patient_id AND p.batch = {batch:UInt32}
 INNER JOIN wearables_bench.templates AS t ON t.type = r.type
+WHERE r.patient_id IN (SELECT persona FROM wearables_bench.patients WHERE batch = {batch:UInt32})

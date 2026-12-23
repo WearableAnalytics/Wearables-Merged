@@ -11,13 +11,14 @@ import pytest
 from aiohttp import web
 
 from wearables_bench import report
-from wearables_bench.data import _template_upload
+from wearables_bench.data import _template_upload, batches
 from wearables_bench.engine import Sample, arrivals, run_clients, run_schedule
 from wearables_bench.measure import parse_size
 from wearables_bench.operations import OPERATIONS, SQL, UPLOAD, Access, Patient, Request, window
 from wearables_bench.platform import sign
 from wearables_bench.run import summarize
 from wearables_bench.scenario import Load, ScenarioError, load_scenario, scenario_files
+from wearables_bench.stack import USERS_SQL, raise_memory
 
 type Handler = Callable[[web.Request], Awaitable[web.Response]]
 DAY = 86_400
@@ -178,6 +179,23 @@ def test_one_phone_sends_one_upload_at_a_time() -> None:
     assert max(sample.latency for sample in samples) < 0.1
 
 
+def test_only_requests_that_hold_a_connection_are_given_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("wearables_bench.engine.MAX_IN_FLIGHT", 2)
+
+    async def handler(_: web.Request) -> web.Response:
+        await asyncio.sleep(0.02)
+        return web.Response()
+
+    async def use(session: aiohttp.ClientSession, url: str):
+        reads = await run_schedule(session, "x", lambda _: Request(url), [0.0] * 6, time.time())
+        uploads = await run_schedule(session, "x", lambda _: Request(url, after="phone"), [0.0] * 6, time.time())
+        return reads, uploads
+
+    (reads, given_up), (uploads, uploads_given_up) = asyncio.run(_with_server(handler, use))
+    assert (len(reads), given_up) == (2, 4)
+    assert (len(uploads), uploads_given_up) == (6, 0)
+
+
 def test_errors_are_recorded() -> None:
     async def handler(_: web.Request) -> web.Response:
         return web.Response(text='{"data":null,"errors":[]}')
@@ -225,10 +243,19 @@ def _result(latency: float, amount: float = 2.0) -> dict:
 def test_report_and_comparison() -> None:
     text = report.render(_result(0.1))
     assert "| pages | page | 2/s |" in text and "slower than the load" not in text
-    assert "slower than the load" in report.render(_result(0.1, amount=9.0))
+    assert "slower than the load" in report.render(_result(9.0))
     text = report.compare(_result(0.1), _result(0.05))
     assert "100 → 50 (-50%)" in text
     assert "Fewer than three rounds" in text
+
+
+def test_batches_keep_every_item() -> None:
+    assert list(batches("abcde", [3, 3, 9, 1, 1], limit=5)) == [["a", "b"], ["c"], ["d", "e"]]
+
+
+def test_memory_limit_of_the_platform_can_be_replaced() -> None:
+    sql = (Path(__file__).resolve().parents[4] / USERS_SQL).read_text(encoding="utf-8")
+    assert f"max_memory_usage_for_user = {24 * 2**30} CONST" in raise_memory(sql, 24)
 
 
 def test_docker_sizes() -> None:

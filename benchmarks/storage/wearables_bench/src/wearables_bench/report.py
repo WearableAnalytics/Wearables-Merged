@@ -52,6 +52,10 @@ def _settings(load: dict[str, Any]) -> str:
     return " ".join(f"{key}={value}" for key, value in load["params"].items() if value != "")
 
 
+def _limit(platform: dict[str, Any]) -> str:
+    return size(platform["query_memory"]) if platform.get("query_memory") else "no limit found"
+
+
 def points(result: dict[str, Any]) -> dict[tuple[Any, ...], dict[str, Any]]:
     """Every load at every swept amount, with the median over the rounds."""
     grouped: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
@@ -74,8 +78,7 @@ def points(result: dict[str, Any]) -> dict[tuple[Any, ...], dict[str, Any]]:
             "send_delay": _median(load["send_delay_ms"].get("p95") for load in loads),
             "bytes": _median(load["bytes_median"] for load in loads),
             "behind": first["arrival"] == "rate"
-            and not first.get("ran_out")
-            and (_median(load["answered_per_second"] for load in loads) or 0) < 0.8 * first["amount"],
+            and any(load["answered_per_second"] < 0.8 * load["offered_per_second"] for load in loads),
             "uploads": [load["uploads"] for load in loads if "uploads" in load],
             "ran_out": any(load.get("ran_out") and load["arrival"] != "speed" for load in loads),
         }
@@ -105,7 +108,8 @@ def render(result: dict[str, Any]) -> str:
         f"- Platform: `{platform['commit'][:10]}` ({platform['ref']}){changed}\n"
         f"- Started: {result['started']}, {result['repeat']} round(s), seed {result['seed']}\n"
         f"- Host: {host['system']}, Docker {host['docker']} with {host['docker_cpus']} CPUs and "
-        f"{size(host['docker_memory'] or 0)}",
+        f"{size(host['docker_memory'] or 0)}\n"
+        f"- ClickHouse memory for all queries of the services: {_limit(platform)}",
     ]
     if data["patients"]:
         rows = [
@@ -221,6 +225,7 @@ def compare(before: dict[str, Any], after: dict[str, Any]) -> str:
         ("scenario", before["scenario"]["source"] == after["scenario"]["source"]),
         ("host", before["host"] == after["host"]),
         ("seed", before["seed"] == after["seed"]),
+        ("query memory limit", _limit(before["platform"]) == _limit(after["platform"])),
     ):
         if not same:
             parts.append(f"**The two runs used a different {name}.**")

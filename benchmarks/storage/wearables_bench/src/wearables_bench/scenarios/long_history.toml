@@ -3,7 +3,6 @@ description = "Three years per patient: long time ranges and many monthly partit
 [[data]]
 profile = "long_history"
 personas = 4
-copies = 2
 
 [[step]]
 name = "dashboard-week"

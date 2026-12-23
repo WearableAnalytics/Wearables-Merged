@@ -102,13 +102,25 @@ async def storage(platform: Platform) -> list[dict[str, Any]]:
     )
 
 
-async def merged(platform: Platform, timeout: float = 120) -> None:
-    """Wait until ClickHouse has finished its background merges, so that steps start from the same state."""
-    quiet = 0
+async def query_memory(platform: Platform) -> int | None:
+    """Bytes that all ClickHouse queries of the services may use together."""
+    rows = await platform.clickhouse(
+        "SELECT toUInt64(value) AS bytes FROM system.settings_profile_elements "
+        "WHERE setting_name = 'max_memory_usage_for_user'"
+    )
+    return rows[0]["bytes"] if rows else None
+
+
+async def quiet(platform: Platform, timeout: float = 120) -> None:
+    """Wait until ClickHouse has finished merges and abandoned queries, so that every step starts alike."""
+    idle = 0
     for _ in range(int(timeout * 2)):
-        [row] = await platform.clickhouse("SELECT count() AS running FROM system.merges WHERE database = 'analytics'")
-        quiet = 0 if row["running"] else quiet + 1
-        if quiet == 4:
+        [row] = await platform.clickhouse(
+            "SELECT (SELECT count() FROM system.merges WHERE database = 'analytics') + "
+            "(SELECT count() FROM system.processes WHERE user = 'telemetry_reader') AS running"
+        )
+        idle = 0 if row["running"] else idle + 1
+        if idle == 4:
             return
         await asyncio.sleep(0.5)
 
