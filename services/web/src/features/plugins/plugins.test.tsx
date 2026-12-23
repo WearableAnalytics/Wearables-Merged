@@ -115,6 +115,28 @@ test('every plugin has its own button, menu and tabs; Escape closes the menu', a
   expect(within(tabs).getAllByRole('button').map((tab) => tab.textContent)).toEqual(['Vital signs', 'Rhythm map']);
 });
 
+test('a page of the plugin is sandboxed and gets the data only after it has asked, as itself', async () => {
+  const room = { id: 'chrono-wear-room', title: 'Room', description: 'How does it look?', page: true };
+  answers['GET /api/plugins'] = { body: { plugins: [plugin({ dashboards: [RHYTHM, room] })] } };
+  answers['POST /api/plugins/chrono-wear/page/chrono-wear-room/data'] = { body: { patient: { age: 70 }, data: { signals: [] } } };
+  showButton();
+  await userEvent.click(await screen.findByRole('button', { name: 'Wearable' }));
+  await userEvent.click(screen.getByRole('button', { name: /Room/ }));
+  const dialog = screen.getByRole('dialog', { name: 'Room' });
+  expect(within(dialog).queryByRole('group', { name: 'Time range' })).toBeNull();
+  const frame = dialog.querySelector('iframe')!;
+  expect(frame.getAttribute('src')).toBe('/api/plugins/chrono-wear/page/chrono-wear-room');
+  expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
+  await waitFor(() => expect(requests.at(-1)!.body).toEqual({ caseToken: 'case-token' }));
+
+  const post = vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation(() => {});
+  fireEvent(window, new MessageEvent('message', { data: { type: 'page-ready' }, source: window }));
+  expect(post).not.toHaveBeenCalled();
+  fireEvent(window, new MessageEvent('message', { data: { type: 'page-ready' }, source: frame.contentWindow }));
+  await waitFor(() => expect(post).toHaveBeenCalledWith({ type: 'platform-data', patient: { age: 70 }, data: { signals: [] } }, '*'));
+  expect(post).toHaveBeenCalledWith({ type: 'platform-data', theme: 'light' }, '*');
+});
+
 test('no button without analyses or when the list cannot be loaded', async () => {
   answers['GET /api/plugins'] = [{ body: { plugins: [plugin({ dashboards: [] })] } }, { status: 503, body: { error: 'down' } }];
   showButton();

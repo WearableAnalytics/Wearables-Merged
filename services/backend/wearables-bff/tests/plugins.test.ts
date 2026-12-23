@@ -24,25 +24,30 @@ Object.assign(process.env, {
   DATABASE_OPERATOR_TOKEN: 'synthetic-plugins-unit-database-operator-32',
 });
 const { parsePlugins, pluginsRouter } = await import('../src/api/routes/plugins.js');
+const { ageOn } = await import('../src/services/index.js');
 
 type Seen = { method: string; url: string; user: unknown; prefix: unknown; body: string };
 const seen: Seen[] = [];
+let patientSeen: unknown;
 let answer: (res: http.ServerResponse) => void;
 const plugin = http.createServer((req, res) => {
   let body = '';
   req.on('data', (chunk) => (body += chunk));
   req.on('end', () => {
     const { 'x-platform-user': user, 'x-forwarded-prefix': prefix } = req.headers;
+    patientSeen = req.headers['x-platform-patient'];
     seen.push({ method: req.method!, url: req.url!, user, prefix, body });
     answer(res);
   });
 });
 
 const dashboards = [{ id: 'chrono-wear-rhythm', title: 'Daily rhythm', description: 'How strong is it?' }];
+const pages = [...dashboards, { id: 'chrono-icu-room', title: 'Room', description: 'How does it look?', page: true }];
 const list = parsePlugins(
   JSON.stringify([
     { name: 'chrono-wear', title: 'Rhythm', shortTitle: 'Wearable', icon: 'watch', revision: 'v0.1.0', api: true, exportRoles: ['admin', 'researcher'], dashboards },
     { name: 'quiet', title: 'No API' },
+    { name: 'chrono-icu', title: 'Pages', api: true, configRoles: [], exportRoles: [], dashboards: pages },
   ]),
 );
 let base = '';
@@ -63,7 +68,11 @@ before(async () => {
     next();
   });
   const url = `http://127.0.0.1:${(plugin.address() as AddressInfo).port}`;
-  app.use('/api/plugins', pluginsRouter(list, { baseUrl: () => url, timeoutMs: 500 }));
+  app.use('/api/plugins', pluginsRouter(list, {
+    baseUrl: () => url,
+    timeoutMs: 500,
+    patientOf: async (token) => (token === 'good' ? { id: 'patient-1', age: 70, sex: 'female' } : undefined),
+  }));
   server = app.listen(0, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/plugins`;
@@ -159,4 +168,42 @@ test('a plugin that does not answer gives a readable error', async () => {
 test('a wrong plugin list stops the start', () => {
   assert.deepEqual(parsePlugins(undefined), []);
   assert.throws(() => parsePlugins('{"name":"x"}'), /PLUGINS/);
+});
+
+test('a page comes without rights, and its data only for the patient of the case token', async () => {
+  const page = `${base}/chrono-icu/page/chrono-icu-room`;
+  const data = (body: object) => fetch(`${page}/data`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  user = people.practitioner;
+  answer = (res) => res.writeHead(200, { 'content-type': 'text/plain', 'set-cookie': 'a=b' }).end('<html></html>');
+  const html = await fetch(page);
+  assert.equal(await html.text(), '<html></html>');
+  assert.match(html.headers.get('content-type')!, /^text\/html/);
+  assert.equal(html.headers.get('set-cookie'), null);
+  const policy = html.headers.get('content-security-policy')!;
+  assert.match(policy, /^sandbox allow-scripts; default-src 'none';/);
+  assert.doesNotMatch(policy, /allow-same-origin|connect-src/);
+
+  answer = (res) => res.writeHead(200, { 'content-type': 'application/json' }).end('{"signals":[]}');
+  const response = await data({ caseToken: 'good', patient: 'patient-2' });
+  assert.deepEqual(await response.json(), { patient: { age: 70, sex: 'female' }, data: { signals: [] } });
+  assert.equal(patientSeen, 'patient-1');
+
+  seen.length = 0;
+  for (const body of [{}, { caseToken: 'bad' }, { caseToken: { a: 1 } }]) assert.equal((await data(body)).status, 403);
+  user = people.researcher;
+  assert.equal((await fetch(page)).status, 403);
+  assert.equal((await data({ caseToken: 'good' })).status, 403);
+  user = people.admin;
+  // a dashboard is not a page, and a plugin has only its own
+  for (const path of ['/chrono-icu/page/chrono-wear-rhythm', '/chrono-wear/page/chrono-wear-rhythm', '/quiet/page/x', '/chrono-icu/config'])
+    assert.notEqual((await fetch(base + path)).status, 200, path);
+  assert.equal(seen.length, 0);
+});
+
+test('age in full years', () => {
+  const day = new Date('2026-12-23T12:00:00Z');
+  assert.deepEqual(
+    ['1980-12-23', '1980-12-24', '2026-12-23', '2027-01-01', 'unknown', undefined].map((dob) => ageOn(day, dob)),
+    [46, 45, 0, undefined, undefined, undefined],
+  );
 });

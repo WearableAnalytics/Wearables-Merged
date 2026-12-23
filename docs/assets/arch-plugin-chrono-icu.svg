@@ -16,7 +16,7 @@
 
   <rect class="arch-frame" x="372" y="346" width="224" height="280" rx="12" />
   <text class="arch-frame-title" x="384" y="617">namespace kafka</text>
-  <rect class="arch-frame arch-frame-plugin" x="700" y="380" width="430" height="270" rx="12" />
+  <rect class="arch-frame arch-frame-plugin" x="700" y="380" width="626" height="270" rx="12" />
   <text class="arch-frame-title arch-frame-title-plugin" x="714" y="398">namespace plugin-chrono-icu</text>
   <text class="arch-frame-sub" x="714" y="412">own Argo CD project · network rules · quota</text>
 
@@ -140,7 +140,14 @@
   <g class="arch-node arch-new-plugin" data-node="cm-dash">
     <rect class="node-box" x="940" y="504" width="170" height="52" rx="9" />
     <text class="node-title" x="952" y="526">ConfigMap: dashboards</text>
-    <text class="node-sub" x="952" y="544">incl. light schedule</text>
+    <text class="node-sub" x="952" y="544">incl. light plan</text>
+  </g>
+  <g class="arch-node arch-new-plugin" data-node="light-api">
+    <rect class="node-box" x="1166" y="424" width="146" height="84" rx="9" />
+    <text class="node-title" x="1178" y="447">chrono-icu-api</text>
+    <text class="node-sub" x="1178" y="465">Page server</text>
+    <text class="node-sub" x="1178" y="480">3D light ceiling (beta)</text>
+    <text class="node-sub" x="1178" y="495">and bed view</text>
   </g>
   <g class="arch-node arch-new-plugin" data-node="generator">
     <rect class="node-box" x="720" y="564" width="180" height="52" rx="9" />
@@ -260,6 +267,12 @@
   <g class="arch-edge arch-new-plugin" data-edge="pipeline->state" data-from="pipeline" data-to="state">
     <path d="M 900 455 H 933" marker-end="url(#arch-arrow-chrono-icu)" />
   </g>
+  <g class="arch-edge arch-new-plugin" data-edge="ch-derived->light-api" data-from="ch-derived" data-to="light-api">
+    <path d="M 942 212 H 967 V 360 H 1239 V 417" marker-end="url(#arch-arrow-chrono-icu)" />
+  </g>
+  <g class="arch-edge arch-new-plugin" data-edge="light-api->bff-plugins" data-from="light-api" data-to="bff-plugins">
+    <path d="M 1312 466 H 1342 V 206 H 1331" marker-end="url(#arch-arrow-chrono-icu)" />
+  </g>
   <g class="arch-edge arch-new-shared" data-edge="cm-dash->sidecar" data-from="cm-dash" data-to="sidecar">
     <path d="M 1110 530 H 1150 V 126 H 1137" marker-end="url(#arch-arrow-chrono-icu)" />
   </g>
@@ -277,7 +290,7 @@
   <g class="arch-node arch-chip arch-new-shared" data-node="bff-plugins">
     <rect class="node-box" x="1186" y="180" width="138" height="52" rx="6" />
     <text class="chip-title" x="1255" y="202.5" text-anchor="middle">/api/plugins</text>
-    <text class="chip-sub" x="1255" y="216.5" text-anchor="middle">plugin list</text>
+    <text class="chip-sub" x="1255" y="216.5" text-anchor="middle">plugin list, pages</text>
   </g>
   <g class="arch-node arch-chip arch-new-plugin" data-node="web-button">
     <rect class="node-box" x="1380" y="126" width="130" height="38" rx="6" />

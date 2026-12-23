@@ -6,6 +6,7 @@ import { useTheme } from '@/context/ThemeContext';
 import { cn } from '@/lib/utils';
 import { AnalysisIcon } from './analysisIcon';
 import type { AnalysisView } from './api';
+import { PluginPage } from './PluginPage';
 
 const RANGES = [
   { days: 7, label: '7 days' },
@@ -15,6 +16,7 @@ const RANGES = [
 ];
 
 type AnalysisPanelProps = {
+  pluginName: string;
   pluginTitle: string;
   /** those of one plugin */
   analyses: AnalysisView[];
@@ -27,6 +29,7 @@ type AnalysisPanelProps = {
 
 /** One analysis of one patient, over the patient page. */
 export function AnalysisPanel({
+  pluginName,
   pluginTitle,
   analyses,
   selected,
@@ -133,28 +136,36 @@ export function AnalysisPanel({
                   Fixed grid for comparing
                 </label>
               ) : null}
-              <Choice
-                label="Time range"
-                options={ranges.map((range) => ({ key: String(range.days), label: range.label }))}
-                value={String(days)}
-                onChange={(key) => setChosenDays(Number(key))}
-              />
+              {selected.page ? null : (
+                <Choice
+                  label="Time range"
+                  options={ranges.map((range) => ({ key: String(range.days), label: range.label }))}
+                  value={String(days)}
+                  onChange={(key) => setChosenDays(Number(key))}
+                />
+              )}
             </div>
           </div>
         </header>
         <div className="relative min-h-0 flex-1">
-          {loadedUrl === url ? null : (
-            <p role="status" className="absolute inset-x-0 top-10 m-0 text-center text-sm text-muted-foreground">
-              Loading the results…
-            </p>
+          {selected.page ? (
+            <PluginPage key={selected.id} plugin={pluginName} id={selected.id} title={`${selected.title}, ${patientLabel}`} caseToken={caseToken} />
+          ) : (
+            <>
+              {loadedUrl === url ? null : (
+                <p role="status" className="absolute inset-x-0 top-10 m-0 text-center text-sm text-muted-foreground">
+                  Loading the results…
+                </p>
+              )}
+              <iframe
+                key={url}
+                src={url}
+                title={`${selected.title}, ${patientLabel}`}
+                onLoad={() => setLoadedUrl(url)}
+                className={cn('h-full w-full border-0', loadedUrl === url ? 'opacity-100' : 'opacity-0')}
+              />
+            </>
           )}
-          <iframe
-            key={url}
-            src={url}
-            title={`${selected.title}, ${patientLabel}`}
-            onLoad={() => setLoadedUrl(url)}
-            className={cn('h-full w-full border-0', loadedUrl === url ? 'opacity-100' : 'opacity-0')}
-          />
         </div>
       </div>
     </dialog>

@@ -301,9 +301,12 @@
 
   const ICU = {
     ...SHARED,
-    "bff-plugins": pluginNode("Plugin list", "Wearables BFF · /api/plugins",
-      "Tells the web frontend which plugins and dashboards exist. chrono-icu has no API of its own.",
-      "services/backend/wearables-bff/src/api/routes/plugins.ts", "Web Frontend", "Plugin list"),
+    "bff-plugins": pluginNode("Plugin list and pages", "Wearables BFF · /api/plugins",
+      "Tells the web frontend which plugins and dashboards exist. Forwards the light ceiling pages after checking login, role and patient.",
+      "services/backend/wearables-bff/src/api/routes/plugins.ts", "Web Frontend, chrono-icu-api", "Plugin list, sandboxed pages"),
+    "light-api": pluginNode("chrono-icu-api", "Deployment · page server",
+      "Serves the 3D light ceiling (beta) and the bed view, and the light plan of the open patient.",
+      "chrono-icu: api", "Newest results in ClickHouse", "Wearables BFF"),
     "web-button": pluginNode("Round button “Circadian ICU”", "Patient page",
       "Lists the analyses of this plugin and opens the chosen dashboard for the patient.",
       "services/web/src/features/plugins", "Plugin list from the BFF", "Embedded dashboards"),

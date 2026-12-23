@@ -37,9 +37,9 @@ The topic `wearables-derived-v1` must exist before the first plugin is installed
 | `path` | Directory of the chart in that repository |
 | `topics` | Own topics. Names start with `<name>-`. Each needs `partitions` and either `retentionHours` or `cleanup: compact` |
 | `internalTopics` | `true` for Kafka Streams: the plugin may create topics that start with `plugin-<name>-` |
-| `dashboards` | Offered on the patient page (section 3). Each has `id`, `title`, `description` and optionally `days` (time range at first, default 30), `sameScale` (see section 3) and `icon` (`activity`, `calendar`, `day-night`, `heart`, `sleep`, `watch`, `wave`) |
-| `api` | `true`: the plugin has settings or an export (section 4) |
-| `configRoles`, `exportRoles` | Who may change the settings, and who may export the results of all patients: `admin`, `practitioner`, `researcher`. Default: `[admin]`. Need `api: true` |
+| `dashboards` | Offered on the patient page (section 3). Each has `id`, `title`, `description` and optionally `days` (time range at first, default 30), `sameScale` and `page` (see section 3) and `icon` (`activity`, `calendar`, `day-night`, `heart`, `sleep`, `watch`, `wave`) |
+| `api` | `true`: the plugin has settings, an export (section 4) or own pages (section 3) |
+| `configRoles`, `exportRoles` | Who may change the settings, and who may export the results of all patients: `admin`, `practitioner`, `researcher`. Default: `[admin]`. `[]`: the plugin has none. Need `api: true` |
 | `clickhouse` | `read`: a login that reads only the plugin's own results |
 
 A mistake stops the rendering with a message that names the plugin and the field. Check before the pull request:
@@ -124,6 +124,22 @@ data:
 - A sidecar next to Grafana collects the ConfigMaps. Later changes appear without a restart; the first dashboard of a new
   plugin restarts this Grafana once
 - Say in the dashboard when there is no result and why, and that it is for research and not a diagnosis
+
+**Own pages.** For what Grafana cannot draw, such as a 3D scene, an entry in `dashboards` can have `page: true` (needs
+`api: true`, without `days` and `sameScale`). It then opens a page of the plugin instead of a dashboard. The Service
+`<name>-api` answers:
+
+| Path | Answer |
+|---|---|
+| `GET /page/<id>` | The page: one HTML file with all scripts, styles and pictures inside |
+| `GET /page/<id>/data` | JSON for the patient in the header `X-Platform-Patient` |
+
+- The page runs in a sandbox: it has no session, cannot reach the platform and can load or send nothing
+- It says `parent.postMessage({type: 'page-ready'}, '*')`. The platform answers with messages of the type `platform-data`
+  that contain `theme` (`light` or `dark`), and `data` (the JSON from above) with `patient`, or `error`
+- `patient` has the recorded `age` and `sex` (`female`, `male`), if known, for drawings. The plugin's server does not get them
+- Accept only messages with `event.source === window.parent`
+- Example: [`api`](https://github.com/WearableAnalytics/chrono-icu/tree/main/api) in chrono-icu
 
 ## 4. Settings and export
 

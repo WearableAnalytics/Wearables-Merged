@@ -68,7 +68,7 @@
 {{- fail (printf "plugin %s: each dashboard is a map with id, title and description" $name) }}
 {{- end }}
 {{- range $field, $_ := $dashboard }}
-{{- if not (has $field (list "id" "title" "description" "days" "icon" "sameScale")) }}
+{{- if not (has $field (list "id" "title" "description" "days" "icon" "sameScale" "page")) }}
 {{- fail (printf "plugin %s: a dashboard has the unknown field %q" $name $field) }}
 {{- end }}
 {{- end }}
@@ -83,6 +83,14 @@
 {{- end }}
 {{- if and $dashboard.sameScale (gt (len $id) 29) }}
 {{- fail (printf "plugin %s: dashboard %s: with sameScale the id has at most 29 characters, because <id>-same-scale is a dashboard too" $name $id) }}
+{{- end }}
+{{- end }}
+{{- if hasKey $dashboard "page" }}
+{{- if not (kindIs "bool" $dashboard.page) }}
+{{- fail (printf "plugin %s: dashboard %s: page must be true or false" $name $id) }}
+{{- end }}
+{{- if and $dashboard.page (or (not $plugin.api) $dashboard.sameScale $dashboard.days) }}
+{{- fail (printf "plugin %s: dashboard %s: page: true needs api: true and has neither sameScale nor days" $name $id) }}
 {{- end }}
 {{- end }}
 {{- if has $id $dashboardIds }}

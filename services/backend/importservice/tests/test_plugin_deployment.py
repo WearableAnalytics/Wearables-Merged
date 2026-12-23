@@ -266,6 +266,7 @@ FULL = {
     "dashboards": [
         {"id": "hello-overview", "title": "Overview", "description": "What does it show?", "days": 14, "sameScale": True},
         {"id": "hello-details", "title": "Details", "description": "And in detail?"},
+        {"id": "hello-room", "title": "Room", "description": "How does it look?", "page": True},
     ],
     "clickhouse": "read",
 }
@@ -326,7 +327,7 @@ def test_plugin_dashboards_always_open_in_the_clickhouse_grafana(backend):
     config = resource(platform_chart("grafana-proxy", FULL, telemetryBackend=backend), "ConfigMap")["data"]
     telemetry = config["GRAFANA_TELEMETRY_DASHBOARD_IDS"].split(",")
     assert {"hello-overview", "hello-overview-same-scale", "hello-details"} <= set(telemetry)
-    assert "hello-details-same-scale" not in telemetry
+    assert not {"hello-details-same-scale", "hello-room"} & set(telemetry)
     standard = {"wearables-health-real", "wearables-six-min", "adgf864"}
     assert (standard <= set(telemetry)) == (backend == "clickhouse")
     assert (standard <= set(config["GRAFANA_ALLOWED_DASHBOARD_IDS"].split(","))) == (backend == "influxdb")
@@ -414,6 +415,9 @@ def test_clickhouse_login_reads_only_the_view_of_its_plugin():
         ({"shortTitle": "Really too long"}, "shortTitle must have 1 to 14 characters"),
         ({"dashboards": [{"id": "hello-a", "title": "x", "description": "x", "sameScale": "yes"}]}, "sameScale must be true or false"),
         ({"dashboards": [{"id": "hello-" + "x" * 24, "title": "x", "description": "x", "sameScale": True}]}, "at most 29 characters"),
+        ({"api": True, "dashboards": [{"id": "hello-a", "title": "x", "description": "x", "page": "yes"}]}, "page must be true or false"),
+        ({"dashboards": [{"id": "hello-a", "title": "x", "description": "x", "page": True}]}, "page: true needs api: true"),
+        ({"api": True, "dashboards": [{"id": "hello-a", "title": "x", "description": "x", "page": True, "days": 7}]}, "neither sameScale nor days"),
     ],
 )
 def test_invalid_entries_fail_with_a_clear_message(change, message):

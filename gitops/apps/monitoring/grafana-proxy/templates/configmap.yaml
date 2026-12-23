@@ -12,7 +12,9 @@
 {{- end }}
 {{- range .Values.plugins }}
 {{- range .dashboards }}
+{{- if not .page }}
 {{- $telemetry = append $telemetry .id }}
+{{- end }}
 {{- if .sameScale }}
 {{- $telemetry = append $telemetry (printf "%s-same-scale" .id) }}
 {{- end }}

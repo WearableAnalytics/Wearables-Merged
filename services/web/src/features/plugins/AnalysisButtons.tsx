@@ -130,6 +130,7 @@ export function AnalysisButtons({ caseToken, patientLabel }: AnalysisButtonsProp
       </div>
       {selected ? (
         <AnalysisPanel
+          pluginName={selected.plugin.name}
           pluginTitle={selected.plugin.title}
           analyses={selected.plugin.dashboards}
           selected={selected.analysis}

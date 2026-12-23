@@ -12,6 +12,8 @@ export type AnalysisView = {
   icon?: string;
   /** there is a second dashboard `<id>-same-scale` with fixed axes, for comparing */
   sameScale?: boolean;
+  /** a page of the plugin itself instead of a Grafana dashboard */
+  page?: boolean;
 };
 
 export type Plugin = {
@@ -105,6 +107,9 @@ export const pluginsApi = {
   reset: async (name: string, analysis: string) =>
     (await request<{ analyses: AnalysisSettings[] }>(`/${name}/config/${analysis}`, 'DELETE')).analyses,
   csvUrl: (name: string, range: ExportRange) => `${BASE}/${name}/export/results.csv${rangeQuery(range)}`,
+
+  /** What a page of the plugin shows for this patient; the page itself gets it unchanged. */
+  pageData: (name: string, id: string, caseToken: string) => request<object>(`/${name}/page/${id}/data`, 'POST', { caseToken }),
 
   /** Prepares a FHIR bulk export. Returns the address of the file, or null if there are no results. */
   prepareFhir: async (name: string, range: ExportRange, signal: AbortSignal): Promise<string | null> => {
