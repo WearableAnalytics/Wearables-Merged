@@ -1328,15 +1328,40 @@ function buildChartOption(
     });
   }
 
-  if (config.chartKind === 'line' && workoutMarkers && workoutMarkers.length > 0) {
+  const WORKOUT_PROXIMITY_MS = 60 * 60_000;
+  const relevantWorkouts = (() => {
+    if (config.chartKind !== 'line' || !workoutMarkers || workoutMarkers.length === 0) {
+      return [] as Array<{ marker: WorkoutMarkerRange; origIdx: number }>;
+    }
+    const allTsMs: number[] = [];
+    for (const s of series) {
+      for (const p of s.points) {
+        const ms = new Date(p.ts).getTime();
+        if (Number.isFinite(ms)) allTsMs.push(ms);
+      }
+    }
+    if (allTsMs.length < 2) return [];
+    const matched: Array<{ marker: WorkoutMarkerRange; origIdx: number }> = [];
+    for (let i = 0; i < workoutMarkers.length; i++) {
+      const w = workoutMarkers[i];
+      const lo = w.startMs - WORKOUT_PROXIMITY_MS;
+      const hi = w.endMs + WORKOUT_PROXIMITY_MS;
+      if (allTsMs.some((t) => t >= lo && t <= hi)) {
+        matched.push({ marker: w, origIdx: i });
+      }
+    }
+    return matched;
+  })();
+
+  if (relevantWorkouts.length > 0) {
     const bandFill = isDark ? 'rgba(56, 189, 248, 0.08)' : 'rgba(2, 132, 199, 0.08)';
     const barFill = isDark ? 'rgba(56, 189, 248, 0.85)' : 'rgba(2, 132, 199, 0.85)';
     const badgeBg = isDark ? 'rgba(15, 23, 42, 0.92)' : 'rgba(255, 255, 255, 0.94)';
     const badgeBorder = isDark ? 'rgba(56, 189, 248, 0.55)' : 'rgba(2, 132, 199, 0.45)';
     const labelColor = isDark ? 'rgba(186, 230, 253, 0.95)' : 'rgba(3, 105, 161, 0.95)';
-    const markerData = workoutMarkers.map((w, idx) => [w.startMs, w.endMs, idx]);
-    const labels = workoutMarkers.map((w) => w.label);
-    const glyphs = workoutMarkers.map((w) => getWorkoutGlyph(w.label));
+    const markerData = relevantWorkouts.map(({ marker, origIdx }) => [marker.startMs, marker.endMs, origIdx]);
+    const labels = workoutMarkers!.map((w) => w.label);
+    const glyphs = workoutMarkers!.map((w) => getWorkoutGlyph(w.label));
     let lastGlyphX = -Infinity;
 
     echartsSeries.push({
@@ -1518,7 +1543,7 @@ function buildChartOption(
               ];
             });
             const activeWorkout = Number.isFinite(tsMs)
-              ? workoutMarkers.find((w) => tsMs >= w.startMs && tsMs <= w.endMs)
+              ? relevantWorkouts.find(({ marker: w }) => tsMs >= w.startMs && tsMs <= w.endMs)?.marker
               : undefined;
             const workoutFooter = activeWorkout
               ? (() => {
