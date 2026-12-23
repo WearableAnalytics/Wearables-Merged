@@ -101,8 +101,8 @@ function Settings({ plugin }: { plugin: Plugin }) {
   return (
     <div className="mt-3">
       <p className="m-0 max-w-[70ch] text-sm text-muted-foreground">
-        A change applies to all patients, from the next calculation on. Stored results stay as they are, unless new data
-        arrives for their period.
+        A change applies to all patients. It takes effect when a patient's next measurements arrive. Until then, you see
+        the earlier results. Results for past periods stay as they are, unless new measurements arrive for them.
       </p>
       <div className="mt-4 divide-y divide-border border-y border-border">
         {schemas.map((schema) => {

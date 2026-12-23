@@ -124,6 +124,7 @@ test('settings: only changes are sent, shares are shown in percent, errors stay 
     'DELETE /api/plugins/chrono-wear/config/cosinor-hr': { body: settings({}, '2026-12-23T10:01:00Z') },
   };
   show(<PluginSettingsPage />);
+  expect(await screen.findByText(/takes effect when a patient's next measurements arrive/)).toBeInTheDocument();
   const coverage = await screen.findByLabelText('Wearing time needed');
   expect(coverage).toHaveValue(30);
   await userEvent.click(screen.getByText('Earlier changes'));
