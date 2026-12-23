@@ -9,7 +9,7 @@ from typing import Dict, Any, Optional, List
 from urllib.parse import urlencode
 import httpx
 
-from .base import BaseCloudProvider, attach_source_device_id, extract_device_model
+from .base import BaseCloudProvider, attach_source_device_id, extract_device_model, keep_local_offset
 from ..models import (
     IngestPayload,
     DeviceInfo,
@@ -19,6 +19,7 @@ from ..models import (
     CumulativeMeasurement,
     DurationMeasurement,
     WaveformMeasurement,
+    format_utc_offset,
 )
 from ..config import get_settings
 
@@ -29,6 +30,12 @@ DAILY_EVENTS = {
     "ACTIVITY_SUMMARY": "users/activities",
     "NIGHTLY_RECHARGE": "users/nightly-recharge",
 }
+
+
+def _exercise_offset(exercise: Dict[str, Any]) -> Optional[int]:
+    """Polar sends the exercise offset in minutes"""
+    minutes = exercise.get("start_time_utc_offset")
+    return minutes * 60 if isinstance(minutes, int) else None
 
 
 class PolarProvider(BaseCloudProvider):
@@ -282,6 +289,9 @@ class PolarProvider(BaseCloudProvider):
         fallback_device = extract_device_model(bundle)
         for row in [*instantaneous_list, *cumulative_list, *duration_list]:
             meta = row.metadata or {}
+            if row.localUtcOffset is None:
+                # Offset-free Polar times were read in the zone of the device.
+                row.localUtcOffset = format_utc_offset(self._record_time(row).astimezone(self.zone).utcoffset())
             row.sourceDeviceId = meta.get("device_id") or fallback_device
             identity = [
                 row.type,
@@ -560,7 +570,7 @@ class PolarProvider(BaseCloudProvider):
 
         exercises = data if isinstance(data, list) else data.get("exercises", [])
 
-        for ex in exercises:
+        for ex in keep_local_offset(exercises, _exercise_offset, inst, cum, dur):
             if not isinstance(ex, dict):
                 continue
 

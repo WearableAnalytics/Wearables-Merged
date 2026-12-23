@@ -356,6 +356,20 @@ measurement:
           target: extension[9].url
           optional: false
           type: string
+        - name: localUtcOffset
+          rawSource: measurements.instantaneous.localUtcOffset
+          target: extension[10].valueString
+          optional: true
+          type: string
+          lineProtocol:
+            type: field
+            name: local_utc_offset
+            mandatory: false
+        - name: sourceUrl10
+          value: https://wearableanalytics.github.io/fhir/StructureDefinition/local-utc-offset
+          target: extension[10].url
+          optional: false
+          type: string
       mappings:
         - fieldName: valueUnit
           valueType: string
@@ -1179,6 +1193,20 @@ measurement:
           target: extension[9].url
           optional: false
           type: string
+        - name: localUtcOffset
+          rawSource: measurements.cumulative.localUtcOffset
+          target: extension[10].valueString
+          optional: true
+          type: string
+          lineProtocol:
+            type: field
+            name: local_utc_offset
+            mandatory: false
+        - name: sourceUrl10
+          value: https://wearableanalytics.github.io/fhir/StructureDefinition/local-utc-offset
+          target: extension[10].url
+          optional: false
+          type: string
       mappings:
         - fieldName: valueSystem
           valueType: string
@@ -1752,6 +1780,20 @@ measurement:
         - name: sourceUrl12
           value: https://wearableanalytics.github.io/fhir/StructureDefinition/granularity
           target: extension[12].url
+          optional: false
+          type: string
+        - name: localUtcOffset
+          rawSource: measurements.duration.localUtcOffset
+          target: extension[13].valueString
+          optional: true
+          type: string
+          lineProtocol:
+            type: field
+            name: local_utc_offset
+            mandatory: false
+        - name: sourceUrl13
+          value: https://wearableanalytics.github.io/fhir/StructureDefinition/local-utc-offset
+          target: extension[13].url
           optional: false
           type: string
       mappings:

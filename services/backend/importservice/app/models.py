@@ -28,6 +28,8 @@ class Reading(InputModel):
     unit: str = Field(min_length=1, max_length=96)
     sourceRecordId: str | None = Field(default=None, min_length=1, max_length=512)
     sourceDeviceId: str | None = Field(default=None, min_length=1, max_length=512)
+    # Local UTC offset at the start of the reading. Absent means unknown, never UTC.
+    localUtcOffset: str | None = Field(default=None, pattern=r"^[+-](?:0\d|1[0-4]):[0-5]\d$")
 
 
 class InstantaneousMeasurement(Reading):

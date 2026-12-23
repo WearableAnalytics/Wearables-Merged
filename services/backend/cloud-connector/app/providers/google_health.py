@@ -9,7 +9,13 @@ from urllib.parse import urlencode
 
 import httpx
 
-from .base import BaseCloudProvider, WebhookPullTarget, attach_source_device_id, extract_device_model
+from .base import (
+    BaseCloudProvider,
+    WebhookPullTarget,
+    attach_source_device_id,
+    extract_device_model,
+    keep_local_offset,
+)
 from ..config import get_settings
 from ..models import (
     BatchInfo,
@@ -75,6 +81,19 @@ def _parse_rfc3339(value: Any) -> Optional[datetime]:
         return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
     except (ValueError, TypeError):
         return None
+
+
+def _local_offset(point: Dict[str, Any]) -> Any:
+    """Local offset of a data point: interval.startUtcOffset or sampleTime.utcOffset"""
+    for data in point.values():
+        if not isinstance(data, dict):
+            continue
+        interval, sample = data.get("interval"), data.get("sampleTime")
+        if isinstance(interval, dict) and interval.get("startUtcOffset") is not None:
+            return interval["startUtcOffset"]
+        if isinstance(sample, dict) and sample.get("utcOffset") is not None:
+            return sample["utcOffset"]
+    return None
 
 
 def _parse_google_date(obj: Any) -> Optional[datetime]:
@@ -652,7 +671,7 @@ class GoogleHealthProvider(BaseCloudProvider):
 
     def _parse_steps_points(self, points: List[Dict[str, Any]]):
         cum: List[CumulativeMeasurement] = []
-        for pt in points:
+        for pt in keep_local_offset(points, _local_offset, cum):
             steps = pt.get("steps") or {}
             interval = steps.get("interval") or {}
             start_dt, end_dt = _parse_rfc3339(interval.get("startTime")), _parse_rfc3339(interval.get("endTime"))
@@ -675,7 +694,7 @@ class GoogleHealthProvider(BaseCloudProvider):
 
     def _parse_distance_points(self, points: List[Dict[str, Any]]):
         cum: List[CumulativeMeasurement] = []
-        for pt in points:
+        for pt in keep_local_offset(points, _local_offset, cum):
             dist = pt.get("distance") or {}
             interval = dist.get("interval") or {}
             start_dt, end_dt = _parse_rfc3339(interval.get("startTime")), _parse_rfc3339(interval.get("endTime"))
@@ -698,7 +717,7 @@ class GoogleHealthProvider(BaseCloudProvider):
 
     def _parse_active_energy_points(self, points: List[Dict[str, Any]]):
         cum: List[CumulativeMeasurement] = []
-        for pt in points:
+        for pt in keep_local_offset(points, _local_offset, cum):
             energy = pt.get("activeEnergyBurned") or {}
             interval = energy.get("interval") or {}
             start_dt, end_dt = _parse_rfc3339(interval.get("startTime")), _parse_rfc3339(interval.get("endTime"))
@@ -721,7 +740,7 @@ class GoogleHealthProvider(BaseCloudProvider):
 
     def _parse_heart_rate_points(self, points: List[Dict[str, Any]]):
         inst: List[InstantaneousMeasurement] = []
-        for pt in points:
+        for pt in keep_local_offset(points, _local_offset, inst):
             hr = pt.get("heartRate") or {}
             ts = _parse_rfc3339((hr.get("sampleTime") or {}).get("physicalTime"))
             bpm = _parse_number(hr.get("beatsPerMinute"))
@@ -741,7 +760,7 @@ class GoogleHealthProvider(BaseCloudProvider):
 
     def _parse_daily_resting_hr_points(self, points: List[Dict[str, Any]]):
         inst: List[InstantaneousMeasurement] = []
-        for pt in points:
+        for pt in keep_local_offset(points, _local_offset, inst):
             rhr = pt.get("dailyRestingHeartRate") or {}
             ts = _parse_google_date(rhr.get("date"))
             bpm = _parse_number(rhr.get("beatsPerMinute"))
@@ -761,7 +780,7 @@ class GoogleHealthProvider(BaseCloudProvider):
 
     def _parse_hrv_points(self, points: List[Dict[str, Any]]):
         inst: List[InstantaneousMeasurement] = []
-        for pt in points:
+        for pt in keep_local_offset(points, _local_offset, inst):
             hrv = pt.get("heartRateVariability") or {}
             ts = _parse_rfc3339((hrv.get("sampleTime") or {}).get("physicalTime"))
             rmssd = _parse_number(hrv.get("rootMeanSquareOfSuccessiveDifferencesMilliseconds"))
@@ -781,7 +800,7 @@ class GoogleHealthProvider(BaseCloudProvider):
 
     def _parse_spo2_points(self, points: List[Dict[str, Any]]):
         inst: List[InstantaneousMeasurement] = []
-        for pt in points:
+        for pt in keep_local_offset(points, _local_offset, inst):
             spo2 = pt.get("oxygenSaturation") or {}
             ts = _parse_rfc3339((spo2.get("sampleTime") or {}).get("physicalTime"))
             pct = _parse_number(spo2.get("percentage"))
@@ -801,7 +820,7 @@ class GoogleHealthProvider(BaseCloudProvider):
 
     def _parse_daily_spo2_points(self, points: List[Dict[str, Any]]):
         inst: List[InstantaneousMeasurement] = []
-        for pt in points:
+        for pt in keep_local_offset(points, _local_offset, inst):
             spo2 = pt.get("dailyOxygenSaturation") or {}
             ts = _parse_google_date(spo2.get("date"))
             pct = _parse_number(spo2.get("averagePercentage"))
@@ -821,7 +840,7 @@ class GoogleHealthProvider(BaseCloudProvider):
 
     def _parse_daily_respiratory_points(self, points: List[Dict[str, Any]]):
         inst: List[InstantaneousMeasurement] = []
-        for pt in points:
+        for pt in keep_local_offset(points, _local_offset, inst):
             resp = pt.get("dailyRespiratoryRate") or {}
             ts = _parse_google_date(resp.get("date"))
             brpm = _parse_number(resp.get("breathsPerMinute"))
@@ -841,7 +860,7 @@ class GoogleHealthProvider(BaseCloudProvider):
 
     def _parse_floors_points(self, points: List[Dict[str, Any]]):
         cum: List[CumulativeMeasurement] = []
-        for pt in points:
+        for pt in keep_local_offset(points, _local_offset, cum):
             fl = pt.get("floors") or {}
             interval = fl.get("interval") or {}
             start_dt, end_dt = _parse_rfc3339(interval.get("startTime")), _parse_rfc3339(interval.get("endTime"))
@@ -864,7 +883,7 @@ class GoogleHealthProvider(BaseCloudProvider):
 
     def _parse_weight_points(self, points: List[Dict[str, Any]]):
         inst: List[InstantaneousMeasurement] = []
-        for pt in points:
+        for pt in keep_local_offset(points, _local_offset, inst):
             wt = pt.get("weight") or {}
             ts = _parse_rfc3339((wt.get("sampleTime") or {}).get("physicalTime"))
             grams = _parse_number(wt.get("weightGrams"))
@@ -884,7 +903,7 @@ class GoogleHealthProvider(BaseCloudProvider):
 
     def _parse_body_fat_points(self, points: List[Dict[str, Any]]):
         inst: List[InstantaneousMeasurement] = []
-        for pt in points:
+        for pt in keep_local_offset(points, _local_offset, inst):
             bf = pt.get("bodyFat") or {}
             ts = _parse_rfc3339((bf.get("sampleTime") or {}).get("physicalTime"))
             pct = _parse_number(bf.get("percentage"))
@@ -904,7 +923,7 @@ class GoogleHealthProvider(BaseCloudProvider):
 
     def _parse_vo2_max_points(self, points: List[Dict[str, Any]]):
         inst: List[InstantaneousMeasurement] = []
-        for pt in points:
+        for pt in keep_local_offset(points, _local_offset, inst):
             v = pt.get("vo2Max") or {}
             ts = _parse_rfc3339((v.get("sampleTime") or {}).get("physicalTime"))
             val = _parse_number(v.get("vo2Max"))
@@ -924,7 +943,7 @@ class GoogleHealthProvider(BaseCloudProvider):
 
     def _parse_run_vo2_max_points(self, points: List[Dict[str, Any]]):
         inst: List[InstantaneousMeasurement] = []
-        for pt in points:
+        for pt in keep_local_offset(points, _local_offset, inst):
             v = pt.get("runVo2Max") or {}
             ts = _parse_rfc3339((v.get("sampleTime") or {}).get("physicalTime"))
             val = _parse_number(v.get("runVo2Max"))
@@ -944,7 +963,7 @@ class GoogleHealthProvider(BaseCloudProvider):
 
     def _parse_blood_glucose_points(self, points: List[Dict[str, Any]]):
         inst: List[InstantaneousMeasurement] = []
-        for pt in points:
+        for pt in keep_local_offset(points, _local_offset, inst):
             bg = pt.get("bloodGlucose") or {}
             ts = _parse_rfc3339((bg.get("sampleTime") or {}).get("physicalTime"))
             val = _parse_number(bg.get("bloodGlucoseMilligramsPerDeciliter"))
@@ -964,7 +983,7 @@ class GoogleHealthProvider(BaseCloudProvider):
 
     def _parse_body_temperature_points(self, points: List[Dict[str, Any]]):
         inst: List[InstantaneousMeasurement] = []
-        for pt in points:
+        for pt in keep_local_offset(points, _local_offset, inst):
             bt = pt.get("coreBodyTemperature") or {}
             ts = _parse_rfc3339((bt.get("sampleTime") or {}).get("physicalTime"))
             val = _parse_number(bt.get("temperatureCelsius"))
@@ -986,7 +1005,7 @@ class GoogleHealthProvider(BaseCloudProvider):
         inst: List[InstantaneousMeasurement] = []
         dur: List[DurationMeasurement] = []
 
-        for pt in points:
+        for pt in keep_local_offset(points, _local_offset, inst, dur):
             sleep = pt.get("sleep") or {}
             interval = sleep.get("interval") or {}
             start_dt, end_dt = _parse_rfc3339(interval.get("startTime")), _parse_rfc3339(interval.get("endTime"))
@@ -1024,7 +1043,7 @@ class GoogleHealthProvider(BaseCloudProvider):
                     )
                 )
 
-            for stage in sleep.get("stages") or []:
+            for stage in keep_local_offset(sleep.get("stages") or [], lambda s: s.get("startUtcOffset"), dur):
                 if not isinstance(stage, dict):
                     continue
                 stage_type = SLEEP_STAGE_MAP.get(str(stage.get("type", "")).upper())
@@ -1057,7 +1076,7 @@ class GoogleHealthProvider(BaseCloudProvider):
         cum: List[CumulativeMeasurement] = []
         dur: List[DurationMeasurement] = []
 
-        for pt in points:
+        for pt in keep_local_offset(points, _local_offset, inst, cum, dur):
             ex = pt.get("exercise") or {}
             interval = ex.get("interval") or {}
             start_dt, end_dt = _parse_rfc3339(interval.get("startTime")), _parse_rfc3339(interval.get("endTime"))

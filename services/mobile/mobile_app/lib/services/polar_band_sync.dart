@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../health_data_formatter.dart';
 import '../storage_service.dart';
 import 'health_sync_service.dart';
 import 'cloud_connector_service.dart';
@@ -116,6 +117,7 @@ Iterable<HealthUpload> bandUploads(
               'endTime': row.end!.toUtc().toIso8601String(),
               'durationMinutes': row.value,
             },
+            'localUtcOffset': localUtcOffset(row.time.toLocal()),
             'sourceDeviceId': device,
             'sourceRecordId': _digest('$device/${row.id}'),
           },

@@ -197,4 +197,32 @@ class MeasurementContractTest {
         assertEquals(3, summary.getAsJsonArray("categories").size());
         assertTrue(summary.get("rawYaml").getAsString().contains("numericContract:"));
     }
+
+    private String line(JsonObject input, String category) {
+        DependencyGraph graph = new DependencyGraph(config);
+        graph.createGraphBase();
+        graph.enrichGraphWithFhir();
+        return mapper.mapAndValidate(input.toString(), graph.build(), true);
+    }
+
+    @Test void localOffsetIsAFieldInEveryCategoryAndOptional() {
+        Validator.initiliazeFhirValidator(0);
+        for (var example : List.of(List.of("instantaneous", "HEART_RATE", "BEATS_PER_MINUTE"),
+                List.of("cumulative", "STEPS", "COUNT"), List.of("duration", "SLEEP_LIGHT", "MINUTE"))) {
+            JsonObject input = input(example.get(0), example.get(1), 1, example.get(2));
+            String without = line(input, example.get(0));
+            assertFalse(without.contains("local_utc_offset"), without);
+
+            JsonObject reading = input.getAsJsonObject("measurements").getAsJsonArray(example.get(0)).get(0).getAsJsonObject();
+            reading.addProperty("localUtcOffset", "+01:00");
+            String with = line(input, example.get(0));
+            assertTrue(with.contains("local_utc_offset=\"+01:00\""), with);
+            // A field, not a tag: tags are part of the point identity.
+            assertEquals(without.substring(0, without.indexOf(' ')), with.substring(0, with.indexOf(' ')));
+            assertEquals(without.substring(without.lastIndexOf(' ')), with.substring(with.lastIndexOf(' ')));
+
+            reading.addProperty("localUtcOffset", "Berlin");
+            assertFalse(line(input, example.get(0)).contains("local_utc_offset"));
+        }
+    }
 }

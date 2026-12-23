@@ -1,6 +1,6 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import List, Optional, Dict, Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class DeviceInfo(BaseModel):
@@ -15,9 +15,31 @@ class BatchInfo(BaseModel):
     lastSendTime: Optional[datetime] = None
 
 
+def format_utc_offset(offset: Optional[timedelta]) -> Optional[str]:
+    """Formats an offset as +HH:MM, or returns None when it is missing or not usable"""
+    if offset is None:
+        return None
+    minutes, rest = divmod(int(offset.total_seconds()), 60)
+    if rest or abs(minutes) >= 15 * 60:
+        return None
+    return f"{'-' if minutes < 0 else '+'}{abs(minutes) // 60:02d}:{abs(minutes) % 60:02d}"
+
+
 class SourceRecord(BaseModel):
     sourceRecordId: Optional[str] = Field(default=None, min_length=1, max_length=512)
     sourceDeviceId: Optional[str] = Field(default=None, min_length=1, max_length=512)
+    # Local UTC offset at the start of the reading. None means unknown, never UTC.
+    localUtcOffset: Optional[str] = None
+
+    @model_validator(mode="after")
+    def keep_sent_offset(self):
+        """Keeps the offset of the start time. Plain UTC does not tell the local time."""
+        start = next(
+            (v for n in ("timestamp", "periodStart", "startTime") if (v := getattr(self, n, None)) is not None), None
+        )
+        if self.localUtcOffset is None and start is not None and start.utcoffset():
+            self.localUtcOffset = format_utc_offset(start.utcoffset())
+        return self
 
 
 class InstantaneousMeasurement(SourceRecord):

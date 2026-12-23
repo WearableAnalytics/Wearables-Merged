@@ -1,5 +1,14 @@
 import 'package:health/health.dart';
 
+/// Local UTC offset such as "+01:00". Timestamps are sent in UTC, so this is the
+/// only trace of the local time. Null when [time] is plain UTC: unknown, not zero.
+String? localUtcOffset(DateTime time) {
+  if (time.isUtc) return null;
+  final minutes = time.timeZoneOffset.inMinutes;
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${minutes < 0 ? '-' : '+'}${two(minutes.abs() ~/ 60)}:${two(minutes.abs() % 60)}';
+}
+
 /// Shared helpers for turning raw `HealthDataPoint` values from the
 /// `health` plugin into the JSON structure your backend expects.
 Map<String, dynamic> formatHealthDataByType(List<HealthDataPoint> healthData) {
@@ -66,6 +75,9 @@ Map<String, dynamic> formatHealthDataByType(List<HealthDataPoint> healthData) {
     // whole batch rejected (HTTP 422).
     final value = formattedPoint['value'];
     if (value is! num || value.isNaN || value.isInfinite) continue;
+
+    final offset = localUtcOffset(data.dateFrom);
+    if (offset != null) formattedPoint['localUtcOffset'] = offset;
 
     categorizedData[category]!.add(formattedPoint);
   }
