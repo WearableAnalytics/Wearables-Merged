@@ -387,6 +387,10 @@ services:
       DATABASE_API_TIMEOUT: 30000
       EXTRACTION_API_URL: http://extraction-service:8010
       USE_MOCK_DATA: "false"
+      HOSPITAL_CASE_SOURCE: fhir
+      FHIR_BASE_URL: http://fhir-dummy:8080/fhir
+      FHIR_CASE_ID_SYSTEM: https://example.org/fhir/sid/case-number
+      FHIR_PATIENT_ID_SYSTEM: https://example.org/fhir/sid/patient-number
       LOG_LEVEL: debug
       # Development sends no email. Use login_link.py for a one-use local link.
       MAILER_FROM_NAME: Wearables Platform
@@ -396,6 +400,8 @@ services:
         condition: service_healthy
       extraction-service:
         condition: service_started
+      fhir-dummy-seed:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:3001:3001" # local login-link helper, not a public deployment endpoint
     healthcheck:
@@ -403,6 +409,32 @@ services:
       interval: 3s
       timeout: 3s
       retries: 30
+
+  # ---------------------------------------------------------------- dummy hospital
+  # Stands in for the hospital's FHIR server. Synthetic patients only, no login.
+  fhir-dummy:
+    image: samply/blaze:1.14.0
+    environment:
+      BASE_URL: http://fhir-dummy:8080
+      JAVA_TOOL_OPTIONS: -Xmx512m
+      DB_BLOCK_CACHE_SIZE: "64"
+    ports:
+      - "127.0.0.1:8090:8080"
+    volumes:
+      - fhir_dummy_data:/app/data
+
+  # Uses fixed ids, so loading the same patients again changes nothing.
+  fhir-dummy-seed:
+    image: curlimages/curl:8.17.0
+    command: ["-sS", "--fail-with-body", "-o", "/dev/null", "-w", "seed http=%{http_code}\\n",
+              "--retry", "60", "--retry-delay", "2", "--retry-all-errors",
+              "-H", "Content-Type: application/fhir+json", "-d", "@/seed/seed.json",
+              "http://fhir-dummy:8080/fhir"]
+    volumes:
+      - ../../gitops/apps/services/fhir-dummy/files/seed.json:/seed/seed.json:ro
+    depends_on:
+      - fhir-dummy
+    restart: "no"
 
   # ---------------------------------------------------------------- frontend
   web:
@@ -606,3 +638,4 @@ volumes:
   grafana_proxy_keys:
   seaweedfs_data:
   cloud_connector_data:
+  fhir_dummy_data:

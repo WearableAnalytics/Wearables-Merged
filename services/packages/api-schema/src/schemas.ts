@@ -19,8 +19,17 @@ export const HospitalCaseSchema = registry.register(
       lastName: z.string().describe('Patient last name').openapi({ example: 'Mustermann' }),
       birthDate: z
         .string()
-        .describe('Patient date of birth')
+        .optional()
+        .describe('Patient date of birth. Missing when unknown or only partly known')
         .openapi({ format: 'date', example: '1980-01-01' }),
+      patientNumber: z
+        .string()
+        .describe('Patient number used by the hospital')
+        .openapi({ example: '900001' }),
+      sex: z
+        .enum(['female', 'male', 'other'])
+        .optional()
+        .describe('Patient sex. Missing when unknown'),
     })
     .describe('External read-only Hospital case')
     .strict(),
@@ -137,6 +146,11 @@ export const ErrorSchema = registry.register(
     .object({
       message: z.string().describe('Error message').openapi({ example: 'Resource not found' }),
       code: z.string().describe('Error code').openapi({ example: 'NOT_FOUND' }).optional(),
+      retryAfterSeconds: z
+        .number()
+        .int()
+        .describe('Waiting time in seconds, sent with status 429')
+        .optional(),
     })
     .describe('Error response')
     .strict(),
@@ -163,6 +177,18 @@ const VerifyCaseTokenBodySchema = z
   .describe('Verify case token payload')
   .strict();
 
+const errorResponse = (description: string) => ({
+  description,
+  content: { 'application/json': { schema: ErrorSchema } },
+});
+
+const hospitalLookupErrors = {
+  429: errorResponse('Too many different case numbers within 60 minutes'),
+  502: errorResponse('The hospital system failed or returned an unusable case'),
+  503: errorResponse('The lookup limit could not be checked'),
+  504: errorResponse('The hospital system did not answer in time'),
+};
+
 // Paths
 registry.registerPath({
   method: 'get',
@@ -183,10 +209,12 @@ registry.registerPath({
       description: 'Hospital case retrieved successfully',
       content: { 'application/json': { schema: HospitalCaseSchema } },
     },
+    400: errorResponse('Invalid hospital case number'),
     404: {
       description: 'Hospital case not found',
       content: { 'application/json': { schema: ErrorSchema } },
     },
+    ...hospitalLookupErrors,
   },
 });
 
@@ -330,6 +358,7 @@ registry.registerPath({
       description: 'Hospital case not found',
       content: { 'application/json': { schema: ErrorSchema } },
     },
+    ...hospitalLookupErrors,
   },
 });
 
