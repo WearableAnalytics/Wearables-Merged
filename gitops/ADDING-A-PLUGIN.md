@@ -62,6 +62,15 @@ repository into its own namespace.
 Network rules: pods may reach Kafka on port 9095, DNS and each other. Only the BFF, Prometheus and pods of the same
 plugin may reach them.
 
+**Monitoring** is optional. Name a container port `metrics` and serve Prometheus text at `/metrics` on it: the platform's
+Prometheus scrapes every such port of running pods in `plugin-*`, without an entry in the list. Keep it out of the
+Service `<name>-api`, so users do not reach it through the BFF. The dashboard **Plugin monitoring** (folder Platform of
+the administrators' Grafana) shows Kafka Streams metrics as the JMX exporter names them, and export jobs named
+`plugin_export_jobs_active`, `_jobs_total{outcome}`, `_job_duration_seconds`, `_rows_read_total` and
+`_quarantined_total{stage}`. Other metrics are dropped until the job `plugins` in the
+[Prometheus config](apps/monitoring/prometheus/templates/configmap.yaml) keeps them. Argo CD does not deploy Prometheus:
+a change there needs a `helm upgrade` of it.
+
 **Kafka rights are not enforced yet.** The access rules are in the chart, but Kafka authorization is off, so a logged-in
 plugin can read and write every topic. `kafkaAuthorization: true` in the plugin list file adds the rules once
 `kafka.authorization` is switched on in the Kafka chart.
