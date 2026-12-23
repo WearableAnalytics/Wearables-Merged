@@ -51,8 +51,9 @@ helm template apps gitops/setup/argocd/apps
 | `<name>-base` | [`gitops/apps/platform/plugin-base`](apps/platform/plugin-base) | Topics and Kafka user in `kafka`; namespace `plugin-<name>` with network rules, quota and default limits |
 | `<name>` | the plugin's chart | The workloads in `plugin-<name>` |
 
-The plugin's chart runs in the Argo CD project `plugins`. It can only create ConfigMaps, Deployments, StatefulSets,
-Jobs, CronJobs, Services, ServiceAccounts, volume claims and PodDisruptionBudgets, and only in `plugin-*` namespaces.
+Each plugin has its own Argo CD project, `plugin-<name>`, created from the same entry. Its chart can only create ConfigMaps, Deployments, StatefulSets,
+Jobs, CronJobs, Services, ServiceAccounts, volume claims and PodDisruptionBudgets, and only from its own
+repository into its own namespace.
 
 Network rules: pods may reach Kafka on port 9095, DNS and each other. Only the BFF, Prometheus and pods of the same
 plugin may reach them.
@@ -103,7 +104,7 @@ with the label `argocd.argoproj.io/secret-type: repository` and these keys:
 |---|---|
 | `type` | `git` |
 | `url` | the `repoURL` of the entry |
-| `project` | `plugins` |
+| `project` | `plugin-<name>`, for example `plugin-hello` |
 | `username`, `password` | any name, and a token that may only read the contents of this repository |
 
 Use one Secret per repository. A credential for the whole organisation (`repo-creds`) would also be used for the

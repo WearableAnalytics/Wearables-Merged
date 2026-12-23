@@ -56,14 +56,16 @@ This also keeps <name>-base unique. */}}
 {{- end }}
 {{- end }}
 {{- end }}
-{{- if .Values.plugins }}
+{{- range .Values.plugins }}
 ---
-# Limits for the charts of the plugin repos. The <name>-base applications come from this repo
-# and run in the default project, so no plugin chart needs access to the kafka namespace.
+# Limits for the plugin's own chart: only its repo and its namespace, so no plugin reaches
+# another one's workloads or Kafka password. Disabled plugins keep it, because Argo CD needs
+# the project to remove their workloads. <name>-base comes from this repo and runs in the
+# default project, so no plugin chart needs access to the kafka namespace.
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
-  name: plugins
+  name: plugin-{{ .name }}
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: "-1"
@@ -71,12 +73,12 @@ metadata:
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
-  description: Charts of the plugin repos
+  description: Chart of the plugin {{ .name }}
   sourceRepos:
-    - https://github.com/WearableAnalytics/*
+    - {{ .repoURL }}
   destinations:
     - server: https://kubernetes.default.svc
-      namespace: plugin-*
+      namespace: plugin-{{ .name }}
   # No cluster-wide resources, and in the namespace only what is listed. Not listed on
   # purpose: NetworkPolicy and quota (set by plugin-base), Secret, RBAC and public routes.
   clusterResourceWhitelist: []
@@ -144,7 +146,7 @@ metadata:
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
-  project: plugins
+  project: {{ $namespace }}
   info:
     - name: Plugin
       value: {{ .title | quote }}

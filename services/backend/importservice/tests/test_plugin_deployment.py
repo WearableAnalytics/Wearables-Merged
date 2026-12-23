@@ -80,7 +80,7 @@ def installed(entry=ENTRY, **values):
 
 def test_no_entry_and_a_disabled_entry_add_no_application():
     assert added([]) == []
-    assert names(added([{**ENTRY, "enabled": False}])) == [("AppProject", "argocd", "plugins")]
+    assert names(added([{**ENTRY, "enabled": False}])) == [("AppProject", "argocd", "plugin-hello")]
 
 
 def test_example_entry_in_the_guide_installs_the_example():
@@ -103,7 +103,7 @@ def test_plugins_in_git_render():
 def test_one_entry_adds_exactly_the_project_and_two_applications():
     documents = added([ENTRY])
     assert names(documents) == [
-        ("AppProject", "argocd", "plugins"),
+        ("AppProject", "argocd", "plugin-hello"),
         ("Application", "argocd", "hello"),
         ("Application", "argocd", "hello-base"),
     ]
@@ -113,7 +113,7 @@ def test_one_entry_adds_exactly_the_project_and_two_applications():
     assert base["spec"]["source"]["targetRevision"] == "main"
     assert "CreateNamespace=true" in base["spec"]["syncPolicy"]["syncOptions"]
     plugin = resource(documents, "Application", "hello")
-    assert plugin["spec"]["project"] == "plugins"
+    assert plugin["spec"]["project"] == "plugin-hello"
     source = plugin["spec"]["source"]
     assert [source[key] for key in ("repoURL", "targetRevision", "path")] == [
         ENTRY[key] for key in ("repoURL", "revision", "path")
@@ -135,14 +135,24 @@ def test_project_keeps_plugin_charts_in_their_namespace():
     project = resource(added([ENTRY]), "AppProject")
     assert project["metadata"]["finalizers"] == [FINALIZER]
     spec = project["spec"]
-    assert spec["sourceRepos"] == ["https://github.com/WearableAnalytics/*"]
-    assert [d["namespace"] for d in spec["destinations"]] == ["plugin-*"]
+    assert spec["sourceRepos"] == [ENTRY["repoURL"]]
+    assert [d["namespace"] for d in spec["destinations"]] == ["plugin-hello"]
     assert spec["clusterResourceWhitelist"] == []
     allowed = {(rule["group"], rule["kind"]) for rule in spec["namespaceResourceWhitelist"]}
     assert not {kind for _, kind in allowed} & {"*", "Secret", "NetworkPolicy", "ResourceQuota", "LimitRange", "RoleBinding"}
     _, hello = installed()
     groups = {(d["apiVersion"].rpartition("/")[0], d["kind"]) for d in hello}
     assert groups <= allowed
+
+
+def test_each_plugin_has_its_own_project():
+    other = {**ENTRY, "name": "other", "repoURL": "https://github.com/WearableAnalytics/other.git"}
+    documents = added([ENTRY, other])
+    for entry in (ENTRY, other):
+        project = resource(documents, "AppProject", f"plugin-{entry['name']}")["spec"]
+        assert resource(documents, "Application", entry["name"])["spec"]["project"] == f"plugin-{entry['name']}"
+        assert project["sourceRepos"] == [entry["repoURL"]]
+        assert [d["namespace"] for d in project["destinations"]] == [f"plugin-{entry['name']}"]
 
 
 def test_base_chart_creates_exactly_the_expected_resources():
