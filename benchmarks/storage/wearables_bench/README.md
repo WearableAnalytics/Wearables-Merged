@@ -66,7 +66,7 @@ Generated datasets stay in `.local/data`, so both versions get the same data.
 | `research` | How long do exports, source comparison and analysis queries take? |
 | `export_files` | CSV against Parquet. Needs a version with the Parquet export |
 | `ingest` | How many uploads per second does the platform keep up with, and what is its limit? |
-| `ingest_shapes` | How do cohorts with different sync behaviour load the upload path? |
+| `ingest_shapes` | How do cohorts with different sync behavior load the upload path? |
 | `mixed` | Do uploads and exports slow down the web app? |
 
 Scenarios are TOML files in `src/wearables_bench/scenarios/`; `run` also takes the path of your own file:
