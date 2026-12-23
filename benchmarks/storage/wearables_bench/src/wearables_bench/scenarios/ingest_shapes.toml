@@ -22,4 +22,4 @@ load = [{ operation = "upload", speed = 21600, data = { profile = "resends", per
 name = "dense-watch"
 seconds = 28
 warmup = 0
-load = [{ operation = "upload", speed = 21600, data = { profile = "dense_watch", personas = 2, days = 7 } }]
+load = [{ operation = "upload", speed = 9000, data = { profile = "dense_watch", personas = 2, days = 3 } }]

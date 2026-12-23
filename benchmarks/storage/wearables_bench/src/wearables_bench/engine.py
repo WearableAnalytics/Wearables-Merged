@@ -101,18 +101,20 @@ async def run_schedule(
     samples: list[Sample] = []
     dropped = 0
 
-    async def one(index: int, planned: float) -> None:
-        sample = await _send_in_turn(session, operation, requests(index), planned, turns)
+    async def one(index: int, request: Request, planned: float) -> None:
+        sample = await _send_in_turn(session, operation, request, planned, turns)
         sample.index = index
         samples.append(sample)
 
     for index, offset in enumerate(times):
         planned = begin + offset
         await asyncio.sleep(max(0.0, planned - time.time()))
-        if len(tasks) >= MAX_IN_FLIGHT:
+        request = requests(index)
+        # Uploads that wait for their phone hold no connection, so they are never given up.
+        if request.after is None and len(tasks) >= MAX_IN_FLIGHT:
             dropped += 1
             continue
-        task = asyncio.create_task(one(index, planned))
+        task = asyncio.create_task(one(index, request, planned))
         tasks.add(task)
         task.add_done_callback(tasks.discard)
     if tasks:

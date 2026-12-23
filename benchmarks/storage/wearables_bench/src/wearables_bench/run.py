@@ -21,7 +21,7 @@ import pyarrow.parquet as pq
 
 from .data import Sent, Uploads, bulk_load, prepare_uploads
 from .engine import Sample, arrivals, run_clients, run_schedule
-from .measure import ContainerSampler, clock_offset, landed, merged, queries, storage
+from .measure import ContainerSampler, clock_offset, landed, queries, query_memory, quiet, storage
 from .operations import OPERATIONS, UPLOAD, Access, Patient, Request
 from .platform import Platform
 from .scenario import Load, Scenario, Step
@@ -62,6 +62,8 @@ def summarize(load: Load, samples: list[Sample], dropped: int, begin: float, end
         "ok": len(good),
         "errors": errors,
         "dropped": dropped,
+        # What the load really sent: random arrivals differ from the configured rate in a short step.
+        "offered_per_second": round(len(counted) / (end - begin), 2),
         "answered_per_second": round(len(good) / max(busy, end - begin), 2) if counted else 0.0,
         "latency_ms": percentiles([s.latency for s in good]),
         "first_byte_ms": percentiles([s.first_byte - s.planned for s in good]),
@@ -102,7 +104,8 @@ class Runner:
     async def run(self, scenario: Scenario, repeat: int, out: Path) -> dict[str, Any]:
         """Run every step ``repeat`` times on an emptied store and write the results to ``out``."""
         timeout = aiohttp.ClientTimeout(total=None, sock_connect=10, sock_read=120)
-        connector = aiohttp.TCPConnector(limit=0)
+        # The services close idle connections after five seconds; reusing one at that moment would fail.
+        connector = aiohttp.TCPConnector(limit=0, keepalive_timeout=3)
         async with aiohttp.ClientSession(timeout=timeout, connector=connector) as session:
             target = Platform(session, read_env(self.stack.env_file))
             access = await target.access()
@@ -114,18 +117,19 @@ class Runner:
             if scenario.data:
                 self.log("Loading data")
                 patients = await bulk_load(target, scenario.data, self.cache, self.workers)
-                await merged(target)
+            loading = time.perf_counter() - loading
+            await quiet(target)
             result: dict[str, Any] = {
                 "format": FORMAT,
                 "scenario": {"name": scenario.name, "description": scenario.description, "source": scenario.source},
                 "started": started.isoformat(timespec="seconds"),
                 "seed": self.seed,
                 "repeat": repeat,
-                "platform": self.stack.describe(),
+                "platform": self.stack.describe() | {"query_memory": await query_memory(target)},
                 "host": describe_host(),
                 "data": {
                     "patients": len(patients),
-                    "load_seconds": round(time.perf_counter() - loading, 1),
+                    "load_seconds": round(loading, 1),
                     "tables": await storage(target),
                 },
                 "steps": [],
@@ -133,6 +137,7 @@ class Runner:
             out.mkdir(parents=True)
             for round_number in range(repeat):
                 for number, step in enumerate(scenario.steps):
+                    await quiet(target)
                     self.log(f"[{round_number + 1}/{repeat}] {step.name}: {describe_loads(step)}")
                     entry, samples = await self._step(target, access, patients, step, f"{round_number}/{number}")
                     entry |= {"round": round_number, "step": number}

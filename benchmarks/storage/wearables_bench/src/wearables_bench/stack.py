@@ -34,6 +34,7 @@ INSERT INTO telemetry.bucket_alias (scope_id, alias, dataset_id)
 SELECT scope_id, :'alias', id FROM telemetry.dataset WHERE scope_id = :'scope' LIMIT 1
 ON CONFLICT DO NOTHING;
 """
+MEMORY_LIMIT = re.compile(r"(max_memory_usage_for_user = )\d+")
 TELEMETRY_TABLES = ("telemetry_events", "telemetry_points", "receipt_index", "telemetry_sink_rejects")
 
 
@@ -43,6 +44,14 @@ def read_env(path: Path) -> dict[str, str]:
         if match := re.fullmatch(r"\s*([A-Z][A-Z0-9_]*)=(.*)", line):
             values[match[1]] = match[2].strip().strip("'\"")
     return values
+
+
+def raise_memory(sql: str, gigabytes: float) -> str:
+    """Replace the memory that ClickHouse grants the services together."""
+    sql, found = MEMORY_LIMIT.subn(rf"\g<1>{int(gigabytes * 2**30)}", sql)
+    if not found:
+        raise ValueError(f"{USERS_SQL} has no max_memory_usage_for_user")
+    return sql
 
 
 class Stack:
@@ -105,7 +114,7 @@ class Stack:
                 out.write("".join(f"{key}='{value}'\n" for key, value in missing.items()))
         return values | missing
 
-    def up(self, *, build: bool = True) -> None:
+    def up(self, *, build: bool = True, query_memory: float | None = None) -> None:
         values = self._prepare_env()
         if build:
             # The extraction service's image contains a generated copy of the measurement mapping.
@@ -113,18 +122,24 @@ class Stack:
             built = [name for name in (*SERVICES, "db-lord", "ingestion-migrate") if name != "traefik"]
             self._compose("build", "--quiet", *built)
         self._compose("up", "-d", "--wait", "clickhouse", "postgres")
-        self._clickhouse(
-            (self.repo / USERS_SQL).read_text(encoding="utf-8"),
+        users = (self.repo / USERS_SQL).read_text(encoding="utf-8")
+        passwords = (
             f"--param_reader={values['CLICKHOUSE_DB_LORD_PASSWORD']}",
             f"--param_receipt={values['CLICKHOUSE_RECEIPT_PASSWORD']}",
         )
+        self._clickhouse(users, *passwords)
         self._compose("up", "-d", "--wait", "db-lord")
         alias = values.get("INFLUX_BUCKET") or "measurements"
         self._postgres("db_lord", CATALOG, scope=values["TELEMETRY_SCOPE_ID"], alias=alias)
         self._compose("up", "-d", "--wait", *SERVICES)
+        if query_memory is not None:
+            # Last, because the Compose file sets the users up as well and would restore the platform's limit.
+            self._clickhouse(raise_memory(users, query_memory), *passwords)
 
     def reset(self) -> None:
         """Empty the telemetry store, the patients and the upload archive of this project's stack."""
+        # A load that was interrupted would otherwise go on writing into the emptied store.
+        self._clickhouse("KILL QUERY WHERE query LIKE '%wearables_bench.%' AND query_id != queryID() SYNC FORMAT Null;")
         self._clickhouse("".join(f"TRUNCATE TABLE analytics.{name};\n" for name in TELEMETRY_TABLES))
         self._postgres("db_lord", "TRUNCATE public.patients CASCADE;")
         self.reset_uploads()

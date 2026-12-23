@@ -23,7 +23,7 @@ def _log(message: str) -> None:
 def _up(args: argparse.Namespace) -> int:
     from .stack import Stack
 
-    Stack(args.repo, args.env_file).up(build=not args.no_build)
+    Stack(args.repo, args.env_file).up(build=not args.no_build, query_memory=args.query_memory)
     return 0
 
 
@@ -94,6 +94,12 @@ def main(argv: list[str] | None = None) -> int:
 
     up = sub.add_parser("up", parents=[stack], help="build and start the local stack")
     up.add_argument("--no-build", action="store_true", help="use the images of the last build")
+    up.add_argument(
+        "--query-memory",
+        type=float,
+        metavar="GB",
+        help="memory that all ClickHouse queries of the services may use together (default: the platform's own limit)",
+    )
     up.set_defaults(func=_up)
     down = sub.add_parser("down", parents=[stack], help="remove the stack with its data and images")
     down.set_defaults(func=_down)

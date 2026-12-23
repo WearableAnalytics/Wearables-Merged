@@ -2,8 +2,8 @@ description = "Reads for patients whose watch stores heart rate every five secon
 
 [[data]]
 profile = "dense_watch"
-personas = 10
-copies = 4
+personas = 5
+copies = 2
 
 [[step]]
 name = "dashboard-week"

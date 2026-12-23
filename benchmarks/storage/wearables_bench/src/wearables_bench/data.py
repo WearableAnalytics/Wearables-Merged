@@ -3,7 +3,8 @@
 import asyncio
 import hashlib
 import time
-from collections.abc import Mapping
+from collections import Counter
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
@@ -28,12 +29,14 @@ CREATE OR REPLACE TABLE wearables_bench.templates (
     type String, measurement String, factor Float64, scope_id UUID, dataset_id UUID,
     tags Map(String, String), strings Map(String, String)
 ) ENGINE = Memory;
-CREATE OR REPLACE TABLE wearables_bench.patients (persona String, patient String, shift Int64) ENGINE = Memory;
+CREATE OR REPLACE TABLE wearables_bench.patients (
+    persona String, patient String, shift Int64, batch UInt32
+) ENGINE = Memory;
 CREATE OR REPLACE TABLE wearables_bench.readings (
     patient_id LowCardinality(String), sync_time DateTime('UTC'), record_id String, type LowCardinality(String),
     value Float64, start DateTime('UTC'), end DateTime('UTC'), offset_min Int32, activity LowCardinality(String),
     source_platform LowCardinality(String), source_id LowCardinality(String), source_name LowCardinality(String),
-    source_device_id LowCardinality(String), collector_id LowCardinality(String)
+    source_device_id LowCardinality(String), collector_id LowCardinality(String), number UInt64
 ) ENGINE = MergeTree ORDER BY (patient_id, type, start)
 """
 STAGED = (
@@ -46,6 +49,8 @@ SELECT string_fields['source_record_id'], measurement, float_fields['value'] / f
        scope_id, dataset_id, tags, mapFilter((k, v) -> k != 'workout_activity_type', string_fields)
 FROM analytics.telemetry_events WHERE patient_id = {patient:UUID}
 """
+BATCH_ROWS = 500_000  # the rows are wide, so larger inserts would take tens of gigabytes of memory
+BATCHES_AT_ONCE = 3
 COPY_SHIFT = 61  # seconds between copies of a persona, so that copies do not share timestamps
 
 
@@ -127,23 +132,30 @@ async def bulk_load(platform: Platform, specs: tuple[DataSpec, ...], cache: Path
     sql = files(__package__).joinpath("bulk_load.sql").read_text(encoding="utf-8")
     for number, spec in enumerate(specs):
         await platform.clickhouse("TRUNCATE TABLE wearables_bench.readings")
-        await platform.clickhouse("TRUNCATE TABLE wearables_bench.patients")
-        personas: set[str] = set()
+        readings: Counter[str] = Counter()
+        total = 0
         for path in export(spec, "readings", cache, workers).files:
             table = pq.read_table(path, filters=[("resent", "=", False)])
-            personas.update(table["patient_id"].unique().to_pylist())
-            await _insert(platform, table.select(STAGED))
-        copies = [(persona, copy) for persona in sorted(personas) for copy in range(spec.copies)]
+            readings.update({row["values"]: row["counts"] for row in table["patient_id"].value_counts().to_pylist()})
+            numbers = pa.array(np.arange(total, total + table.num_rows, dtype=np.uint64))
+            total += table.num_rows
+            await _insert(platform, table.select(STAGED).append_column("number", numbers))
+        copies = [(persona, copy) for persona in sorted(readings) for copy in range(spec.copies)]
         created = await platform.create_patients([f"stored/{number}/{persona}/{copy}" for persona, copy in copies])
         cases |= dict(created)
         rows = [
             {"persona": persona, "patient": patient, "shift": copy * COPY_SHIFT}
             for (persona, copy), (patient, _) in zip(copies, created, strict=True)
         ]
-        data = b"\n".join(orjson.dumps(row) for row in rows)
+        grouped = list(batches(rows, [readings[persona] for persona, _ in copies]))
+        data = b"\n".join(orjson.dumps(row | {"batch": k}) for k, batch in enumerate(grouped) for row in batch)
         await platform.clickhouse("INSERT INTO wearables_bench.patients FORMAT JSONEachRow", data)
-        await platform.clickhouse(sql)
+        limit = asyncio.Semaphore(BATCHES_AT_ONCE)
+        await asyncio.gather(*(_store(platform, sql, batch, limit) for batch in range(len(grouped))))
     await platform.clickhouse("DROP DATABASE wearables_bench")
+    # Reads get slower with every unmerged part, so each run starts from fully merged partitions.
+    for name in ("telemetry_events", "telemetry_points"):
+        await platform.clickhouse(f"OPTIMIZE TABLE analytics.{name} FINAL")
     spans = await platform.clickhouse(
         "SELECT toString(patient_id) AS id, intDiv(min(storage_time_ns), 1000000000) AS first, "
         "intDiv(max(storage_time_ns), 1000000000) AS last, "
@@ -154,11 +166,30 @@ async def bulk_load(platform: Platform, specs: tuple[DataSpec, ...], cache: Path
     ]
 
 
+def batches[T](items: Sequence[T], sizes: Sequence[int], limit: int = BATCH_ROWS) -> Iterator[list[T]]:
+    """Group consecutive items until a group holds ``limit`` rows."""
+    batch: list[T] = []
+    total = 0
+    for item, count in zip(items, sizes, strict=True):
+        batch.append(item)
+        total += count
+        if total >= limit:
+            yield batch
+            batch, total = [], 0
+    if batch:
+        yield batch
+
+
+async def _store(platform: Platform, sql: str, batch: int, limit: asyncio.Semaphore) -> None:
+    async with limit:
+        await platform.clickhouse(sql, batch=batch)
+
+
 async def _insert(platform: Platform, table: pa.Table) -> None:
     for start in range(0, table.num_rows, 500_000):
         sink = pa.BufferOutputStream()
         pq.write_table(table.slice(start, 500_000), sink, compression="lz4")
-        statement = f"INSERT INTO wearables_bench.readings ({', '.join(STAGED)}) FORMAT Parquet"
+        statement = f"INSERT INTO wearables_bench.readings ({', '.join(table.column_names)}) FORMAT Parquet"
         await platform.clickhouse(statement, sink.getvalue().to_pybytes())
 
 

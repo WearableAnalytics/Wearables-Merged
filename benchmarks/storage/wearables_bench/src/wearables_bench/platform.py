@@ -103,7 +103,11 @@ class Platform:
             values["query"] = sql
         headers = {"X-ClickHouse-User": "telemetry_admin", "X-ClickHouse-Key": self.env["CLICKHOUSE_PASSWORD"]}
         body = sql.encode() if data is None else data
-        async with self.session.post(CLICKHOUSE, params=values, headers=headers, data=body) as response:
+        # Without a read timeout: a statement that is given up here would keep running in ClickHouse.
+        timeout = aiohttp.ClientTimeout(total=None)
+        async with self.session.post(
+            CLICKHOUSE, params=values, headers=headers, data=body, timeout=timeout
+        ) as response:
             text = await response.read()
             if response.status >= 400 or b"DB::Exception" in text[-2000:]:
                 raise RuntimeError(f"ClickHouse: {text[-1500:].decode(errors='replace')}\n{sql[:300]}")
