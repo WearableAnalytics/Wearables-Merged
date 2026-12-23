@@ -34,8 +34,8 @@ telemetryBackend: influxdb
 #     internalTopics: true      # may create topics named plugin-<name>-* (Kafka Streams)
 #     dashboards:               # offered on the patient page
 #       - id: chrono-wear-rhythm    # uid of the dashboard in the plugin's chart
-#         title: Daily rhythm
-#         description: How strong is the day-night rhythm, and when is its peak?
+#         title: Cosinor analysis
+#         description: What are mesor, amplitude and acrophase?
 #         days: 30                  # time range shown at first
 #         icon: day-night           # activity, calendar, day-night, heart, sleep or wave
 #     api: true                 # the BFF serves /api/plugins/<name>/ from the Service <name>-api

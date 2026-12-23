@@ -98,8 +98,8 @@ Format of the results: `gitops/apps/platform/clickhouse-telemetry/derived-messag
 ## 3. Dashboards
 
 Every plugin with dashboards has its own round button on the patient page. It lists the dashboards of this plugin and opens the
-chosen one for this patient; the open analysis offers only the other dashboards of the same plugin. Admins and practitioners see it. Write `title` and `description` for clinicians: the description is the question that the
-dashboard answers, such as "How alike are the days, and how restless is each day?"
+chosen one for this patient; the open analysis offers only the other dashboards of the same plugin. Admins and practitioners see it. Write `title` and `description` for clinicians, with the usual clinical terms: the description is the question that the
+dashboard answers, such as "How stable is the rhythm between days, and how fragmented within a day?"
 
 **Comparing.** With `sameScale: true`, the open analysis has a switch "Fixed grid for comparing". It opens a second dashboard with
 the uid `<id>-same-scale`, which the plugin has to ship too: the same panels, but with fixed axes and lines in 10 % steps, so that

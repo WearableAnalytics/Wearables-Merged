@@ -15,9 +15,9 @@ Code: [WearableAnalytics/chrono-icu](https://github.com/WearableAnalytics/chrono
 
 | Result | Question |
 |---|---|
-| Cosinor, last 24 hours | When is the peak of the day, and how strong is the change between day and night? |
+| Cosinor, last 24 hours | What are mesor, amplitude and acrophase? |
 | Wavelet, last 5 days | How clearly do the vital signs follow a 24-hour rhythm? |
-| IS/IV, last 5 days | How alike are the days, and how restless is the signal? |
+| IS/IV, last 5 days | How stable is the rhythm between days, and how fragmented within a day? |
 | Rhythm status | A summary of the state of the rhythm |
 
 Signals: heart rate, systolic and diastolic arterial pressure, oxygen saturation, respiratory rate.
@@ -71,9 +71,9 @@ None. The analyses are set in the chart. The settings page shows the plugin's na
 
 | Tab | Shows |
 |---|---|
-| Daily rhythm of the vital signs | The newest numbers per signal, peak of the day and swing |
-| Strength of the day-night rhythm | Status with its reason, R², regularity |
-| Rhythm map (scalogram) | Strength of every rhythm over time, with the cone of influence |
+| Cosinor analysis | The newest numbers per signal, mesor, amplitude and acrophase |
+| Rhythm strength and stability | Status with its reason, circadian rhythm index (CRI), R², IS and IV |
+| Scalogram | Wavelet power of every period over time, with the cone of influence |
 | Data quality | Values that arrived, were left out or came too late |
 | Light plan | Brightness and colour temperature over 24 hours |
 | 3D light ceiling (beta) | A room with a luminous ceiling in the light of this plan, at any time of day |
@@ -83,8 +83,8 @@ The light plan and the first three have a fixed grid for comparing. All tabs can
 
 **Red bands** mark the known disruptions that the generator put into the invented data. They are not a finding.
 
-**Light ceiling.** Brightness and colour come from the unchanged light schedule of the thesis. It needs the peak of the
-day and the strength of the rhythm. The room in 3D is new; the colour fields that drift over the ceiling are decoration.
+**Light ceiling.** Brightness and colour come from the unchanged light schedule of the thesis. It needs the acrophase
+and the circadian rhythm index. The room in 3D is new; the colour fields that drift over the ceiling are decoration.
 The bed is empty. A switch shows a simple figure without a face, by the recorded sex and age. It is a research
 demonstration, not a treatment recommendation.
 

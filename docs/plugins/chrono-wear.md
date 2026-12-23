@@ -12,9 +12,9 @@ Code: [WearableAnalytics/chrono-wear](https://github.com/WearableAnalytics/chron
 
 | Analysis | Question |
 |---|---|
-| Cosinor | How high is the daily curve, and when is its peak? |
+| Cosinor | What are mesor, amplitude and acrophase, and how well does the model fit (R²)? |
 | Wavelet | How much of the variation follows a rhythm of about one day? |
-| IS/IV | How alike are the days, and how restless is each day? |
+| IS/IV | How stable is the rhythm between days, and how fragmented within a day? |
 
 - Runs on heart rate, steps and distance
 - Windows cover 3 to 7 days, computed once per hour with data
@@ -83,10 +83,10 @@ ZEIT and EXPORT keep their names from the thesis. The platform already does the 
 
 The round button **Circadian** on the patient page opens:
 
-- **Daily rhythm:** peak and height of the daily curve, and how well it fits (R²)
-- **Regularity:** how alike the days are
-- **24-hour cycle:** share of the daily rhythm
-- **Rhythm map (scalogram):** power of the wavelet for every hour, as in the thesis, with the cone of influence. Captured once a day
+- **Cosinor analysis:** mesor, amplitude, acrophase and goodness of fit (R²)
+- **Rhythm stability:** interdaily stability (IS) and intradaily variability (IV)
+- **Circadian rhythm index (CRI):** share of the wavelet power in the circadian band, and the power spectrum
+- **Scalogram:** wavelet power for every hour and period, as in the thesis, with the cone of influence. Captured once a day
 - **Data quality:** arriving and missing data, hours with data, late measurements, and why a result is missing
 
 The first three also show on a time axis which settings were changed.

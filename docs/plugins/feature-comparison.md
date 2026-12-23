@@ -8,11 +8,11 @@ What the two Bachelor's theses can do, and where it is now. As of 23 December 20
 
 | Feature of WATCH | State | Now |
 |---|---|---|
-| Cosinor: mean, swing, time of the peak, fit (R²) | ✅ | Swing, peak and fit as charts, the mean in a sentence. Time of the peak in local time instead of UTC |
+| Cosinor: mesor, amplitude, acrophase, goodness of fit (R²) | ✅ | Amplitude, acrophase and R² as charts, the mesor in a sentence. Acrophase in local time instead of UTC |
 | Wavelet: circadian rhythm index over time | ✅ | |
-| Rhythm map (scalogram) | ✅ | The original values for every period and hour. Captured by itself once a day; in WATCH only after "Capture spectrum". New: cone of influence, 24 h line |
-| Rhythm map on real step data | ✅ | Works with windows that do not end at midnight UTC |
-| Regularity: IS and IV | ✅ | |
+| Scalogram | ✅ | The original values for every period and hour. Captured by itself once a day; in WATCH only after "Capture spectrum". New: cone of influence, 24 h line |
+| Scalogram on real step data | ✅ | Works with windows that do not end at midnight UTC |
+| Interdaily stability (IS) and intradaily variability (IV) | ✅ | |
 | Growing windows, six ways to fill gaps, no result for thin data | ✅ | Late data is computed again; WATCH only counted it |
 | Distance as a third measurement | ✅ | |
 | Change settings while it runs | ✅ | With explanations and "Use the default settings" |
@@ -36,10 +36,10 @@ What the two Bachelor's theses can do, and where it is now. As of 23 December 20
 | Five vital signs, check of the value range, 1-minute median | ✅ | |
 | Cosinor, wavelet index (CRI), IS/IV | ✅ | Same methods and windows |
 | Course of the vital signs | ✅ | 1-minute medians, with day and night and the normal range |
-| Swing, R², CRI, IS and IV over time | ✅ | |
+| Amplitude, R², CRI, IS and IV over time | ✅ | |
 | Newest numbers as tiles | ✅ | One row per signal, below a sentence that explains them |
 | Status "Rhythm preserved / weakened / disrupted" with a reason | ✅ | Thresholds of the thesis, not confirmed by a clinician |
-| Rhythm map (scalogram), with 24-hour band and cone of influence | ✅ | One map of the whole recording from 1-minute medians |
+| Scalogram, with 24-hour band and cone of influence | ✅ | One map of the whole recording from 1-minute medians |
 | Known disruptions marked in the charts | ✅ | Red bands and a table. They come from the generator, so only for invented data |
 | Rejected values | ✅ | Tab "Data quality": counted per hour, and each value with its reason (at most 20 per patient, signal and hour) |
 | Generator with disruptions and scenarios | ✅ | |

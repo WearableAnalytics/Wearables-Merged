@@ -5,8 +5,8 @@ A plugin adds an analysis to the platform without changing its services. It is a
 | Plugin | Question for clinicians | Data | Based on |
 |---|---|---|---|
 | [demo](write-your-own.md) | How many steps did a patient walk each day? | Steps from wearables | Example to copy |
-| [chrono-wear](chrono-wear.md) | How strong, regular and well timed is a patient's daily rhythm? | Heart rate and steps from wearables | WATCH, Bachelor's thesis of Linus Gustafsson |
-| [chrono-icu](chrono-icu.md) | Does the day-night rhythm of the vital signs fade? | ICU vital signs, **synthetic only** | CircadianStreams, Bachelor's thesis of Daniil Cherepko |
+| [chrono-wear](chrono-wear.md) | How strong and stable is a patient's circadian rhythm, and when is its acrophase? | Heart rate and steps from wearables | WATCH, Bachelor's thesis of Linus Gustafsson |
+| [chrono-icu](chrono-icu.md) | Is the circadian rhythm of the vital signs preserved, weakened or disrupted? | ICU vital signs, **synthetic only** | CircadianStreams, Bachelor's thesis of Daniil Cherepko |
 
 Results are for research, not a diagnosis. What the theses could do and where it is now: [comparison](feature-comparison.md).
 
