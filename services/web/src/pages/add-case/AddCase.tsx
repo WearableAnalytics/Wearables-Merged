@@ -1,12 +1,12 @@
 import type { FormEvent } from 'react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AddCaseNotice } from '@/pages/add-case/components/AddCaseNotice';
 import { AddCaseResultCard } from '@/pages/add-case/components/AddCaseResultCard';
 import { SearchForm } from '@/components/custom/SearchForm';
 import { defaultApi } from '@/api/defaultApi';
-import type { CaseCreated, HospitalCase } from '@/api/openapi-client';
+import type { HospitalCase } from '@/api/openapi-client';
 import { describeHospitalCaseError } from '@/pages/add-case/lib/hospitalCaseError';
 import { PageHeader } from '@/components/custom/PageHeader';
 import { useActiveCase } from '@/lib/activeCase';
@@ -16,7 +16,6 @@ import { useLoadingToast, useMessageToast } from '@/lib/toast';
 export function AddCasePage() {
   const [caseId, setCaseId] = useState('');
   const [result, setResult] = useState<HospitalCase | null>(null);
-  const [created, setCreated] = useState<CaseCreated | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -31,21 +30,9 @@ export function AddCasePage() {
   useLoadingToast('add-case-loading', loading, 'Searching for case…');
   useMessageToast('info', 'add-case-empty', emptySearchMessage);
 
-  useEffect(() => {
-    if (created) {
-      toast.success('Case created.', {
-        id: 'add-case-created',
-        description: `Case ID: ${created.caseId}, Patient ID: ${created.patientId}`,
-      });
-    } else {
-      toast.dismiss('add-case-created');
-    }
-  }, [created]);
-
   const resetFeedback = () => {
     setResult(null);
     setError(null);
-    setCreated(null);
     setCreateError(null);
     setHasSearched(false);
   };
@@ -57,7 +44,6 @@ export function AddCasePage() {
     if (!trimmedId) {
       setError('Please enter a Hospital case ID.');
       setResult(null);
-      setCreated(null);
       setCreateError(null);
       setHasSearched(false);
       return;
@@ -67,7 +53,6 @@ export function AddCasePage() {
     setLoading(true);
     setError(null);
     setResult(null);
-    setCreated(null);
     setCreateError(null);
 
     try {
@@ -85,13 +70,18 @@ export function AddCasePage() {
 
     setCreating(true);
     setCreateError(null);
-    setCreated(null);
 
     try {
-      const data = await defaultApi.casesFromHospitalCasePost({
+      const response = await defaultApi.casesFromHospitalCasePostRaw({
         casesFromHospitalCasePostRequest: { hospitalCaseId: result.hospitalCaseId },
       });
-      setCreated(data);
+      const data = await response.value();
+      const isNew = response.raw.status === 201;
+      if (isNew) {
+        toast.success('Case created.', {
+          description: `Case ID: ${data.caseId}, Patient ID: ${data.patientId}`,
+        });
+      }
 
       try {
         const [caseDetails, patientDetails] = await Promise.all([
@@ -103,10 +93,20 @@ export function AddCasePage() {
           caseData: { ...caseDetails, caseToken: caseDetails.caseToken ?? data.caseToken },
           patient: patientDetails,
         });
+        if (!isNew) {
+          const number = caseDetails.hospitalCaseId;
+          toast.info('Existing case opened.', {
+            duration: 10_000,
+            description:
+              number && number !== result.hospitalCaseId
+                ? `This patient already has an active case with the number ${number}. No new case was created for ${result.hospitalCaseId}.`
+                : 'This patient already has an active case. No new case was created.',
+          });
+        }
         navigate(`/cases/${data.caseId}`);
       } catch (hydrateError) {
         setCreateError(
-          hydrateError instanceof Error ? hydrateError.message : 'Case created but failed to load details.',
+          hydrateError instanceof Error ? hydrateError.message : 'The case is in the system, but its details could not be loaded.',
         );
       }
     } catch (err) {

@@ -613,7 +613,7 @@ export class DefaultApi {
   // Cases
   casesCaseIdGetRaw = this.casesApi.casesCaseIdGetRaw.bind(this.casesApi);
   casesCaseIdGet = this.casesApi.casesCaseIdGet.bind(this.casesApi);
-  casesFromHospitalCasePost = this.casesApi.casesFromHospitalCasePost.bind(
+  casesFromHospitalCasePostRaw = this.casesApi.casesFromHospitalCasePostRaw.bind(
     this.casesApi,
   );
   casesGet = this.casesApi.casesGet.bind(this.casesApi);

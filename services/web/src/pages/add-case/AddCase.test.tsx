@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
+import { Toaster } from 'sonner';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { defaultApi } from '@/api/defaultApi';
 import { ResponseError } from '@/api/openapi-client/runtime';
@@ -23,6 +24,7 @@ const searchFor = async (id = 'TEST-1') => {
     <MemoryRouter>
       <ActiveCaseProvider>
         <AddCasePage />
+        <Toaster />
       </ActiveCaseProvider>
     </MemoryRouter>,
   );
@@ -33,7 +35,7 @@ const expectError = (message: RegExp) =>
 
 const spies = () => ({
   search: vi.spyOn(defaultApi, 'hospitalCasesHospitalCaseIdGet').mockResolvedValue(found),
-  create: vi.spyOn(defaultApi, 'casesFromHospitalCasePost'),
+  create: vi.spyOn(defaultApi, 'casesFromHospitalCasePostRaw'),
 });
 let { search, create } = {} as ReturnType<typeof spies>;
 beforeEach(() => {
@@ -76,6 +78,26 @@ describe('adding a case', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Search' }));
     await vi.waitFor(() => expect(search).toHaveBeenCalledTimes(2));
     await expectError(message);
+  });
+
+  test.each([
+    [201, 'TEST-1', /Case created/],
+    [200, 'TEST-1', /already has an active case\. No new case was created\./],
+    [200, undefined, /already has an active case\. No new case was created\./],
+    [200, 'TEST-0', /active case with the number TEST-0\. No new case was created for TEST-1/],
+  ])('says whether a case is new (%i, case number %s)', async (status, hospitalCaseId, message) => {
+    const data = { caseId: 'case-1', patientId: 'patient-1', caseToken: 'token' };
+    create.mockResolvedValue({ raw: new Response(null, { status }), value: async () => data });
+    vi.spyOn(defaultApi, 'casesCaseIdGet').mockResolvedValue({ ...data, status: 'active', hospitalCaseId });
+    vi.spyOn(defaultApi, 'patientsPatientIdGet').mockResolvedValue({
+      patientId: 'patient-1',
+      firstName: 'Erika',
+      lastName: 'Musterfrau',
+    } as Awaited<ReturnType<typeof defaultApi.patientsPatientIdGet>>);
+    await searchFor();
+    await userEvent.click(await screen.findByRole('button', { name: /add case to system/i }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    if (status === 200) expect(screen.queryByText(/Case created/)).not.toBeInTheDocument();
   });
 
   test('explains the limit when adding fails too', async () => {
