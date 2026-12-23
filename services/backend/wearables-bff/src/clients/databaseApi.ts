@@ -71,6 +71,12 @@ export interface TelemetryPoint {
   fields: Record<string, unknown>;
 }
 
+export interface FhirMappingVersionRecord {
+  id: string;
+  version: string;
+  full_mapping: Record<string, unknown>;
+}
+
 // Match extraction-service TelemetryPoint.patient_id. A legacy device tag may
 // still match the query after the explicit patient identity has changed.
 function belongsToPatient(tags: TelemetryPoint['tags'], patientId: string): boolean {
@@ -632,6 +638,38 @@ class DatabaseApiClient {
         new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
     );
     return merged;
+  }
+
+  /** Lists immutable FHIR mapping versions stored in db_lord (/fhir-mappings/) */
+  async listFhirMappings(): Promise<FhirMappingVersionRecord[]> {
+    const items = await this.listAll<FhirMappingVersionRecord>('/fhir-mappings/');
+    // UUIDv7 IDs are lexicographically time-ordered; newest first
+    return items.sort((a, b) => b.id.localeCompare(a.id));
+  }
+
+  /**
+   * Idempotently registers a content-addressed FHIR mapping version in db_lord
+   * Returns 'already_exists' on HTTP 409 Conflict (UNIQUE version constraint)
+   */
+  async registerFhirMappingVersion(
+    version: string,
+    fullMapping: Record<string, unknown>,
+  ): Promise<{ status: 'created' | 'already_exists'; record?: FhirMappingVersionRecord }> {
+    try {
+      const record = await this.request<FhirMappingVersionRecord>('/fhir-mappings/', {
+        method: 'POST',
+        body: JSON.stringify({
+          version,
+          full_mapping: fullMapping,
+        }),
+      });
+      return { status: 'created', record };
+    } catch (error) {
+      if (error instanceof DatabaseApiError && error.status === 409) {
+        return { status: 'already_exists' };
+      }
+      throw error;
+    }
   }
 
   /**

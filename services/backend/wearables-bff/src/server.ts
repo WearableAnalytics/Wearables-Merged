@@ -4,7 +4,7 @@ import config from './config.js';
 import authRouter from './api/routes/auth.js';
 import extractionRouter from './api/routes/extraction.js';
 import apiTokensRouter from './api/routes/apiTokens.js';
-import fhirMappingRouter from './api/routes/fhirMapping.js';
+import fhirMappingRouter, { syncActiveFhirMappingOnStartup } from './api/routes/fhirMapping.js';
 import { clinicalRouter } from './api/routes/clinical.js';
 import {
   auth,
@@ -595,5 +595,6 @@ app.listen(config.port, config.listenHost, () => {
   logger.info(`Using ${config.useMockData ? 'MOCK' : 'REAL'} data`);
   if (!config.useMockData) {
     logger.debug(`Database API URL: ${config.databaseApi.baseUrl}`);
+    void syncActiveFhirMappingOnStartup();
   }
 });
