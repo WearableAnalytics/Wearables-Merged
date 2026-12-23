@@ -325,7 +325,7 @@
   <g class="arch-node arch-chip arch-new-plugin" data-node="web-button">
     <rect class="node-box" x="1380" y="126" width="130" height="38" rx="6" />
     <text class="chip-title" x="1445" y="141.5" text-anchor="middle">Round button</text>
-    <text class="chip-sub" x="1445" y="155.5" text-anchor="middle">“Wearable”</text>
+    <text class="chip-sub" x="1445" y="155.5" text-anchor="middle">“Circadian”</text>
   </g>
   <g class="arch-node arch-chip arch-new-shared" data-node="web-settings">
     <rect class="node-box" x="1380" y="168" width="130" height="38" rx="6" />

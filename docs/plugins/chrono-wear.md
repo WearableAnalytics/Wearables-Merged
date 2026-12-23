@@ -16,9 +16,9 @@ Code: [WearableAnalytics/chrono-wear](https://github.com/WearableAnalytics/chron
 | Wavelet | How much of the variation follows a rhythm of about one day? |
 | IS/IV | How alike are the days, and how restless is each day? |
 
-- Runs on heart rate and steps, with distance as a third measurement
+- Runs on heart rate, steps and distance
 - Windows cover 3 to 7 days, computed once per hour with data
-- Monitors data quality and missing data (idle), with FHIR validation
+- Checks every hour whether data still arrives
 
 ## Architecture
 
@@ -65,7 +65,15 @@ Code: [WearableAnalytics/chrono-wear](https://github.com/WearableAnalytics/chron
 
 ## Dashboards
 
-Daily rhythm, regularity, 24-hour cycle and rhythm map (scalogram).
+The round button **Circadian** on the patient page opens:
+
+- **Daily rhythm:** peak and height of the daily curve
+- **Regularity:** how alike the days are
+- **24-hour cycle:** share of the daily rhythm
+- **Rhythm map (scalogram):** power of the wavelet for every hour, as in the thesis, with the cone of influence. Captured once a day
+- **Data quality:** arriving and missing data, hours with data, late measurements, and why a result is missing
+
+The switch **Fixed grid for comparing** gives all charts the same axes, to lay two patients or two time spans side by side.
 
 ## Limits
 

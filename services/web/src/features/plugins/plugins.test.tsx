@@ -81,7 +81,7 @@ test('the switch opens the dashboard with fixed axes, where there is one', async
   await userEvent.click(screen.getByRole('button', { name: /Daily rhythm/ }));
   const dialog = screen.getByRole('dialog');
   const uid = () => new URL(dialog.querySelector('iframe')!.src, 'http://localhost').searchParams.get('dashboardUid');
-  await userEvent.click(within(dialog).getByRole('switch', { name: 'Same scale for comparing' }));
+  await userEvent.click(within(dialog).getByRole('switch', { name: 'Fixed grid for comparing' }));
   expect(uid()).toBe('chrono-wear-rhythm-same-scale');
 
   await userEvent.click(within(dialog).getByRole('button', { name: 'Regularity' }));

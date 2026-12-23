@@ -121,7 +121,7 @@ export function AnalysisPanel({
               {selected.sameScale ? (
                 <label
                   className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-foreground"
-                  title="Fixed axes with lines in 10 % steps. Use it to compare two patients or two windows side by side."
+                  title="Fixed axes with lines in 10 % steps, rhythm maps in whole hours. Use it to compare two patients or two windows side by side."
                 >
                   <input
                     type="checkbox"
@@ -130,7 +130,7 @@ export function AnalysisPanel({
                     onChange={(event) => setWantsSameScale(event.target.checked)}
                     className="h-4 w-4 accent-primary"
                   />
-                  Same scale for comparing
+                  Fixed grid for comparing
                 </label>
               ) : null}
               <Choice

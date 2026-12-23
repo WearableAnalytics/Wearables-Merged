@@ -87,7 +87,7 @@ Every plugin with dashboards has its own round button on the patient page. It li
 chosen one for this patient; the open analysis offers only the other dashboards of the same plugin. Admins and practitioners see it. Write `title` and `description` for clinicians: the description is the question that the
 dashboard answers, such as "How alike are the days, and how restless is each day?"
 
-**Comparing.** With `sameScale: true`, the open analysis has a switch "Same scale for comparing". It opens a second dashboard with
+**Comparing.** With `sameScale: true`, the open analysis has a switch "Fixed grid for comparing". It opens a second dashboard with
 the uid `<id>-same-scale`, which the plugin has to ship too: the same panels, but with fixed axes and lines in 10 % steps, so that
 two patients or two windows can be laid side by side. The `id` then has at most 29 characters. Generate both from one source.
 
@@ -106,6 +106,7 @@ data:
 | In the JSON | Rule |
 |---|---|
 | `uid` | The `id` of the entry. Starts with `<name>-` |
+| `title` | Not used by any other dashboard, also of other plugins: all are in the folder "Plugins", and Grafana loads nothing from a folder with two equal titles |
 | Variable `DS_CLICKHOUSE` | Type `datasource`, value `wearables-telemetry` |
 | Variable `deviceId` | The patient. The platform sets it |
 | Queries | `analytics.grafana_derived(patient = ${deviceId:sqlstring})` with `plugin = '<name>'`. The view returns only patients that the user may see, and only the newest computation of a window |
