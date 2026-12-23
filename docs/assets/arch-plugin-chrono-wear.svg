@@ -1,0 +1,344 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="arch-svg arch-plugin arch-chrono-wear" viewBox="0 0 1528 676" role="img" aria-label="Wearables platform architecture with the components added by the chrono-wear plugin">
+  <defs>
+    <marker id="arch-arrow-chrono-wear" viewBox="0 0 10 10" refX="0.5" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="context-stroke" />
+    </marker>
+  </defs>
+
+  <text class="arch-zone-title" x="12" y="16">Sources</text>
+  <text class="arch-zone-title" x="198" y="16">Ingestion</text>
+  <text class="arch-zone-title" x="392" y="16">Kafka &amp; Mapping</text>
+  <text class="arch-zone-title" x="598" y="16">Consumers &amp; ML</text>
+  <text class="arch-zone-title" x="788" y="16">Storage</text>
+  <text class="arch-zone-title" x="992" y="16">Access &amp; Viz</text>
+  <text class="arch-zone-title" x="1180" y="16">APIs &amp; Proxy</text>
+  <text class="arch-zone-title" x="1374" y="16">End Users</text>
+
+  <rect class="arch-frame" x="372" y="346" width="224" height="320" rx="12" />
+  <text class="arch-frame-title" x="384" y="657">namespace kafka</text>
+  <rect class="arch-frame arch-frame-plugin" x="700" y="380" width="430" height="282" rx="12" />
+  <text class="arch-frame-title arch-frame-title-plugin" x="714" y="398">namespace plugin-chrono-wear</text>
+  <text class="arch-frame-sub" x="714" y="412">own Argo CD project · network rules · quota</text>
+
+  <g class="arch-node" data-node="mobile">
+    <rect class="node-box" x="12" y="34" width="146" height="66" rx="9" />
+    <text class="node-title" x="24" y="60">Mobile App</text>
+    <text class="node-sub" x="24" y="78">HealthKit/Connect</text>
+  </g>
+  <g class="arch-node" data-node="providers">
+    <rect class="node-box" x="12" y="176" width="146" height="66" rx="9" />
+    <text class="node-title" x="24" y="202">Cloud Providers</text>
+    <text class="node-sub" x="24" y="220">Garmin, Polar, Oura...</text>
+  </g>
+  <g class="arch-node" data-node="importservice">
+    <rect class="node-box" x="198" y="34" width="150" height="66" rx="9" />
+    <text class="node-title" x="210" y="60">Import Service</text>
+    <text class="node-sub" x="210" y="78">Upload gateway</text>
+  </g>
+  <g class="arch-node" data-node="cloudconnector">
+    <rect class="node-box" x="198" y="176" width="150" height="66" rx="9" />
+    <text class="node-title" x="210" y="202">Cloud Connector</text>
+    <text class="node-sub" x="210" y="220">OAuth &amp; Webhooks</text>
+  </g>
+  <g class="arch-node" data-node="kafka-raw">
+    <rect class="node-box" x="392" y="34" width="164" height="54" rx="9" />
+    <text class="node-title" x="404" y="56">Kafka: wearables-raw</text>
+    <text class="node-sub" x="404" y="74">Raw ingest topic</text>
+  </g>
+  <g class="arch-node" data-node="mapper">
+    <rect class="node-box" x="392" y="118" width="164" height="56" rx="9" />
+    <text class="node-title" x="404" y="140">FHIR Mapper</text>
+    <text class="node-sub" x="404" y="158">+ Validator (Java)</text>
+  </g>
+  <g class="arch-node" data-node="kafka-lp">
+    <rect class="node-box" x="392" y="206" width="164" height="56" rx="9" />
+    <text class="node-title" x="404" y="228">Kafka: wearables-lp</text>
+    <text class="node-sub" x="404" y="246">Line-protocol topic</text>
+  </g>
+  <g class="arch-node" data-node="telegraf">
+    <rect class="node-box" x="598" y="32" width="146" height="58" rx="9" />
+    <text class="node-title" x="610" y="54">Telegraf</text>
+    <text class="node-sub" x="610" y="72">Kafka consumer</text>
+  </g>
+  <g class="arch-node" data-node="ml">
+    <rect class="node-box" x="598" y="198" width="146" height="64" rx="9" />
+    <text class="node-title" x="610" y="224">ML Pipeline</text>
+    <text class="node-sub" x="610" y="242">Spark, Feast, MLflow</text>
+  </g>
+  <g class="arch-node" data-node="influxdb">
+    <rect class="node-box" x="788" y="24" width="160" height="72" rx="9" />
+    <text class="node-title" x="800" y="46">InfluxDB</text>
+    <text class="node-sub" x="800" y="64">Time-series buckets</text>
+    <text class="node-sub" x="800" y="79">will be replaced</text>
+  </g>
+  <g class="arch-node" data-node="clickhouse">
+    <rect class="node-box" x="788" y="112" width="160" height="140" rx="9" />
+    <text class="node-title" x="800" y="135">ClickHouse</text>
+    <text class="node-sub" x="800" y="153">Telemetry store</text>
+  </g>
+  <g class="arch-node" data-node="postgres">
+    <rect class="node-box" x="788" y="262" width="160" height="64" rx="9" />
+    <text class="node-title" x="800" y="288">PostgreSQL</text>
+    <text class="node-sub" x="800" y="306">Accounts &amp; archive</text>
+  </g>
+  <g class="arch-node" data-node="grafana">
+    <rect class="node-box" x="992" y="40" width="144" height="124" rx="9" />
+    <text class="node-title" x="1004" y="66">Grafana</text>
+    <text class="node-sub" x="1004" y="84">Dashboards</text>
+  </g>
+  <g class="arch-node" data-node="dblord">
+    <rect class="node-box" x="992" y="176" width="144" height="68" rx="9" />
+    <text class="node-title" x="1004" y="202">db_lord</text>
+    <text class="node-sub" x="1004" y="220">Storage API</text>
+  </g>
+  <g class="arch-node" data-node="grafanaproxy">
+    <rect class="node-box" x="1180" y="32" width="150" height="58" rx="9" />
+    <text class="node-title" x="1192" y="54">Grafana Proxy</text>
+    <text class="node-sub" x="1192" y="72">JWT embed proxy</text>
+  </g>
+  <g class="arch-node" data-node="bff">
+    <rect class="node-box" x="1180" y="124" width="150" height="116" rx="9" />
+    <text class="node-title" x="1192" y="148">Wearables BFF</text>
+  </g>
+  <g class="arch-node" data-node="extraction">
+    <rect class="node-box" x="1180" y="268" width="150" height="58" rx="9" />
+    <text class="node-title" x="1192" y="290">Extraction Service</text>
+    <text class="node-sub" x="1192" y="308">JSON/CSV export</text>
+  </g>
+  <g class="arch-node" data-node="web">
+    <rect class="node-box" x="1374" y="66" width="142" height="148" rx="9" />
+    <text class="node-title" x="1386" y="92">Web Frontend</text>
+    <text class="node-sub" x="1386" y="110">React + Vite UI</text>
+  </g>
+  <g class="arch-node" data-node="researchers">
+    <rect class="node-box" x="1374" y="268" width="142" height="58" rx="9" />
+    <text class="node-title" x="1386" y="290">Researchers</text>
+    <text class="node-sub" x="1386" y="308">Dataset exports</text>
+  </g>
+  <g class="arch-node" data-node="telemetry">
+    <rect class="node-box" x="384" y="372" width="200" height="48" rx="9" />
+    <text class="node-title" x="396" y="394">wearables-telemetry-v1</text>
+    <text class="node-sub" x="396" y="412">Typed measurements</text>
+  </g>
+  <g class="arch-node arch-new-shared" data-node="derived">
+    <rect class="node-box" x="384" y="432" width="200" height="48" rx="9" />
+    <text class="node-title" x="396" y="454">wearables-derived-v1</text>
+    <text class="node-sub" x="396" y="472">Results of all plugins</text>
+  </g>
+  <g class="arch-node arch-new-plugin" data-node="config">
+    <rect class="node-box" x="384" y="498" width="200" height="48" rx="9" />
+    <text class="node-title" x="396" y="520">chrono-wear-config</text>
+    <text class="node-sub" x="396" y="538">Settings</text>
+  </g>
+  <g class="arch-node arch-new-plugin" data-node="dlq">
+    <rect class="node-box" x="384" y="554" width="200" height="44" rx="9" />
+    <text class="node-title" x="396" y="580">chrono-wear-dlq</text>
+  </g>
+  <g class="arch-node arch-new-plugin" data-node="internal">
+    <rect class="node-box" x="384" y="604" width="200" height="40" rx="9" />
+    <text class="node-title" x="396" y="629">plugin-chrono-wear-*</text>
+  </g>
+  <g class="arch-node arch-new-plugin" data-node="engine">
+    <rect class="node-box" x="720" y="420" width="180" height="100" rx="9" />
+    <text class="node-title" x="732" y="443">chrono-wear-engine</text>
+    <text class="node-sub" x="732" y="461">Kafka Streams</text>
+    <text class="node-sub" x="732" y="476">Cosinor, wavelet, IS/IV</text>
+    <text class="node-sub" x="732" y="491">Data quality, idle data</text>
+  </g>
+  <g class="arch-node arch-new-plugin" data-node="api">
+    <rect class="node-box" x="940" y="420" width="170" height="100" rx="9" />
+    <text class="node-title" x="952" y="443">chrono-wear-api</text>
+    <text class="node-sub" x="952" y="461">Settings and export</text>
+    <text class="node-sub" x="952" y="476">CSV and FHIR</text>
+  </g>
+  <g class="arch-node arch-new-plugin" data-node="cm-analyses">
+    <rect class="node-box" x="720" y="552" width="180" height="52" rx="9" />
+    <text class="node-title" x="732" y="574">ConfigMap: analyses</text>
+    <text class="node-sub" x="732" y="592">Default settings</text>
+  </g>
+  <g class="arch-node arch-new-plugin" data-node="cm-dash">
+    <rect class="node-box" x="940" y="552" width="170" height="52" rx="9" />
+    <text class="node-title" x="952" y="574">ConfigMap: dashboards</text>
+    <text class="node-sub" x="952" y="592">Grafana JSON</text>
+  </g>
+  <g class="arch-node" data-node="prometheus">
+    <rect class="node-box" x="1200" y="602" width="146" height="56" rx="9" />
+    <text class="node-title" x="1212" y="624">Prometheus</text>
+    <text class="node-sub" x="1212" y="642">Monitoring</text>
+  </g>
+
+  <g class="arch-edge" data-edge="mobile->importservice" data-from="mobile" data-to="importservice">
+    <path d="M 158 67 H 191" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge arch-edge-dashed" data-edge="mobile->cloudconnector" data-from="mobile" data-to="cloudconnector">
+    <path d="M 85 100 V 138 H 176 V 194 H 191" marker-end="url(#arch-arrow-chrono-wear)" />
+    <rect class="edge-label-bg" x="96" y="130" width="70" height="15" rx="4" />
+    <text class="edge-label" x="131" y="141" text-anchor="middle">OAuth/Sync</text>
+  </g>
+  <g class="arch-edge" data-edge="providers->cloudconnector" data-from="providers" data-to="cloudconnector">
+    <path d="M 158 209 H 191" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge" data-edge="importservice->kafka-raw" data-from="importservice" data-to="kafka-raw">
+    <path d="M 348 54 H 385" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge arch-edge-dashed" data-edge="importservice->postgres" data-from="importservice" data-to="postgres">
+    <path d="M 348 82 H 362 V 338 H 868 V 333" marker-end="url(#arch-arrow-chrono-wear)" />
+    <rect class="edge-label-bg" x="560" y="331" width="106" height="15" rx="4" />
+    <text class="edge-label" x="613" y="342" text-anchor="middle">encrypted archive</text>
+  </g>
+  <g class="arch-edge" data-edge="cloudconnector->kafka-raw" data-from="cloudconnector" data-to="kafka-raw">
+    <path d="M 348 209 H 374 V 72 H 385" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge" data-edge="kafka-raw->mapper" data-from="kafka-raw" data-to="mapper">
+    <path d="M 474 88 V 111" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge" data-edge="mapper->kafka-lp" data-from="mapper" data-to="kafka-lp">
+    <path d="M 474 174 V 199" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge" data-edge="kafka-lp->telegraf" data-from="kafka-lp" data-to="telegraf">
+    <path d="M 556 218 H 572 V 61 H 591" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge" data-edge="kafka-lp->clickhouse" data-from="kafka-lp" data-to="clickhouse">
+    <path d="M 556 234 H 582 V 146 H 781" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge" data-edge="kafka-lp->ml" data-from="kafka-lp" data-to="ml">
+    <path d="M 556 250 H 591" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge" data-edge="telegraf->influxdb" data-from="telegraf" data-to="influxdb">
+    <path d="M 744 61 H 781" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge" data-edge="ml->influxdb" data-from="ml" data-to="influxdb">
+    <path d="M 744 218 H 762 V 76 H 781" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge" data-edge="ml->clickhouse" data-from="ml" data-to="clickhouse">
+    <path d="M 744 234 H 768 V 166 H 781" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge" data-edge="influxdb->grafana" data-from="influxdb" data-to="grafana">
+    <path d="M 948 52 H 985" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge" data-edge="influxdb->dblord" data-from="influxdb" data-to="dblord">
+    <path d="M 948 72 H 974 V 188 H 985" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge" data-edge="clickhouse->grafana" data-from="clickhouse" data-to="grafana">
+    <path d="M 948 136 H 960 V 88 H 985" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge" data-edge="clickhouse->dblord" data-from="clickhouse" data-to="dblord">
+    <path d="M 948 164 H 960 V 210 H 985" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge" data-edge="postgres->dblord" data-from="postgres" data-to="dblord">
+    <path d="M 948 294 H 974 V 232 H 985" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge" data-edge="grafana->grafanaproxy" data-from="grafana" data-to="grafanaproxy">
+    <path d="M 1136 61 H 1173" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge" data-edge="dblord->bff" data-from="dblord" data-to="bff">
+    <path d="M 1136 198 H 1158 V 156 H 1173" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge" data-edge="dblord->extraction" data-from="dblord" data-to="extraction">
+    <path d="M 1136 222 H 1158 V 297 H 1173" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge arch-edge-dashed" data-edge="bff->grafanaproxy" data-from="bff" data-to="grafanaproxy">
+    <path d="M 1255 124 V 97" marker-end="url(#arch-arrow-chrono-wear)" />
+    <rect class="edge-label-bg" x="1262" y="100" width="48" height="15" rx="4" />
+    <text class="edge-label" x="1286" y="111" text-anchor="middle">/api/me</text>
+  </g>
+  <g class="arch-edge arch-edge-dashed" data-edge="extraction->bff" data-from="extraction" data-to="bff">
+    <path d="M 1255 268 V 247" marker-end="url(#arch-arrow-chrono-wear)" />
+    <rect class="edge-label-bg" x="1262" y="247" width="86" height="15" rx="4" />
+    <text class="edge-label" x="1305" y="258" text-anchor="middle">/api/extraction</text>
+  </g>
+  <g class="arch-edge" data-edge="grafanaproxy->web" data-from="grafanaproxy" data-to="web">
+    <path d="M 1330 61 H 1352 V 88 H 1367" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge" data-edge="bff->web" data-from="bff" data-to="web">
+    <path d="M 1330 156 H 1352 V 120 H 1367" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge" data-edge="extraction->researchers" data-from="extraction" data-to="researchers">
+    <path d="M 1330 297 H 1367" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge" data-edge="kafka-lp->telemetry" data-from="kafka-lp" data-to="telemetry">
+    <path d="M 474 262 V 365" marker-end="url(#arch-arrow-chrono-wear)" />
+    <rect class="edge-label-bg" x="481" y="296" width="96" height="15" rx="4" />
+    <text class="edge-label" x="529" y="307" text-anchor="middle">telemetry adapter</text>
+  </g>
+  <g class="arch-edge arch-new-plugin" data-edge="telemetry->engine" data-from="telemetry" data-to="engine">
+    <path d="M 584 396 H 660 V 440 H 713" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge arch-new-plugin" data-edge="engine->derived" data-from="engine" data-to="derived">
+    <path d="M 720 466 H 591" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge arch-new-shared" data-edge="derived->ch-derived" data-from="derived" data-to="ch-derived">
+    <path d="M 584 444 H 630 V 366 H 755 V 201 H 787" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge arch-new-plugin" data-edge="config->engine" data-from="config" data-to="engine">
+    <path d="M 584 514 H 660 V 492 H 713" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge arch-new-plugin" data-edge="api->config" data-from="api" data-to="config">
+    <path d="M 975 520 V 536 H 591" marker-end="url(#arch-arrow-chrono-wear)" />
+    <rect class="edge-label-bg" x="800" y="529" width="86" height="15" rx="4" />
+    <text class="edge-label" x="843" y="540" text-anchor="middle">new settings</text>
+  </g>
+  <g class="arch-edge arch-new-plugin arch-edge-dashed" data-edge="engine->dlq" data-from="engine" data-to="dlq">
+    <path d="M 720 505 H 678 V 576 H 591" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge arch-new-plugin arch-edge-dashed" data-edge="engine->internal" data-from="engine" data-to="internal">
+    <path d="M 734 520 V 544 H 690 V 624 H 591" marker-end="url(#arch-arrow-chrono-wear)" />
+    <rect class="edge-label-bg" x="600" y="628" width="62" height="15" rx="4" />
+    <text class="edge-label" x="631" y="639" text-anchor="middle">state</text>
+  </g>
+  <g class="arch-edge arch-new-plugin" data-edge="ch-view->api" data-from="ch-view" data-to="api">
+    <path d="M 942 235 H 966 V 413" marker-end="url(#arch-arrow-chrono-wear)" />
+    <rect class="edge-label-bg" x="972" y="354" width="88" height="15" rx="4" />
+    <text class="edge-label" x="1016" y="365" text-anchor="middle">read-only login</text>
+  </g>
+  <g class="arch-edge arch-new-shared" data-edge="bff-plugins->api" data-from="bff-plugins" data-to="api">
+    <path d="M 1186 220 H 1166 V 470 H 1117" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge arch-new-shared" data-edge="cm-dash->sidecar" data-from="cm-dash" data-to="sidecar">
+    <path d="M 1110 578 H 1150 V 126 H 1137" marker-end="url(#arch-arrow-chrono-wear)" />
+  </g>
+  <g class="arch-edge arch-new-plugin" data-edge="prometheus->engine" data-from="prometheus" data-to="engine">
+    <path d="M 1200 630 H 1137" marker-end="url(#arch-arrow-chrono-wear)" />
+    <rect class="edge-label-bg" x="1141" y="610" width="54" height="15" rx="4" />
+    <text class="edge-label" x="1168" y="621" text-anchor="middle">scrapes</text>
+  </g>
+
+  <g class="arch-node arch-chip arch-new-shared" data-node="ch-derived">
+    <rect class="node-box" x="794" y="182" width="148" height="38" rx="6" />
+    <text class="chip-title" x="868" y="197.5" text-anchor="middle">derived_metrics</text>
+    <text class="chip-sub" x="868" y="211.5" text-anchor="middle">view grafana_derived</text>
+  </g>
+  <g class="arch-node arch-chip arch-new-plugin" data-node="ch-view">
+    <rect class="node-box" x="794" y="224" width="148" height="22" rx="6" />
+    <text class="chip-title" x="868" y="238.5" text-anchor="middle">view plugin_chrono_wear</text>
+  </g>
+  <g class="arch-node arch-chip arch-new-shared" data-node="sidecar">
+    <rect class="node-box" x="998" y="100" width="132" height="52" rx="6" />
+    <text class="chip-title" x="1064" y="122.5" text-anchor="middle">Dashboard sidecar</text>
+    <text class="chip-sub" x="1064" y="136.5" text-anchor="middle">plugin dashboards</text>
+  </g>
+  <g class="arch-node arch-chip arch-new-shared" data-node="bff-plugins">
+    <rect class="node-box" x="1186" y="180" width="138" height="52" rx="6" />
+    <text class="chip-title" x="1255" y="202.5" text-anchor="middle">/api/plugins</text>
+    <text class="chip-sub" x="1255" y="216.5" text-anchor="middle">list, settings, export</text>
+  </g>
+  <g class="arch-node arch-chip arch-new-plugin" data-node="web-button">
+    <rect class="node-box" x="1380" y="126" width="130" height="38" rx="6" />
+    <text class="chip-title" x="1445" y="141.5" text-anchor="middle">Round button</text>
+    <text class="chip-sub" x="1445" y="155.5" text-anchor="middle">“Wearable”</text>
+  </g>
+  <g class="arch-node arch-chip arch-new-shared" data-node="web-settings">
+    <rect class="node-box" x="1380" y="168" width="130" height="38" rx="6" />
+    <text class="chip-title" x="1445" y="183.5" text-anchor="middle">Settings page</text>
+    <text class="chip-sub" x="1445" y="197.5" text-anchor="middle">+ export</text>
+  </g>
+
+  <g class="arch-legend">
+    <g class="arch-node "><rect class="node-box" x="12" y="400" width="22" height="14" rx="4" /></g>
+    <text class="legend-text" x="42" y="411">Existing platform</text>
+    <g class="arch-node arch-new-shared"><rect class="node-box" x="12" y="424" width="22" height="14" rx="4" /></g>
+    <text class="legend-text" x="42" y="435">New: plugin system, shared</text>
+    <g class="arch-node arch-new-plugin"><rect class="node-box" x="12" y="448" width="22" height="14" rx="4" /></g>
+    <text class="legend-text" x="42" y="459">New: chrono-wear</text>
+  </g>
+</svg>
