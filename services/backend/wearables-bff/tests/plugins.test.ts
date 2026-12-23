@@ -13,7 +13,7 @@ Object.assign(process.env, {
   BACKEND_URL: 'http://127.0.0.1:5198',
   FRONTEND_REDIRECT_URL: 'http://127.0.0.1:5199',
   FRONTEND_ORIGINS: 'http://127.0.0.1:5199',
-  DATABASE_API_URL: 'http://127.0.0.1:5197',
+  DATABASE_API_URL: 'http://127.0.0.1:5196',
   DATABASE_API_TIMEOUT: '1000',
   AUTH_SESSION_EXPIRY_SECONDS: '3600',
   MAGIC_LINK_EXPIRY_SECONDS: '600',
@@ -225,7 +225,7 @@ test('only a clear yes of db_lord gives access', async () => {
   let reply: [number, string] = [200, '{"allowed":true}'];
   const urls: string[] = [];
   const database = http.createServer((req, res) => { urls.push(req.url!); res.writeHead(reply[0]).end(reply[1]); });
-  await new Promise<void>((r) => database.listen(5197, '127.0.0.1', r));
+  await new Promise<void>((r) => database.listen(5196, '127.0.0.1', r));
   try {
     assert.equal(await databaseApiClient.mayView('p1', 'u1'), true);
     for (const body of ['{"allowed":false}', '{"allowed":"true"}', '{}']) {

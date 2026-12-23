@@ -137,6 +137,20 @@ test('a page of the plugin is sandboxed and gets the data only after it has aske
   expect(post).toHaveBeenCalledWith({ type: 'platform-data', theme: 'light' }, '*');
 });
 
+test('a page says why it has no data when the user may not see the patient', async () => {
+  const room = { id: 'chrono-wear-room', title: 'Room', description: 'How does it look?', page: true };
+  const error = 'You do not have access to the data of this patient.';
+  answers['GET /api/plugins'] = { body: { plugins: [plugin({ dashboards: [room] })] } };
+  answers['POST /api/plugins/chrono-wear/page/chrono-wear-room/data'] = { status: 403, body: { error } };
+  showButton();
+  await userEvent.click(await screen.findByRole('button', { name: 'Wearable' }));
+  await userEvent.click(screen.getByRole('button', { name: /Room/ }));
+  const frame = screen.getByRole('dialog', { name: 'Room' }).querySelector('iframe')!;
+  const post = vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation(() => {});
+  fireEvent(window, new MessageEvent('message', { data: { type: 'page-ready' }, source: frame.contentWindow }));
+  await waitFor(() => expect(post).toHaveBeenCalledWith({ type: 'platform-data', error }, '*'));
+});
+
 test('no button without analyses or when the list cannot be loaded', async () => {
   answers['GET /api/plugins'] = [{ body: { plugins: [plugin({ dashboards: [] })] } }, { status: 503, body: { error: 'down' } }];
   showButton();
