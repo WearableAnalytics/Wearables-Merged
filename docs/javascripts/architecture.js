@@ -238,9 +238,97 @@
     },
   };
 
-  async function initArchitectureDiagram() {
-    const root = document.querySelector("[data-wearables-arch]");
-    if (!root || root.dataset.archInit === "1") return;
+  /* Plugin pages: the platform nodes above plus what the plugin and the plugin system add.
+     A widget picks its set with data-arch-set. */
+  const pluginNode = (title, subtitle, description, path, inputs, outputs) => ({
+    title,
+    subtitle,
+    description,
+    path,
+    inputs,
+    outputs,
+  });
+
+  const SHARED = {
+    derived: pluginNode("Kafka: wearables-derived-v1", "Namespace kafka · results of all plugins",
+      "Every plugin writes its results, warnings and status messages here.",
+      "gitops/apps/platform/kafka", "Plugins", "ClickHouse"),
+    "ch-derived": pluginNode("derived_metrics and grafana_derived", "ClickHouse table and view",
+      "The table stores all plugin results. Dashboards read the view, which applies the patient access rules and shows only the newest computation of a window.",
+      "gitops/apps/platform/clickhouse-telemetry/sql", "Kafka wearables-derived-v1", "Grafana"),
+    sidecar: pluginNode("Dashboard sidecar", "Next to the patient-dashboard Grafana",
+      "Collects the dashboard ConfigMaps from the plugin namespaces.",
+      "gitops/apps/monitoring/grafana", "ConfigMaps of the plugins", "Grafana"),
+  };
+
+  const WEAR = {
+    ...SHARED,
+    "bff-plugins": pluginNode("Plugin routes", "Wearables BFF · /api/plugins",
+      "Lists the plugins and forwards settings and export to chrono-wear-api after checking login and role.",
+      "services/backend/wearables-bff/src/api/routes/plugins.ts", "Web Frontend", "chrono-wear-api"),
+    "web-button": pluginNode("Round button “Wearable”", "Patient page",
+      "Lists the analyses of this plugin and opens the chosen dashboard for the patient.",
+      "services/web/src/features/plugins", "Plugin list from the BFF", "Embedded dashboards"),
+    "web-settings": pluginNode("Settings and export", "Page of the web frontend",
+      "Change the analysis settings and export results, for the roles that may do so.",
+      "services/web/src/features/plugins", "/api/plugins", "CSV and FHIR downloads"),
+    telemetry: pluginNode("Kafka: wearables-telemetry-v1", "Namespace kafka · existing topic",
+      "Typed measurements that the telemetry adapter builds from wearables-lp. The plugin reads them.",
+      "services/backend/importservice/app/telemetry_adapter.py", "wearables-lp", "ClickHouse, plugins"),
+    config: pluginNode("Kafka: chrono-wear-config", "Compacted topic",
+      "Settings, changed while the engine runs.", "chrono-wear: deploy", "chrono-wear-api", "chrono-wear-engine"),
+    dlq: pluginNode("Kafka: chrono-wear-dlq", "Plugin topic", "Messages the engine could not use.",
+      "chrono-wear: app", "chrono-wear-engine", "Manual inspection"),
+    internal: pluginNode("Kafka: plugin-chrono-wear-*", "Created by Kafka Streams",
+      "State and repartition topics. The engine rebuilds its state from them.",
+      "chrono-wear: app", "chrono-wear-engine", "chrono-wear-engine"),
+    engine: pluginNode("chrono-wear-engine", "Deployment · Kafka Streams",
+      "Computes cosinor, wavelet and IS/IV on heart rate and steps, and watches data quality and missing data.",
+      "chrono-wear: app, deploy/chart", "wearables-telemetry-v1, chrono-wear-config", "wearables-derived-v1"),
+    api: pluginNode("chrono-wear-api", "Deployment and Service",
+      "Settings and export. Reached only through the BFF.", "chrono-wear: app/src/main/java/org/example/api",
+      "BFF, ClickHouse view plugin_chrono_wear", "chrono-wear-config, CSV and FHIR files"),
+    "ch-view": pluginNode("View plugin_chrono_wear", "Own read-only ClickHouse login",
+      "Shows only this plugin's rows.", "gitops/apps/platform/clickhouse-telemetry/sql/plugin.sql",
+      "derived_metrics", "chrono-wear-api"),
+    "cm-analyses": pluginNode("ConfigMap: analyses", "Default settings", "analyses.yaml with the default settings.",
+      "chrono-wear: deploy/chart/files/analyses.yaml", "Helm chart", "Engine and API"),
+    "cm-dash": pluginNode("ConfigMap: dashboards", "Grafana JSON", "The dashboards of the plugin.",
+      "chrono-wear: deploy/chart/dashboards", "Helm chart", "Dashboard sidecar"),
+    prometheus: pluginNode("Prometheus", "Existing monitoring", "Scrapes the metrics of the plugin.",
+      "gitops/apps/monitoring/prometheus", "chrono-wear metrics", "Grafana"),
+  };
+
+  const ICU = {
+    ...SHARED,
+    "bff-plugins": pluginNode("Plugin list", "Wearables BFF · /api/plugins",
+      "Tells the web frontend which plugins and dashboards exist. chrono-icu has no API of its own.",
+      "services/backend/wearables-bff/src/api/routes/plugins.ts", "Web Frontend", "Plugin list"),
+    "web-button": pluginNode("Round button “ICU”", "Patient page",
+      "Lists the analyses of this plugin and opens the chosen dashboard for the patient.",
+      "services/web/src/features/plugins", "Plugin list from the BFF", "Embedded dashboards"),
+    "web-settings": pluginNode("Settings page", "Name and version only",
+      "chrono-icu has no settings and no export. The page shows its name and version to users who manage another plugin.",
+      "services/web/src/features/plugins", "Plugin list from the BFF", "—"),
+    vitals: pluginNode("Kafka: chrono-icu-vitals-v1", "Plugin topic · kept 1 year",
+      "Invented vital signs.", "chrono-icu: deploy", "Generator, optional CSV replay", "Pipeline"),
+    pipeline: pluginNode("chrono-icu", "Deployment · Flink pipeline",
+      "Validates the samples, builds one-minute values and computes cosinor, wavelet, IS/IV and the rhythm status.",
+      "chrono-icu: pipeline, analytics", "chrono-icu-vitals-v1", "wearables-derived-v1"),
+    state: pluginNode("chrono-icu-state", "Volume", "Checkpoints, so that the pipeline continues after a restart.",
+      "chrono-icu: deploy/chart", "Pipeline", "Pipeline"),
+    "cm-dash": pluginNode("ConfigMap: dashboards", "Grafana JSON", "The dashboards of the plugin.",
+      "chrono-icu: deploy/chart/dashboards", "Helm chart", "Dashboard sidecar"),
+    generator: pluginNode("Job: generator", "Invented patients", "Fills the topic once: 9 days, 6 patients.",
+      "chrono-icu: generator", "Scenario file", "chrono-icu-vitals-v1"),
+    replay: pluginNode("Job: CSV replay", "Optional, off by default", "Replays vital signs from a CSV file.",
+      "chrono-icu: deploy/chart", "CSV file", "chrono-icu-vitals-v1"),
+  };
+
+  const PLUGIN_SETS = { "chrono-wear": WEAR, "chrono-icu": ICU };
+
+  async function initArchitectureDiagram(root) {
+    if (root.dataset.archInit === "1") return;
     root.dataset.archInit = "1";
 
     let svg = root.querySelector("svg.arch-svg");
@@ -264,11 +352,19 @@
     const nodeEls = Array.from(svg.querySelectorAll("[data-node]"));
     const edgeEls = Array.from(svg.querySelectorAll("[data-edge]"));
 
+    const pluginSet = PLUGIN_SETS[root.dataset.archSet];
+    const nodes = pluginSet ? { ...NODES, ...pluginSet } : NODES;
+    // Links are written relative to the site root, which lies above assets/.
+    const wrapEl = root.querySelector("[data-arch-svg]");
+    const siteRoot = wrapEl
+      ? new URL("../", new URL(wrapEl.getAttribute("data-arch-svg"), window.location.href))
+      : window.location.href;
+
     let activeFlow = "all";
     let selectedNode = null;
 
     function renderInspector(nodeId) {
-      if (!nodeId || !NODES[nodeId]) {
+      if (!nodeId || !nodes[nodeId]) {
         inspector.classList.add("is-empty");
         inspector.innerHTML =
           '<span class="arch-inspector-hint">Click any component to inspect details, data flow and links.</span>';
@@ -276,12 +372,12 @@
       }
 
       inspector.classList.remove("is-empty");
-      const info = NODES[nodeId];
+      const info = nodes[nodeId];
       const badgeHtml = info.badge
         ? `<span class="arch-inspector-badge">${info.badge}</span>`
         : "";
       const linkHtml = info.link
-        ? `<a class="arch-inspector-link" href="${info.link.href}">${info.link.label}</a>`
+        ? `<a class="arch-inspector-link" href="${new URL(info.link.href, siteRoot).href}">${info.link.label}</a>`
         : "";
 
       inspector.innerHTML = `
@@ -542,7 +638,7 @@
   }
 
   function initAll() {
-    initArchitectureDiagram();
+    document.querySelectorAll("[data-wearables-arch]").forEach(initArchitectureDiagram);
     initCollapsibleSidebars();
   }
 
