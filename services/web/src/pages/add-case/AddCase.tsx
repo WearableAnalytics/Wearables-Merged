@@ -2,11 +2,12 @@ import type { FormEvent } from 'react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
+import { AddCaseNotice } from '@/pages/add-case/components/AddCaseNotice';
 import { AddCaseResultCard } from '@/pages/add-case/components/AddCaseResultCard';
 import { SearchForm } from '@/components/custom/SearchForm';
 import { defaultApi } from '@/api/defaultApi';
 import type { CaseCreated, HospitalCase } from '@/api/openapi-client';
-import { ResponseError } from '@/api/openapi-client/runtime';
+import { describeHospitalCaseError } from '@/pages/add-case/lib/hospitalCaseError';
 import { PageHeader } from '@/components/custom/PageHeader';
 import { useActiveCase } from '@/lib/activeCase';
 import { getTrimmedOrNull } from '@/lib/input';
@@ -27,10 +28,8 @@ export function AddCasePage() {
     !loading && !error && !result && hasSearched
       ? 'Search for a Hospital case by entering its ID above.'
       : null;
-  useMessageToast('error', 'add-case-error', error);
   useLoadingToast('add-case-loading', loading, 'Searching for case…');
   useMessageToast('info', 'add-case-empty', emptySearchMessage);
-  useMessageToast('error', 'add-case-create-error', createError);
 
   useEffect(() => {
     if (created) {
@@ -75,13 +74,7 @@ export function AddCasePage() {
       const data = await defaultApi.hospitalCasesHospitalCaseIdGet({ hospitalCaseId: trimmedId });
       setResult(data);
     } catch (err) {
-      if (err instanceof ResponseError) {
-        setError(err.response.status === 404 ? 'No case found for that ID.' : 'Unable to fetch case.');
-      } else if (err instanceof Error) {
-        setError(err.message);
-      } else {
-        setError('Unable to fetch case.');
-      }
+      setError(await describeHospitalCaseError(err, 'Unable to look up the case.'));
     } finally {
       setLoading(false);
     }
@@ -117,15 +110,7 @@ export function AddCasePage() {
         );
       }
     } catch (err) {
-      if (err instanceof ResponseError) {
-        setCreateError(
-          err.response.status === 404 ? 'Hospital case not found anymore.' : 'Unable to create internal case.',
-        );
-      } else if (err instanceof Error) {
-        setCreateError(err.message);
-      } else {
-        setCreateError('Unable to create internal case.');
-      }
+      setCreateError(await describeHospitalCaseError(err, 'Unable to add the case.'));
     } finally {
       setCreating(false);
     }
@@ -150,7 +135,7 @@ export function AddCasePage() {
             inputId="case-search"
             inputLabel="Search for a Hospital case by ID"
             inputType="search"
-            inputMode="numeric"
+            inputMode="text"
             placeholder="Enter Hospital case ID"
           />
 
@@ -162,6 +147,9 @@ export function AddCasePage() {
                 onCreate={handleCreate}
               />
             ) : null}
+            <div role="alert">
+              {error || createError ? <AddCaseNotice tone="error" message={error ?? createError ?? ''} /> : null}
+            </div>
           </div>
         </div>
       </div>

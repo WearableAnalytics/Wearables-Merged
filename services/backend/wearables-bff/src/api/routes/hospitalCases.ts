@@ -77,8 +77,8 @@ router.get('/hospital/cases/:hospitalCaseId', async (req, res) => {
     const found = await hospitalCaseService.findHospitalCase(id);
     if (!found) return sendError(res, 404, 'Hospital case not found', 'NOT_FOUND');
     // An unknown birth date is left out, not null: the web client turns null into 1 January 1970.
-    const { hospitalCaseId, firstName, lastName, birthDate } = found;
-    return res.json({ hospitalCaseId, firstName, lastName, birthDate });
+    const { hospitalCaseId, firstName, lastName, birthDate, patientNumber, sex } = found;
+    return res.json({ hospitalCaseId, firstName, lastName, birthDate, patientNumber, sex });
   } catch (error) {
     return sendFailure(res, 'lookup', error);
   }

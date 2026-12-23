@@ -204,6 +204,8 @@ test('a case is found by its exact number and system', async () => {
     firstName: 'Max',
     lastName: 'Mustermann',
     birthDate: '1980-01-01',
+    patientNumber: PATIENT_UUID,
+    sex: 'male',
   });
   const [{ url, headers }] = fhirSeen;
   assert.equal(url.pathname, '/fhir/Encounter');

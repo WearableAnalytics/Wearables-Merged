@@ -211,6 +211,5 @@ With the `ml` profile, Spark also reads `wearables-lp`: bronze (Delta on Seaweed
 Found while testing this stack; these need development work rather than local configuration:
 
 1. **Patient id lost in the ML pipeline.** The mapper writes only `device-id-reference=Patient/<id>` to `wearables-lp`; Telegraf patches in `device-id`, but `bronze_to_silver.py` parses `device-id=` and gets an empty string.
-2. **Hospital lookup errors look alike.** "Add Case" shows the same message whether the FHIR server is down, too slow or returns an unusable case. The BFF does answer with different codes.
-3. **No persistent user database.** BFF users, roles, approvals, sessions and API tokens are in-memory maps.
-4. **Inconsistent Influx tags.** db_lord's `patient_id` / `case_id` filters find nothing because the data carries only `device-id`. extraction-service works around it. Case-to-device assignments in db_lord are not used by the pipeline.
+2. **No persistent user database.** BFF users, roles, approvals, sessions and API tokens are in-memory maps.
+3. **Inconsistent Influx tags.** db_lord's `patient_id` / `case_id` filters find nothing because the data carries only `device-id`. extraction-service works around it. Case-to-device assignments in db_lord are not used by the pipeline.

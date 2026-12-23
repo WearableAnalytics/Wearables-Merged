@@ -4,7 +4,8 @@ import type { Case, HospitalCase, Patient } from './api/openapi-client/models';
 export type CaseStatus = Case['status'];
 export type CaseRecord = Case;
 
-interface HospitalCaseWithUUID extends HospitalCase {
+interface HospitalCaseWithUUID extends Omit<HospitalCase, 'patientNumber'> {
+  birthDate: Date;
   uuid: string;
 }
 

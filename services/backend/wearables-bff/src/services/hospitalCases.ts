@@ -16,6 +16,7 @@ export interface HospitalCaseRecord {
   /** YYYY-MM-DD. Undefined when missing or only partly known; it is never filled in. */
   birthDate?: string;
   sex?: 'female' | 'male' | 'other';
+  patientNumber: string;
   /** Identifies the patient in db_lord (patients.charite_id). */
   chariteId: string;
 }
@@ -144,6 +145,7 @@ export async function lookupFhirCase(
     lastName,
     birthDate: parseBirthDate(patient.birthDate),
     sex: parseSex(patient.gender),
+    patientNumber,
     chariteId: toChariteId(patientIdSystem, patientNumber),
   };
 }
@@ -156,6 +158,7 @@ const lookupMockCase = (hospitalCaseId: string): HospitalCaseRecord | undefined 
       firstName: found.firstName,
       lastName: found.lastName,
       birthDate: found.birthDate.toISOString().slice(0, 10),
+      patientNumber: found.uuid,
       chariteId: found.uuid,
     }
   );
