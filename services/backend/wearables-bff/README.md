@@ -42,7 +42,7 @@ Verification: `npm run typecheck`, `npm test`, and the real PostgreSQL/BFF integ
 - **Query:** `Encounter?identifier=<system>|<number>&_include=Encounter:patient`. If several Encounters match, the hospital-level one (`einrichtungskontakt`) is used. Matches for different patients are an error.
 - **Patient:** if the search result lacks the patient, it is read once with `Patient/<id>`, only from a relative reference. A case whose patient, patient number or name is missing is an error, and nothing is created.
 - **Patient matching:** by `charite_id`, never by name. It is the patient number if that is a UUID, otherwise the UUIDv5 of `<system>|<patient number>` (`src/services/hospitalCases.ts`). Changing the system, namespace or format detaches existing patients.
-- **Active case:** a patient's active case is reused, also when another case number was entered.
+- **Active case:** a patient's active case is reused, also when another case number was entered. db_lord creates it under a lock per patient, so parallel requests open only one. The case keeps the number it was created from (`cases.hospital_case_id`); older cases have none.
 - **Unknown birth date:** a missing or partial date is left out. Such a patient has no verifier, so `POST /cases/verify-token` answers 409 `BIRTH_DATE_UNKNOWN`.
 - **Limit:** 10 different case numbers per user within 60 minutes, for searching and creating together, counted in db_lord. Repeating a number is free, numbers that do not exist count. Then 429 with `Retry-After`. If the limit cannot be checked: 503 and no lookup.
 - **Errors:** 400 for an invalid number, 404 not found, 502 for FHIR errors or an unusable case, 504 for timeouts. There is no fallback to the static list.

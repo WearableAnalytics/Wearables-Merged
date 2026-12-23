@@ -25,6 +25,7 @@ export interface Case {
   id: string;
   status: string;
   patient_id: string;
+  hospital_case_id?: string | null;
   devices?: CaseDevice[];
   wearables?: CaseWearable[];
   contexts?: string[];
@@ -230,13 +231,14 @@ class DatabaseApiClient {
   // Case Operations
   // db_lord rejects unknown fields; devices, wearables and contexts are linked
   // through the /cases/{id}/devices|wearables|contexts/{itemId} endpoints.
-  async createCase(caseData: {
-    status: string;
-    patient_id: string;
-  }): Promise<Case> {
-    return this.request<Case>('/cases/', {
+  /** Returns the patient's active case unchanged or creates one, in one database transaction. */
+  async getOrCreateActiveCase(
+    patientId: string,
+    hospitalCaseId: string,
+  ): Promise<{ created: boolean; case: Case }> {
+    return this.request(`/patients/${patientId}/active-case`, {
       method: 'POST',
-      body: JSON.stringify(caseData),
+      body: JSON.stringify({ hospital_case_id: hospitalCaseId }),
     });
   }
 

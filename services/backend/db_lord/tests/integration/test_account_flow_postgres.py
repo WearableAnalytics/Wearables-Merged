@@ -20,11 +20,13 @@ from testcontainers.postgres import PostgresContainer
 from alembic import command
 from app.core.config import settings
 from app.db.postgres.orm import ControlUser
+from app.db.postgres.repos.patient_repo import PatientRepo
 from app.schemas.control import LoginChallengeCreate, UserCreate, UserPatch
 from app.services.auth_attempts import AuthAttempts
 from app.services.control_service import ControlService
 from app.services.hospital_case_lookups import HospitalCaseLookups
 from app.services.login_challenge import LoginChallengeService
+from app.services.patient_service import PatientService
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKSPACE = ROOT.parents[2]
@@ -70,6 +72,22 @@ async def test_account_migration_preserves_cases_and_is_reversible(account_engin
             tables = set(await db.scalars(text("SELECT tablename FROM pg_tables WHERE schemaname='public'")))
             assert "control_passwords" not in tables and "case_access" not in tables
             assert ("control_users" in tables) == (revision == "head")
+
+
+async def test_parallel_requests_open_one_case_per_patient(account_engine):
+    engine, _, patient, case = account_engine
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    async with sessions.begin() as db:
+        await db.execute(text("UPDATE cases SET status='COMPLETED' WHERE id=:id"), {"id": case})
+
+    async def open_case(number):
+        async with sessions() as db:
+            opened, created = await PatientService(PatientRepo(db)).get_or_create_active_case(patient, f"TEST-{number}")
+            return opened.id, opened.hospital_case_id, created
+
+    opened = await asyncio.gather(*(open_case(number) for number in range(10)))
+    assert sum(created for _, _, created in opened) == 1
+    assert len({(id, number) for id, number, _ in opened}) == 1
 
 
 async def test_shared_admin_guard_login_proof_and_auth_limits(account_engine):

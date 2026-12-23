@@ -66,9 +66,6 @@ const normalizeCaseStatus = (status?: string): CaseStatusEnum => {
   return 'inactive';
 };
 
-const isActiveCaseStatus = (status?: string): boolean =>
-  normalizeCaseStatus(status) === 'active';
-
 class PatientService {
   async listPatients(): Promise<Patient[]> {
     if (config.useMockData) {
@@ -118,6 +115,7 @@ class PatientService {
       return cases.map((c) => ({
         caseId: c.id,
         patientId: c.patient_id,
+        hospitalCaseId: c.hospital_case_id ?? undefined,
         status: normalizeCaseStatus(c.status),
         caseToken: null,
       }));
@@ -142,6 +140,7 @@ class CaseService {
       return cases.map((c) => ({
         caseId: c.id,
         patientId: c.patient_id,
+        hospitalCaseId: c.hospital_case_id ?? undefined,
         status: normalizeCaseStatus(c.status),
         caseToken: null,
       }));
@@ -165,6 +164,7 @@ class CaseService {
       return {
         caseId: caseData.id,
         patientId: caseData.patient_id,
+        hospitalCaseId: caseData.hospital_case_id ?? undefined,
         status: normalizeCaseStatus(caseData.status),
         caseToken,
       };
@@ -188,22 +188,18 @@ class CaseService {
 
     const patient = await this.findOrCreatePatient(hospitalCase);
 
-    // A patient has one active case. It is reused, also when another case number was entered.
-    const patientCases = await databaseApiClient.getPatientCases(patient.id);
-    const existingCase = patientCases.find((c) => isActiveCaseStatus(c.status));
-    const caseData =
-      existingCase ??
-      (await databaseApiClient.createCase({
-        status: 'PLANNED',
-        patient_id: patient.id,
-      }));
+    // A patient has one active case. It is reused with its own number, also when another one was entered.
+    const { created, case: caseData } = await databaseApiClient.getOrCreateActiveCase(
+      patient.id,
+      hospitalCaseId,
+    );
 
     return {
-      created: !existingCase,
+      created,
       caseRecord: {
         caseId: caseData.id,
         patientId: caseData.patient_id,
-        hospitalCaseId,
+        hospitalCaseId: caseData.hospital_case_id ?? undefined,
         status: normalizeCaseStatus(caseData.status),
         caseToken: tokenService.generateCaseToken(caseData.id, caseData.patient_id),
       },

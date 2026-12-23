@@ -70,10 +70,13 @@ const dbServer = http.createServer(async (req, res) => {
     patients.push(row);
     return json(res, 201, row);
   }
-  if (req.method === 'POST' && url.pathname === '/cases/') {
-    const row = { id: `case-${cases.length + 1}`, ...body };
+  const activeCase = url.pathname.match(/^\/patients\/([^/]+)\/active-case$/);
+  if (req.method === 'POST' && activeCase) {
+    const active = cases.find((c) => c.patient_id === activeCase[1] && c.status !== 'COMPLETED');
+    if (active) return json(res, 200, { created: false, case: active });
+    const row = { id: `case-${cases.length + 1}`, patient_id: activeCase[1], status: 'PLANNED', ...body };
     cases.push(row);
-    return json(res, 201, row);
+    return json(res, 200, { created: true, case: row });
   }
   const [, kind, id, sub] = url.pathname.split('/');
   if (kind === 'patients' && sub === 'cases')
@@ -112,7 +115,7 @@ Object.assign(process.env, {
   FHIR_PASSWORD: '',
 });
 const { default: router } = await import('../src/api/routes/hospitalCases.js');
-const { caseService } = await import('../src/services/index.js');
+const { caseService, patientService } = await import('../src/services/index.js');
 const { toChariteId } = await import('../src/services/hospitalCases.js');
 const { FhirClient } = await import('../src/clients/fhirClient.js');
 
@@ -414,8 +417,9 @@ test('the case is created for a new patient with the hospital identity', async (
   assert.equal(status, 201);
   assert.deepEqual(dbWrites.map((w) => w.body), [
     { charite_id: PATIENT_UUID, name: 'Eva von Muster', sex: 'male', dob: '1980-01-01' },
-    { status: 'PLANNED', patient_id: 'patient-1' },
+    { hospital_case_id: 'C-123456' },
   ]);
+  assert.equal(dbWrites[1].url.pathname, '/patients/patient-1/active-case');
   assert.equal(body.patientId, 'patient-1');
   assert.equal(body.caseId, 'case-1');
 });
@@ -439,6 +443,11 @@ test('an active case is reused, also for another case number; a closed one is no
   assert.equal(second.status, 200);
   assert.equal(second.body.caseId, first.body.caseId);
   assert.equal(second.body.patientId, 'known');
+
+  // The case keeps the number it was created from, and older cases have none.
+  assert.equal((await caseService.getCase(String(first.body.caseId)))?.hospitalCaseId, 'C-123456');
+  const listed = await patientService.getPatientCases('known');
+  assert.deepEqual(listed?.map((c) => c.hospitalCaseId), [undefined, 'C-123456']);
 });
 
 test('a patient created by a parallel request is used', async () => {
