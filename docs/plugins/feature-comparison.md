@@ -8,7 +8,7 @@ What the two Bachelor's theses can do, and where it is now. As of 23 December 20
 
 | Feature of WATCH | State | Now |
 |---|---|---|
-| Cosinor: mean, swing, time of the peak, fit (R²) | ✅ | All four as charts. Time of the peak in local time instead of UTC |
+| Cosinor: mean, swing, time of the peak, fit (R²) | ✅ | Swing, peak and fit as charts, the mean in a sentence. Time of the peak in local time instead of UTC |
 | Wavelet: circadian rhythm index over time | ✅ | |
 | Rhythm map (scalogram) | ✅ | The original values for every period and hour. Captured by itself once a day; in WATCH only after "Capture spectrum". New: cone of influence, 24 h line |
 | Rhythm map on real step data | ✅ | Works with windows that do not end at midnight UTC |
