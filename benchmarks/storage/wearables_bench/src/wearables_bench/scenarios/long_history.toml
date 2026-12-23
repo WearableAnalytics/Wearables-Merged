@@ -1,0 +1,22 @@
+description = "Three years per patient: long time ranges and many monthly partitions."
+
+[[data]]
+profile = "long_history"
+personas = 4
+copies = 2
+
+[[step]]
+name = "dashboard-week"
+load = [{ operation = "dashboard", clients = 1, position = "random" }]
+
+[[step]]
+name = "dashboard-year"
+load = [{ operation = "dashboard", clients = 1, window_days = 365 }]
+
+[[step]]
+name = "page"
+load = [{ operation = "page", rate = 4, position = "random" }]
+
+[[step]]
+name = "sql-patient-years"
+load = [{ operation = "sql", clients = 1, window_days = 1096 }]

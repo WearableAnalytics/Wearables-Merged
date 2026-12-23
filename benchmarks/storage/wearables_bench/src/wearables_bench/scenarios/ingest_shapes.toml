@@ -1,0 +1,25 @@
+description = "Uploads with the timing of the app, for cohorts that send in different ways."
+
+[[step]]
+name = "background-sync"
+seconds = 28
+warmup = 0
+load = [{ operation = "upload", speed = 21600, data = { profile = "typical", personas = 10, days = 7 } }]
+
+[[step]]
+name = "late-sync"
+seconds = 28
+warmup = 0
+load = [{ operation = "upload", speed = 43200, data = { profile = "late_sync", personas = 5, days = 14 } }]
+
+[[step]]
+name = "resends"
+seconds = 28
+warmup = 0
+load = [{ operation = "upload", speed = 21600, data = { profile = "resends", personas = 5, days = 7 } }]
+
+[[step]]
+name = "dense-watch"
+seconds = 28
+warmup = 0
+load = [{ operation = "upload", speed = 21600, data = { profile = "dense_watch", personas = 2, days = 7 } }]

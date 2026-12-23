@@ -1,5 +1,5 @@
 [tool.uv.workspace]
-members = ["persona_gen"]
+members = ["persona_gen", "wearables_bench"]
 
 [tool.ty.src]
 exclude = [".local", "Sample_Health_data"]
@@ -28,7 +28,7 @@ select = [
 ]
 
 [tool.ruff.lint.isort]
-known-first-party = ["persona_gen"]
+known-first-party = ["persona_gen", "wearables_bench"]
 
 [tool.ruff.format]
 line-ending = "lf"
