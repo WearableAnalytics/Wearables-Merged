@@ -23,7 +23,7 @@
     {
       "type": "table",
       "title": "Overview of the period",
-      "description": "",
+      "description": "Delay: from the computation to the database. 95 %: in the slowest minute, 95 % of the messages were stored within this time.",
       "gridPos": {
         "x": 0,
         "y": 0,
@@ -49,7 +49,7 @@
           "editorType": "sql",
           "format": 1,
           "pluginVersion": "4.24.0",
-          "rawSql": "SELECT plugin AS \"Plugin\", sum(messages) AS \"Messages\", max(messages) AS \"Most in one minute\", round(quantileExactWeighted(0.5)(store_delay_median, messages), 1) AS \"Storing takes (median, s)\", round(max(store_delay_p95), 1) AS \"Storing takes (95 % in the slowest minute, s)\", max(minute) AS \"Newest message\" FROM analytics.grafana_plugin_load WHERE minute >= $__fromTime AND minute <= $__toTime GROUP BY plugin ORDER BY plugin"
+          "rawSql": "SELECT plugin AS \"Plugin\", sum(messages) AS \"Messages\", max(messages) AS \"Most in one minute\", round(quantileExactWeighted(0.5)(store_delay_median, messages), 1) AS \"Delay, median (s)\", round(max(store_delay_p95), 1) AS \"Delay, 95 % (s)\", max(minute) AS \"Newest message\" FROM analytics.grafana_plugin_load WHERE minute >= $__fromTime AND minute <= $__toTime GROUP BY plugin ORDER BY plugin"
         }
       ],
       "fieldConfig": {

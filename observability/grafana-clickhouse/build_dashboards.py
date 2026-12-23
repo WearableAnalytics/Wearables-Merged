@@ -216,12 +216,12 @@ def plugin_load():
     points = {"drawStyle": "line", "showPoints": "always", "pointSize": 6}
     overview = (
         f'SELECT plugin AS "Plugin", sum(messages) AS "Messages", max(messages) AS "Most in one minute", '
-        f'round(quantileExactWeighted(0.5)(store_delay_median, messages), 1) AS "Storing takes (median, s)", '
-        f'round(max(store_delay_p95), 1) AS "Storing takes (95 % in the slowest minute, s)", max(minute) AS "Newest message" '
+        f'round(quantileExactWeighted(0.5)(store_delay_median, messages), 1) AS "Delay, median (s)", '
+        f'round(max(store_delay_p95), 1) AS "Delay, 95 % (s)", max(minute) AS "Newest message" '
         f"FROM {view} WHERE {in_range} GROUP BY plugin ORDER BY plugin"
     )
     panels = [
-        panel("table", "Overview of the period", "", (0, 0, 24, 5), [overview],
+        panel("table", "Overview of the period", "Delay: from the computation to the database. 95 %: in the slowest minute, 95 % of the messages were stored within this time.", (0, 0, 24, 5), [overview],
               {"custom": {"align": "left", "filterable": False}, "noValue": "No messages in this period"},
               {"showHeader": True, "cellHeight": "sm"}),
         over_time("Messages per minute", "Results, warnings and status messages that reached the database. For longer periods: the average.",
