@@ -16,6 +16,7 @@ compose=(docker compose --env-file /tmp/wearables-clickhouse.env
 
 `clickhouse/tests/read_path.sql`, on another fresh volume, and
 `clickhouse/tests/reader_provenance.sql` check the read table the same way.
+`clickhouse/tests/derived.sql`, on a fresh volume, checks the plugin results.
 
 ## ClickHouse logins
 
