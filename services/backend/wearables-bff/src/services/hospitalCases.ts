@@ -83,6 +83,10 @@ const isHospitalLevel = (encounter: FhirEncounter) =>
 const patientIdOf = (encounter: FhirEncounter): string | undefined =>
   encounter.subject?.reference?.match(/(?:^|\/)Patient\/([^/]+)(?:\/_history\/[^/]+)?$/)?.[1];
 
+/** The id of a relative reference only: the login must not go to an address taken from a response. */
+const relativePatientIdOf = (encounter: FhirEncounter): string | undefined =>
+  encounter.subject?.reference?.match(/^Patient\/((?=.*[A-Za-z0-9])[A-Za-z0-9.-]{1,64})$/)?.[1];
+
 /**
  * The only place that knows where a hospital stores its case number, here
  * Encounter.identifier. Some servers may keep it on Account instead.
@@ -92,7 +96,8 @@ export async function lookupFhirCase(
   { caseIdSystem, patientIdSystem }: FhirLookupOptions,
   hospitalCaseId: string,
 ): Promise<HospitalCaseRecord | undefined> {
-  const found = await client.searchEncountersByIdentifier(caseIdSystem, hospitalCaseId);
+  const deadline = client.startDeadline();
+  const found = await client.searchEncountersByIdentifier(caseIdSystem, hospitalCaseId, deadline);
   const matches = found.encounters.filter(
     (encounter) =>
       encounter.status !== 'entered-in-error' &&
@@ -107,8 +112,14 @@ export async function lookupFhirCase(
   if (new Set(matches.map(patientIdOf).filter(Boolean)).size > 1)
     throw new FhirError('HOSPITAL_CASE_AMBIGUOUS', 'The case number belongs to different patients');
 
-  const patientId = patientIdOf(matches.find(isHospitalLevel) ?? matches[0]);
-  const patient = patientId && found.patients.find((p) => p.id === patientId);
+  const encounter = matches.find(isHospitalLevel) ?? matches[0];
+  const patientId = patientIdOf(encounter);
+  let patient = patientId ? found.patients.find((p) => p.id === patientId) : undefined;
+  if (!patient) {
+    // Some servers leave the patient out although _include asks for it.
+    const relativeId = relativePatientIdOf(encounter);
+    patient = relativeId ? await client.readPatient(relativeId, deadline) : undefined;
+  }
   if (!patient)
     throw new FhirError('HOSPITAL_CASE_INCOMPLETE', 'The FHIR server returned the case without its patient');
 

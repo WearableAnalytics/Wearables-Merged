@@ -266,18 +266,93 @@ test('endless pages and pages on another server are refused', async () => {
   }
 });
 
-test('a missing patient, patient number or name is an error', async () => {
+test('a missing patient reference, patient number or name is an error and creates nothing', async () => {
   for (const resources of [
-    [encounter()],
     [encounter({ subject: undefined }), patient()],
     [encounter(), patient({ identifier: [{ system: 'https://other.example', value: '1' }] })],
+    [encounter(), patient({ name: undefined })],
     [encounter(), patient({ name: [] })],
+    [encounter(), patient({ name: [{ use: 'official', family: ' ', given: [''] }] })],
   ]) {
     answerWith(...resources);
-    const { status, body } = await lookup();
-    assert.equal(status, 502);
-    assert.equal(body.code, 'HOSPITAL_CASE_INCOMPLETE');
+    for (const { status, body } of [await lookup(), await create()]) {
+      assert.equal(status, 502);
+      assert.equal(body.code, 'HOSPITAL_CASE_INCOMPLETE');
+    }
   }
+  assert.equal(dbWrites.length, 0);
+});
+
+/** The search returns only the Encounter; the Patient is answered separately. */
+const answerSeparately = (status: number, body: unknown, changes: Json = {}) => {
+  answerFhir = (req, res) =>
+    req.url!.startsWith('/fhir/Encounter')
+      ? json(res, 200, bundle([encounter(changes)], { total: null }))
+      : json(res, status, body);
+};
+
+test('a patient left out of the search result is read once from the same server', async () => {
+  answerSeparately(200, patient());
+  const { status, body } = await lookup();
+  assert.equal(status, 200);
+  assert.equal(body.lastName, 'Mustermann');
+  assert.deepEqual(fhirSeen.map((s) => s.url.pathname), ['/fhir/Encounter', '/fhir/Patient/p1']);
+});
+
+test('a patient that cannot be read is an error and creates nothing', async () => {
+  const notFound = { resourceType: 'OperationOutcome', issue: [{ severity: 'error', code: 'not-found' }] };
+  for (const [answerStatus, answer, code] of [
+    [404, notFound, 'HOSPITAL_CASE_INCOMPLETE'],
+    [410, {}, 'HOSPITAL_CASE_INCOMPLETE'],
+    [400, notFound, 'HOSPITAL_CASE_INCOMPLETE'],
+    [400, { resourceType: 'OperationOutcome', issue: [{ code: 'invalid' }] }, 'FHIR_BAD_RESPONSE'],
+    [403, {}, 'FHIR_BAD_RESPONSE'],
+    [200, patient({ id: 'someone-else' }), 'FHIR_BAD_RESPONSE'],
+  ] as [number, unknown, string][]) {
+    answerSeparately(answerStatus, answer);
+    for (const { status, body } of [await lookup(), await create()]) {
+      assert.equal(status, 502);
+      assert.equal(body.code, code);
+    }
+  }
+  assert.equal(fhirSeen.length, 6 * 2 * 2);
+  assert.equal(dbWrites.length, 0);
+});
+
+test('only a relative patient reference is followed', async () => {
+  for (const reference of [
+    `${fhirUrl}/fhir/Patient/p1`, 'http://127.0.0.1:9/Patient/p1', '//127.0.0.1:9/Patient/p1',
+    'Patient/..', 'Patient/p1?x=1', '../Patient/p1',
+  ]) {
+    fhirSeen = [];
+    answerSeparately(200, patient(), { subject: { reference } });
+    const { status, body } = await lookup();
+    assert.equal(status, 502, reference);
+    assert.equal(body.code, 'HOSPITAL_CASE_INCOMPLETE', reference);
+    assert.equal(fhirSeen.length, 1, reference);
+  }
+});
+
+test('the time limit covers both requests together', async () => {
+  answerFhir = (req, res) =>
+    void setTimeout(
+      () => json(res, 200, req.url!.startsWith('/fhir/Encounter') ? bundle([encounter()]) : patient()),
+      100, // each is within the limit of 150 ms, both together are not
+    );
+  assert.equal((await lookup()).status, 504);
+});
+
+test('an identifier system with a non-ASCII letter is encoded', async () => {
+  const system = 'https://example.org/sid/prüfnummer';
+  let raw = '';
+  answerFhir = (req, res) => {
+    raw = req.url!;
+    json(res, 200, bundle([]));
+  };
+  await new FhirClient({ baseUrl: `${fhirUrl}/fhir`, timeoutMs: 1000 })
+    .searchEncountersByIdentifier(system, '0012345');
+  assert.match(raw, /pr%C3%BCfnummer%7C0012345/);
+  assert.equal(fhirSeen[0].url.searchParams.get('identifier'), `${system}|0012345`);
 });
 
 test('a missing or partial birth date stays unknown', async () => {

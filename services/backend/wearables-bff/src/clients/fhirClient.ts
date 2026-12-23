@@ -66,6 +66,16 @@ const MAX_PAGES = 5;
 /** FHIR gives these characters a meaning in search values, e.g. a comma means OR. */
 const escapeSearchValue = (value: string) => value.replace(/[\\$,|]/g, '\\$&');
 
+/** Some servers answer 400 instead of 404 when a resource does not exist. */
+const isNotFoundOutcome = (body: unknown): boolean => {
+  const outcome = body as { resourceType?: string; issue?: unknown } | null | undefined;
+  return (
+    outcome?.resourceType === 'OperationOutcome' &&
+    Array.isArray(outcome.issue) &&
+    outcome.issue.some((issue) => issue?.code === 'not-found')
+  );
+};
+
 export class FhirClient {
   private readonly baseUrl: string;
   private readonly headers: Record<string, string>;
@@ -79,22 +89,41 @@ export class FhirClient {
     }
   }
 
-  /** Encounters with this identifier, together with the patients they refer to. */
-  async searchEncountersByIdentifier(system: string, value: string) {
+  /** One time limit for all requests of a lookup. */
+  startDeadline(): AbortSignal {
+    return AbortSignal.timeout(this.options.timeoutMs);
+  }
+
+  /** Encounters with this identifier, together with the patients the server includes. */
+  async searchEncountersByIdentifier(system: string, value: string, signal = this.startDeadline()) {
     const query = new URLSearchParams({
       identifier: `${escapeSearchValue(system)}|${escapeSearchValue(value)}`,
       _include: 'Encounter:patient',
     });
-    const resources = await this.search(`${this.baseUrl}/Encounter?${query}`);
+    const resources = await this.search(`${this.baseUrl}/Encounter?${query}`, signal);
     return {
       encounters: resources.filter((r): r is FhirEncounter => r.resourceType === 'Encounter'),
       patients: resources.filter((r): r is FhirPatient => r.resourceType === 'Patient'),
     };
   }
 
+  /** The patient with this resource id, or undefined if the server does not have it. */
+  async readPatient(id: string, signal = this.startDeadline()): Promise<FhirPatient | undefined> {
+    const { status, body } = await this.getJson(
+      `${this.baseUrl}/Patient/${encodeURIComponent(id)}`,
+      signal,
+    );
+    if (status === 404 || status === 410 || (status === 400 && isNotFoundOutcome(body)))
+      return undefined;
+    this.requireOk(status);
+    const patient = body as Partial<FhirPatient> | null | undefined;
+    if (patient?.resourceType !== 'Patient' || patient.id !== id)
+      throw new FhirError('FHIR_BAD_RESPONSE', 'The FHIR server did not return the requested patient');
+    return patient as FhirPatient;
+  }
+
   /** Reads all pages. Bundle.total is optional and some servers send null, so it is not used. */
-  private async search(firstUrl: string): Promise<FhirResource[]> {
-    const signal = AbortSignal.timeout(this.options.timeoutMs);
+  private async search(firstUrl: string, signal: AbortSignal): Promise<FhirResource[]> {
     const resources: FhirResource[] = [];
     let url = firstUrl;
     for (let page = 0; page < MAX_PAGES; page++) {
@@ -123,7 +152,13 @@ export class FhirClient {
     return resolved.href;
   }
 
-  private async getBundle(url: string, signal: AbortSignal): Promise<FhirBundle> {
+  private requireOk(status: number) {
+    if (status !== 200)
+      throw new FhirError('FHIR_BAD_RESPONSE', `The FHIR server answered with status ${status}`);
+  }
+
+  /** The body is undefined if it is not JSON. */
+  private async getJson(url: string, signal: AbortSignal): Promise<{ status: number; body: unknown }> {
     let status: number;
     let text: string;
     try {
@@ -135,16 +170,18 @@ export class FhirClient {
       if (signal.aborted) throw new FhirError('FHIR_TIMEOUT', 'The FHIR server did not answer in time');
       throw new FhirError('FHIR_UNAVAILABLE', 'The FHIR server could not be reached');
     }
-    if (status !== 200)
-      throw new FhirError('FHIR_BAD_RESPONSE', `The FHIR server answered with status ${status}`);
-
-    let body: Partial<FhirBundle> | null;
     try {
-      body = JSON.parse(text) as Partial<FhirBundle> | null;
+      return { status, body: JSON.parse(text) };
     } catch {
       // The parser's message quotes the response, so it is dropped here.
-      throw new FhirError('FHIR_BAD_RESPONSE', 'The FHIR server did not return JSON');
+      return { status, body: undefined };
     }
+  }
+
+  private async getBundle(url: string, signal: AbortSignal): Promise<FhirBundle> {
+    const response = await this.getJson(url, signal);
+    this.requireOk(response.status);
+    const body = response.body as Partial<FhirBundle> | null | undefined;
     if (
       body?.resourceType !== 'Bundle' ||
       (body.entry != null && !Array.isArray(body.entry)) ||
