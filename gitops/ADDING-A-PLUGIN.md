@@ -1,0 +1,138 @@
+# Adding a plugin
+
+A plugin is a Helm chart in its own repository of the WearableAnalytics organisation. It reads measurements from
+Kafka and writes results back to Kafka. The platform installs it from one entry in the plugin list. A complete
+small example is [`examples/plugin-hello`](../examples/plugin-hello).
+
+## 1. The entry
+
+In [`gitops/setup/argocd/apps/values.yaml`](setup/argocd/apps/values.yaml):
+
+```yaml
+plugins:
+  - name: hello
+    title: Example plugin
+    enabled: true
+    repoURL: https://github.com/WearableAnalytics/Wearables-Merged.git
+    revision: <full commit SHA>    # or a version tag of the plugin repository, e.g. v0.1.0
+    path: examples/plugin-hello
+    topics:
+      - {name: hello-dlq, partitions: 1, retentionHours: 24}
+```
+
+This entry installs the example. It lives in the platform repository, which is public, so it needs only the Kafka
+password from section 3. It reads the stored 7 days of measurements and writes `status` messages for real patients,
+no results.
+
+The topic `wearables-derived-v1` must exist before the first plugin is installed.
+
+| Field | Rule |
+|---|---|
+| `name` | 2 to 39 lower case letters, digits and single `-`, not starting with `wearables` or `plugin`. No name may start with another plugin's name plus `-`, because rights and topics go by that prefix |
+| `title` | Shown in Argo CD |
+| `enabled` | `false` switches the plugin off (section 4). Default: `true` |
+| `repoURL` | A repository of WearableAnalytics, with `https://` |
+| `revision` | A version tag (`v1.2.3`) or a full commit SHA. Branches are refused |
+| `path` | Directory of the chart in that repository |
+| `topics` | Own topics. Names start with `<name>-`. Each needs `partitions` and either `retentionHours` or `cleanup: compact` |
+| `internalTopics` | `true` for Kafka Streams: the plugin may create topics that start with `plugin-<name>-` |
+| `api`, `configRoles`, `exportRoles`, `dashboards`, `clickhouse` | Accepted, but **without any effect yet** |
+
+A mistake stops the rendering with a message that names the plugin and the field. Check before the pull request:
+
+```bash
+helm template apps gitops/setup/argocd/apps
+```
+
+## 2. What the platform creates
+
+| Argo CD app | Source | Creates |
+|---|---|---|
+| `<name>-base` | [`gitops/apps/platform/plugin-base`](apps/platform/plugin-base) | Topics and Kafka user in `kafka`; namespace `plugin-<name>` with network rules, quota and default limits |
+| `<name>` | the plugin's chart | The workloads in `plugin-<name>` |
+
+The plugin's chart runs in the Argo CD project `plugins`. It can only create ConfigMaps, Deployments, StatefulSets,
+Jobs, CronJobs, Services, ServiceAccounts, volume claims and PodDisruptionBudgets, and only in `plugin-*` namespaces.
+
+Network rules: pods may reach Kafka on port 9095, DNS and each other. Only the BFF, Prometheus and pods of the same
+plugin may reach them.
+
+**Kafka rights are not enforced yet.** The access rules are in the chart, but Kafka authorization is off, so a logged-in
+plugin can read and write every topic. `kafkaAuthorization: true` in the plugin list file adds the rules once
+`kafka.authorization` is switched on in the Kafka chart.
+
+The plugin's chart receives these values:
+
+| Value | Content |
+|---|---|
+| `platform.pluginName` | Name for the `plugin` field of the results |
+| `platform.kafka.bootstrapServers`, `.username` | Login with SASL_SSL and SCRAM-SHA-512 |
+| `platform.kafka.passwordSecret`, `.caConfigMap` | `name` and `key` of the password and the CA certificate |
+| `platform.kafka.groupId` | Consumer group. Further groups start with this name plus `-`. Kafka Streams: use it as `application.id` |
+| `platform.kafka.inputTopic`, `.outputTopic` | `wearables-telemetry-v1` and `wearables-derived-v1` |
+| `platform.imagePullSecret` | Name for `imagePullSecrets` |
+
+Format of the results: `gitops/apps/platform/clickhouse-telemetry/derived-message.md`.
+
+## 3. Secrets
+
+The entry does not contain secrets. These are sealed once per plugin, best in the same pull request as the entry.
+General steps and `seal.sh check`: [`gitops/secrets/README.md`](secrets/README.md), section 5.
+
+**Kafka password**, needed by every plugin. Kafka and the plugin run in different namespaces, so it is a Shared Value
+with two targets, as for the ClickHouse connection. Add to `gitops/secrets/shared-values.yaml`:
+
+```yaml
+  PLUGIN_HELLO_KAFKA_PASSWORD:
+    - kafka/plugin-hello-kafka/password
+    - plugin-hello/plugin-hello-kafka/password
+```
+
+Add both Dev Secrets under `gitops/secrets/local/` with a dev-only value, then seal a random value:
+
+```bash
+openssl rand -hex 24 | ./gitops/secrets/seal.sh shared PLUGIN_HELLO_KAFKA_PASSWORD
+```
+
+The namespace `plugin-<name>` is created by `<name>-base`. Until it exists, the `secrets` application fails and retries.
+
+**Read access to the repository**, only for private repositories. A Secret in `argocd`, for example `repo-plugin-hello`,
+with the label `argocd.argoproj.io/secret-type: repository` and these keys:
+
+| Key | Value |
+|---|---|
+| `type` | `git` |
+| `url` | the `repoURL` of the entry |
+| `project` | `plugins` |
+| `username`, `password` | any name, and a token that may only read the contents of this repository |
+
+Use one Secret per repository. A credential for the whole organisation (`repo-creds`) would also be used for the
+platform's own repository, and all applications would stop updating when its token expires.
+
+**Read access to the images**, only for private images. A Secret `ghcr-pull` of type `kubernetes.io/dockerconfigjson`
+in `plugin-<name>`, with a token that may only read packages.
+
+`seal.sh` cannot set a label or a type. Seal these two with `kubeseal` directly, from a manifest that is not in the
+repository, and list them under `production-only` in `shared-values.yaml`:
+
+```bash
+mkdir -p gitops/secrets/prod/argocd
+kubeseal --cert gitops/secrets/sealed-secrets-cert.pem --format yaml < secret.yaml > gitops/secrets/prod/argocd/repo-plugin-hello.yaml
+```
+
+## 4. Switching off and removing
+
+`enabled: false` and deleting the entry do the same:
+
+| Removed | Kept |
+|---|---|
+| Workloads and the plugin's volumes | Stored results in ClickHouse |
+| Kafka user, so the login stops working | The plugin's topics and their messages |
+| Network rules, quota and limits | Namespace and sealed Secrets |
+
+- Deleting a `KafkaTopic` would delete its messages. The topics therefore carry `Prune=false,Delete=false`, and Argo CD
+  leaves them alone. Switched on again, the plugin continues with them
+- A topic that is only taken out of `topics` also stays. `<name>-base` then shows `OutOfSync` until the topic is
+  deleted by hand: `kubectl delete kafkatopic <topic> -n kafka`
+- Topics that Kafka Streams created (`plugin-<name>-*`) have no `KafkaTopic` and are never cleaned up. Delete them with
+  the Kafka tools when a plugin is gone for good; the brokers have little disk space

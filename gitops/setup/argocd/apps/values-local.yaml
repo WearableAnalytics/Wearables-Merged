@@ -8,3 +8,7 @@ deleteResources: true
 
 # Skips the productionOnly apps (argocd-image-updater; locally the images are dev builds).
 production: false
+
+# No plugins locally: they need the SCRAM/TLS listener of Kafka and the internal CA, which
+# are off in this setup.
+plugins: []

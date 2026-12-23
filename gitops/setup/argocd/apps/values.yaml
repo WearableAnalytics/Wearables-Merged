@@ -18,6 +18,28 @@ production: true
 # because the root app ignores helm.parameters (written by the image updater).
 telemetryBackend: influxdb
 
+# Plugins: one entry installs one plugin (gitops/ADDING-A-PLUGIN.md). Each enabled entry
+# becomes two applications: <name>-base (gitops/apps/platform/plugin-base: topics, Kafka
+# user, network rules, quota) and <name> (the plugin's own chart, namespace plugin-<name>).
+#
+#   - name: chrono-wear         # lower case letters, digits, "-"; at most 39 characters
+#     title: Circadian rhythm (wearables)
+#     enabled: true             # false removes the workloads; topics and results stay
+#     repoURL: https://github.com/WearableAnalytics/chrono-wear.git
+#     revision: v0.1.0          # a version tag or a full commit SHA, never a branch
+#     path: deploy/chart
+#     topics:                   # own topics; every name starts with "<name>-"
+#       - {name: chrono-wear-config, partitions: 1, cleanup: compact}
+#       - {name: chrono-wear-dlq, partitions: 1, retentionHours: 24}
+#     internalTopics: true      # may create topics named plugin-<name>-* (Kafka Streams)
+#
+# Accepted but without any effect yet: api, configRoles, exportRoles, dashboards, clickhouse.
+plugins: []
+
+# Set to true together with kafka.authorization in gitops/apps/platform/kafka: Strimzi
+# rejects users with ACLs while authorization is off.
+kafkaAuthorization: false
+
 apps:
   # Argo CD tooling
   - name: argocd-image-updater

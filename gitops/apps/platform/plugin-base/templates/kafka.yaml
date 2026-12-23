@@ -1,0 +1,89 @@
+{{- $name := .Values.name }}
+{{- $user := printf "plugin-%s" $name }}
+{{- /* Strimzi only watches its own namespace, so these resources are created there. */}}
+{{- $seen := dict }}
+{{- range .Values.topics }}
+{{- $topic := toString (.name | default "") }}
+{{- if not (and (hasPrefix (printf "%s-" $name) $topic) (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $topic)) }}
+{{- fail (printf "plugin %s: topic %q must start with \"%s-\" and use only lower case letters, digits and \"-\"" $name $topic $name) }}
+{{- end }}
+{{- if hasKey $seen $topic }}
+{{- fail (printf "plugin %s: topic %s is listed twice" $name $topic) }}
+{{- end }}
+{{- $_ := set $seen $topic true }}
+{{- range $field, $_ := . }}
+{{- if not (has $field (list "name" "partitions" "cleanup" "retentionHours")) }}
+{{- fail (printf "plugin %s: topic %s has the unknown field %q" $name $topic $field) }}
+{{- end }}
+{{- end }}
+{{- if lt (int .partitions) 1 }}
+{{- fail (printf "plugin %s: topic %s needs partitions, at least 1" $name $topic) }}
+{{- end }}
+{{- $cleanup := .cleanup | default "delete" }}
+{{- if not (has $cleanup (list "delete" "compact")) }}
+{{- fail (printf "plugin %s: topic %s: cleanup must be delete or compact" $name $topic) }}
+{{- end }}
+{{- if and (eq $cleanup "delete") (lt (int .retentionHours) 1) }}
+{{- fail (printf "plugin %s: topic %s needs retentionHours, at least 1, or cleanup: compact" $name $topic) }}
+{{- end }}
+{{- if and (eq $cleanup "compact") (hasKey . "retentionHours") }}
+{{- fail (printf "plugin %s: topic %s: retentionHours has no effect with cleanup: compact" $name $topic) }}
+{{- end }}
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: {{ $topic }}
+  namespace: {{ $.Values.kafka.namespace }}
+  labels:
+    strimzi.io/cluster: {{ $.Values.kafka.cluster }}
+  annotations:
+    # Deleting a KafkaTopic deletes its messages, so Argo CD never does it: not when the
+    # topic leaves the list and not when the plugin is switched off.
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  partitions: {{ int .partitions }}
+  replicas: {{ $.Values.kafka.topicReplicas }}
+  config:
+    cleanup.policy: {{ $cleanup }}
+    {{- if eq $cleanup "delete" }}
+    retention.ms: {{ mul (int .retentionHours) 3600000 }}
+    {{- end }}
+    segment.bytes: 104857600 # 100 MiB: old data is only removed from closed segments
+{{- end }}
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaUser
+metadata:
+  name: {{ $user }}
+  namespace: {{ .Values.kafka.namespace }}
+  labels:
+    strimzi.io/cluster: {{ .Values.kafka.cluster }}
+spec:
+  authentication:
+    type: scram-sha-512
+    password:
+      valueFrom:
+        # Shared Value, the same as in the plugin's namespace (gitops/secrets/README.md).
+        secretKeyRef: {name: {{ $user }}-kafka, key: password}
+  {{- if .Values.kafkaAuthorization }}
+  authorization:
+    type: simple
+    acls:
+      - resource: {type: topic, name: wearables-telemetry-v1}
+        operations: [Read]
+      - resource: {type: topic, name: wearables-derived-v1}
+        operations: [Write]
+      - resource: {type: topic, name: {{ $name }}-, patternType: prefix}
+        operations: [Read, Write]
+      # The group plugin-<name> and all that start with plugin-<name>-.
+      - resource: {type: group, name: {{ $user }}}
+        operations: [Read]
+      - resource: {type: group, name: {{ $user }}-, patternType: prefix}
+        operations: [Read]
+      {{- if .Values.internalTopics }}
+      # State and repartition topics that Kafka Streams creates itself.
+      - resource: {type: topic, name: {{ $user }}-, patternType: prefix}
+        operations: [Read, Write, Create, Delete, DescribeConfigs]
+      {{- end }}
+  {{- end }}
