@@ -1,0 +1,28 @@
+[project]
+name = "wearables-bench"
+version = "0.1.0"
+description = "Load tests of the Wearables platform with generated persona data"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "aiohttp>=3.14.5",
+    "numpy>=2.5.5",
+    "orjson>=3.13.0",
+    "persona-gen",
+    "pyarrow>=26.0.1",
+]
+
+[project.scripts]
+wearables-bench = "wearables_bench.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+persona-gen = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
