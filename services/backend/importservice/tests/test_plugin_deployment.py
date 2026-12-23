@@ -255,15 +255,107 @@ def test_example_sends_one_status_per_patient_and_day():
     assert [m["window_start_ns"] for m in messages] == [day, day + hello.DAY_NS]
 
 
-def test_fields_for_later_steps_change_nothing():
-    later = {
-        "api": {"port": 8080},
-        "configRoles": ["admin"],
-        "exportRoles": ["admin"],
-        "dashboards": ["hello-overview"],
-        "clickhouse": "read",
+FULL = {
+    **ENTRY,
+    "api": True,
+    "configRoles": ["admin"],
+    "exportRoles": ["admin", "researcher"],
+    "dashboards": [
+        {"id": "hello-overview", "title": "Overview", "description": "What does it show?", "days": 14},
+        {"id": "hello-details", "title": "Details", "description": "And in detail?"},
+    ],
+    "clickhouse": "read",
+}
+
+
+def platform_chart(app, *entries, **values):
+    """A platform chart with the values that its application gets from the plugin list."""
+    documents = template(APPS, values={"plugins": list(entries), **values})
+    spec = resource(documents, "Application", app)["spec"]["source"]
+    files = [f"--values={ROOT / spec['path'] / f}" for f in spec["helm"]["valueFiles"]]
+    release = spec["helm"].get("releaseName", app)
+    return template(ROOT / spec["path"], *files, values=spec["helm"].get("valuesObject", {}), release=release)
+
+
+def test_plugin_receives_the_ids_of_the_patient_dashboards_and_its_own_clickhouse_login():
+    apps = {d["metadata"]["name"]: d["spec"] for d in added([FULL]) if d["kind"] == "Application"}
+    platform = apps["hello"]["source"]["helm"]["valuesObject"]["platform"]
+    server = yaml.safe_load((ROOT / "gitops/apps/platform/clickhouse-telemetry/values-server.yaml").read_text())
+    assert (platform["scopeId"], platform["datasetId"]) == (server["scopeId"], server["datasetId"])
+    assert platform["clickhouse"]["user"] == "plugin_hello"
+    assert platform["clickhouse"]["passwordSecret"] == {"name": "plugin-hello-clickhouse", "key": "password"}
+    apps = {d["metadata"]["name"]: d["spec"] for d in added([ENTRY]) if d["kind"] == "Application"}
+    assert "clickhouse" not in apps["hello"]["source"]["helm"]["valuesObject"]["platform"]
+
+
+def test_dashboards_and_clickhouse_add_only_what_they_need_to_the_namespace():
+    base, _ = installed(FULL)
+    assert set(names(base)) - set(names(installed()[0])) == {
+        ("Role", None, "dashboard-reader"),
+        ("RoleBinding", None, "dashboard-reader"),
     }
-    assert added([{**ENTRY, **later}]) == added([ENTRY])
+    assert resource(base, "Role")["rules"] == [
+        {"apiGroups": [""], "resources": ["configmaps"], "verbs": ["get", "list", "watch"]}
+    ]
+    extra = resource(base, "NetworkPolicy")["spec"]["egress"][3:]
+    assert [(e["to"][0]["namespaceSelector"]["matchLabels"], e["ports"][0]["port"]) for e in extra] == [
+        ({"kubernetes.io/metadata.name": "clickhouse"}, 8443)
+    ]
+
+
+def test_grafana_collects_the_dashboards_of_plugins_that_have_some():
+    documents = platform_chart("grafana-telemetry", FULL, {**ENTRY, "name": "other"})
+    spec = resource(documents, "Deployment")["spec"]["template"]["spec"]
+    grafana, sidecar = spec["containers"]
+    assert {"name": "NAMESPACE", "value": "plugin-hello"} in sidecar["env"]
+    # Only the sidecar can use the Kubernetes API, with the account that plugin-base allows.
+    assert spec["automountServiceAccountToken"] is False
+    assert "kube-api" not in [m["name"] for m in grafana["volumeMounts"]]
+    subject = resource(installed(FULL)[0], "RoleBinding")["subjects"][0]
+    assert (subject["name"], subject["namespace"]) == (spec["serviceAccountName"], "grafana-telemetry")
+    assert resource(documents, "ServiceAccount", subject["name"])
+    without = resource(platform_chart("grafana-telemetry", ENTRY), "Deployment")["spec"]["template"]["spec"]
+    assert len(without["containers"]) == 1
+
+
+@pytest.mark.parametrize("backend", ["influxdb", "clickhouse"])
+def test_plugin_dashboards_always_open_in_the_clickhouse_grafana(backend):
+    config = resource(platform_chart("grafana-proxy", FULL, telemetryBackend=backend), "ConfigMap")["data"]
+    telemetry = config["GRAFANA_TELEMETRY_DASHBOARD_IDS"].split(",")
+    assert {"hello-overview", "hello-details"} <= set(telemetry)
+    standard = {"wearables-health-real", "wearables-six-min", "adgf864"}
+    assert (standard <= set(telemetry)) == (backend == "clickhouse")
+    assert (standard <= set(config["GRAFANA_ALLOWED_DASHBOARD_IDS"].split(","))) == (backend == "influxdb")
+
+
+def test_bff_gets_the_list_and_restarts_when_it_changes():
+    documents = platform_chart("wearables-bff", FULL)
+    [plugin] = json.loads(resource(documents, "ConfigMap")["data"]["PLUGINS"])
+    assert plugin == {k: FULL[k] for k in ("name", "title", "api", "configRoles", "exportRoles", "dashboards", "clickhouse")}
+    none = platform_chart("wearables-bff")
+    assert "PLUGINS" not in resource(none, "ConfigMap")["data"]
+    sums = [resource(d, "Deployment")["spec"]["template"]["metadata"]["annotations"]["checksum/config"] for d in (documents, none)]
+    assert sums[0] != sums[1]
+    assert "PLUGINS" not in resource(platform_chart("wearables-bff", {**FULL, "enabled": False}), "ConfigMap")["data"]
+
+
+def test_clickhouse_login_reads_only_the_view_of_its_plugin():
+    documents = platform_chart("clickhouse-telemetry", FULL, {**ENTRY, "name": "other"})
+    setup = resource(documents, "ConfigMap", "clickhouse-telemetry-setup")["data"]
+    assert [k for k in setup if k.startswith("plugin-")] == ["plugin-hello.sql"]
+    sql = setup["plugin-hello.sql"]
+    assert "__" not in sql and "AND plugin = 'hello'" in sql
+    assert [line for line in sql.splitlines() if line.startswith("GRANT")] == [
+        "GRANT SELECT ON analytics.plugin_hello TO plugin_hello;"
+    ]
+    job = resource(documents, "Job", "clickhouse-telemetry-setup")["spec"]["template"]["spec"]["containers"][0]
+    password = next(e for e in job["env"] if e["name"] == "PLUGIN_0_PASSWORD")["valueFrom"]["secretKeyRef"]
+    # A missing password must not stop the set-up of the platform's own logins.
+    assert password == {"name": "plugin-hello-clickhouse", "key": "password", "optional": True}
+    assert "name NOT IN ('', 'plugin_hello')" in job["args"][0]
+    sources = resource(documents, "NetworkPolicy")["spec"]["ingress"][0]["from"]
+    allowed = [s["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"] for s in sources if "namespaceSelector" in s]
+    assert allowed == ["importservice", "db-lord", "grafana-telemetry", "plugin-hello"]
 
 
 @pytest.mark.parametrize(
@@ -290,6 +382,16 @@ def test_fields_for_later_steps_change_nothing():
         ({"path": "../chart"}, "path must be a directory inside"),
         ({"enabled": "false"}, "enabled must be true or false"),
         ({"enable": False}, 'unknown field "enable"'),
+        ({"api": {"port": 8080}}, "api must be true or false"),
+        ({"clickhouse": "write"}, "the only value for clickhouse is read"),
+        ({"exportRoles": ["admin"]}, "exportRoles needs api: true"),
+        ({"api": True, "configRoles": ["everyone"]}, 'configRoles: unknown role "everyone"'),
+        ({"dashboards": ["hello-overview"]}, "each dashboard is a map"),
+        ({"dashboards": [{"id": "wearables-health-real", "title": "x", "description": "x"}]}, 'must start with "hello-"'),
+        ({"dashboards": [{"id": "hello-" + "x" * 35, "title": "x", "description": "x"}]}, "at most 40"),
+        ({"dashboards": [{"id": "hello-overview"}]}, "needs a title and a description"),
+        ({"dashboards": [{"id": "hello-a", "title": "x", "description": "x"}] * 2}, "is listed twice"),
+        ({"dashboards": [{"id": "hello-a", "title": "x", "description": "x", "days": 0}]}, "days must be at least 1"),
     ],
 )
 def test_invalid_entries_fail_with_a_clear_message(change, message):

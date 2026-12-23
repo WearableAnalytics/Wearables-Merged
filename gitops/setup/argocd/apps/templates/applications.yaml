@@ -43,9 +43,22 @@ spec:
         {{- range (.valueFiles | default $.Values.valueFiles) }}
         - {{ . }}
         {{- end }}
-      {{- if .telemetryBackend }}
+      {{- $plugins := list }}
+      {{- if .plugins }}
+      {{- range $.Values.plugins }}
+      {{- if ne .enabled false }}
+      {{- $plugins = append $plugins (pick . "name" "title" "api" "configRoles" "exportRoles" "dashboards" "clickhouse") }}
+      {{- end }}
+      {{- end }}
+      {{- end }}
+      {{- if or .telemetryBackend $plugins }}
       valuesObject:
+        {{- if .telemetryBackend }}
         telemetryBackend: {{ $.Values.telemetryBackend | quote }}
+        {{- end }}
+        {{- with $plugins }}
+        plugins: {{ toJson . }}
+        {{- end }}
       {{- end }}
     {{- end }}
   destination:

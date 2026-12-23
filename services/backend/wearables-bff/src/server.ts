@@ -6,6 +6,7 @@ import extractionRouter from './api/routes/extraction.js';
 import apiTokensRouter from './api/routes/apiTokens.js';
 import fhirMappingRouter from './api/routes/fhirMapping.js';
 import { clinicalRouter } from './api/routes/clinical.js';
+import { parsePlugins, pluginsRouter } from './api/routes/plugins.js';
 import {
   auth,
   requestLogger,
@@ -68,6 +69,8 @@ app.use(config.apiPrefix, auth.required);
 // Personal export API tokens: researchers manage their own, admins can revoke any.
 app.use(config.apiPrefix, apiTokensRouter);
 app.use(config.apiPrefix, fhirMappingRouter);
+// Each plugin has its own roles, so this comes before the practitioner check.
+app.use(route('/plugins'), pluginsRouter(parsePlugins(config.plugins)));
 
 app.use(config.apiPrefix, auth.practitionerOrAdmin);
 

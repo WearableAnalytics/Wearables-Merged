@@ -176,3 +176,51 @@ test('production authority HTTP requires an explicit flag and a Kubernetes servi
     assert.equal(result.status===0,accepted,String(url));
   }
 });
+
+test('each Grafana gets the requests of its own dashboards', async () => {
+  const http = await import('node:http');
+  const crypto = await import('node:crypto');
+  const { spawn } = await import('node:child_process');
+  const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const listen = (server: import('node:http').Server) =>
+    new Promise<number>((resolve) => server.listen(0, '127.0.0.1', () => resolve((server.address() as import('node:net').AddressInfo).port)));
+  const auth = http.createServer((_req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ success: true, user: { id: 'staff', email: 'staff@example.test', status: 'approved', roles: ['practitioner'] } }));
+  });
+  const grafana = (name: string) => http.createServer((req, res) => res.end(`${name} ${req.url}`));
+  const influx = grafana('influx'), telemetry = grafana('telemetry');
+  const [authPort, influxPort, telemetryPort] = await Promise.all([listen(auth), listen(influx), listen(telemetry)]);
+  const reserve = http.createServer(); const port = await listen(reserve); await new Promise((resolve) => reserve.close(resolve));
+  const child = spawn(process.execPath, ['--import', 'tsx', 'src/server.ts'], { stdio: 'ignore', env: { ...process.env,
+    NODE_ENV: 'development', PORT: String(port), PROXY_PREFIX: '/proxy', AUTH_API_URL: `http://127.0.0.1:${authPort}/api/me`,
+    GRAFANA_BASE_URL: `http://127.0.0.1:${influxPort}`, GRAFANA_ALLOWED_DASHBOARD_IDS: 'health', GRAFANA_DASHBOARD_DATASOURCE: 'influx-uid',
+    GRAFANA_TELEMETRY_BASE_URL: `http://127.0.0.1:${telemetryPort}`, GRAFANA_TELEMETRY_DASHBOARD_IDS: 'chrono-wear-rhythm',
+    APP_JWT_SECRET: 'synthetic-graphana-case-token-key-32', GRAFANA_JWT_PRIVATE_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString() } });
+  const get = (path: string, accept = '*/*') =>
+    originalFetch(`http://127.0.0.1:${port}/proxy${path}`, { redirect: 'manual', headers: { Cookie: 'jwt=synthetic', Accept: accept } });
+  try {
+    for (let n = 0; n < 100; n++) {
+      try { if ((await originalFetch(`http://127.0.0.1:${port}/health`)).ok) break; } catch { /* still starting */ }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const target = async (id: string) => (await get(`/embed?deviceId=p1&dashboardUid=${id}`)).headers.get('location') ?? '';
+    assert.match(await target('health'), /^\/proxy\/d\/health\/.*var-DS_INFLUXDB=influx-uid/);
+    const plugin = await target('chrono-wear-rhythm');
+    assert.match(plugin, /^\/proxy\/telemetry\/d\/chrono-wear-rhythm\/.*var-deviceId=p1/);
+    assert.doesNotMatch(plugin, /DS_INFLUXDB/);
+    assert.equal(await target('other'), '');
+
+    // Requests after loading do not name the dashboard. The path decides.
+    assert.equal(await (await get('/api/ds/query')).text(), 'influx /api/ds/query');
+    assert.equal(await (await get('/telemetry/api/ds/query')).text(), 'telemetry /proxy/telemetry/api/ds/query');
+
+    // Pages: only the listed dashboards, each in its own Grafana.
+    for (const [path, status] of [['/d/health/x', 200], ['/telemetry/d/chrono-wear-rhythm/x', 200], ['/d/chrono-wear-rhythm/x', 403],
+      ['/telemetry/d/health/x', 403], ['/telemetry/explore', 403], ['/', 403]] as const)
+      assert.equal((await get(path, 'text/html')).status, status, path);
+  } finally {
+    child.kill('SIGTERM');
+    for (const server of [auth, influx, telemetry]) { server.closeAllConnections(); server.close(); }
+  }
+});

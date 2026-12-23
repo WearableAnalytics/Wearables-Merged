@@ -69,3 +69,6 @@ secret:
   create: false
   name: "wearables-bff-secrets"
   data: {}
+
+# Set by the Argo CD apps chart from the plugin list.
+plugins: []

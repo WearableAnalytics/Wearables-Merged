@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict';
+import { after, before, beforeEach, test } from 'node:test';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import express from 'express';
+
+Object.assign(process.env, {
+  PORT: '5198',
+  NODE_ENV: 'development',
+  API_PREFIX: '/api',
+  USE_MOCK_DATA: 'false',
+  LOG_LEVEL: 'error',
+  BACKEND_URL: 'http://127.0.0.1:5198',
+  FRONTEND_REDIRECT_URL: 'http://127.0.0.1:5199',
+  FRONTEND_ORIGINS: 'http://127.0.0.1:5199',
+  DATABASE_API_URL: 'http://127.0.0.1:5197',
+  DATABASE_API_TIMEOUT: '1000',
+  AUTH_SESSION_EXPIRY_SECONDS: '3600',
+  MAGIC_LINK_EXPIRY_SECONDS: '600',
+  TOKEN_ISSUER: 'synthetic-plugins-unit',
+  JWT_SECRET: 'synthetic-plugins-unit-signing-key-at-least-32',
+  CONTROL_WRITE_TOKEN: 'synthetic-plugins-unit-writer',
+  API_TOKEN_SERVICE_TOKEN: 'synthetic-plugins-unit-token-service',
+  DATABASE_OPERATOR_TOKEN: 'synthetic-plugins-unit-database-operator-32',
+});
+const { parsePlugins, pluginsRouter } = await import('../src/api/routes/plugins.js');
+
+type Seen = { method: string; url: string; user: unknown; prefix: unknown; body: string };
+const seen: Seen[] = [];
+let answer: (res: http.ServerResponse) => void;
+const plugin = http.createServer((req, res) => {
+  let body = '';
+  req.on('data', (chunk) => (body += chunk));
+  req.on('end', () => {
+    const { 'x-platform-user': user, 'x-forwarded-prefix': prefix } = req.headers;
+    seen.push({ method: req.method!, url: req.url!, user, prefix, body });
+    answer(res);
+  });
+});
+
+const dashboards = [{ id: 'chrono-wear-rhythm', title: 'Daily rhythm', description: 'How strong is it?' }];
+const list = parsePlugins(
+  JSON.stringify([
+    { name: 'chrono-wear', title: 'Rhythm', api: true, exportRoles: ['admin', 'researcher'], dashboards },
+    { name: 'quiet', title: 'No API' },
+  ]),
+);
+let base = '';
+let user: unknown;
+let server: http.Server;
+const people = {
+  admin: { email: 'admin@example.test', isAdmin: true, roles: [] },
+  practitioner: { email: 'dr.weber@example.test', isAdmin: false, roles: ['practitioner'] },
+  researcher: { email: 'r@example.test', isAdmin: false, roles: ['researcher'] },
+};
+
+before(async () => {
+  await new Promise<void>((r) => plugin.listen(0, '127.0.0.1', r));
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    req.user = user as typeof req.user;
+    next();
+  });
+  const url = `http://127.0.0.1:${(plugin.address() as AddressInfo).port}`;
+  app.use('/api/plugins', pluginsRouter(list, { baseUrl: () => url, timeoutMs: 500 }));
+  server = app.listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/plugins`;
+});
+after(() => {
+  server.close();
+  plugin.closeAllConnections();
+  plugin.close();
+});
+beforeEach(() => {
+  seen.length = 0;
+  user = people.admin;
+  answer = (res) => res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}');
+});
+
+test('the list says what each role can do', async () => {
+  const rights = async (person: unknown) => {
+    user = person;
+    const { plugins } = await (await fetch(base)).json();
+    assert.deepEqual([plugins[1].canConfigure, plugins[1].canExport, plugins[1].dashboards], [false, false, []]);
+    return [plugins[0].dashboards.length, plugins[0].canConfigure, plugins[0].canExport];
+  };
+  assert.deepEqual(await rights(people.admin), [1, true, true]);
+  assert.deepEqual(await rights(people.practitioner), [1, false, false]);
+  assert.deepEqual(await rights(people.researcher), [0, false, true]);
+});
+
+test('settings are only for configRoles, exports only for exportRoles', async () => {
+  for (const [person, path, status] of [
+    [people.admin, '/chrono-wear/config', 200],
+    [people.practitioner, '/chrono-wear/config', 403],
+    [people.practitioner, '/chrono-wear/export/results.csv', 403],
+    [people.researcher, '/chrono-wear/config/schema', 403],
+    [people.researcher, '/chrono-wear/export/results.csv?patient=1', 200],
+    [people.researcher, '/chrono-wear/fhir/$export', 200],
+  ] as const) {
+    user = person;
+    assert.equal((await fetch(base + path)).status, status, `${person.email} ${path}`);
+  }
+  assert.deepEqual(seen.map((s) => s.url), ['/config', '/export/results.csv?patient=1', '/fhir/$export']);
+});
+
+test('the user comes from the session, not from the request', async () => {
+  await fetch(`${base}/chrono-wear/config/cosinor-hr`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json', 'x-platform-user': 'someone@else.test' },
+    body: '{"minHoursOfDay":10}',
+  });
+  assert.deepEqual(seen, [
+    {
+      method: 'PUT',
+      url: '/config/cosinor-hr',
+      user: 'admin@example.test',
+      prefix: '/api/plugins/chrono-wear',
+      body: '{"minHoursOfDay":10}',
+    },
+  ]);
+});
+
+test('nothing else is reachable', async () => {
+  for (const path of ['/quiet/config', '/other/config', '/chrono-wear/health', '/chrono-wear', '/chrono-wear/config/..%2Fhealth', '/chrono-wear/configuration'])
+    assert.equal((await fetch(base + path)).status, 404, path);
+  assert.equal((await fetch(`${base}/chrono-wear/export/results.csv`, { method: 'DELETE' })).status, 405);
+  assert.equal(seen.length, 0);
+});
+
+test('a file keeps its name; a broken one does not look complete', async () => {
+  answer = (res) => res.writeHead(200, { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="a.csv"' }).end('a,b\n');
+  const file = await fetch(`${base}/chrono-wear/export/results.csv`);
+  assert.equal(file.headers.get('content-disposition'), 'attachment; filename="a.csv"');
+  assert.equal(await file.text(), 'a,b\n');
+  answer = (res) => {
+    res.writeHead(200, { 'content-type': 'text/csv' });
+    res.write('a,b\n', () => res.destroy());
+  };
+  await assert.rejects(fetch(`${base}/chrono-wear/export/results.csv`).then((r) => r.text()));
+});
+
+test('a plugin that does not answer gives a readable error', async () => {
+  answer = () => undefined;
+  const response = await fetch(`${base}/chrono-wear/config`);
+  assert.equal(response.status, 502);
+  assert.equal((await response.json()).error, 'Rhythm is not available at the moment.');
+});
+
+test('a wrong plugin list stops the start', () => {
+  assert.deepEqual(parsePlugins(undefined), []);
+  assert.throws(() => parsePlugins('{"name":"x"}'), /PLUGINS/);
+});

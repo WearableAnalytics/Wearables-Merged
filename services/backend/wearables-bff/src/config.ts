@@ -367,6 +367,8 @@ export const config = {
   clinicalChatApiUrl,
   clinicalSchedulerApiUrl,
   cloudConnectorUrl,
+  // JSON list from the platform's plugin list (api/routes/plugins.ts).
+  plugins: optionalEnv('PLUGINS'),
   databaseApi: {
     baseUrl: databaseApiUrl,
     timeout: databaseApiTimeout,
