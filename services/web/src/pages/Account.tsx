@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import type { NonAdminRole } from '@/api/defaultApi';
 import { PageHeader } from '@/components/custom/PageHeader';
 import { StatusCallout } from '@/components/custom/StatusCallout';
 import { Button } from '@/components/ui/button';
 import { defaultApi } from '@/api/defaultApi';
+import { usePlugins } from '@/features/plugins/usePlugins';
 import { useAuth } from '@/context/AuthContext';
 import { useTheme, type ThemePreference } from '@/context/ThemeContext';
 import {
@@ -24,6 +26,8 @@ const roleLabel = (role: NonAdminRole) => (role === 'practitioner' ? 'Practition
 export function AccountPage() {
   const { user, refreshUser } = useAuth();
   const { preference, setThemePreference } = useTheme();
+  const { plugins } = usePlugins();
+  const managesAnalyses = (plugins ?? []).some((plugin) => plugin.canConfigure || plugin.canExport);
   const [isSubmittingAdmin, setIsSubmittingAdmin] = useState(false);
   const [isSubmittingRole, setIsSubmittingRole] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -177,6 +181,18 @@ export function AccountPage() {
           )}
         </div>
       </section>
+
+      {managesAnalyses ? (
+        <section className="surface-card mt-6 p-4 md:p-5">
+          <h2 className="text-section-title">Analyses</h2>
+          <p className="m-0 mt-2 text-sm text-muted-foreground">
+            Change how the analyses calculate their results, or download the results.
+          </p>
+          <Button asChild variant="outline" className="mt-4">
+            <Link to="/plugins">Open analysis settings</Link>
+          </Button>
+        </section>
+      ) : null}
     </>
   );
 }

@@ -60,7 +60,7 @@
 {{- fail (printf "plugin %s: each dashboard is a map with id, title and description" $name) }}
 {{- end }}
 {{- range $field, $_ := $dashboard }}
-{{- if not (has $field (list "id" "title" "description" "days")) }}
+{{- if not (has $field (list "id" "title" "description" "days" "icon")) }}
 {{- fail (printf "plugin %s: a dashboard has the unknown field %q" $name $field) }}
 {{- end }}
 {{- end }}
@@ -75,6 +75,10 @@
 {{- $dashboardIds = append $dashboardIds $id }}
 {{- if not (and $dashboard.title $dashboard.description) }}
 {{- fail (printf "plugin %s: dashboard %s needs a title and a description for clinicians" $name $id) }}
+{{- end }}
+{{- /* services/web/src/features/plugins/analysisIcon.tsx */}}
+{{- if and (hasKey $dashboard "icon") (not (has $dashboard.icon (list "activity" "calendar" "day-night" "heart" "sleep" "wave"))) }}
+{{- fail (printf "plugin %s: dashboard %s: icon must be activity, calendar, day-night, heart, sleep or wave" $name $id) }}
 {{- end }}
 {{- if and (hasKey $dashboard "days") (lt (int $dashboard.days) 1) }}
 {{- fail (printf "plugin %s: dashboard %s: days must be at least 1" $name $id) }}

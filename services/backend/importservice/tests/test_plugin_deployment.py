@@ -392,6 +392,7 @@ def test_clickhouse_login_reads_only_the_view_of_its_plugin():
         ({"dashboards": [{"id": "hello-overview"}]}, "needs a title and a description"),
         ({"dashboards": [{"id": "hello-a", "title": "x", "description": "x"}] * 2}, "is listed twice"),
         ({"dashboards": [{"id": "hello-a", "title": "x", "description": "x", "days": 0}]}, "days must be at least 1"),
+        ({"dashboards": [{"id": "hello-a", "title": "x", "description": "x", "icon": "star"}]}, "icon must be"),
     ],
 )
 def test_invalid_entries_fail_with_a_clear_message(change, message):

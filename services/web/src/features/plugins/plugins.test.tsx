@@ -1,0 +1,167 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { beforeEach, expect, test, vi } from 'vitest';
+import { ThemeProvider } from '@/context/ThemeContext';
+import { AnalysisButton } from './AnalysisButton';
+import { PluginSettingsPage } from './PluginSettingsPage';
+
+const RHYTHM = { id: 'chrono-wear-rhythm', title: 'Daily rhythm', description: 'When is the peak of the day?', days: 30, icon: 'day-night' };
+const REGULARITY = { id: 'chrono-wear-regularity', title: 'Regularity', description: 'How alike are the days?', days: 14 };
+const plugin = (changes = {}) => ({
+  name: 'chrono-wear', title: 'Body clock', dashboards: [RHYTHM, REGULARITY], canConfigure: false, canExport: false, ...changes,
+});
+
+type Answer = { status?: number; body: unknown };
+let answers: Record<string, Answer | Answer[]>;
+let requests: { method: string; path: string; body: unknown }[];
+
+beforeEach(() => {
+  answers = {};
+  requests = [];
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+    const key = `${init.method ?? 'GET'} ${url}`;
+    requests.push({ method: init.method ?? 'GET', path: url, body: init.body ? JSON.parse(init.body as string) : undefined });
+    const answer = answers[key];
+    const next = Array.isArray(answer) ? (answer.length > 1 ? answer.shift() : answer[0]) : answer;
+    if (!next) throw new Error(`unexpected request ${key}`);
+    return new Response(next.body === null ? null : JSON.stringify(next.body), { status: next.status ?? 200 });
+  });
+  // not part of jsdom
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.open = false;
+    this.dispatchEvent(new Event('close'));
+  };
+});
+
+const show = (element: React.ReactElement) =>
+  render(
+    <MemoryRouter>
+      <ThemeProvider>{element}</ThemeProvider>
+    </MemoryRouter>,
+  );
+const showButton = () => show(<AnalysisButton caseToken="case-token" patientLabel="Max M., 01 Jan 2000" />);
+
+test('the round button opens an analysis of this patient', async () => {
+  answers['GET /api/plugins'] = { body: { plugins: [plugin()] } };
+  showButton();
+  await userEvent.click(await screen.findByRole('button', { name: 'Analyses' }));
+  const menu = screen.getByRole('region', { name: 'What do you want to know?' });
+  expect(within(menu).queryByText('Settings and export')).toBeNull();
+  await userEvent.click(within(menu).getByRole('button', { name: /Daily rhythm/ }));
+
+  const dialog = screen.getByRole('dialog', { name: 'Daily rhythm' });
+  expect(within(dialog).getByText('Max M., 01 Jan 2000')).toBeInTheDocument();
+  const url = () => new URL(dialog.querySelector('iframe')!.src, 'http://localhost');
+  expect(url().pathname).toBe('/proxy/embed');
+  expect(Object.fromEntries(url().searchParams)).toEqual({
+    deviceId: 'case-token', dashboardUid: 'chrono-wear-rhythm', from: 'now-30d', to: 'now', theme: 'light',
+  });
+
+  // another analysis starts with its own time range; a chosen one stays
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Regularity' }));
+  expect(url().searchParams.get('from')).toBe('now-14d');
+  await userEvent.click(within(dialog).getByRole('button', { name: '3 months' }));
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Daily rhythm' }));
+  expect(url().searchParams.get('from')).toBe('now-90d');
+
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Close analysis' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(screen.getByRole('button', { name: 'Analyses' })).toHaveFocus();
+});
+
+test('Escape closes the menu; several plugins are told apart by their titles', async () => {
+  const other = plugin({ name: 'chrono-icu', title: 'Body clock on the ward', dashboards: [{ ...RHYTHM, id: 'chrono-icu-rhythm' }], canExport: true });
+  answers['GET /api/plugins'] = { body: { plugins: [plugin(), other] } };
+  showButton();
+  await userEvent.click(await screen.findByRole('button', { name: 'Analyses' }));
+  expect(screen.getByRole('heading', { name: 'Body clock on the ward' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Settings and export' })).toHaveAttribute('href', '/plugins');
+  await userEvent.keyboard('{Escape}');
+  expect(screen.queryByRole('region')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Analyses' })).toHaveFocus();
+});
+
+test('no button without analyses or when the list cannot be loaded', async () => {
+  answers['GET /api/plugins'] = [{ body: { plugins: [plugin({ dashboards: [] })] } }, { status: 503, body: { error: 'down' } }];
+  showButton();
+  showButton();
+  await waitFor(() => expect(requests).toHaveLength(2));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(screen.queryByRole('button')).toBeNull();
+});
+
+const SCHEMA = {
+  analyses: [{
+    id: 'cosinor-hr', title: 'Daily rhythm, heart rate', description: 'Fits a curve.',
+    schema: { properties: {
+      minCoverageFraction: { title: 'Wearing time needed', type: 'number', minimum: 0, maximum: 1, default: 0.3, 'x-unit': 'share' },
+      imputation: { title: 'Fill gaps', type: 'string', enum: ['NONE', 'LINEAR_SPLINE'], default: 'NONE' },
+      minPoints: { title: 'Smallest number of intervals', type: 'integer', minimum: 3, default: 3, 'x-advanced': true },
+    } },
+  }],
+};
+const settings = (values: object, changedAt: string | null = null) => ({
+  analyses: [{ id: 'cosinor-hr', changedAt, changedBy: changedAt && 'dr.weber@example.test', values: { minCoverageFraction: 0.3, imputation: 'NONE', minPoints: 3, ...values } }],
+});
+
+test('settings: only changes are sent, shares are shown in percent, errors stay visible', async () => {
+  answers = {
+    'GET /api/plugins': { body: { plugins: [plugin({ canConfigure: true })] } },
+    'GET /api/plugins/chrono-wear/config/schema': { body: SCHEMA },
+    'GET /api/plugins/chrono-wear/config': { body: settings({}) },
+    'GET /api/plugins/chrono-wear/config/changes': { body: { data: [{
+      changedAt: '2026-12-01T10:00:00Z', analysis: 'cosinor-hr', setting: 'minCoverageFraction', old: '0.5', new: '0.3', changedBy: 'a@example.test',
+    }] } },
+    'PUT /api/plugins/chrono-wear/config/cosinor-hr': [
+      { status: 400, body: { error: 'The server says no.' } },
+      { body: settings({ minCoverageFraction: 0.55, imputation: 'LINEAR_SPLINE' }, '2026-12-23T10:00:00Z') },
+    ],
+    'DELETE /api/plugins/chrono-wear/config/cosinor-hr': { body: settings({}, '2026-12-23T10:01:00Z') },
+  };
+  show(<PluginSettingsPage />);
+  const coverage = await screen.findByLabelText('Wearing time needed');
+  expect(coverage).toHaveValue(30);
+  await userEvent.click(screen.getByText('Earlier changes'));
+  fireEvent(screen.getByText('Earlier changes').parentElement!, new Event('toggle')); // in case jsdom does not send it
+  expect(await screen.findByText('50 %')).toBeInTheDocument();
+  expect(screen.queryByText('Export the results')).toBeNull();
+  const save = screen.getByRole('button', { name: 'Save changes', hidden: true });
+  expect(save).toBeDisabled();
+
+  await userEvent.clear(coverage);
+  await userEvent.type(coverage, '55');
+  await userEvent.selectOptions(screen.getByLabelText('Fill gaps'), 'Linear spline');
+  await userEvent.click(save);
+  expect(await screen.findByText('The server says no.')).toBeInTheDocument();
+  expect(coverage).toHaveValue(55);
+  await userEvent.click(save);
+  expect(requests.filter((r) => r.method === 'PUT')[1].body).toEqual({ minCoverageFraction: 0.55, imputation: 'LINEAR_SPLINE' });
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Use the default settings', hidden: true }));
+  await waitFor(() => expect(screen.getByLabelText('Wearing time needed')).toHaveValue(30));
+});
+
+test('export: the table is a download, the FHIR file is prepared first', async () => {
+  answers = {
+    'GET /api/plugins': { body: { plugins: [plugin({ canExport: true })] } },
+    'GET /api/plugins/chrono-wear/fhir/$export': { status: 202, body: { id: 'job-1' } },
+    'GET /api/plugins/chrono-wear/fhir/export/job-1': { body: { output: [{ type: 'Observation' }] } },
+  };
+  show(<PluginSettingsPage />);
+  expect(await screen.findByRole('link', { name: 'Download CSV table' }))
+    .toHaveAttribute('href', '/api/plugins/chrono-wear/export/results.csv');
+  await userEvent.click(screen.getByRole('button', { name: 'Prepare FHIR file' }));
+  expect(await screen.findByRole('link', { name: 'Download FHIR file' }))
+    .toHaveAttribute('href', '/api/plugins/chrono-wear/fhir/export/job-1/Observation.ndjson');
+});
+
+test('someone without rights is told so', async () => {
+  answers['GET /api/plugins'] = { body: { plugins: [plugin()] } };
+  show(<PluginSettingsPage />);
+  expect(await screen.findByText(/Your account cannot change or export any analysis/)).toBeInTheDocument();
+});

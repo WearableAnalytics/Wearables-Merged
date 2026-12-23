@@ -1,0 +1,115 @@
+// The platform's plugins, reached through the BFF under /plugins. The BFF decides what the user sees and may do.
+import { API_BASE_PATH } from '@/api/defaultApi';
+import { dispatchSessionExpiredEvent } from '@/lib/authSession';
+
+export type AnalysisView = {
+  /** uid of the Grafana dashboard */
+  id: string;
+  title: string;
+  description: string;
+  /** time range shown at first */
+  days?: number;
+  icon?: string;
+};
+
+export type Plugin = {
+  name: string;
+  title: string;
+  dashboards: AnalysisView[];
+  canConfigure: boolean;
+  canExport: boolean;
+};
+
+export type SettingValue = string | number | boolean;
+
+export type SettingSchema = {
+  title?: string;
+  description?: string;
+  type: 'number' | 'integer' | 'string' | 'boolean';
+  default?: SettingValue;
+  minimum?: number;
+  maximum?: number;
+  enum?: string[];
+  'x-advanced'?: boolean;
+  'x-unit'?: string;
+};
+
+export type AnalysisSchema = {
+  id: string;
+  title: string;
+  description?: string;
+  schema: { properties: Record<string, SettingSchema> };
+};
+
+export type AnalysisSettings = {
+  id: string;
+  changedBy: string | null;
+  changedAt: string | null;
+  values: Record<string, SettingValue>;
+};
+
+export type SettingChange = {
+  changedAt: string;
+  analysis: string;
+  setting: string;
+  old: string;
+  new: string;
+  changedBy: string;
+};
+
+const BASE = `${API_BASE_PATH}/plugins`;
+
+async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  const response = await fetch(`${BASE}${path}`, {
+    method,
+    credentials: 'include',
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (response.status === 401) dispatchSessionExpiredEvent();
+  const data = (await response.json().catch(() => null)) as (T & { error?: unknown }) | null;
+  if (!response.ok) {
+    throw new Error(typeof data?.error === 'string' ? data.error : `The server answered ${response.status}.`);
+  }
+  return data as T;
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export type ExportRange = { from?: Date; to?: Date };
+
+function rangeQuery({ from, to }: ExportRange): string {
+  const params = new URLSearchParams();
+  if (from) params.set('from', from.toISOString());
+  if (to) params.set('to', to.toISOString());
+  const query = params.toString();
+  return query ? `?${query}` : '';
+}
+
+export const pluginsApi = {
+  list: async () => (await request<{ plugins: Plugin[] }>('')).plugins,
+  schema: async (name: string) => (await request<{ analyses: AnalysisSchema[] }>(`/${name}/config/schema`)).analyses,
+  settings: async (name: string) => (await request<{ analyses: AnalysisSettings[] }>(`/${name}/config`)).analyses,
+  changes: async (name: string) => (await request<{ data: SettingChange[] }>(`/${name}/config/changes`)).data,
+  save: async (name: string, analysis: string, values: Record<string, SettingValue>) =>
+    (await request<{ analyses: AnalysisSettings[] }>(`/${name}/config/${analysis}`, 'PUT', values)).analyses,
+  reset: async (name: string, analysis: string) =>
+    (await request<{ analyses: AnalysisSettings[] }>(`/${name}/config/${analysis}`, 'DELETE')).analyses,
+  csvUrl: (name: string, range: ExportRange) => `${BASE}/${name}/export/results.csv${rangeQuery(range)}`,
+
+  /** Prepares a FHIR bulk export. Returns the address of the file, or null if there are no results. */
+  prepareFhir: async (name: string, range: ExportRange, signal: AbortSignal): Promise<string | null> => {
+    const { id } = await request<{ id: string }>(`/${name}/fhir/$export${rangeQuery(range)}`);
+    const path = `/${name}/fhir/export/${encodeURIComponent(id)}`;
+    while (!signal.aborted) {
+      const response = await fetch(`${BASE}${path}`, { credentials: 'include', signal });
+      if (response.status === 200) {
+        const { output } = (await response.json()) as { output: { type: string }[] };
+        return output.length > 0 ? `${BASE}${path}/${output[0].type}.ndjson` : null;
+      }
+      if (response.status !== 202) throw new Error('The export could not be prepared. Try again.');
+      await wait(2000);
+    }
+    throw new DOMException('Aborted', 'AbortError');
+  },
+};

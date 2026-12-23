@@ -20,6 +20,7 @@ import { CaseDashboardPage } from './features/dashboard/CaseDashboardPage';
 import { AskPage } from './features/clinical/pages/AskPage';
 import { HandoverPage } from './features/clinical/pages/HandoverPage';
 import { RulesPage } from './features/clinical/pages/RulesPage';
+import { PluginSettingsPage } from './features/plugins/PluginSettingsPage';
 import { GroupsPage } from './features/clinical/pages/GroupsPage';
 
 export function Routing() {
@@ -123,6 +124,15 @@ export function Routing() {
         element={
           <PrivateRoute requireResearcherOrAdmin>
             <ResearcherApiAccessPage />
+          </PrivateRoute>
+        }
+      />
+      {/* The BFF decides by the roles of each plugin what the page offers. */}
+      <Route
+        path="/plugins"
+        element={
+          <PrivateRoute>
+            <PluginSettingsPage />
           </PrivateRoute>
         }
       />

@@ -15,7 +15,7 @@ import { logger } from '../../logger.js';
  * The last two are proxied to the Service `<name>-api` of the plugin. It cannot be reached in another way and does not
  * check the user itself; it gets the email of the session in X-Platform-User.
  */
-export type PluginDashboard = { id: string; title: string; description: string; days?: number };
+export type PluginDashboard = { id: string; title: string; description: string; days?: number; icon?: string };
 export type Plugin = {
   name: string;
   title: string;

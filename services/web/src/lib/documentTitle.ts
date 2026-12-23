@@ -11,6 +11,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/clinical/handover': 'Shift handover',
   '/clinical/rules': 'Watch rules',
   '/clinical/groups': 'Patient groups',
+  '/plugins': 'Analysis settings',
   '/login': 'Login',
   '/register': 'Register',
   '/logout': 'Logged out',
