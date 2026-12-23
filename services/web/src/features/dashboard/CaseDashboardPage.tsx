@@ -8,7 +8,7 @@ import { formatDateDayMonthYear } from '@/lib/date';
 import { usePageLoading } from '@/lib/pageLoading';
 import { useMessageToast } from '@/lib/toast';
 import { PatientDashboard, type PatientSidebarMeta } from './PatientDashboard';
-import { WearableLoadingStatus } from './WearableLoadingStatus';
+import { WearableLoadingStatus } from './components/WearableLoadingStatus';
 import {
   loadCaseCustomRange,
   loadSessionValue,
