@@ -6,6 +6,7 @@ Uses nothing from the importservice, so that CI can run it alone (stage-checks.y
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -449,6 +450,27 @@ def test_similar_names_without_a_shared_prefix_are_accepted():
 )
 def test_invalid_topics_fail_with_a_clear_message(topic, message):
     assert message in template(BASE, values={"name": "hello", "topics": [topic]}, success=False)
+
+
+def test_prometheus_scrapes_the_metrics_ports_of_plugins_and_the_dashboard_uses_what_it_keeps():
+    monitoring = ROOT / "gitops/apps/monitoring"
+    config = resource(template(monitoring / "prometheus"), "ConfigMap")["data"]["prometheus.yml"]
+    job = next(j for j in yaml.safe_load(config)["scrape_configs"] if j["job_name"] == "plugins")
+    assert job["kubernetes_sd_configs"] == [{"role": "pod"}]
+    keep = {r["source_labels"][0]: r["regex"] for r in job["relabel_configs"] if r.get("action") == "keep"}
+    assert keep["__meta_kubernetes_namespace"] == "plugin-.+"
+    assert keep["__meta_kubernetes_pod_container_port_name"] == "metrics"
+
+    # Production installs Prometheus by script, not through Argo CD; the plugins' network rules must let it in
+    script = (ROOT / "gitops/setup/setup-argo.sh").read_text().split('step "Prometheus"')[1]
+    namespace = re.search(r"--namespace (\S+)", script).group(1)
+    assert namespace in yaml.safe_load((BASE / "values.yaml").read_text())["networkPolicy"]["allowedNamespaces"]
+
+    kept = re.compile(job["metric_relabel_configs"][0]["regex"])
+    dashboard = json.loads((monitoring / "grafana/dashboards/plugins.json").read_text())
+    queries = [t["expr"] for p in dashboard["panels"] for t in p.get("targets", [])]
+    families = {f for q in queries for f in re.findall(r"\b(?:kafka|jvm|plugin)_\w+(?=\{)", q)}
+    assert families and not [f for f in families if not kept.fullmatch(f)]
 
 
 @pytest.mark.parametrize("chart", [APPS, BASE, HELLO])
