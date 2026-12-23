@@ -15,6 +15,13 @@ export type AnalysisView = {
 export type Plugin = {
   name: string;
   title: string;
+  /** on the round button; at most 12 characters */
+  shortTitle: string;
+  icon?: string;
+  /** a version tag or a full commit */
+  version: string | null;
+  /** false: the plugin has neither settings nor an export */
+  hasApi: boolean;
   dashboards: AnalysisView[];
   canConfigure: boolean;
   canExport: boolean;

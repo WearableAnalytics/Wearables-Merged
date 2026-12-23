@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download } from 'lucide-react';
+import { useLocation } from 'react-router-dom';
 import { PageHeader } from '@/components/custom/PageHeader';
 import { StatusCallout } from '@/components/custom/StatusCallout';
 import { Button } from '@/components/ui/button';
@@ -41,10 +42,23 @@ const differsFromDefault = (schema: AnalysisSchema, current: AnalysisSettings) =
     ([name, field]) => field.default !== undefined && field.default !== current.values[name],
   );
 
-/** Settings and export of the plugins, for the roles that the platform's plugin list names. */
+/** A tag as it is, a commit shortened. */
+const shortVersion = (version: string) => (/^[0-9a-f]{40}$/.test(version) ? version.slice(0, 7) : version);
+
+/** Settings and export, one section per plugin, for the roles that the platform's plugin list names. */
 export function PluginSettingsPage() {
   const { plugins, error } = usePlugins();
-  const managed = (plugins ?? []).filter((plugin) => plugin.canConfigure || plugin.canExport);
+  const { hash } = useLocation();
+  const [loaded, setLoaded] = useState(0);
+  const countLoaded = useCallback(() => setLoaded((count) => count + 1), []);
+  const mayManage = (plugin: Plugin) => plugin.canConfigure || plugin.canExport;
+  // someone who manages plugins also sees those without settings, to know what is installed
+  const managed = plugins?.some(mayManage) ? plugins.filter((plugin) => mayManage(plugin) || !plugin.hasApi) : [];
+
+  useEffect(() => {
+    // again after each plugin's settings have loaded, because they push the sections below them down
+    if (plugins && hash) document.getElementById(hash.slice(1))?.scrollIntoView();
+  }, [plugins, hash, loaded]);
 
   return (
     <>
@@ -61,11 +75,28 @@ export function PluginSettingsPage() {
       ) : null}
       <div className="space-y-6">
         {managed.map((plugin) => (
-          <section key={plugin.name} className="surface-card p-4 md:p-6" aria-labelledby={`plugin-${plugin.name}`}>
-            <h2 id={`plugin-${plugin.name}`} className="text-section-title">
-              {plugin.title}
-            </h2>
-            {plugin.canConfigure ? <Settings plugin={plugin} /> : null}
+          <section
+            key={plugin.name}
+            id={`plugin-${plugin.name}`}
+            className="surface-card scroll-mt-24 p-4 md:p-6"
+            aria-labelledby={`plugin-${plugin.name}-title`}
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+              <h2 id={`plugin-${plugin.name}-title`} className="text-section-title">
+                {plugin.title}
+              </h2>
+              {plugin.version ? (
+                <p className="m-0 text-sm text-muted-foreground" title={plugin.version}>
+                  {plugin.name}, version {shortVersion(plugin.version)}
+                </p>
+              ) : null}
+            </div>
+            {plugin.hasApi ? null : (
+              <p className="m-0 mt-3 max-w-[70ch] text-sm text-muted-foreground">
+                The settings of this plugin are fixed when it is installed. There is nothing to change or export here.
+              </p>
+            )}
+            {plugin.canConfigure ? <Settings plugin={plugin} onLoaded={countLoaded} /> : null}
             {plugin.canExport ? <Export plugin={plugin} /> : null}
           </section>
         ))}
@@ -74,7 +105,7 @@ export function PluginSettingsPage() {
   );
 }
 
-function Settings({ plugin }: { plugin: Plugin }) {
+function Settings({ plugin, onLoaded }: { plugin: Plugin; onLoaded: () => void }) {
   const [schemas, setSchemas] = useState<AnalysisSchema[] | null>(null);
   const [settings, setSettings] = useState<AnalysisSettings[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -86,6 +117,7 @@ function Settings({ plugin }: { plugin: Plugin }) {
         if (cancelled) return;
         setSettings(nextSettings);
         setSchemas(nextSchemas);
+        onLoaded();
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(messageOf(err, 'The settings could not be loaded.'));
@@ -93,7 +125,7 @@ function Settings({ plugin }: { plugin: Plugin }) {
     return () => {
       cancelled = true;
     };
-  }, [plugin.name]);
+  }, [plugin.name, onLoaded]);
 
   if (error) return <StatusCallout tone="error" message={error} className="mt-4" />;
   if (!schemas) return <p className="text-sm text-muted-foreground">Loading the settings…</p>;

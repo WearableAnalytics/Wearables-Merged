@@ -9,7 +9,7 @@ import { useTheme } from '@/context/ThemeContext';
 import { formatDateDayMonthYear } from '@/lib/date';
 import { useMessageToast } from '@/lib/toast';
 import { appRuntimeConfig } from '@/config/runtimeConfig';
-import { AnalysisButton } from '@/features/plugins/AnalysisButton';
+import { AnalysisButtons } from '@/features/plugins/AnalysisButtons';
 import { CaseQrCard } from './components/CaseQrCard';
 import { CaseQrModal } from './components/CaseQrModal';
 import { CaseDataPanel, type CaseDisplayItem } from './components/CaseDataPanel';
@@ -386,7 +386,7 @@ export function CasePage() {
         />
       </section>
 
-      <AnalysisButton
+      <AnalysisButtons
         caseToken={caseData?.caseToken}
         patientLabel={patient?.birthDate ? `${patientName}, ${formatDateDayMonthYear(patient.birthDate)}` : patientName}
       />

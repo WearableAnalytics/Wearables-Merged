@@ -15,6 +15,8 @@ const RANGES = [
 ];
 
 type AnalysisPanelProps = {
+  pluginTitle: string;
+  /** those of one plugin */
   analyses: AnalysisView[];
   selected: AnalysisView;
   onSelect: (analysis: AnalysisView) => void;
@@ -24,7 +26,15 @@ type AnalysisPanelProps = {
 };
 
 /** One analysis of one patient, over the patient page. */
-export function AnalysisPanel({ analyses, selected, onSelect, onClose, caseToken, patientLabel }: AnalysisPanelProps) {
+export function AnalysisPanel({
+  pluginTitle,
+  analyses,
+  selected,
+  onSelect,
+  onClose,
+  caseToken,
+  patientLabel,
+}: AnalysisPanelProps) {
   const { isDark } = useTheme();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [chosenDays, setChosenDays] = useState<number | null>(null);
@@ -79,9 +89,12 @@ export function AnalysisPanel({ analyses, selected, onSelect, onClose, caseToken
               </div>
             </div>
             <div className="flex shrink-0 items-center justify-between gap-3">
-              <p className="m-0 max-w-[16rem] truncate text-sm font-bold text-foreground" title={patientLabel}>
-                {patientLabel}
-              </p>
+              <div className="max-w-[20rem] text-sm sm:text-right">
+                <p className="m-0 truncate font-bold text-foreground" title={patientLabel}>
+                  {patientLabel}
+                </p>
+                <p className="m-0 text-muted-foreground">{pluginTitle}</p>
+              </div>
               <Button variant="outline" size="icon" onClick={() => dialogRef.current?.close()} aria-label="Close analysis">
                 <X aria-hidden />
               </Button>

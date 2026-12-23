@@ -257,6 +257,8 @@ def test_example_sends_one_status_per_patient_and_day():
 
 FULL = {
     **ENTRY,
+    "shortTitle": "Hello",
+    "icon": "watch",
     "api": True,
     "configRoles": ["admin"],
     "exportRoles": ["admin", "researcher"],
@@ -331,7 +333,7 @@ def test_plugin_dashboards_always_open_in_the_clickhouse_grafana(backend):
 def test_bff_gets_the_list_and_restarts_when_it_changes():
     documents = platform_chart("wearables-bff", FULL)
     [plugin] = json.loads(resource(documents, "ConfigMap")["data"]["PLUGINS"])
-    assert plugin == {k: FULL[k] for k in ("name", "title", "api", "configRoles", "exportRoles", "dashboards", "clickhouse")}
+    assert plugin == {k: FULL[k] for k in ("name", "title", "shortTitle", "icon", "revision", "api", "configRoles", "exportRoles", "dashboards", "clickhouse")}
     none = platform_chart("wearables-bff")
     assert "PLUGINS" not in resource(none, "ConfigMap")["data"]
     sums = [resource(d, "Deployment")["spec"]["template"]["metadata"]["annotations"]["checksum/config"] for d in (documents, none)]
@@ -406,6 +408,8 @@ def test_clickhouse_login_reads_only_the_view_of_its_plugin():
         ({"dashboards": [{"id": "hello-a", "title": "x", "description": "x"}] * 2}, "is listed twice"),
         ({"dashboards": [{"id": "hello-a", "title": "x", "description": "x", "days": 0}]}, "days must be at least 1"),
         ({"dashboards": [{"id": "hello-a", "title": "x", "description": "x", "icon": "star"}]}, "icon must be"),
+        ({"icon": "star"}, "plugin hello: icon must be one of"),
+        ({"shortTitle": "Much too long"}, "shortTitle must have 1 to 12 characters"),
     ],
 )
 def test_invalid_entries_fail_with_a_clear_message(change, message):

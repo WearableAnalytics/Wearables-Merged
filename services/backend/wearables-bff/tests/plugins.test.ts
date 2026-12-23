@@ -41,7 +41,7 @@ const plugin = http.createServer((req, res) => {
 const dashboards = [{ id: 'chrono-wear-rhythm', title: 'Daily rhythm', description: 'How strong is it?' }];
 const list = parsePlugins(
   JSON.stringify([
-    { name: 'chrono-wear', title: 'Rhythm', api: true, exportRoles: ['admin', 'researcher'], dashboards },
+    { name: 'chrono-wear', title: 'Rhythm', shortTitle: 'Wearable', icon: 'watch', revision: 'v0.1.0', api: true, exportRoles: ['admin', 'researcher'], dashboards },
     { name: 'quiet', title: 'No API' },
   ]),
 );
@@ -89,6 +89,13 @@ test('the list says what each role can do', async () => {
   assert.deepEqual(await rights(people.admin), [1, true, true]);
   assert.deepEqual(await rights(people.practitioner), [1, false, false]);
   assert.deepEqual(await rights(people.researcher), [0, false, true]);
+});
+
+test('the list has the version and what the round button shows', async () => {
+  const { plugins } = await (await fetch(base)).json();
+  const { shortTitle, icon, version, hasApi } = plugins[0];
+  assert.deepEqual({ shortTitle, icon, version, hasApi }, { shortTitle: 'Wearable', icon: 'watch', version: 'v0.1.0', hasApi: true });
+  assert.deepEqual([plugins[1].shortTitle, plugins[1].version, plugins[1].hasApi], ['No API', null, false]);
 });
 
 test('settings are only for configRoles, exports only for exportRoles', async () => {

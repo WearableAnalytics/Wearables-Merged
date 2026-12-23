@@ -7,7 +7,7 @@ import { appRuntimeConfig } from '@/config/runtimeConfig';
 import { formatDateDayMonthYear } from '@/lib/date';
 import { usePageLoading } from '@/lib/pageLoading';
 import { useMessageToast } from '@/lib/toast';
-import { AnalysisButton } from '@/features/plugins/AnalysisButton';
+import { AnalysisButtons } from '@/features/plugins/AnalysisButtons';
 import { PatientDashboard, type PatientSidebarMeta } from './PatientDashboard';
 import { WearableLoadingStatus } from './components/WearableLoadingStatus';
 import {
@@ -430,7 +430,7 @@ export function CaseDashboardPage() {
         onSaveNotes={setNotes}
         grafanaUrl={grafanaUrl}
       />
-      <AnalysisButton
+      <AnalysisButtons
         caseToken={caseToken}
         patientLabel={`${patientMeta.firstName} ${patientMeta.lastName}, ${patientMeta.birthDate}`}
       />

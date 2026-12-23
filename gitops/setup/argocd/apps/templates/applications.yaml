@@ -56,7 +56,7 @@ spec:
       {{- if .plugins }}
       {{- range $.Values.plugins }}
       {{- if ne .enabled false }}
-      {{- $plugins = append $plugins (pick . "name" "title" "api" "configRoles" "exportRoles" "dashboards" "clickhouse") }}
+      {{- $plugins = append $plugins (pick . "name" "title" "shortTitle" "icon" "revision" "api" "configRoles" "exportRoles" "dashboards" "clickhouse") }}
       {{- end }}
       {{- end }}
       {{- end }}

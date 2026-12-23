@@ -29,14 +29,15 @@ The topic `wearables-derived-v1` must exist before the first plugin is installed
 | Field | Rule |
 |---|---|
 | `name` | 2 to 39 lower case letters, digits and single `-`, not starting with `wearables` or `plugin`. No name may start with another plugin's name plus `-`, because rights and topics go by that prefix |
-| `title` | Shown in Argo CD |
+| `title` | Shown in Argo CD, above the plugin's analyses and on the settings page |
+| `shortTitle`, `icon` | On the plugin's round button on the patient page: at most 12 characters, and one of the icons below. Default: `title`, shortened, and `activity` |
 | `enabled` | `false` switches the plugin off (section 6). Default: `true` |
 | `repoURL` | A repository of WearableAnalytics, with `https://` |
 | `revision` | A version tag (`v1.2.3`) or a full commit SHA. Branches are refused |
 | `path` | Directory of the chart in that repository |
 | `topics` | Own topics. Names start with `<name>-`. Each needs `partitions` and either `retentionHours` or `cleanup: compact` |
 | `internalTopics` | `true` for Kafka Streams: the plugin may create topics that start with `plugin-<name>-` |
-| `dashboards` | Offered on the patient page (section 3). Each has `id`, `title`, `description` and optionally `days` (time range at first, default 30) and `icon` (`activity`, `calendar`, `day-night`, `heart`, `sleep`, `wave`) |
+| `dashboards` | Offered on the patient page (section 3). Each has `id`, `title`, `description` and optionally `days` (time range at first, default 30) and `icon` (`activity`, `calendar`, `day-night`, `heart`, `sleep`, `watch`, `wave`) |
 | `api` | `true`: the plugin has settings or an export (section 4) |
 | `configRoles`, `exportRoles` | Who may change the settings, and who may export the results of all patients: `admin`, `practitioner`, `researcher`. Default: `[admin]`. Need `api: true` |
 | `clickhouse` | `read`: a login that reads only the plugin's own results |
@@ -82,8 +83,8 @@ Format of the results: `gitops/apps/platform/clickhouse-telemetry/derived-messag
 
 ## 3. Dashboards
 
-The round button **Analyses** on the patient page lists the dashboards of all plugins and opens the chosen one for this
-patient. Admins and practitioners see it. Write `title` and `description` for clinicians: the description is the question that the
+Every plugin with dashboards has its own round button on the patient page. It lists the dashboards of this plugin and opens the
+chosen one for this patient; the open analysis offers only the other dashboards of the same plugin. Admins and practitioners see it. Write `title` and `description` for clinicians: the description is the question that the
 dashboard answers, such as "How alike are the days, and how restless is each day?"
 
 The chart puts the dashboards into a ConfigMap in its own namespace:

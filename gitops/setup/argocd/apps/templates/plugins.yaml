@@ -1,6 +1,8 @@
 {{- /* Checks every entry, also disabled ones, before anything is rendered. */}}
 {{- $fields := list "name" "title" "enabled" "repoURL" "revision" "path" "topics" "internalTopics" }}
-{{- $optionalFields := list "api" "configRoles" "exportRoles" "dashboards" "clickhouse" }}
+{{- $optionalFields := list "api" "configRoles" "exportRoles" "dashboards" "clickhouse" "shortTitle" "icon" }}
+{{- /* services/web/src/features/plugins/analysisIcon.tsx */}}
+{{- $icons := list "activity" "calendar" "day-night" "heart" "sleep" "watch" "wave" }}
 {{- $dashboardIds := list }}
 {{- $names := list }}
 {{- range $index, $plugin := .Values.plugins }}
@@ -40,6 +42,12 @@
 {{- if or (hasPrefix "/" $plugin.path) (has ".." (splitList "/" $plugin.path)) }}
 {{- fail (printf "plugin %s: path must be a directory inside the plugin repository, got %q" $name $plugin.path) }}
 {{- end }}
+{{- if and (hasKey $plugin "shortTitle") (not (and (kindIs "string" $plugin.shortTitle) $plugin.shortTitle (le (len $plugin.shortTitle) 12))) }}
+{{- fail (printf "plugin %s: shortTitle must have 1 to 12 characters, it stands on a round button" $name) }}
+{{- end }}
+{{- if and (hasKey $plugin "icon") (not (has $plugin.icon $icons)) }}
+{{- fail (printf "plugin %s: icon must be one of %s" $name (join ", " $icons)) }}
+{{- end }}
 {{- if and (hasKey $plugin "clickhouse") (ne (toString $plugin.clickhouse) "read") }}
 {{- fail (printf "plugin %s: the only value for clickhouse is read" $name) }}
 {{- end }}
@@ -76,9 +84,8 @@
 {{- if not (and $dashboard.title $dashboard.description) }}
 {{- fail (printf "plugin %s: dashboard %s needs a title and a description for clinicians" $name $id) }}
 {{- end }}
-{{- /* services/web/src/features/plugins/analysisIcon.tsx */}}
-{{- if and (hasKey $dashboard "icon") (not (has $dashboard.icon (list "activity" "calendar" "day-night" "heart" "sleep" "wave"))) }}
-{{- fail (printf "plugin %s: dashboard %s: icon must be activity, calendar, day-night, heart, sleep or wave" $name $id) }}
+{{- if and (hasKey $dashboard "icon") (not (has $dashboard.icon $icons)) }}
+{{- fail (printf "plugin %s: dashboard %s: icon must be one of %s" $name $id (join ", " $icons)) }}
 {{- end }}
 {{- if and (hasKey $dashboard "days") (lt (int $dashboard.days) 1) }}
 {{- fail (printf "plugin %s: dashboard %s: days must be at least 1" $name $id) }}

@@ -3,13 +3,13 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { ThemeProvider } from '@/context/ThemeContext';
-import { AnalysisButton } from './AnalysisButton';
+import { AnalysisButtons } from './AnalysisButtons';
 import { PluginSettingsPage } from './PluginSettingsPage';
 
 const RHYTHM = { id: 'chrono-wear-rhythm', title: 'Daily rhythm', description: 'When is the peak of the day?', days: 30, icon: 'day-night' };
 const REGULARITY = { id: 'chrono-wear-regularity', title: 'Regularity', description: 'How alike are the days?', days: 14 };
 const plugin = (changes = {}) => ({
-  name: 'chrono-wear', title: 'Body clock', dashboards: [RHYTHM, REGULARITY], canConfigure: false, canExport: false, ...changes,
+  name: 'chrono-wear', title: 'Body clock', shortTitle: 'Wearable', icon: 'watch', version: 'v0.1.0', hasApi: true, dashboards: [RHYTHM, REGULARITY], canConfigure: false, canExport: false, ...changes,
 });
 
 type Answer = { status?: number; body: unknown };
@@ -44,13 +44,13 @@ const show = (element: React.ReactElement) =>
       <ThemeProvider>{element}</ThemeProvider>
     </MemoryRouter>,
   );
-const showButton = () => show(<AnalysisButton caseToken="case-token" patientLabel="Max M., 01 Jan 2000" />);
+const showButton = () => show(<AnalysisButtons caseToken="case-token" patientLabel="Max M., 01 Jan 2000" />);
 
 test('the round button opens an analysis of this patient', async () => {
   answers['GET /api/plugins'] = { body: { plugins: [plugin()] } };
   showButton();
-  await userEvent.click(await screen.findByRole('button', { name: 'Analyses' }));
-  const menu = screen.getByRole('region', { name: 'What do you want to know?' });
+  await userEvent.click(await screen.findByRole('button', { name: 'Wearable' }));
+  const menu = screen.getByRole('region', { name: 'Body clock' });
   expect(within(menu).queryByText('Settings and export')).toBeNull();
   await userEvent.click(within(menu).getByRole('button', { name: /Daily rhythm/ }));
 
@@ -71,19 +71,31 @@ test('the round button opens an analysis of this patient', async () => {
 
   await userEvent.click(within(dialog).getByRole('button', { name: 'Close analysis' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(screen.getByRole('button', { name: 'Analyses' })).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Wearable' })).toHaveFocus();
 });
 
-test('Escape closes the menu; several plugins are told apart by their titles', async () => {
-  const other = plugin({ name: 'chrono-icu', title: 'Body clock on the ward', dashboards: [{ ...RHYTHM, id: 'chrono-icu-rhythm' }], canExport: true });
-  answers['GET /api/plugins'] = { body: { plugins: [plugin(), other] } };
+test('every plugin has its own button, menu and tabs; Escape closes the menu', async () => {
+  const icu = plugin({
+    name: 'chrono-icu', title: 'Body clock on the ward', shortTitle: 'ICU', canExport: true,
+    dashboards: [{ ...RHYTHM, id: 'chrono-icu-rhythm', title: 'Vital signs' }, { ...REGULARITY, id: 'chrono-icu-map', title: 'Rhythm map' }],
+  });
+  answers['GET /api/plugins'] = { body: { plugins: [plugin(), icu] } };
   showButton();
-  await userEvent.click(await screen.findByRole('button', { name: 'Analyses' }));
-  expect(screen.getByRole('heading', { name: 'Body clock on the ward' })).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Settings and export' })).toHaveAttribute('href', '/plugins');
+  await userEvent.click(await screen.findByRole('button', { name: 'Wearable' }));
+  expect(within(screen.getByRole('region', { name: 'Body clock' })).queryByText('Vital signs')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'ICU' }));
+  const menu = screen.getByRole('region', { name: 'Body clock on the ward' });
+  expect(screen.queryByRole('region', { name: 'Body clock' })).toBeNull();
+  expect(within(menu).queryByText('Daily rhythm')).toBeNull();
+  expect(within(menu).getByRole('link', { name: 'Settings and export' })).toHaveAttribute('href', '/plugins#plugin-chrono-icu');
   await userEvent.keyboard('{Escape}');
   expect(screen.queryByRole('region')).toBeNull();
-  expect(screen.getByRole('button', { name: 'Analyses' })).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'ICU' })).toHaveFocus();
+
+  await userEvent.click(screen.getByRole('button', { name: 'ICU' }));
+  await userEvent.click(screen.getByRole('button', { name: /Vital signs/ }));
+  const tabs = within(screen.getByRole('dialog')).getByRole('group', { name: 'Analysis' });
+  expect(within(tabs).getAllByRole('button').map((tab) => tab.textContent)).toEqual(['Vital signs', 'Rhythm map']);
 });
 
 test('no button without analyses or when the list cannot be loaded', async () => {
@@ -165,4 +177,16 @@ test('someone without rights is told so', async () => {
   answers['GET /api/plugins'] = { body: { plugins: [plugin()] } };
   show(<PluginSettingsPage />);
   expect(await screen.findByText(/Your account cannot change or export any analysis/)).toBeInTheDocument();
+});
+
+test('settings: one section per plugin with its version, also for a plugin without settings', async () => {
+  const fixed = plugin({ name: 'chrono-icu', title: 'On the ward', version: 'a'.repeat(40), hasApi: false });
+  answers['GET /api/plugins'] = { body: { plugins: [plugin({ canExport: true }), fixed] } };
+  show(<PluginSettingsPage />);
+  const wear = await screen.findByRole('region', { name: 'Body clock' });
+  expect(within(wear).getByText('chrono-wear, version v0.1.0')).toBeInTheDocument();
+  const ward = screen.getByRole('region', { name: 'On the ward' });
+  expect(within(ward).getByText('chrono-icu, version aaaaaaa')).toBeInTheDocument();
+  expect(within(ward).getByText(/fixed when it is installed/)).toBeInTheDocument();
+  expect(requests.map((request) => request.path)).toEqual(['/api/plugins']);
 });

@@ -19,6 +19,9 @@ export type PluginDashboard = { id: string; title: string; description: string; 
 export type Plugin = {
   name: string;
   title: string;
+  shortTitle?: string;
+  icon?: string;
+  revision?: string;
   api?: boolean;
   configRoles?: string[];
   exportRoles?: string[];
@@ -53,6 +56,10 @@ export function pluginsRouter(plugins: Plugin[], options: PluginOptions = {}): e
       plugins: plugins.map((plugin) => ({
         name: plugin.name,
         title: plugin.title,
+        shortTitle: plugin.shortTitle ?? plugin.title,
+        icon: plugin.icon,
+        version: plugin.revision ?? null,
+        hasApi: plugin.api === true,
         dashboards: clinician ? (plugin.dashboards ?? []) : [],
         canConfigure: plugin.api === true && may(req.user, plugin.configRoles),
         canExport: plugin.api === true && may(req.user, plugin.exportRoles),

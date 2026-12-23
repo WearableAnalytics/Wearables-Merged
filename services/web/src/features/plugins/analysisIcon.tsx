@@ -1,4 +1,4 @@
-import { Activity, AudioWaveform, CalendarDays, HeartPulse, Moon, SunMoon, type LucideIcon } from 'lucide-react';
+import { Activity, AudioWaveform, CalendarDays, HeartPulse, Moon, SunMoon, Watch, type LucideIcon } from 'lucide-react';
 
 // Names a plugin can use for `icon` in the plugin list (gitops/ADDING-A-PLUGIN.md).
 const ICONS: Record<string, LucideIcon> = {
@@ -7,6 +7,7 @@ const ICONS: Record<string, LucideIcon> = {
   'day-night': SunMoon,
   heart: HeartPulse,
   sleep: Moon,
+  watch: Watch,
   wave: AudioWaveform,
 };
 
