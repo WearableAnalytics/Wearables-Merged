@@ -91,26 +91,97 @@ def _parse_google_date(obj: Any) -> Optional[datetime]:
         return None
 
 
+def _format_google_form_factor(form_factor: Any) -> Optional[str]:
+    if not isinstance(form_factor, str) or not form_factor.strip():
+        return None
+    cleaned = form_factor.strip().replace("_", " ").replace("-", " ")
+    if cleaned.lower() in ("unknown", "unspecified", "form factor unspecified"):
+        return None
+    return " ".join(word.capitalize() for word in cleaned.split())
+
+
+_GENERIC_PACKAGE_SEGMENTS = frozenset(
+    "com org net io de eu uk co app apps android google apple mobile wearable wearables health fitness client release prod dev phone watch sec connect".split()
+)
+
+
+def _extract_generic_package_brand(pkg: str) -> Optional[str]:
+    parts = [p.strip() for p in pkg.strip().split(".") if p.strip()]
+    if len(parts) < 2:
+        return None
+    for part in parts:
+        lower = part.lower()
+        if lower in _GENERIC_PACKAGE_SEGMENTS or lower.isdigit():
+            continue
+        return part[0].upper() + part[1:]
+    return None
+
+
+def _extract_google_app_label(data_source: Mapping[str, Any]) -> Optional[str]:
+    app = data_source.get("application")
+    if not isinstance(app, dict):
+        return None
+    display_name = app.get("displayName") or app.get("name")
+    if isinstance(display_name, str) and display_name.strip():
+        dn = display_name.strip()
+        if dn.lower() not in ("google health", "health connect", "android", "unknown"):
+            return dn
+    pkg = app.get("packageName") or app.get("id")
+    if isinstance(pkg, str) and pkg.strip():
+        lower = pkg.strip().lower()
+        for token, label in (
+            ("garmin", "Garmin"),
+            ("ouraring", "Oura"),
+            (".oura", "Oura"),
+            ("fitbit", "Fitbit"),
+            ("withings", "Withings"),
+            ("polar", "Polar"),
+            ("whoop", "Whoop"),
+            ("samsung", "Samsung Health"),
+            ("shealth", "Samsung Health"),
+            ("strava", "Strava"),
+            ("suunto", "Suunto"),
+            ("coros", "Coros"),
+            ("huawei", "Huawei Health"),
+            ("xiaomi", "Xiaomi / Zepp"),
+            ("zepp", "Xiaomi / Zepp"),
+            ("apps.fitness", "Google Fit"),
+        ):
+            if token in lower:
+                return label
+        return _extract_generic_package_brand(pkg)
+    return None
+
+
 def _extract_google_device_model(data_source: Any) -> Optional[str]:
     if not isinstance(data_source, dict):
         return None
+    app_label = _extract_google_app_label(data_source)
     device = data_source.get("device")
-    if not isinstance(device, dict):
-        return None
-    display_name = device.get("displayName")
-    if isinstance(display_name, str) and display_name.strip():
-        return display_name.strip()
-    manufacturer = device.get("manufacturer")
-    form_factor = device.get("formFactor")
-    parts = [
-        p.strip()
-        for p in (
-            manufacturer if isinstance(manufacturer, str) else None,
-            form_factor.lower() if isinstance(form_factor, str) else None,
+    if isinstance(device, dict):
+        display_name = device.get("displayName")
+        if isinstance(display_name, str) and display_name.strip():
+            return display_name.strip()
+        manufacturer = device.get("manufacturer")
+        manuf_clean = (
+            manufacturer.strip()
+            if isinstance(manufacturer, str)
+            and manufacturer.strip()
+            and manufacturer.strip().lower() != "unknown"
+            else None
         )
-        if p and p.strip()
-    ]
-    return " ".join(parts) if parts else None
+        form_factor = _format_google_form_factor(device.get("formFactor"))
+        if manuf_clean and form_factor:
+            return f"{manuf_clean} {form_factor}"
+        if manuf_clean:
+            return manuf_clean
+        if app_label and form_factor:
+            return f"{app_label} {form_factor}" if form_factor.lower() not in app_label.lower() else app_label
+        if app_label:
+            return app_label
+        if form_factor:
+            return form_factor
+    return app_label
 
 
 class GoogleHealthProvider(BaseCloudProvider):

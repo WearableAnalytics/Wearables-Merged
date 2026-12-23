@@ -186,12 +186,23 @@ List<HealthUpload> prepareHealthUploads({
     if (readings.isEmpty) continue;
     final reading = readings.single as Map<String, dynamic>;
     if (point.uuid.isNotEmpty) reading['sourceRecordId'] = point.uuid;
+    final recordingModel = (point.deviceModel ?? '').trim();
     final rawDeviceId = point.sourceDeviceId.trim();
-    if (rawDeviceId.isNotEmpty && rawDeviceId.toLowerCase() != 'unknown') {
+    final phoneModel = (fallbackDeviceModel ?? '').trim();
+    final phoneLabel = phoneModel.isNotEmpty ? 'via $phoneModel' : '';
+    final hasRecordingModel =
+        recordingModel.isNotEmpty && recordingModel.toLowerCase() != 'unknown';
+    final hasRawDeviceId =
+        rawDeviceId.isNotEmpty && rawDeviceId.toLowerCase() != 'unknown';
+
+    if (hasRecordingModel && phoneLabel.isNotEmpty) {
+      reading['sourceDeviceId'] = '$recordingModel | $phoneLabel';
+    } else if (hasRecordingModel) {
+      reading['sourceDeviceId'] = recordingModel;
+    } else if (phoneLabel.isNotEmpty) {
+      reading['sourceDeviceId'] = phoneLabel;
+    } else if (hasRawDeviceId) {
       reading['sourceDeviceId'] = rawDeviceId;
-    } else if (fallbackDeviceModel != null &&
-        fallbackDeviceModel.trim().isNotEmpty) {
-      reading['sourceDeviceId'] = 'via ${fallbackDeviceModel.trim()}';
     }
     final pointSource = _sourceOf(point);
     final identified = point.uuid.isNotEmpty && point.sourceId.isNotEmpty;

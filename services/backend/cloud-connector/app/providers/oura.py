@@ -2,6 +2,7 @@ import base64
 import hashlib
 import hmac
 import logging
+import re
 import secrets
 from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, Optional, List, Callable, Mapping
@@ -345,9 +346,10 @@ class OuraProvider(BaseCloudProvider):
                     ring_url = f"{self.base_url.rstrip('/')}/usercollection/ring_configuration"
                     ring_resp = await client.get(ring_url, headers=headers)
                     if ring_resp.status_code == 200:
+                        ring_model = self._extract_ring_model(ring_resp.json())
                         attach_source_device_id(
                             (instantaneous_list, cumulative_list, duration_list),
-                            extract_device_model(ring_resp.json()),
+                            ring_model,
                         )
                 except Exception as e:
                     logger.debug("Failed to fetch Oura ring configuration: %s", e)
@@ -375,6 +377,40 @@ class OuraProvider(BaseCloudProvider):
             participantId=patient_id,
             timestamp=now,
         )
+
+    @staticmethod
+    def _extract_ring_model(payload: Any) -> Optional[str]:
+        """Formats Oura /usercollection/ring_configuration into a readable model name"""
+        items = payload.get("data") if isinstance(payload, dict) else (payload if isinstance(payload, list) else None)
+        ring: Optional[Dict[str, Any]] = None
+        if isinstance(items, list):
+            dicts = [item for item in items if isinstance(item, dict)]
+            if dicts:
+                dicts.sort(key=lambda d: str(d.get("set_up_at") or ""))
+                ring = dicts[-1]
+        elif isinstance(payload, dict):
+            ring = payload
+
+        if ring:
+            hw = ring.get("hardware_type")
+            design = ring.get("design")
+            hw_label: Optional[str] = None
+            if isinstance(hw, str) and hw.strip():
+                cleaned_hw = hw.strip()
+                m = re.match(r"^gen\s*(\d+)$", cleaned_hw, flags=re.IGNORECASE)
+                hw_label = f"Gen {m.group(1)}" if m else cleaned_hw
+            design_label: Optional[str] = None
+            if isinstance(design, str) and design.strip():
+                cleaned_design = design.strip().replace("_", " ").replace("-", " ")
+                if cleaned_design.lower() not in ("unknown", "other", "none"):
+                    # Avoid redundant 'Gen 4 Ring4'
+                    if not (hw_label and cleaned_design.lower().replace(" ", "") in (hw_label.lower().replace(" ", ""), f"ring{hw_label[-1]}")):
+                        design_label = " ".join(w.capitalize() for w in cleaned_design.split())
+            parts = [p for p in (hw_label, design_label) if p]
+            if parts:
+                return " ".join(parts)
+
+        return extract_device_model(payload)
 
     async def _fetch_paginated(
         self,

@@ -124,15 +124,65 @@ function asNonEmptyString(val: unknown): string | undefined {
 
 const lastKnownDeviceHintByPatient = new Map<string, Map<string, string>>();
 
+const GENERIC_FORM_FACTORS = new Set([
+  'watch',
+  'phone',
+  'ring',
+  'scale',
+  'band',
+  'fitness band',
+  'chest strap',
+  'head mounted',
+  'smart scale',
+]);
+
+function isAndroidBuildId(val: string): boolean {
+  // Android Build.ID values (CP4A) returned by health plugin as sourceDeviceId
+  return /^[A-Z]{2,3}\d[A-Z](\.\d{6}\.\d{3}(\.[A-Z0-9]+)?)?$/.test(val.trim());
+}
+
+function isPhoneHintLine(val: string): boolean {
+  const trimmed = val.trim();
+  if (trimmed.includes('\n')) return false;
+  return /^via\s+/i.test(trimmed) || /\((android|ios)\b/i.test(trimmed);
+}
+
 function isGenericDeviceHint(val?: string): boolean {
   if (!val) return true;
   const trimmed = val.trim();
   if (!trimmed) return true;
+  if (GENERIC_FORM_FACTORS.has(trimmed.toLowerCase())) return true;
   return (
     trimmed === 'Cloud Connector' ||
     /\b(cloud|api)\b/i.test(trimmed) ||
-    /^via\s+/i.test(trimmed)
+    isPhoneHintLine(trimmed)
   );
+}
+
+function formatReadableDeviceHint(raw: string, sourceId: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return trimmed;
+  if (sourceId === 'oura') {
+    const genMatch = /^gen\s*(\d+)(?:\s+(.+))?$/i.exec(trimmed);
+    if (genMatch) {
+      const rest = genMatch[2]
+        ? ' ' +
+        genMatch[2]
+          .replace(/[_-]+/g, ' ')
+          .split(/\s+/)
+          .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+          .join(' ')
+        : '';
+      return `Gen ${genMatch[1]}${rest}`;
+    }
+  }
+  if (GENERIC_FORM_FACTORS.has(trimmed.toLowerCase())) {
+    return trimmed
+      .split(/\s+/)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+      .join(' ');
+  }
+  return trimmed;
 }
 
 const GENERIC_PLATFORM_TOKENS = new Set([
@@ -243,11 +293,12 @@ function extractSource(
       asNonEmptyString(tags?.device),
       fieldDeviceId,
       tagDeviceId,
-    ].filter((v): v is string => Boolean(v && !looksLikeOpaqueId(v) && !v.toLowerCase().startsWith('cloud-connector:')));
+    ]
+      .filter((v): v is string => Boolean(v && !looksLikeOpaqueId(v) && !v.toLowerCase().startsWith('cloud-connector:')))
+      .flatMap((v) => v.split('|').map((seg) => seg.trim()).filter(Boolean))
+      .filter((v) => !isAndroidBuildId(v));
 
-    const phoneHint = rawHints.find((v) =>
-      /^via\s+/i.test(v) || /\((android|ios)/i.test(v),
-    );
+    const phoneHint = rawHints.find((v) => isPhoneHintLine(v));
 
     const wearableModel = rawHints.find(
       (v) =>
@@ -275,7 +326,7 @@ function extractSource(
       if (vendorLabel) break;
     }
 
-    let originPart = wearableModel;
+    let originPart = wearableModel ? formatReadableDeviceHint(wearableModel, id) : undefined;
     if (vendorLabel) {
       if (!originPart) {
         originPart = vendorLabel;
@@ -303,7 +354,7 @@ function extractSource(
     cloudConnectorMatch ? 'Cloud Connector' : undefined,
   ].filter((v): v is string => Boolean(v && !looksLikeOpaqueId(v)));
 
-  const deviceHint = hintCandidates[0];
+  const deviceHint = hintCandidates[0] ? formatReadableDeviceHint(hintCandidates[0], id) : undefined;
   return { id, deviceHint };
 }
 
@@ -705,22 +756,22 @@ function buildDashboardPayloadFromItems(
       if (new Date(item.timestamp).getTime() > new Date(existingSource.lastSyncedAt).getTime()) {
         existingSource.lastSyncedAt = item.timestamp;
       }
-      const existingIsGeneric = isGenericDeviceHint(existingSource.deviceHint);
-      const nextIsGeneric = isGenericDeviceHint(deviceHint) && !/^via\s+/i.test(deviceHint ?? '');
+      const splitHint = (val?: string) => {
+        const lines = (val ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+        const phone = lines.find((l) => isPhoneHintLine(l));
+        const origins = lines
+          .filter((l) => !isPhoneHintLine(l))
+          .flatMap((l) => l.split(',').map((s) => s.trim()).filter(Boolean))
+          .filter((o) => o !== 'Cloud Connector' && !/\b(cloud|api)\b/i.test(o));
+        return { origins, phone };
+      };
+      const cur = splitHint(existingSource.deviceHint);
+      const nxt = splitHint(deviceHint);
+      const hasConcreteOrigin = (list: string[]) =>
+        list.some((o) => !GENERIC_FORM_FACTORS.has(o.toLowerCase()));
 
-      if (deviceHint && !nextIsGeneric) {
-        const splitHint = (val?: string) => {
-          const lines = (val ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
-          const phone = lines.find((l) => /^via\s+/i.test(l));
-          const origins = lines
-            .filter((l) => !/^via\s+/i.test(l))
-            .flatMap((l) => l.split(',').map((s) => s.trim()).filter(Boolean))
-            .filter((o) => !isGenericDeviceHint(o));
-          return { origins, phone };
-        };
-        const cur = splitHint(existingSource.deviceHint);
-        const nxt = splitHint(deviceHint);
-        const mergedOrigins = existingIsGeneric ? [] : [...cur.origins];
+      if (deviceHint) {
+        const mergedOrigins = [...cur.origins];
         for (const o of nxt.origins) {
           const lowerO = o.toLowerCase();
           const existingIdx = mergedOrigins.findIndex((m) => {
@@ -733,8 +784,14 @@ function buildDashboardPayloadFromItems(
             mergedOrigins[existingIdx] = o;
           }
         }
+        const isHealthHub = sourceId === 'health_connect' || sourceId === 'apple_health';
+        // Drop generic form factors (e.g. "Watch") when concrete model is known
+        const cleanedOrigins =
+          !isHealthHub && hasConcreteOrigin(mergedOrigins)
+            ? mergedOrigins.filter((o) => !GENERIC_FORM_FACTORS.has(o.toLowerCase()))
+            : mergedOrigins;
         const phone = nxt.phone ?? cur.phone;
-        const parts = [mergedOrigins.join(', '), phone].filter(Boolean);
+        const parts = [cleanedOrigins.join(', '), phone].filter(Boolean);
         if (parts.length > 0) existingSource.deviceHint = parts.join('\n');
       }
     }
