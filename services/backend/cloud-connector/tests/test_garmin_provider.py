@@ -304,11 +304,11 @@ def test_garmin_activities_parsing():
     assert cum_types["DISTANCE_WALKING_RUNNING"] == 4500.5
     assert cum_types["ACTIVE_ENERGY_BURNED"] == 320.0
 
-    assert len(p.measurements.instantaneous) == 1
-    assert p.measurements.instantaneous[0].type == "HEART_RATE"
-    assert p.measurements.instantaneous[0].value == 148.0
-    assert p.measurements.instantaneous[0].metadata["activityType"] == "RUNNING"
-    assert p.measurements.instantaneous[0].metadata["maxHeartRate"] == 175.0
+    # Activity avg/max HR is kept in EXERCISE_TIME metadata rather than emitted as a start-time HEART_RATE spike
+    assert len(p.measurements.instantaneous) == 0
+    assert p.measurements.duration[0].metadata["activityType"] == "RUNNING"
+    assert p.measurements.duration[0].metadata["avgHeartRate"] == 148.0
+    assert p.measurements.duration[0].metadata["maxHeartRate"] == 175.0
 
 
 def test_garmin_sleep_scores_parsing():
