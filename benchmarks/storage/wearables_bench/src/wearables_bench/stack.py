@@ -34,6 +34,14 @@ INSERT INTO telemetry.bucket_alias (scope_id, alias, dataset_id)
 SELECT scope_id, :'alias', id FROM telemetry.dataset WHERE scope_id = :'scope' LIMIT 1
 ON CONFLICT DO NOTHING;
 """
+# Every topic between the importer and ClickHouse, including the mapper's internal one.
+UPLOAD_TOPICS = {
+    "wearables-raw",
+    "mapper-validator-flat-repartition",
+    "wearables-ingestion-results",
+    "wearables-lp",
+    "wearables-telemetry-v1",
+}
 MEMORY_LIMIT = re.compile(r"(max_memory_usage_for_user = )\d+")
 TELEMETRY_TABLES = ("telemetry_events", "telemetry_points", "receipt_index", "telemetry_sink_rejects")
 
@@ -58,16 +66,18 @@ class Stack:
     def __init__(self, repo: Path, env_file: Path, project: str = PROJECT) -> None:
         self.repo, self.env_file, self.project = repo.resolve(), env_file.resolve(), project
 
-    def _compose(self, *args: str, stdin: str | None = None) -> None:
+    def _compose(self, *args: str, stdin: str | None = None, capture: bool = False) -> str:
         profiles = [part for name in PROFILES for part in ("--profile", name)]
-        subprocess.run(
+        done = subprocess.run(
             ["docker", "compose", "--env-file", str(self.env_file), "-p", self.project, *profiles, *args],
             cwd=self.repo / "deploy/local",
             env=os.environ | {"COMPOSE_PROJECT_NAME": self.project},
             input=stdin,
+            stdout=subprocess.PIPE if capture else None,
             text=True,
             check=True,
         )
+        return done.stdout or ""
 
     def _clickhouse(self, sql: str, *params: str) -> None:
         client = 'exec clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --multiquery "$@"'
@@ -148,12 +158,29 @@ class Stack:
         """Empty the upload archive, including uploads that the platform is still working on."""
         # The running importer holds row locks in changing order, which can deadlock with TRUNCATE.
         self._compose("--progress", "quiet", "stop", "importservice")
+        self._drop_messages()
         self._postgres(
             "wearables_ingestion",
             "TRUNCATE ingestion.uploads, ingestion.upload_records, ingestion.records, ingestion.outbox, "
             "ingestion.events;",
         )
         self._compose("--progress", "quiet", "up", "-d", "--wait", "importservice")
+
+    def _drop_messages(self) -> None:
+        """Delete what is still queued in Kafka. The consumers go on at the new start of each topic."""
+        tool = "/opt/kafka/bin/kafka-{}.sh --bootstrap-server localhost:9092 "
+        described = self._compose(
+            "exec", "-T", "kafka", "bash", "-ec", tool.format("topics") + "--describe", capture=True
+        )
+        partitions = re.findall(r"Topic: (\S+)\s+Partition: (\d+)", described)
+        queued = [
+            {"topic": topic, "partition": int(number), "offset": -1}
+            for topic, number in partitions
+            if topic in UPLOAD_TOPICS
+        ]
+        command = tool.format("delete-records") + "--offset-json-file /dev/stdin"
+        content = json.dumps({"partitions": queued, "version": 1})
+        self._compose("exec", "-T", "kafka", "bash", "-ec", command, stdin=content, capture=True)
 
     def down(self) -> None:
         """Remove this project's containers, volumes and locally built images, and its credentials."""
