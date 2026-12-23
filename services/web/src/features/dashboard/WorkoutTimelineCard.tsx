@@ -36,8 +36,50 @@ type WorkoutTimelineCardProps = {
   sourceMap: Map<string, SourceInfo>;
   isDark: boolean;
   onInspectRange?: (range: [number, number]) => void;
-  focusedWorkout?: { startMs: number; nonce: number } | null;
+  focusedWorkout?: { startMs: number; sourceId?: string; label?: string; nonce: number } | null;
 };
+
+/**
+ * Aggregates cumulative points (distance, calories, steps) within a workout without double-counting
+ * 
+ */
+function aggregateWorkoutCumulative(
+  points: Array<{ tsMs: number; value: number }>,
+  sessionStartMs: number,
+): number {
+  if (points.length === 0) return 0;
+  // Deduplicate identical (timestamp~2s, value) replays
+  const seen = new Set<string>();
+  const deduped: Array<{ tsMs: number; value: number }> = [];
+  for (const p of points) {
+    const key = `${Math.round(p.tsMs / 2000)}:${Math.round(p.value * 100)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deduped.push(p);
+  }
+  const startPts: number[] = [];
+  const restPts: number[] = [];
+  for (const p of deduped) {
+    if (Math.abs(p.tsMs - sessionStartMs) <= 90_000) {
+      startPts.push(p.value);
+    } else {
+      restPts.push(p.value);
+    }
+  }
+  if (startPts.length === 0) {
+    return restPts.reduce((acc, v) => acc + v, 0);
+  }
+  const startMax = Math.max(...startPts);
+  if (restPts.length === 0) {
+    return startMax;
+  }
+  const restSum = restPts.reduce((acc, v) => acc + v, 0);
+  // If a point at session start already accounts for >= 40% of the intraday sum
+  if (startMax >= restSum * 0.4) {
+    return Math.max(startMax, restSum);
+  }
+  return startPts.reduce((acc, v) => acc + v, 0) + restSum;
+}
 
 const WINDOW_PAD_MS = 30_000;
 const INITIAL_VISIBLE_SESSIONS = 6;
@@ -293,7 +335,7 @@ function WorkoutDetailPanel({
     );
     let totalDistMeters = 0;
     if (distPick.points.length > 0) {
-      totalDistMeters = distPick.points.reduce((acc, p) => acc + p.value, 0);
+      totalDistMeters = aggregateWorkoutCumulative(distPick.points, session.startMs);
       if (distPick.series?.unit?.toLowerCase() === 'km') {
         totalDistMeters *= 1000;
       }
@@ -345,7 +387,7 @@ function WorkoutDetailPanel({
       true,
     );
     if (calPick.points.length > 0) {
-      const totalCal = calPick.points.reduce((acc, p) => acc + p.value, 0);
+      const totalCal = aggregateWorkoutCumulative(calPick.points, session.startMs);
       if (totalCal > 0) {
         stats.push({ label: 'Calories', value: `${Math.round(totalCal)} kcal` });
       }
@@ -354,7 +396,7 @@ function WorkoutDetailPanel({
     // Steps 
     const stepsPick = pickSeriesPoints(['STEPS'], false, true);
     if (stepsPick.points.length > 0) {
-      const totalSteps = stepsPick.points.reduce((acc, p) => acc + p.value, 0);
+      const totalSteps = aggregateWorkoutCumulative(stepsPick.points, session.startMs);
       if (totalSteps > 0) {
         stats.push({ label: 'Steps', value: Math.round(totalSteps).toLocaleString('en-US') });
       }
@@ -432,7 +474,7 @@ function WorkoutDetailPanel({
       const pts = pointsInWindow(own, winStart, winEnd, true);
       if (pts.length === 0) continue;
       const cfg = getMetricConfig(metric);
-      const unit = own.unit || cfg.unit || '';
+      const unit = cfg.unit || own.unit || '';
       const isCum = isCumulativeMetricKey(metric);
       const val = isCum
         ? pts.reduce((a, p) => a + p.value, 0)
@@ -473,7 +515,7 @@ function WorkoutDetailPanel({
       chartMetrics.push({
         metric,
         label: cfg.shortLabel || cfg.label,
-        unit: chosen.unit || cfg.unit || '',
+        unit: cfg.unit || chosen.unit || '',
         sourceLabel: src?.label ?? chosen.sourceId,
         color: getSourceColor(chosen.sourceId, src?.color),
         chartType: isCumulativeMetricKey(metric) ? 'bar' : 'line',
@@ -582,8 +624,8 @@ export function WorkoutTimelineCard({
   onInspectRange,
   focusedWorkout,
 }: WorkoutTimelineCardProps) {
-  const [expandedKey, setExpandedKey] = useState<string | null>(null);
-  const [highlightedKey, setHighlightedKey] = useState<string | null>(null);
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
+  const [highlightedKeys, setHighlightedKeys] = useState<Set<string>>(() => new Set());
   const [selectedSport, setSelectedSport] = useState<string | null>(null);
   const [showAllSessions, setShowAllSessions] = useState<boolean>(false);
   const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
@@ -669,9 +711,14 @@ export function WorkoutTimelineCard({
     });
 
   const toggleSession = (session: WorkoutSession) => {
-    const nextKey = expandedKey === session.key ? null : session.key;
-    setExpandedKey(nextKey);
-    if (nextKey && onInspectRange) {
+    const willExpand = !expandedKeys.has(session.key);
+    setExpandedKeys((prev) => {
+      const next = new Set(prev);
+      if (willExpand) next.add(session.key);
+      else next.delete(session.key);
+      return next;
+    });
+    if (willExpand && onInspectRange) {
       onInspectRange([session.startMs - 5 * 60_000, session.endMs + 5 * 60_000]);
     }
   };
@@ -679,25 +726,29 @@ export function WorkoutTimelineCard({
   useEffect(() => {
     if (!focusedWorkout || sessions.length === 0) return;
     const { startMs } = focusedWorkout;
-    const match = sessions.find(
+    const overlapping = sessions.filter(
       (s) => Math.abs(s.startMs - startMs) <= 5 * 60_000 || (startMs >= s.startMs && startMs <= s.endMs),
     );
-    if (!match) return;
+    if (overlapping.length === 0) return;
     setSelectedSport(null);
-    const idx = sessions.indexOf(match);
-    if (idx >= INITIAL_VISIBLE_SESSIONS) {
+    const maxIdx = Math.max(...overlapping.map((s) => sessions.indexOf(s)));
+    if (maxIdx >= INITIAL_VISIBLE_SESSIONS) {
       setShowAllSessions(true);
     }
-    setExpandedKey(match.key);
-    setHighlightedKey(match.key);
+    const targetKeys = new Set(overlapping.map((s) => s.key));
+    setExpandedKeys(targetKeys);
+    setHighlightedKeys(targetKeys);
+    const first = overlapping[0];
+    const minStart = Math.min(...overlapping.map((s) => s.startMs));
+    const maxEnd = Math.max(...overlapping.map((s) => s.endMs));
     if (onInspectRange) {
-      onInspectRange([match.startMs - 5 * 60_000, match.endMs + 5 * 60_000]);
+      onInspectRange([minStart - 5 * 60_000, maxEnd + 5 * 60_000]);
     }
     const scrollTimer = setTimeout(() => {
-      rowRefs.current.get(match.key)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      rowRefs.current.get(first.key)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 60);
     const glowTimer = setTimeout(() => {
-      setHighlightedKey((cur) => (cur === match.key ? null : cur));
+      setHighlightedKeys(new Set());
     }, 1800);
     return () => {
       clearTimeout(scrollTimer);
@@ -758,8 +809,8 @@ export function WorkoutTimelineCard({
       <div className="space-y-1.5">
         {visibleSessions.map((s) => {
           const widthPct = Math.max(8, Math.round((s.durationMins / maxMins) * 100));
-          const isExpanded = expandedKey === s.key;
-          const isHighlighted = highlightedKey === s.key;
+          const isExpanded = expandedKeys.has(s.key);
+          const isHighlighted = highlightedKeys.has(s.key);
           return (
             <div
               key={s.key}
