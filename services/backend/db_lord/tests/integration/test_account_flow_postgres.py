@@ -23,6 +23,7 @@ from app.db.postgres.orm import ControlUser
 from app.schemas.control import LoginChallengeCreate, UserCreate, UserPatch
 from app.services.auth_attempts import AuthAttempts
 from app.services.control_service import ControlService
+from app.services.hospital_case_lookups import HospitalCaseLookups
 from app.services.login_challenge import LoginChallengeService
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -124,6 +125,13 @@ async def test_shared_admin_guard_login_proof_and_auth_limits(account_engine):
             return (await AuthAttempts(db).admit("login", "b" * 64))["allowed"]
 
     allowed = await asyncio.gather(*(admit() for _ in range(12)))
+    assert sum(allowed) == 10
+
+    async def look_up(number):
+        async with sessions() as db:
+            return (await HospitalCaseLookups(db).admit("c" * 64, f"{number:064x}"))["allowed"]
+
+    allowed = await asyncio.gather(*(look_up(number) for number in range(15)))
     assert sum(allowed) == 10
 
 

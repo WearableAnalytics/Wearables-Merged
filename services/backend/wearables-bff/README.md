@@ -44,5 +44,6 @@ Verification: `npm run typecheck`, `npm test`, and the real PostgreSQL/BFF integ
 - **Patient matching:** by `charite_id`, never by name. It is the patient number if that is a UUID, otherwise the UUIDv5 of `<system>|<patient number>` (`src/services/hospitalCases.ts`). Changing the system, namespace or format detaches existing patients.
 - **Active case:** a patient's active case is reused, also when another case number was entered.
 - **Unknown birth date:** a missing or partial date is left out. Such a patient has no verifier, so `POST /cases/verify-token` answers 409 `BIRTH_DATE_UNKNOWN`.
+- **Limit:** 10 different case numbers per user within 60 minutes, for searching and creating together, counted in db_lord. Repeating a number is free, numbers that do not exist count. Then 429 with `Retry-After`. If the limit cannot be checked: 503 and no lookup.
 - **Errors:** 400 for an invalid number, 404 not found, 502 for FHIR errors or an unusable case, 504 for timeouts. There is no fallback to the static list.
 - **Logs:** no case numbers, names or FHIR responses.

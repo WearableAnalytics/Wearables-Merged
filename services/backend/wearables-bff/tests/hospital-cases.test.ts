@@ -41,9 +41,21 @@ let cases: Json[] = [];
 let dbWrites: Seen[] = [];
 let ignoreFilter = false;
 let onPatientPost: (() => void) | undefined;
+// The limit itself is tested in db_lord. The stub only counts different numbers per user.
+let limitSeen: Json[] = [];
+let answerLimit: ((res: http.ServerResponse) => void) | undefined;
 const dbServer = http.createServer(async (req, res) => {
   const url = new URL(req.url!, 'http://stub');
   const body = await readBody(req);
+  if (url.pathname === '/control/hospital-case-lookups') {
+    if (answerLimit) return answerLimit(res);
+    const known = new Set(
+      limitSeen.filter((b) => b.user_hash === body!.user_hash).map((b) => b.case_hash),
+    );
+    const allowed = known.has(body!.case_hash) || known.size < 10;
+    if (allowed) limitSeen.push(body!);
+    return json(res, 200, { allowed, retry_after: allowed ? 0 : 1234 });
+  }
   if (req.method === 'POST') dbWrites.push({ method: 'POST', url, headers: req.headers, body });
   if (req.method === 'GET' && url.pathname === '/patients/') {
     const wanted = url.searchParams.get('charite_id');
@@ -106,9 +118,14 @@ const { FhirClient } = await import('../src/clients/fhirClient.js');
 
 const app = express();
 app.use(express.json());
+app.use((req, _res, next) => {
+  if (userId) req.user = { userId } as typeof req.user;
+  next();
+});
 app.use('/api', router);
 const appServer = http.createServer(app);
 let base = '';
+let userId = 'user-1';
 
 const consoleMethods = ['log', 'warn', 'error'] as const;
 const originals = consoleMethods.map((m) => console[m]);
@@ -133,6 +150,9 @@ beforeEach(() => {
   logs = [];
   ignoreFilter = false;
   onPatientPost = undefined;
+  limitSeen = [];
+  answerLimit = undefined;
+  userId = 'user-1';
   answerWith(patient(), encounter());
 });
 
@@ -531,4 +551,58 @@ test('the configuration accepts a login over HTTPS in production', () => {
 test('mock stays the default outside production', () => {
   const result = startConfig({ HOSPITAL_CASE_SOURCE: '', FHIR_BASE_URL: '' });
   assert.equal(result.status, 0, result.stderr);
+});
+
+test('the eleventh different number answers 429 in search and create, without a lookup', async () => {
+  answerWith();
+  // Numbers that do not exist count too.
+  for (let i = 0; i < 10; i++) assert.equal((await lookup(`T-${i}`)).status, 404);
+  fhirSeen = [];
+  const res = await fetch(`${base}/api/hospital/cases/T-10`);
+  assert.equal(res.status, 429);
+  assert.equal(res.headers.get('retry-after'), '1234');
+  const body = (await res.json()) as Json;
+  assert.equal(body.code, 'HOSPITAL_CASE_LIMIT');
+  assert.equal(body.retryAfterSeconds, 1234);
+  assert.equal((await create('T-10')).status, 429);
+  assert.equal(fhirSeen.length, 0);
+  assert.equal(dbWrites.length, 0);
+
+  assert.equal((await lookup('T-0')).status, 404, 'a number already looked up stays available');
+  userId = 'user-2';
+  assert.equal((await lookup('T-10')).status, 404, 'other users are not affected');
+});
+
+test('searching and then creating the same case counts once, and only digests are sent', async () => {
+  assert.equal((await lookup(' C-123456 ')).status, 200);
+  assert.equal((await create()).status, 201);
+  assert.equal(limitSeen.length, 2);
+  assert.deepEqual(limitSeen[0], limitSeen[1]);
+  for (const value of Object.values(limitSeen[0])) assert.match(String(value), /^[0-9a-f]{64}$/);
+  assert.deepEqual(Object.keys(limitSeen[0]).sort(), ['case_hash', 'user_hash']);
+});
+
+test('if the limit cannot be checked, nothing is looked up', async () => {
+  const failures: ((res: http.ServerResponse) => void)[] = [
+    (res) => json(res, 500, {}),
+    (res) => json(res, 404, {}),
+    (res) => json(res, 200, {}),
+    (res) => json(res, 200, 'null'),
+    (res) => res.destroy(),
+  ];
+  for (const failure of failures) {
+    answerLimit = failure;
+    assert.equal((await lookup()).status, 503);
+    assert.equal((await create()).status, 503);
+  }
+  answerLimit = undefined;
+  userId = '';
+  assert.equal((await lookup()).status, 503);
+  assert.equal(fhirSeen.length, 0);
+  assert.equal(dbWrites.length, 0);
+});
+
+test('invalid numbers do not use up the limit', async () => {
+  assert.equal((await lookup('C-1,C-2')).status, 400);
+  assert.equal(limitSeen.length, 0);
 });

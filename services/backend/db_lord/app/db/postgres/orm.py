@@ -450,3 +450,11 @@ class AuthAttempt(Base):
         CheckConstraint("kind IN ('client','login','register','verify')", name="auth_attempts_kind"),
         Index("ix_auth_attempts_window_start", "window_start"),
     )
+
+
+class HospitalCaseLookup(Base):
+    __tablename__ = "hospital_case_lookups"
+    user_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    case_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    looked_up_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    __table_args__ = (Index("ix_hospital_case_lookups_looked_up_at", "looked_up_at"),)
