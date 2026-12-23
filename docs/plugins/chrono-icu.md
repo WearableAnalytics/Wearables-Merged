@@ -38,10 +38,9 @@ Signals: heart rate, systolic and diastolic arterial pressure, oxygen saturation
 ## How data flows
 
 1. The generator Job writes invented vital signs to `chrono-icu-vitals-v1` (an optional CSV replay Job is off by default)
-2. The Flink pipeline drops impossible values, builds one-minute values and computes the analyses every hour
+2. The Flink pipeline leaves out impossible values and reports them, builds one-minute values and computes the analyses every hour
 3. It writes results, warnings and status to `wearables-derived-v1`
 4. ClickHouse stores them, and Grafana shows them behind the patient page's round button
-
 5. For the light ceiling, the page server reads the newest results of the open patient from ClickHouse
 
 It does not read the platform's measurements.
@@ -72,19 +71,47 @@ None. The analyses are set in the chart. The settings page shows the plugin's na
 
 | Tab | Shows |
 |---|---|
-| Daily rhythm of the vital signs | Peak of the day and swing |
+| Daily rhythm of the vital signs | The newest numbers per signal, peak of the day and swing |
 | Strength of the day-night rhythm | Status with its reason, R², regularity |
 | Rhythm map (scalogram) | Strength of every rhythm over time, with the cone of influence |
+| Data quality | Values that arrived, were left out or came too late |
 | Light plan | Brightness and colour temperature over 24 hours |
 | 3D light ceiling (beta) | A room with a luminous ceiling in the light of this plan, at any time of day |
 | Light ceiling, bed view | The drawing from Daniil Cherepko's thesis proposal, in the same light |
 
-The first four have a fixed grid for comparing.
+The light plan and the first three have a fixed grid for comparing. All tabs can update every 30 seconds.
+
+**Red bands** mark the known disruptions that the generator put into the invented data. They are not a finding.
 
 **Light ceiling.** Brightness and colour come from the unchanged light schedule of the thesis. It needs the peak of the
 day and the strength of the rhythm. The room in 3D is new; the colour fields that drift over the ceiling are decoration.
 The bed is empty. A switch shows a simple figure without a face, by the recorded sex and age. It is a research
 demonstration, not a treatment recommendation.
+
+## Load and delay
+
+Can the plugin take the stream of a real ICU? Tested with an **invented** stream in the format of the hospital's export, on a Mac with the limits of the chart (2 CPUs, 1.5 GiB):
+
+| Stream | Values per second | Result |
+|---|---|---|
+| 30 beds, 5 signals, 1 value per second | 150 | Results about 4 s after the end of each minute |
+| The same beds, 2 hours at once | as fast as possible | About 106,000 values per second |
+| 4 beds, 5 signals, 500 values per second | 10,000 | Kept up, results after 5 to 6 s (1 minute, 20 results) |
+| 30 beds, 7 days at once, with all long analyses | as fast as possible | Not finished: the computer's disk was full after about 7 minutes |
+
+So speed is no problem for one ICU. **Storage is:** with one value per second, 30 beds need about 300 MB a day in each copy of the Kafka topic, 110 GB in the year that it is kept (calculated). The volumes of the platform's Kafka have 5 GiB and would be full after about two weeks. A real stream needs larger volumes or a much shorter storage time. ClickHouse and a cluster were not part of this test.
+
+From the thesis (chapter 8.4, desktop computer with an i5-12600K, one Flink slot):
+
+| Measured there | Result |
+|---|---|
+| 8 patients, 7 days | 17,400 values per second |
+| 32 patients | about 38,000 values per second |
+| 124 patients, 37.5 million values | Finished without running out of memory |
+| 4 patients, 5 signals, 500 values per second | about 380,000 values per second |
+| Time from measurement to result | Median 13 s, 95 % within 27 s, at most 31 s |
+
+The numbers are not directly comparable: other computer, other database, other measuring points.
 
 ## Limits
 

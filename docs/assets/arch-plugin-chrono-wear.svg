@@ -32,8 +32,9 @@
   </g>
   <g class="arch-node" data-node="importservice">
     <rect class="node-box" x="198" y="34" width="150" height="66" rx="9" />
-    <text class="node-title" x="210" y="60">Import Service</text>
-    <text class="node-sub" x="210" y="78">Upload gateway</text>
+    <text class="node-title" x="210" y="54">Import Service</text>
+    <text class="node-sub" x="210" y="71">Upload gateway</text>
+    <text class="node-origin" x="210" y="88">WATCH: ingest</text>
   </g>
   <g class="arch-node" data-node="cloudconnector">
     <rect class="node-box" x="198" y="176" width="150" height="66" rx="9" />
@@ -47,8 +48,9 @@
   </g>
   <g class="arch-node" data-node="mapper">
     <rect class="node-box" x="392" y="118" width="164" height="56" rx="9" />
-    <text class="node-title" x="404" y="140">FHIR Mapper</text>
-    <text class="node-sub" x="404" y="158">+ Validator (Java)</text>
+    <text class="node-title" x="404" y="136">FHIR Mapper</text>
+    <text class="node-sub" x="404" y="151">+ Validator (Java)</text>
+    <text class="node-origin" x="404" y="166">WATCH: FHIRMAP</text>
   </g>
   <g class="arch-node" data-node="kafka-lp">
     <rect class="node-box" x="392" y="206" width="164" height="56" rx="9" />
@@ -74,7 +76,8 @@
   <g class="arch-node" data-node="clickhouse">
     <rect class="node-box" x="788" y="112" width="160" height="140" rx="9" />
     <text class="node-title" x="800" y="135">ClickHouse</text>
-    <text class="node-sub" x="800" y="153">Telemetry store</text>
+    <text class="node-sub" x="800" y="152">Telemetry store</text>
+    <text class="node-origin" x="800" y="169">WATCH: InfluxDB, Telegraf</text>
   </g>
   <g class="arch-node" data-node="postgres">
     <rect class="node-box" x="788" y="262" width="160" height="64" rx="9" />
@@ -107,8 +110,9 @@
   </g>
   <g class="arch-node" data-node="web">
     <rect class="node-box" x="1374" y="66" width="142" height="148" rx="9" />
-    <text class="node-title" x="1386" y="92">Web Frontend</text>
-    <text class="node-sub" x="1386" y="110">React + Vite UI</text>
+    <text class="node-title" x="1386" y="86">Web Frontend</text>
+    <text class="node-sub" x="1386" y="102">React + Vite UI</text>
+    <text class="node-origin" x="1386" y="117">WATCH: frontend</text>
   </g>
   <g class="arch-node" data-node="researchers">
     <rect class="node-box" x="1374" y="268" width="142" height="58" rx="9" />
@@ -117,8 +121,9 @@
   </g>
   <g class="arch-node" data-node="telemetry">
     <rect class="node-box" x="384" y="372" width="200" height="48" rx="9" />
-    <text class="node-title" x="396" y="394">wearables-telemetry-v1</text>
-    <text class="node-sub" x="396" y="412">Typed measurements</text>
+    <text class="node-title" x="396" y="389">wearables-telemetry-v1</text>
+    <text class="node-sub" x="396" y="402">Typed measurements</text>
+    <text class="node-origin" x="396" y="415">WATCH: ZEITprep splits batches</text>
   </g>
   <g class="arch-node arch-new-shared" data-node="derived">
     <rect class="node-box" x="384" y="432" width="200" height="48" rx="9" />
@@ -140,16 +145,16 @@
   </g>
   <g class="arch-node arch-new-plugin" data-node="engine">
     <rect class="node-box" x="720" y="420" width="180" height="100" rx="9" />
-    <text class="node-title" x="732" y="443">chrono-wear-engine</text>
-    <text class="node-sub" x="732" y="461">Kafka Streams</text>
+    <text class="node-title" x="732" y="443">ZEIT</text>
+    <text class="node-sub" x="732" y="461">chrono-wear-zeit, Kafka Streams</text>
     <text class="node-sub" x="732" y="476">Cosinor, wavelet, IS/IV</text>
     <text class="node-sub" x="732" y="491">Data quality, idle data</text>
   </g>
   <g class="arch-node arch-new-plugin" data-node="api">
     <rect class="node-box" x="940" y="420" width="170" height="100" rx="9" />
-    <text class="node-title" x="952" y="443">chrono-wear-api</text>
-    <text class="node-sub" x="952" y="461">Settings and export</text>
-    <text class="node-sub" x="952" y="476">CSV and FHIR</text>
+    <text class="node-title" x="952" y="443">EXPORT</text>
+    <text class="node-sub" x="952" y="461">chrono-wear-export</text>
+    <text class="node-sub" x="952" y="476">CSV and FHIR, settings</text>
   </g>
   <g class="arch-node arch-new-plugin" data-node="cm-analyses">
     <rect class="node-box" x="720" y="552" width="180" height="52" rx="9" />
@@ -340,5 +345,7 @@
     <text class="legend-text" x="42" y="435">New: plugin system, shared</text>
     <g class="arch-node arch-new-plugin"><rect class="node-box" x="12" y="448" width="22" height="14" rx="4" /></g>
     <text class="legend-text" x="42" y="459">New: chrono-wear</text>
+    <text class="node-origin" x="12" y="483">WATCH: …</text>
+    <text class="legend-text" x="78" y="483">did this in the original</text>
   </g>
 </svg>

@@ -1,8 +1,9 @@
 # Adding a plugin
 
 A plugin is a Helm chart in its own repository of the WearableAnalytics organisation. It reads measurements from
-Kafka and writes results back to Kafka. The platform installs it from one entry in the plugin list. A complete
-small example is [`examples/plugin-hello`](../examples/plugin-hello).
+Kafka and writes results back to Kafka. The platform installs it from one entry in the plugin list. The smallest
+example is [`examples/plugin-hello`](../examples/plugin-hello). To write your own, copy the
+[demo plugin](https://github.com/WearableAnalytics/wearables-plugin-demo), which has a calculation, a dashboard and a tutorial.
 
 ## 1. The entry
 
@@ -71,6 +72,10 @@ the administrators' Grafana) shows Kafka Streams metrics as the JMX exporter nam
 [Prometheus config](apps/monitoring/prometheus/templates/configmap.yaml) keeps them. Argo CD does not deploy Prometheus:
 a change there needs a `helm upgrade` of it.
 
+**Load and delay** (`/admin/plugin-load` in the web interface, administrators only) shows for every plugin how many messages it
+writes and how long they take. It needs nothing from the plugin but a right `computed_at_ns`. Dashboards for administrators only are
+listed in `telemetryGrafana.adminDashboardIds` of the [Grafana proxy](apps/monitoring/grafana-proxy/values.yaml).
+
 **Kafka rights are not enforced yet.** The access rules are in the chart, but Kafka authorization is off, so a logged-in
 plugin can read and write every topic. `kafkaAuthorization: true` in the plugin list file adds the rules once
 `kafka.authorization` is switched on in the Kafka chart.
@@ -99,6 +104,12 @@ dashboard answers, such as "How alike are the days, and how restless is each day
 **Comparing.** With `sameScale: true`, the open analysis has a switch "Fixed grid for comparing". It opens a second dashboard with
 the uid `<id>-same-scale`, which the plugin has to ship too: the same panels, but with fixed axes and lines in 10 % steps, so that
 two patients or two windows can be laid side by side. The `id` then has at most 29 characters. Generate both from one source.
+
+**Live.** Every open analysis has a switch "Update every 30 seconds". The plugin has to do nothing for it. An own page then gets
+`platform-data` again and again: draw the new values and keep the view and the chosen options.
+
+**Changed settings.** The view `analytics.grafana_plugin_changes` (filter with `plugin = '<name>'`) has the `config_change` messages of a plugin
+(`analysis_id`, `setting`, `old_value`, `new_value`, `changed_at`), to mark them in the charts.
 
 The chart puts the dashboards into a ConfigMap in its own namespace:
 
@@ -154,7 +165,7 @@ interface is built from these answers:
 
 | Path | Answer |
 |---|---|
-| `GET /config/schema` | `{analyses: [{id, title, description, schema: {properties: {<setting>: {title, description, type, default, minimum, maximum, enum}}}}]}`. `x-advanced: true` puts a setting under "More settings"; `x-unit` is `h` or `share` (shown in percent) |
+| `GET /config/schema` | Also for `exportRoles`, who choose the analysis to export from it. `{analyses: [{id, title, description, schema: {properties: {<setting>: {title, description, type, default, minimum, maximum, enum}}}}]}`. `x-advanced: true` puts a setting under "More settings"; `x-unit` is `h` or `share` (shown in percent) |
 | `GET /config` | `{analyses: [{id, values, changedBy, changedAt}]}` |
 | `PUT /config/<analysis>`, `DELETE /config/<analysis>` | Change the values, or go back to the defaults. Answers with the new state |
 | `GET /config/changes` | `{data: [{changedAt, changedBy, analysis, setting, old, new}]}` |

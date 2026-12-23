@@ -289,6 +289,13 @@ svg.arch-svg {
   pointer-events: none;
 }
 
+.arch-svg .node-origin {
+  fill: var(--md-default-fg-color--light);
+  font-size: 10px;
+  font-style: italic;
+  pointer-events: none;
+}
+
 .arch-svg .node-pill-bg {
   fill: rgba(245, 158, 11, 0.18);
   stroke: rgba(245, 158, 11, 0.55);
