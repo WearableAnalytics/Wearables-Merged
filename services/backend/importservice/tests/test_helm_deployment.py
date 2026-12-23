@@ -707,10 +707,11 @@ def test_importer_backend_switch_changes_only_receipt_settings(monkeypatch):
 
 def test_db_lord_backend_switch_changes_only_clickhouse_settings():
     old, new = (resource(render_backend("services/db-lord", b), "Deployment") for b in ("influxdb", "clickhouse"))
-    assert env_values(old) == {"TELEMETRY_STORAGE_BACKEND": "influxdb"}
+    scope = {"TELEMETRY_SCOPE_ID": "8bec8899-facd-4a87-9f6e-35475f566afe"}
+    assert env_values(old) == {"TELEMETRY_STORAGE_BACKEND": "influxdb", **scope}
     assert env_values(new) == {
         "TELEMETRY_STORAGE_BACKEND": "clickhouse",
-        "TELEMETRY_SCOPE_ID": "8bec8899-facd-4a87-9f6e-35475f566afe",
+        **scope,
         "CLICKHOUSE_URL": "https://clickhouse-telemetry.clickhouse.svc.cluster.local:8443",
         "CLICKHOUSE_USER": "telemetry_reader",
         "SSL_CERT_FILE": "/etc/clickhouse-ca/ca.crt",

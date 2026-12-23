@@ -29,6 +29,7 @@ const { ageOn } = await import('../src/services/index.js');
 type Seen = { method: string; url: string; user: unknown; prefix: unknown; body: string };
 const seen: Seen[] = [];
 let patientSeen: unknown;
+let mayView: (patientId: string, userId: string) => Promise<boolean>;
 let answer: (res: http.ServerResponse) => void;
 const plugin = http.createServer((req, res) => {
   let body = '';
@@ -54,9 +55,9 @@ let base = '';
 let user: unknown;
 let server: http.Server;
 const people = {
-  admin: { email: 'admin@example.test', isAdmin: true, roles: [] },
-  practitioner: { email: 'dr.weber@example.test', isAdmin: false, roles: ['practitioner'] },
-  researcher: { email: 'r@example.test', isAdmin: false, roles: ['researcher'] },
+  admin: { userId: 'user-admin', email: 'admin@example.test', isAdmin: true, roles: [] },
+  practitioner: { userId: 'user-weber', email: 'dr.weber@example.test', isAdmin: false, roles: ['practitioner'] },
+  researcher: { userId: 'user-r', email: 'r@example.test', isAdmin: false, roles: ['researcher'] },
 };
 
 before(async () => {
@@ -72,6 +73,7 @@ before(async () => {
     baseUrl: () => url,
     timeoutMs: 500,
     patientOf: async (token) => (token === 'good' ? { id: 'patient-1', age: 70, sex: 'female' } : undefined),
+    mayView: (patientId, userId) => mayView(patientId, userId),
   }));
   server = app.listen(0, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));
@@ -85,6 +87,7 @@ after(() => {
 beforeEach(() => {
   seen.length = 0;
   user = people.admin;
+  mayView = async () => true;
   answer = (res) => res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}');
 });
 
@@ -198,6 +201,44 @@ test('a page comes without rights, and its data only for the patient of the case
   for (const path of ['/chrono-icu/page/chrono-wear-rhythm', '/chrono-wear/page/chrono-wear-rhythm', '/quiet/page/x', '/chrono-icu/config'])
     assert.notEqual((await fetch(base + path)).status, 200, path);
   assert.equal(seen.length, 0);
+});
+
+test('the data of a page needs access to the patient, also for admins', async () => {
+  const data = () => fetch(`${base}/chrono-icu/page/chrono-icu-room/data`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"caseToken":"good"}' });
+  const asked: string[][] = [];
+  mayView = async (...question) => (asked.push(question), question[1] === 'user-weber');
+  user = people.practitioner;
+  assert.equal((await data()).status, 200);
+  seen.length = 0;
+  user = people.admin;
+  const refused = await data();
+  assert.equal(refused.status, 403);
+  assert.deepEqual(await refused.json(), { error: 'You do not have access to the data of this patient.' });
+  assert.deepEqual(asked, [['patient-1', 'user-weber'], ['patient-1', 'user-admin']]);
+  mayView = async () => { throw new Error('database down'); };
+  assert.equal((await data()).status, 502);
+  assert.equal(seen.length, 0);
+});
+
+test('only a clear yes of db_lord gives access', async () => {
+  const { databaseApiClient } = await import('../src/clients/databaseApi.js');
+  let reply: [number, string] = [200, '{"allowed":true}'];
+  const urls: string[] = [];
+  const database = http.createServer((req, res) => { urls.push(req.url!); res.writeHead(reply[0]).end(reply[1]); });
+  await new Promise<void>((r) => database.listen(5197, '127.0.0.1', r));
+  try {
+    assert.equal(await databaseApiClient.mayView('p1', 'u1'), true);
+    for (const body of ['{"allowed":false}', '{"allowed":"true"}', '{}']) {
+      reply = [200, body];
+      assert.equal(await databaseApiClient.mayView('p1', 'u1'), false, body);
+    }
+    reply = [404, '{}']; // an older db_lord
+    await assert.rejects(databaseApiClient.mayView('p1', 'u1'));
+    assert.equal(urls[0], '/patients/p1/viewers/u1');
+  } finally {
+    database.closeAllConnections();
+    database.close();
+  }
 });
 
 test('age in full years', () => {

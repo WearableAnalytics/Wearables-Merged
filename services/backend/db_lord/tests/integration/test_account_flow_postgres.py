@@ -2,12 +2,14 @@
 
 import asyncio
 import hashlib
+import json
 import os
 import secrets
 import shutil
 import socket
 import sys
 from pathlib import Path
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -88,6 +90,76 @@ async def test_parallel_requests_open_one_case_per_patient(account_engine):
     opened = await asyncio.gather(*(open_case(number) for number in range(10)))
     assert sum(created for _, _, created in opened) == 1
     assert len({(id, number) for id, number, _ in opened}) == 1
+
+
+async def test_who_may_view_a_patient_follows_the_rules_of_the_dashboards(account_engine, monkeypatch):
+    engine, _, patient, _ = account_engine
+    scope, other_scope = uuid4(), uuid4()
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def run(sql, **values):
+        async with sessions.begin() as db:
+            return (
+                (await db.execute(text(sql), values)).scalar()
+                if "RETURNING" in sql
+                else await db.execute(text(sql), values)
+            )
+
+    async def user(name, status, roles):
+        return await run(
+            "INSERT INTO control_users"
+            "(id,email,status,is_admin,roles,auth_version,revision,request_state,created_at,updated_at) "
+            "VALUES(gen_random_uuid(),:email,:status,false,CAST(:roles AS jsonb),1,1,'{}',now(),now()) RETURNING id",
+            email=f"{name}@example.test",
+            status=status,
+            roles=json.dumps(roles),
+        )
+
+    async def allowed(viewer, person=patient):
+        async with sessions() as db:
+            return await PatientService(PatientRepo(db)).may_view(person, viewer)
+
+    granted = await user("granted", "approved", ["practitioner"])
+    colleague = await user("colleague", "approved", ["practitioner"])
+    researcher = await user("researcher", "approved", ["researcher"])
+    waiting = await user("waiting", "pending", ["practitioner"])
+    for id in (scope, other_scope):
+        await run("INSERT INTO telemetry.scope(id,code) VALUES(:id,:code)", id=id, code=str(id))
+
+    monkeypatch.setattr(settings, "TELEMETRY_SCOPE_ID", None)
+    assert not await allowed(granted)
+    monkeypatch.setattr(settings, "TELEMETRY_SCOPE_ID", scope)
+    assert not await allowed(granted), "a scope without a policy shows nothing"
+
+    await run("INSERT INTO telemetry.grafana_access_policy(scope_id,mode) VALUES(:s,'approved_staff')", s=scope)
+    assert [await allowed(u) for u in (granted, colleague, researcher, waiting, uuid4())] == [
+        True,
+        True,
+        False,
+        False,
+        False,
+    ]
+    assert not await allowed(granted, uuid4())
+
+    await run("UPDATE telemetry.grafana_access_policy SET mode='patient_grants'")
+    assert not await allowed(granted), "the patient has no subject yet"
+    for id in (scope, other_scope):
+        subject = await run(
+            "INSERT INTO telemetry.subject(scope_id,patient_id) VALUES(:s,:p) RETURNING subject_key", s=id, p=patient
+        )
+        await run(
+            "INSERT INTO telemetry.dashboard_grant(user_id,scope_id,subject_key,granted_by) VALUES(:u,:s,:k,:u)",
+            u=granted if id == scope else colleague,
+            s=id,
+            k=subject,
+        )
+    assert [await allowed(u) for u in (granted, colleague)] == [True, False], "a grant counts only in its scope"
+    await run(
+        "UPDATE telemetry.dashboard_grant SET created_at=now()-interval '2 days', expires_at=now()-interval '1 day'"
+    )
+    assert not await allowed(granted)
+    await run("UPDATE telemetry.dashboard_grant SET expires_at=NULL, revoked_at=now()")
+    assert not await allowed(granted)
 
 
 async def test_shared_admin_guard_login_proof_and_auth_limits(account_engine):

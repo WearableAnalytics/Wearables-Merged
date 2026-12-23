@@ -14,7 +14,8 @@ import { tokenService } from '../../services/tokenService.js';
  *   /<name>/config...              settings, for the plugin's configRoles
  *   /<name>/export..., /<name>/fhir...   results of all patients, for its exportRoles
  *   GET /<name>/page/<dashboard id>      a page of the plugin itself, for those who see its dashboards
- *   POST /<name>/page/<dashboard id>/data   { caseToken }: what the page shows for this patient
+ *   POST /<name>/page/<dashboard id>/data   { caseToken }: what the page shows for this patient, for those who may see
+ *                                           the patient in the dashboards
  *
  * All but the first are proxied to the Service `<name>-api` of the plugin. It cannot be reached in another way and does
  * not check the user itself; it gets the email of the session in X-Platform-User and the patient in X-Platform-Patient.
@@ -37,6 +38,7 @@ export type PluginOptions = {
   baseUrl?: (name: string) => string;
   timeoutMs?: number;
   patientOf?: (caseToken: string) => Promise<PagePatient | undefined>;
+  mayView?: (patientId: string, userId: string) => Promise<boolean>;
 };
 
 const PATH = /^\/([a-z][a-z0-9-]*)(\/(config|export|fhir)(?:\/[A-Za-z0-9_.$-]+)*)$/;
@@ -69,6 +71,7 @@ export function pluginsRouter(plugins: Plugin[], options: PluginOptions = {}): e
     options.baseUrl ?? ((name) => `http://${name}-api.plugin-${name}.svc.cluster.local:8080`);
   const timeoutMs = options.timeoutMs ?? 5 * 60_000; // an export of all patients takes a while
   const patientOf = options.patientOf ?? patientOfCase;
+  const mayView = options.mayView ?? ((patientId, userId) => patientService.mayView(patientId, userId));
   const router = express.Router();
 
   const pageOf = (req: Request, res: Response): Plugin | undefined => {
@@ -112,6 +115,10 @@ export function pluginsRouter(plugins: Plugin[], options: PluginOptions = {}): e
         return;
       }
       const { id, ...drawing } = patient;
+      if (!req.user || !(await mayView(id, req.user.userId))) {
+        res.status(403).json({ error: 'You do not have access to the data of this patient.' });
+        return;
+      }
       const answer = await fetch(`${baseUrl(plugin.name)}/page/${req.params.id}/data`, {
         headers: { 'x-platform-user': req.user?.email ?? '', 'x-platform-patient': id },
         redirect: 'error',

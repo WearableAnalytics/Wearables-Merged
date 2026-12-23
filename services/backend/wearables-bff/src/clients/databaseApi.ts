@@ -206,6 +206,14 @@ class DatabaseApiClient {
     return this.request<Patient>(`/patients/${patientId}`);
   }
 
+  /** The access rules of the patient dashboards. */
+  async mayView(patientId: string, userId: string): Promise<boolean> {
+    const { allowed } = await this.request<{ allowed: unknown }>(
+      `/patients/${encodeURIComponent(patientId)}/viewers/${encodeURIComponent(userId)}`,
+    );
+    return allowed === true;
+  }
+
   // charite_id is immutable in db_lord; send only the fields that change.
   async updatePatient(
     patientId: string,

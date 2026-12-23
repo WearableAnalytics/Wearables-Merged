@@ -114,6 +114,11 @@ class PatientService {
     }
   }
 
+  /** Whether the dashboards would show this patient to the user. Throws if that is not known. */
+  async mayView(patientId: string, userId: string): Promise<boolean> {
+    return config.useMockData || databaseApiClient.mayView(patientId, userId);
+  }
+
   /** As recorded; what is unknown is left out. */
   async getAgeAndSex(patientId: string): Promise<{ age?: number; sex?: 'female' | 'male' }> {
     if (config.useMockData) return {};
