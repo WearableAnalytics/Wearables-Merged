@@ -1,6 +1,6 @@
 import type { EChartsOption, SeriesOption } from 'echarts';
-import { getSourceColor } from './metricRegistry';
-import type { MetricSeries, SleepStage, SourceInfo } from './types';
+import { getSourceColor } from '../metricRegistry';
+import type { MetricSeries, SleepStage, SourceInfo } from '../types';
 import {
   SLEEP_STAGE_META,
   formatMinutes,

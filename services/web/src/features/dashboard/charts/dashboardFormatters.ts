@@ -1,6 +1,6 @@
-import { loadSessionValue, type RangePreset } from './dashboardSession';
-import type { MetricConfig } from './metricRegistry';
-import type { MetricCategory, MetricSeries, SleepStage } from './types';
+import { loadSessionValue, type RangePreset } from '../dashboardSession';
+import type { MetricConfig } from '../metricRegistry';
+import type { MetricCategory, MetricSeries, SleepStage } from '../types';
 
 export type MetricGroup = {
   config: MetricConfig;
