@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import pytest
-from clickhouse_connect.driver.exceptions import DatabaseError
+from clickhouse_connect.driver.exceptions import DatabaseError, OperationalError
 
 from app.core.exceptions import TelemetryUnavailableError
 from app.db.clickhouse import telemetry
@@ -234,3 +234,31 @@ async def test_dataset_is_looked_up_again_after_the_cache_expires(monkeypatch):
     now += telemetry.DATASET_CACHE_SECONDS
     await repo.dataset("a")
     assert lookups == ["a", "b", "a"]
+
+
+@pytest.mark.parametrize("midway", [False, True])
+async def test_log_names_the_error_without_the_message(repo_for, caplog, midway):
+    report = f"Code: 241. DB::Exception: limit exceeded in patient_id = '{SCOPE}'. (MEMORY_LIMIT_EXCEEDED) (version 26)"
+
+    def lines(sql, params):
+        if not midway:
+            raise DatabaseError(report, code=241, name="MEMORY_LIMIT_EXCEEDED")
+        return [b'{"measurement":"steps"}\n', b"\r\n__exception__\r\nabc\r\n", report.encode()]
+
+    server = FakeClickHouse()
+    server.lines = lines
+    with pytest.raises(TelemetryUnavailableError):
+        async for _ in repo_for(server).stream_lines(start=END):
+            pass
+    assert "code 241, MEMORY_LIMIT_EXCEEDED, query ID" in caplog.text
+    assert str(SCOPE) not in caplog.text
+
+
+async def test_unreachable_clickhouse_is_logged(repo_for, caplog):
+    def refuse(sql, params):
+        raise OperationalError("Network Error") from ConnectionRefusedError()
+
+    server = FakeClickHouse()
+    server.rows = refuse
+    assert not await repo_for(server).ready()
+    assert "ClickHouse connection failed: ConnectionRefusedError" in caplog.text
