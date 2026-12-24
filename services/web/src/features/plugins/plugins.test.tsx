@@ -360,7 +360,7 @@ test('says so when a page of the plugin does not answer', async () => {
     show(<PluginPage plugin="chrono-wear" id="room" title="Room" caseToken="case-token" live={false} />);
     expect(screen.getByText('Loading…')).toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(15_000));
-    expect(screen.getByText(/the plugin did not answer/)).toBeInTheDocument();
+    expect(screen.getByText(/The plugin did not answer/)).toBeInTheDocument();
   } finally {
     vi.useRealTimers();
   }
@@ -380,4 +380,10 @@ test('says so when the case has no token, but not while it is loading', async ()
   expect(screen.queryByRole('status')).toBeNull();
   rerender(element(null));
   expect(await screen.findByText(/no access token/)).toBeInTheDocument();
+});
+
+test('gives the reason of the platform when a page of the plugin is not available', async () => {
+  answers['POST /api/plugins/chrono-wear/page/room/data'] = { status: 502, body: { error: 'Body clock is not available at the moment.' } };
+  show(<PluginPage plugin="chrono-wear" id="room" title="Room" caseToken="case-token" live={false} />);
+  expect(await screen.findByText(/Body clock is not available at the moment/)).toBeInTheDocument();
 });

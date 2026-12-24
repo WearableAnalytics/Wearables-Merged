@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { API_BASE_PATH } from '@/api/defaultApi';
 import { useTheme } from '@/context/ThemeContext';
+import { cn } from '@/lib/utils';
 import { pluginsApi } from './api';
 
 type PluginPageProps = {
@@ -90,11 +91,15 @@ export function PluginPage({ plugin, id, title, caseToken, live }: PluginPagePro
     if (ready && answer) send(answer);
   }, [ready, answer, send]);
 
+  const failure = answer && 'error' in answer ? String(answer.error) : null;
+
   return (
     <>
       {ready ? null : (
-        <p role="status" className="absolute inset-x-0 top-10 m-0 text-center text-sm text-muted-foreground">
-          {slow ? 'This page is not shown, because the plugin did not answer. Close it and open it again in a few minutes.' : 'Loading…'}
+        <p role="status" className="absolute inset-x-0 top-10 z-10 m-0 px-6 text-center text-sm text-muted-foreground">
+          {failure || slow
+            ? `This page is not shown. ${failure ?? 'The plugin did not answer.'} Close it and open it again in a few minutes.`
+            : 'Loading…'}
         </p>
       )}
       {outdated ? (
@@ -107,7 +112,8 @@ export function PluginPage({ plugin, id, title, caseToken, live }: PluginPagePro
         src={`${API_BASE_PATH}/plugins/${plugin}/page/${id}`}
         title={title}
         sandbox="allow-scripts"
-        className="relative h-full w-full border-0"
+        // until the page answers, the frame may hold only the raw error of the API
+        className={cn('relative h-full w-full border-0', !ready && 'opacity-0')}
       />
     </>
   );
