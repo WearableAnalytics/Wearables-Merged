@@ -14,6 +14,8 @@ type PluginPageProps = {
 };
 
 const UPDATE_MS = 30_000;
+/** after this time without "page-ready" the user learns that something is wrong */
+const SLOW_MS = 15_000;
 
 /**
  * A page that the plugin brings itself. It is foreign code: the sandbox gives it no session and no access to this app or
@@ -23,6 +25,7 @@ export function PluginPage({ plugin, id, title, caseToken, live }: PluginPagePro
   const { isDark } = useTheme();
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [ready, setReady] = useState(false);
+  const [slow, setSlow] = useState(false);
   const [answer, setAnswer] = useState<object | null>(null);
   const [outdated, setOutdated] = useState(false);
 
@@ -38,6 +41,12 @@ export function PluginPage({ plugin, id, title, caseToken, live }: PluginPagePro
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, []);
+
+  useEffect(() => {
+    if (ready) return;
+    const timer = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => clearTimeout(timer);
+  }, [ready]);
 
   useEffect(() => {
     let cancelled = false;
@@ -85,7 +94,7 @@ export function PluginPage({ plugin, id, title, caseToken, live }: PluginPagePro
     <>
       {ready ? null : (
         <p role="status" className="absolute inset-x-0 top-10 m-0 text-center text-sm text-muted-foreground">
-          Loading…
+          {slow ? 'This page is not shown, because the plugin did not answer. Close it and open it again in a few minutes.' : 'Loading…'}
         </p>
       )}
       {outdated ? (

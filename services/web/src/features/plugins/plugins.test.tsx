@@ -345,3 +345,23 @@ test('settings: one section per plugin with its version, also for a plugin witho
   expect(within(ward).getByText(/fixed when it is installed/)).toBeInTheDocument();
   expect(requests.map((request) => request.path)).toEqual(['/api/plugins', '/api/plugins/chrono-wear/config/schema']);
 });
+
+test('says why the buttons of the plugins are missing', async () => {
+  answers['GET /api/plugins'] = { status: 502, body: { error: 'Bad gateway' } };
+  showButton();
+  expect(await screen.findByText(/their list could not be loaded/)).toBeInTheDocument();
+  expect(screen.queryByRole('button')).toBeNull();
+});
+
+test('says so when a page of the plugin does not answer', async () => {
+  answers['POST /api/plugins/chrono-wear/page/room/data'] = { body: { data: 1 } };
+  vi.useFakeTimers();
+  try {
+    show(<PluginPage plugin="chrono-wear" id="room" title="Room" caseToken="case-token" live={false} />);
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(screen.getByText(/the plugin did not answer/)).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});

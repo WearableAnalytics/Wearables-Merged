@@ -134,7 +134,8 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "noValue": "Not measured"
         },
         "overrides": []
       },
@@ -199,7 +200,8 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "noValue": "Not measured"
         },
         "overrides": []
       },
@@ -264,7 +266,8 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "noValue": "Not measured"
         },
         "overrides": []
       },
@@ -325,7 +328,8 @@
           "color": {
             "mode": "thresholds"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "No export"
         },
         "overrides": []
       },
@@ -407,7 +411,8 @@
                 }
               }
             }
-          ]
+          ],
+          "noValue": "Not measured"
         },
         "overrides": []
       },
@@ -482,7 +487,8 @@
           "color": {
             "mode": "thresholds"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "Not measured"
         },
         "overrides": []
       },
@@ -584,7 +590,8 @@
                 }
               }
             }
-          ]
+          ],
+          "noValue": "Not measured"
         },
         "overrides": []
       },
@@ -649,7 +656,8 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "noValue": "Not measured"
         },
         "overrides": []
       },
@@ -714,7 +722,8 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "noValue": "Not measured"
         },
         "overrides": []
       },
@@ -788,7 +797,8 @@
             },
             "axisPlacement": "auto",
             "lineInterpolation": "linear"
-          }
+          },
+          "noValue": "No measurements: the plugin does not run, or Prometheus does not reach it"
         },
         "overrides": []
       },
@@ -858,7 +868,8 @@
             },
             "axisPlacement": "auto",
             "lineInterpolation": "linear"
-          }
+          },
+          "noValue": "No measurements: the plugin does not run, or Prometheus does not reach it"
         },
         "overrides": []
       },
@@ -928,7 +939,8 @@
             },
             "axisPlacement": "auto",
             "lineInterpolation": "linear"
-          }
+          },
+          "noValue": "No measurements: the plugin does not run, or Prometheus does not reach it"
         },
         "overrides": []
       },
@@ -999,7 +1011,8 @@
             },
             "axisPlacement": "auto",
             "lineInterpolation": "linear"
-          }
+          },
+          "noValue": "No measurements: the plugin does not run, or Prometheus does not reach it"
         },
         "overrides": []
       },
@@ -1079,7 +1092,8 @@
             },
             "axisPlacement": "auto",
             "lineInterpolation": "linear"
-          }
+          },
+          "noValue": "No measurements: the plugin does not run, or Prometheus does not reach it"
         },
         "overrides": []
       },
@@ -1095,7 +1109,7 @@
           "sort": "desc"
         }
       },
-      "description": "Kafka Streams `record-e2e-latency`: now minus the record's *timestamp*, not wall-clock pipeline latency \u2014 for event-time records it includes how old the data already was."
+      "description": "Kafka Streams `record-e2e-latency`: now minus the record's *timestamp*, not wall-clock pipeline latency — for event-time records it includes how old the data already was."
     },
     {
       "id": 17,
@@ -1150,7 +1164,8 @@
             },
             "axisPlacement": "auto",
             "lineInterpolation": "linear"
-          }
+          },
+          "noValue": "No measurements: the plugin does not run, or Prometheus does not reach it"
         },
         "overrides": []
       },
@@ -1221,7 +1236,8 @@
             },
             "axisPlacement": "auto",
             "lineInterpolation": "linear"
-          }
+          },
+          "noValue": "No measurements: the plugin does not run, or Prometheus does not reach it"
         },
         "overrides": []
       },
@@ -1291,7 +1307,8 @@
             },
             "axisPlacement": "auto",
             "lineInterpolation": "linear"
-          }
+          },
+          "noValue": "No measurements: the plugin does not run, or Prometheus does not reach it"
         },
         "overrides": []
       },
@@ -1361,7 +1378,8 @@
             },
             "axisPlacement": "auto",
             "lineInterpolation": "linear"
-          }
+          },
+          "noValue": "No measurements: the plugin does not run, or Prometheus does not reach it"
         },
         "overrides": []
       },
@@ -1431,7 +1449,8 @@
             },
             "axisPlacement": "auto",
             "lineInterpolation": "linear"
-          }
+          },
+          "noValue": "No measurements: the plugin does not run, or Prometheus does not reach it"
         },
         "overrides": []
       },
@@ -1501,7 +1520,8 @@
             },
             "axisPlacement": "auto",
             "lineInterpolation": "linear"
-          }
+          },
+          "noValue": "No measurements: the plugin does not run, or Prometheus does not reach it"
         },
         "overrides": []
       },
@@ -1572,7 +1592,8 @@
           "color": {
             "mode": "thresholds"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "No export"
         },
         "overrides": []
       },
@@ -1633,7 +1654,8 @@
           "color": {
             "mode": "thresholds"
           },
-          "unit": "s"
+          "unit": "s",
+          "noValue": "No export"
         },
         "overrides": []
       },
@@ -1697,7 +1719,8 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "noValue": "No export"
         },
         "overrides": []
       },
@@ -1762,7 +1785,8 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "noValue": "No export"
         },
         "overrides": []
       },
@@ -1847,7 +1871,8 @@
             },
             "axisPlacement": "auto",
             "lineInterpolation": "linear"
-          }
+          },
+          "noValue": "No export in this period, or Prometheus does not reach the plugin"
         },
         "overrides": []
       },
@@ -1917,7 +1942,8 @@
             },
             "axisPlacement": "auto",
             "lineInterpolation": "linear"
-          }
+          },
+          "noValue": "No export in this period, or Prometheus does not reach the plugin"
         },
         "overrides": []
       },
@@ -1988,7 +2014,8 @@
             },
             "axisPlacement": "auto",
             "lineInterpolation": "linear"
-          }
+          },
+          "noValue": "No export in this period, or Prometheus does not reach the plugin"
         },
         "overrides": []
       },

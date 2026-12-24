@@ -19,7 +19,7 @@ type AnalysisButtonsProps = {
  * opens the chosen one over the page. A plugin without an analysis for this user has no button.
  */
 export function AnalysisButtons({ caseToken, patientLabel }: AnalysisButtonsProps) {
-  const { plugins } = usePlugins();
+  const { plugins, error } = usePlugins();
   const [menuOf, setMenuOf] = useState<string | null>(null);
   const [selected, setSelected] = useState<{ plugin: Plugin; analysis: AnalysisView } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -45,6 +45,16 @@ export function AnalysisButtons({ caseToken, patientLabel }: AnalysisButtonsProp
     };
   }, [menuOf]);
 
+  if (caseToken && error) {
+    return (
+      <p
+        role="status"
+        className="fixed bottom-5 right-5 z-40 m-0 max-w-xs rounded-xl border border-border bg-popover px-3 py-2 text-xs text-muted-foreground shadow-lg print:hidden"
+      >
+        The analyses of the plugins are not shown, because their list could not be loaded ({error}). Reload the page to try again.
+      </p>
+    );
+  }
   const offered = (plugins ?? []).filter((plugin) => plugin.dashboards.length > 0);
   if (!caseToken || offered.length === 0) return null;
   const open = offered.find((plugin) => plugin.name === menuOf);
