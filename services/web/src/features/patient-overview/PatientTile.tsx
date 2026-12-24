@@ -117,6 +117,8 @@ export function PatientTile({
             key={vital.key}
             vital={vital}
             now={now}
+            // In a small tile, "mmHg" would push out the name of a second device
+            hideUnit={size === 'small' && vital.key === 'bloodPressure'}
             className={sizeClass.vital}
             heartRateClassName={sizeClass.heartRate}
             showDevice={vital.device !== devices[0]}
@@ -174,12 +176,14 @@ export function PatientTile({
 function VitalRow({
   vital,
   now,
+  hideUnit,
   className,
   heartRateClassName,
   showDevice,
 }: {
   vital: NewestVital;
   now: number;
+  hideUnit: boolean;
   className: string;
   heartRateClassName: string;
   showDevice: boolean;
@@ -201,7 +205,7 @@ function VitalRow({
           >
             {vital.value}
           </span>{' '}
-          {unit}
+          <span className={cn(hideUnit && 'sr-only')}>{unit}</span>
         </span>
         {showDevice ? (
           <span className="min-w-0 truncate opacity-90">{vital.device}</span>
