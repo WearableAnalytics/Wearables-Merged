@@ -6,6 +6,7 @@ Uses nothing from the importservice, so that CI can run it alone (stage-checks.y
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -255,15 +256,128 @@ def test_example_sends_one_status_per_patient_and_day():
     assert [m["window_start_ns"] for m in messages] == [day, day + hello.DAY_NS]
 
 
-def test_fields_for_later_steps_change_nothing():
-    later = {
-        "api": {"port": 8080},
-        "configRoles": ["admin"],
-        "exportRoles": ["admin"],
-        "dashboards": ["hello-overview"],
-        "clickhouse": "read",
+FULL = {
+    **ENTRY,
+    "shortTitle": "Hello",
+    "icon": "watch",
+    "api": True,
+    "configRoles": ["admin"],
+    "exportRoles": ["admin", "researcher"],
+    "dashboards": [
+        {"id": "hello-overview", "title": "Overview", "description": "What does it show?", "days": 14, "sameScale": True},
+        {"id": "hello-details", "title": "Details", "description": "And in detail?"},
+        {"id": "hello-room", "title": "Room", "description": "How does it look?", "page": True},
+        {"id": "hello-terms", "title": "Terms", "description": "What do the terms mean?", "icon": "book", "static": True},
+    ],
+    "clickhouse": "read",
+}
+
+
+def platform_chart(app, *entries, **values):
+    """A platform chart with the values that its application gets from the plugin list."""
+    documents = template(APPS, values={"plugins": list(entries), **values})
+    spec = resource(documents, "Application", app)["spec"]["source"]
+    files = [f"--values={ROOT / spec['path'] / f}" for f in spec["helm"]["valueFiles"]]
+    release = spec["helm"].get("releaseName", app)
+    return template(ROOT / spec["path"], *files, values=spec["helm"].get("valuesObject", {}), release=release)
+
+
+def test_plugin_receives_the_ids_of_the_patient_dashboards_and_its_own_clickhouse_login():
+    apps = {d["metadata"]["name"]: d["spec"] for d in added([FULL]) if d["kind"] == "Application"}
+    platform = apps["hello"]["source"]["helm"]["valuesObject"]["platform"]
+    server = yaml.safe_load((ROOT / "gitops/apps/platform/clickhouse-telemetry/values-server.yaml").read_text())
+    assert (platform["scopeId"], platform["datasetId"]) == (server["scopeId"], server["datasetId"])
+    assert platform["clickhouse"]["user"] == "plugin_hello"
+    assert platform["clickhouse"]["passwordSecret"] == {"name": "plugin-hello-clickhouse", "key": "password"}
+    apps = {d["metadata"]["name"]: d["spec"] for d in added([ENTRY]) if d["kind"] == "Application"}
+    assert "clickhouse" not in apps["hello"]["source"]["helm"]["valuesObject"]["platform"]
+
+
+def test_dashboards_and_clickhouse_add_only_what_they_need_to_the_namespace():
+    base, _ = installed(FULL)
+    assert set(names(base)) - set(names(installed()[0])) == {
+        ("Role", None, "dashboard-reader"),
+        ("RoleBinding", None, "dashboard-reader"),
     }
-    assert added([{**ENTRY, **later}]) == added([ENTRY])
+    assert resource(base, "Role")["rules"] == [
+        {"apiGroups": [""], "resources": ["configmaps"], "verbs": ["get", "list", "watch"]}
+    ]
+    extra = resource(base, "NetworkPolicy")["spec"]["egress"][3:]
+    assert [(e["to"][0]["namespaceSelector"]["matchLabels"], e["ports"][0]["port"]) for e in extra] == [
+        ({"kubernetes.io/metadata.name": "clickhouse"}, 8443)
+    ]
+
+
+def test_grafana_collects_the_dashboards_of_plugins_that_have_some():
+    documents = platform_chart("grafana-telemetry", FULL, {**ENTRY, "name": "other"})
+    spec = resource(documents, "Deployment")["spec"]["template"]["spec"]
+    grafana, sidecar = spec["containers"]
+    assert {"name": "NAMESPACE", "value": "plugin-hello"} in sidecar["env"]
+    # Only the sidecar can use the Kubernetes API, with the account that plugin-base allows.
+    assert spec["automountServiceAccountToken"] is False
+    assert "kube-api" not in [m["name"] for m in grafana["volumeMounts"]]
+    subject = resource(installed(FULL)[0], "RoleBinding")["subjects"][0]
+    assert (subject["name"], subject["namespace"]) == (spec["serviceAccountName"], "grafana-telemetry")
+    assert resource(documents, "ServiceAccount", subject["name"])
+    without = resource(platform_chart("grafana-telemetry", ENTRY), "Deployment")["spec"]["template"]["spec"]
+    assert len(without["containers"]) == 1
+
+
+@pytest.mark.parametrize("backend", ["influxdb", "clickhouse"])
+def test_plugin_dashboards_always_open_in_the_clickhouse_grafana(backend):
+    config = resource(platform_chart("grafana-proxy", FULL, telemetryBackend=backend), "ConfigMap")["data"]
+    telemetry = config["GRAFANA_TELEMETRY_DASHBOARD_IDS"].split(",")
+    assert {"hello-overview", "hello-overview-same-scale", "hello-details"} <= set(telemetry)
+    assert not {"hello-details-same-scale", "hello-room"} & set(telemetry)
+    standard = {"wearables-health-real", "wearables-six-min", "adgf864"}
+    assert (standard <= set(telemetry)) == (backend == "clickhouse")
+    assert (standard <= set(config["GRAFANA_ALLOWED_DASHBOARD_IDS"].split(","))) == (backend == "influxdb")
+
+
+def test_bff_gets_the_list_and_restarts_when_it_changes():
+    documents = platform_chart("wearables-bff", FULL)
+    [plugin] = json.loads(resource(documents, "ConfigMap")["data"]["PLUGINS"])
+    assert plugin == {k: FULL[k] for k in ("name", "title", "shortTitle", "icon", "revision", "api", "configRoles", "exportRoles", "dashboards", "clickhouse")}
+    none = platform_chart("wearables-bff")
+    assert "PLUGINS" not in resource(none, "ConfigMap")["data"]
+    sums = [resource(d, "Deployment")["spec"]["template"]["metadata"]["annotations"]["checksum/config"] for d in (documents, none)]
+    assert sums[0] != sums[1]
+    assert "PLUGINS" not in resource(platform_chart("wearables-bff", {**FULL, "enabled": False}), "ConfigMap")["data"]
+
+
+def test_bff_keeps_the_plugins_next_to_a_real_hospital_server():
+    fhir = {"dummy": False, "baseUrl": "https://fhir.example.test/fhir", "caseIdSystem": "urn:case", "patientIdSystem": "urn:patient"}
+    text = subprocess.run(
+        ["helm", "template", "review", str(APPS), "-f", "-"], check=True, capture_output=True, text=True,
+        input=yaml.safe_dump({"plugins": [FULL], "hospitalFhir": fhir}),
+    ).stdout
+    bff = next(part for part in text.split("\n---\n") if "path: gitops/apps/services/wearables-bff\n" in part)
+    assert bff.count("valuesObject:") == 1  # YAML readers silently keep only one of two
+    values = yaml.safe_load(bff)["spec"]["source"]["helm"]["valuesObject"]
+    assert values["plugins"][0]["name"] == FULL["name"]
+    assert values["env"]["FHIR_BASE_URL"] == fhir["baseUrl"]
+
+
+def test_clickhouse_login_reads_only_the_view_of_its_plugin():
+    documents = platform_chart("clickhouse-telemetry", FULL, {**ENTRY, "name": "other"})
+    setup = resource(documents, "ConfigMap", "clickhouse-telemetry-setup")["data"]
+    assert [k for k in setup if k.startswith("plugin-")] == ["plugin-hello.sql"]
+    sql = setup["plugin-hello.sql"]
+    assert "__" not in sql and "AND plugin = 'hello'" in sql
+    # Inside the view, next to the table: a filter around the view would read the results of all patients.
+    inner = sql.split("FROM analytics.derived_metrics FINAL")[1].split("\n)\n")[0]
+    assert "AND ({patient:String} = 'all' OR patient_id = toUUIDOrNull({patient:String}))" in inner
+    assert [line for line in sql.splitlines() if line.startswith("GRANT")] == [
+        "GRANT SELECT ON analytics.plugin_hello TO plugin_hello;"
+    ]
+    job = resource(documents, "Job", "clickhouse-telemetry-setup")["spec"]["template"]["spec"]["containers"][0]
+    password = next(e for e in job["env"] if e["name"] == "PLUGIN_0_PASSWORD")["valueFrom"]["secretKeyRef"]
+    # A missing password must not stop the set-up of the platform's own logins.
+    assert password == {"name": "plugin-hello-clickhouse", "key": "password", "optional": True}
+    assert "name NOT IN ('', 'plugin_hello')" in job["args"][0]
+    sources = resource(documents, "NetworkPolicy")["spec"]["ingress"][0]["from"]
+    allowed = [s["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"] for s in sources if "namespaceSelector" in s]
+    assert allowed == ["importservice", "db-lord", "grafana-telemetry", "plugin-hello"]
 
 
 @pytest.mark.parametrize(
@@ -290,6 +404,26 @@ def test_fields_for_later_steps_change_nothing():
         ({"path": "../chart"}, "path must be a directory inside"),
         ({"enabled": "false"}, "enabled must be true or false"),
         ({"enable": False}, 'unknown field "enable"'),
+        ({"api": {"port": 8080}}, "api must be true or false"),
+        ({"clickhouse": "write"}, "the only value for clickhouse is read"),
+        ({"exportRoles": ["admin"]}, "exportRoles needs api: true"),
+        ({"api": True, "configRoles": ["everyone"]}, 'configRoles: unknown role "everyone"'),
+        ({"dashboards": ["hello-overview"]}, "each dashboard is a map"),
+        ({"dashboards": [{"id": "wearables-health-real", "title": "x", "description": "x"}]}, 'must start with "hello-"'),
+        ({"dashboards": [{"id": "hello-" + "x" * 35, "title": "x", "description": "x"}]}, "at most 40"),
+        ({"dashboards": [{"id": "hello-overview"}]}, "needs a title and a description"),
+        ({"dashboards": [{"id": "hello-a", "title": "x", "description": "x"}] * 2}, "is listed twice"),
+        ({"dashboards": [{"id": "hello-a", "title": "x", "description": "x", "days": 0}]}, "days must be at least 1"),
+        ({"dashboards": [{"id": "hello-a", "title": "x", "description": "x", "icon": "star"}]}, "icon must be"),
+        ({"icon": "star"}, "plugin hello: icon must be one of"),
+        ({"shortTitle": "Really too long"}, "shortTitle must have 1 to 14 characters"),
+        ({"dashboards": [{"id": "hello-a", "title": "x", "description": "x", "sameScale": "yes"}]}, "sameScale must be true or false"),
+        ({"dashboards": [{"id": "hello-" + "x" * 24, "title": "x", "description": "x", "sameScale": True}]}, "at most 29 characters"),
+        ({"api": True, "dashboards": [{"id": "hello-a", "title": "x", "description": "x", "page": "yes"}]}, "page must be true or false"),
+        ({"dashboards": [{"id": "hello-a", "title": "x", "description": "x", "page": True}]}, "page: true needs api: true"),
+        ({"api": True, "dashboards": [{"id": "hello-a", "title": "x", "description": "x", "page": True, "days": 7}]}, "neither sameScale nor days"),
+        ({"dashboards": [{"id": "hello-a", "title": "x", "description": "x", "static": "yes"}]}, "static must be true or false"),
+        ({"dashboards": [{"id": "hello-a", "title": "x", "description": "x", "static": True, "days": 7}]}, "static: true goes without"),
     ],
 )
 def test_invalid_entries_fail_with_a_clear_message(change, message):
@@ -329,6 +463,27 @@ def test_similar_names_without_a_shared_prefix_are_accepted():
 )
 def test_invalid_topics_fail_with_a_clear_message(topic, message):
     assert message in template(BASE, values={"name": "hello", "topics": [topic]}, success=False)
+
+
+def test_prometheus_scrapes_the_metrics_ports_of_plugins_and_the_dashboard_uses_what_it_keeps():
+    monitoring = ROOT / "gitops/apps/monitoring"
+    config = resource(template(monitoring / "prometheus"), "ConfigMap")["data"]["prometheus.yml"]
+    job = next(j for j in yaml.safe_load(config)["scrape_configs"] if j["job_name"] == "plugins")
+    assert job["kubernetes_sd_configs"] == [{"role": "pod"}]
+    keep = {r["source_labels"][0]: r["regex"] for r in job["relabel_configs"] if r.get("action") == "keep"}
+    assert keep["__meta_kubernetes_namespace"] == "plugin-.+"
+    assert keep["__meta_kubernetes_pod_container_port_name"] == "metrics"
+
+    # Production installs Prometheus by script, not through Argo CD; the plugins' network rules must let it in
+    script = (ROOT / "gitops/setup/setup-argo.sh").read_text().split('step "Prometheus"')[1]
+    namespace = re.search(r"--namespace (\S+)", script).group(1)
+    assert namespace in yaml.safe_load((BASE / "values.yaml").read_text())["networkPolicy"]["allowedNamespaces"]
+
+    kept = re.compile(job["metric_relabel_configs"][0]["regex"])
+    dashboard = json.loads((monitoring / "grafana/dashboards/plugins.json").read_text())
+    queries = [t["expr"] for p in dashboard["panels"] for t in p.get("targets", [])]
+    families = {f for q in queries for f in re.findall(r"\b(?:kafka|jvm|plugin)_\w+(?=\{)", q)}
+    assert families and not [f for f in families if not kept.fullmatch(f)]
 
 
 @pytest.mark.parametrize("chart", [APPS, BASE, HELLO])

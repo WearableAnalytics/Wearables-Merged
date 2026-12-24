@@ -7,7 +7,7 @@ type WearableLoadingStatusProps = {
 };
 
 /**
- * Fixed bottom-right loading indicator for background wearable data fetches
+ * Fixed bottom-right loading indicator for background wearable data fetches, above the analysis button
  */
 export function WearableLoadingStatus({
   active,
@@ -28,7 +28,7 @@ export function WearableLoadingStatus({
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none fixed bottom-5 right-5 z-40 w-72 rounded-xl border border-border/80 bg-card/95 px-3.5 py-2.5 text-xs text-muted-foreground shadow-lg backdrop-blur-md"
+      className="pointer-events-none fixed bottom-28 right-5 z-40 w-72 rounded-xl border border-border/80 bg-card/95 px-3.5 py-2.5 text-xs text-muted-foreground shadow-lg backdrop-blur-md"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">

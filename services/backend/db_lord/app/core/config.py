@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     INFLUX_STRUCTURED_READ_WINDOW_GROWTH_FACTOR: float = 4.0
 
     TELEMETRY_STORAGE_BACKEND: Literal["influxdb", "clickhouse"] = "influxdb"
+    # Also for the access rules of the patient dashboards, with either backend.
     TELEMETRY_SCOPE_ID: UUID | None = None
     CLICKHOUSE_URL: str = ""
     CLICKHOUSE_USER: str = ""

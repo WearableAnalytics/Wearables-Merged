@@ -58,6 +58,15 @@ export const config = {
   grafanaAllowedDashboardIds: parseCsvList(
     process.env.GRAFANA_ALLOWED_DASHBOARD_IDS ?? '',
   ),
+  // Second Grafana, on ClickHouse, for its own list of dashboards (server.ts).
+  grafanaTelemetryBaseUrl: process.env.GRAFANA_TELEMETRY_BASE_URL ?? '',
+  grafanaTelemetryDashboardIds: parseCsvList(
+    process.env.GRAFANA_TELEMETRY_DASHBOARD_IDS ?? '',
+  ),
+  // Dashboards of the ClickHouse Grafana about the platform itself: only for administrators, without a patient.
+  grafanaAdminDashboardIds: parseCsvList(
+    process.env.GRAFANA_ADMIN_DASHBOARD_IDS ?? '',
+  ),
   grafanaDashboardDatasource: process.env.GRAFANA_DASHBOARD_DATASOURCE ?? '',
   grafanaTlsSkipVerify: process.env.GRAFANA_TLS_SKIP_VERIFY === 'true',
   grafanaJwtHeader: process.env.GRAFANA_JWT_HEADER ?? 'X-JWT-Assertion',

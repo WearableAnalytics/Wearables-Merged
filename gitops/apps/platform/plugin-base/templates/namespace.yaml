@@ -35,6 +35,33 @@ spec:
             matchLabels: {strimzi.io/name: {{ .Values.kafka.cluster }}-kafka}
       ports:
         - {port: {{ .Values.kafka.port }}, protocol: TCP}
+    {{- if .Values.clickhouse }}
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ .Values.clickhouseServer.namespace }}}
+      ports:
+        - {port: {{ .Values.clickhouseServer.port }}, protocol: TCP}
+    {{- end }}
+{{- if .Values.dashboards }}
+---
+# Plugin dashboards are ConfigMaps in the plugin's own namespace. Grafana collects them.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: dashboard-reader
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dashboard-reader
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: dashboard-reader}
+subjects:
+  - {kind: ServiceAccount, name: {{ .Values.dashboardReader.serviceAccount }}, namespace: {{ .Values.dashboardReader.namespace }}}
+{{- end }}
 ---
 apiVersion: v1
 kind: ResourceQuota

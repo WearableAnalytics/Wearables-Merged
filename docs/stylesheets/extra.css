@@ -289,6 +289,13 @@ svg.arch-svg {
   pointer-events: none;
 }
 
+.arch-svg .node-origin {
+  fill: var(--md-default-fg-color--light);
+  font-size: 10px;
+  font-style: italic;
+  pointer-events: none;
+}
+
 .arch-svg .node-pill-bg {
   fill: rgba(245, 158, 11, 0.18);
   stroke: rgba(245, 158, 11, 0.55);
@@ -454,4 +461,103 @@ svg.arch-svg {
   background: var(--md-code-bg-color);
   font-size: 0.73rem;
   color: var(--md-default-fg-color);
+}
+
+/* Plugin architecture diagrams: existing parts grey, new parts coloured */
+.arch-svg.arch-plugin {
+  --arch-shared: #2563eb;
+  --arch-own: #7c3aed;
+}
+
+.arch-svg.arch-chrono-icu {
+  --arch-own: #c2185b;
+}
+
+[data-md-color-scheme="slate"] .arch-svg.arch-plugin {
+  --arch-shared: #60a5fa;
+  --arch-own: #a78bfa;
+}
+
+[data-md-color-scheme="slate"] .arch-svg.arch-chrono-icu {
+  --arch-own: #f472b6;
+}
+
+.arch-svg.arch-plugin .arch-node .node-title {
+  fill: var(--md-default-fg-color--light);
+}
+
+.arch-svg.arch-plugin .arch-new-shared {
+  --arch-new: var(--arch-shared);
+}
+
+.arch-svg.arch-plugin .arch-new-plugin {
+  --arch-new: var(--arch-own);
+}
+
+.arch-svg.arch-plugin .arch-node:is(.arch-new-shared, .arch-new-plugin) rect.node-box {
+  fill: color-mix(in srgb, var(--arch-new) 12%, var(--md-default-bg-color));
+  stroke: var(--arch-new);
+  stroke-width: 1.8;
+}
+
+.arch-svg.arch-plugin .arch-node:is(.arch-new-shared, .arch-new-plugin) .node-title {
+  fill: var(--md-default-fg-color);
+}
+
+.arch-svg.arch-plugin .arch-node.arch-node-optional rect.node-box {
+  stroke-dasharray: 5 4;
+}
+
+.arch-svg.arch-plugin .arch-node:is(:hover, :focus-visible, .is-selected) rect.node-box {
+  stroke-width: 2.6;
+}
+
+.arch-svg.arch-plugin .chip-title,
+.arch-svg.arch-plugin .chip-sub {
+  fill: var(--md-default-fg-color);
+  font-size: 10.8px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.arch-svg.arch-plugin .chip-sub {
+  font-weight: 400;
+}
+
+.arch-svg.arch-plugin .arch-edge:is(.arch-new-shared, .arch-new-plugin) path {
+  stroke: var(--arch-new);
+  stroke-width: 1.9;
+}
+
+.arch-svg.arch-plugin .arch-edge.is-highlighted path {
+  stroke-width: 2.8;
+}
+
+.arch-svg.arch-plugin .arch-frame {
+  fill: none;
+  stroke: var(--md-default-fg-color--lighter);
+  stroke-width: 1.2;
+  stroke-dasharray: 6 4;
+}
+
+.arch-svg.arch-plugin .arch-frame-plugin {
+  fill: color-mix(in srgb, var(--arch-own) 5%, transparent);
+  stroke: var(--arch-own);
+  stroke-width: 1.6;
+}
+
+.arch-svg.arch-plugin .arch-frame-title,
+.arch-svg.arch-plugin .legend-text {
+  fill: var(--md-default-fg-color--light);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.arch-svg.arch-plugin .arch-frame-title-plugin {
+  fill: var(--arch-own);
+}
+
+.arch-svg.arch-plugin .arch-frame-sub {
+  fill: var(--md-default-fg-color--light);
+  font-size: 10px;
 }

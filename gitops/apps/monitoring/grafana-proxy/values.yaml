@@ -44,12 +44,15 @@ session:
 # apps chart sets the same value for db-lord, importservice and grafana-proxy.
 telemetryBackend: influxdb
 
-# With telemetryBackend: clickhouse, these replace grafana.baseUrl, pathPrefix and
-# dashboardDatasource: the patient Grafana (grafana-telemetry) and its datasource UID.
+# Plugins from the Argo CD apps chart. Their dashboards are always in telemetryGrafana.
+plugins: []
+
+# The patient Grafana on ClickHouse (grafana-telemetry), served under <proxy.prefix>/telemetry.
+# With telemetryBackend: clickhouse it shows all dashboards.
 telemetryGrafana:
   baseUrl: "http://grafana.grafana-telemetry.svc.cluster.local:3000"
-  pathPrefix: "/proxy"
-  dashboardDatasource: "wearables-telemetry"
+  # About the platform itself: only for administrators, on the page /admin/plugin-load
+  adminDashboardIds: "plugin-load,platform-plugins"
 
 grafana:
   # In-cluster Grafana URL (adjust release/namespace as needed)

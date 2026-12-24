@@ -26,6 +26,16 @@ data:
         options:
           path: /var/lib/grafana-dashboards-extra
       {{- end }}
+      {{- if .Values.pluginDashboards.enabled }}
+      - name: plugins
+        folder: Plugins
+        type: file
+        disableDeletion: false
+        allowUiUpdates: false
+        updateIntervalSeconds: 60
+        options:
+          path: /var/lib/grafana-dashboards-plugins
+      {{- end }}
   datasources.yaml: |
     apiVersion: 1
     datasources:

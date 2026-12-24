@@ -1,0 +1,249 @@
+{
+  "uid": "plugin-load",
+  "title": "Load and delay of the plugins",
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "tags": [
+    "plugins"
+  ],
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "refresh": "",
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  },
+  "panels": [
+    {
+      "type": "table",
+      "title": "Overview of the period",
+      "description": "Delay: from the computation to the database. 95 %: in the slowest minute, 95 % of the messages were stored within this time.",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 5
+      },
+      "transparent": true,
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "wearables-telemetry"
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "wearables-telemetry"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "format": 1,
+          "pluginVersion": "4.24.0",
+          "rawSql": "SELECT plugin AS \"Plugin\", sum(messages) AS \"Messages\", max(messages) AS \"Most in one minute\", round(quantileExactWeighted(0.5)(store_delay_median, messages), 1) AS \"Delay, median (s)\", round(max(store_delay_p95), 1) AS \"Delay, 95 % (s)\", max(minute) AS \"Newest message\" FROM analytics.grafana_plugin_load WHERE minute >= $__fromTime AND minute <= $__toTime GROUP BY plugin ORDER BY plugin"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "left",
+            "filterable": false
+          },
+          "noValue": "No messages in this period"
+        },
+        "overrides": []
+      },
+      "id": 1
+    },
+    {
+      "type": "timeseries",
+      "title": "Messages per minute",
+      "description": "Results, warnings and status messages that reached the database. For longer periods: the average.",
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 9
+      },
+      "transparent": true,
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "wearables-telemetry"
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "wearables-telemetry"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "format": 0,
+          "pluginVersion": "4.24.0",
+          "rawSql": "SELECT toStartOfInterval(minute, INTERVAL greatest(60, $__interval_s) SECOND) AS time, plugin, sum(messages) / (greatest(60, $__interval_s) / 60) AS value FROM analytics.grafana_plugin_load WHERE minute >= $__fromTime AND minute <= $__toTime GROUP BY time, plugin ORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "displayName": "${__field.labels.plugin}",
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "noValue": "Nothing in this period",
+          "custom": {
+            "lineWidth": 0,
+            "fillOpacity": 70,
+            "spanNulls": false,
+            "drawStyle": "bars"
+          }
+        },
+        "overrides": []
+      },
+      "id": 2
+    },
+    {
+      "type": "timeseries",
+      "title": "From the computation to the database",
+      "description": "95 % of the messages were stored within this time; the slowest minute counts. The database collects messages for up to 7.5 seconds. Results that a plugin computes far in advance or sends again can make this longer.",
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 9
+      },
+      "transparent": true,
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "wearables-telemetry"
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "wearables-telemetry"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "format": 0,
+          "pluginVersion": "4.24.0",
+          "rawSql": "SELECT toStartOfInterval(minute, INTERVAL greatest(60, $__interval_s) SECOND) AS time, plugin, max(store_delay_p95) AS value FROM analytics.grafana_plugin_load WHERE minute >= $__fromTime AND minute <= $__toTime GROUP BY time, plugin ORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "displayName": "${__field.labels.plugin}",
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "noValue": "Nothing in this period",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "spanNulls": false,
+            "drawStyle": "line",
+            "showPoints": "always",
+            "pointSize": 6
+          }
+        },
+        "overrides": []
+      },
+      "id": 3
+    },
+    {
+      "type": "timeseries",
+      "title": "From the end of the measured period to the database",
+      "description": "95 % of the results were there within this time after their period ended. Only periods that ended less than a day before. Wearables often send their data hours later; this is part of the time.",
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 9
+      },
+      "transparent": true,
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "wearables-telemetry"
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "wearables-telemetry"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "format": 0,
+          "pluginVersion": "4.24.0",
+          "rawSql": "SELECT toStartOfInterval(minute, INTERVAL greatest(60, $__interval_s) SECOND) AS time, plugin, max(result_delay_p95) AS value FROM analytics.grafana_plugin_load WHERE minute >= $__fromTime AND minute <= $__toTime GROUP BY time, plugin ORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "displayName": "${__field.labels.plugin}",
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "noValue": "Nothing in this period",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "spanNulls": false,
+            "drawStyle": "line",
+            "showPoints": "always",
+            "pointSize": 6
+          }
+        },
+        "overrides": []
+      },
+      "id": 4
+    }
+  ]
+}

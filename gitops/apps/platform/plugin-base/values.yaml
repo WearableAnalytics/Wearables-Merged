@@ -1,15 +1,22 @@
-# Installed once per plugin into the namespace plugin-<name>. The first four values come from
+# Installed once per plugin into the namespace plugin-<name>. The first six values come from
 # the plugin list in gitops/setup/argocd/apps/values.yaml; do not set them here.
 name: example
 topics: []
 internalTopics: false
 kafkaAuthorization: false
+dashboards: false      # the patient Grafana may read the ConfigMaps of this namespace
+clickhouse: false      # the plugin may connect to ClickHouse
 
 kafka:
   namespace: kafka
   cluster: kafka       # Strimzi cluster
   port: 9095           # SCRAM/TLS listener
   topicReplicas: 3
+
+clickhouseServer: {namespace: clickhouse, port: 8443}
+
+# Service account of the patient Grafana, see the sidecar in gitops/apps/monitoring/grafana.
+dashboardReader: {namespace: grafana-telemetry, serviceAccount: grafana}
 
 networkPolicy:
   # Namespaces whose pods may call the plugin.

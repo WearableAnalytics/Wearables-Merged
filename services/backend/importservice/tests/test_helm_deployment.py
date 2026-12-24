@@ -291,9 +291,30 @@ def test_grafana_shows_plugin_results_with_the_access_rules_of_telemetry():
     for view, alias in (("grafana_telemetry", "p"), ("grafana_derived", "d")):
         body = sql.split(f"VIEW analytics.{view}\n")[1].split(";")[0]
         assert body.startswith("DEFINER = CURRENT_USER SQL SECURITY DEFINER AS")
-        rules[view] = body.split("WHERE", 1)[1].replace(f" {alias}.", " ")
+        # Compared without line breaks: grafana_derived has the rules in a subquery.
+        rules[view] = " ".join(body.split("WHERE", 1)[1].replace(f" {alias}.", " ").split())
         assert f"GRANT SELECT ON analytics.{view} TO telemetry_grafana_read" in sql
-    assert rules["grafana_derived"] == rules["grafana_telemetry"]
+    assert rules["grafana_derived"].startswith(rules["grafana_telemetry"] + " ) WHERE kind NOT IN")
+
+
+def test_grafana_views_without_a_patient_are_for_staff_and_name_nobody():
+    sql = (ROOT / "gitops/apps/platform/clickhouse-telemetry/sql/grafana.sql").read_text()
+    for view in ("grafana_plugin_changes", "grafana_plugin_load"):
+        body = sql.split(f"VIEW analytics.{view}\n")[1].split(";")[0]
+        assert body.startswith("DEFINER = CURRENT_USER SQL SECURITY DEFINER AS")
+        assert "viewer IN (SELECT user_id FROM analytics.grafana_staff WHERE user_id = viewer)" in body
+        assert "scope_id = toUUID('__SCOPE_UUID__')" in body and "dataset_id = toUUID('__DATASET_UUID__')" in body
+        assert "changed_by" not in body and "patient_id AS" not in body
+        assert f"GRANT SELECT ON analytics.{view} TO telemetry_grafana_read" in sql
+
+
+def test_admin_dashboards_exist_and_are_not_offered_to_everyone():
+    config = resource(render_backend("monitoring/grafana-proxy", "clickhouse"), "ConfigMap")["data"]
+    ids = set(config["GRAFANA_ADMIN_DASHBOARD_IDS"].split(","))
+    chart = ROOT / "gitops/apps/monitoring/grafana"
+    provisioned = {json.loads(path.read_text())["uid"] for folder in ("dashboards", "telemetry-dashboards") for path in (chart / folder).glob("*.json")}
+    assert ids == {"plugin-load", "platform-plugins"} and ids <= provisioned
+    assert not ids & set((config["GRAFANA_TELEMETRY_DASHBOARD_IDS"] + "," + config["GRAFANA_ALLOWED_DASHBOARD_IDS"]).split(","))
 
 
 def test_plugin_results_topic_matches_the_clickhouse_reader():
@@ -484,7 +505,7 @@ def test_patient_dashboard_grafana_reads_ca_key_and_dashboards_from_git():
     )
     assert not any(d["kind"] in {"IngressRoute", "Certificate"} for d in documents)
     dashboards = resource(documents, "ConfigMap", "telemetry-patient-dashboards")["data"]
-    assert set(dashboards) == {"standard-dash-2026-04-11.json", "6mgt-dash-2026-04-11.json", "ml-dash-2026-04-11.json"}
+    assert set(dashboards) == {"standard-dash-2026-04-11.json", "6mgt-dash-2026-04-11.json", "ml-dash-2026-04-11.json", "plugin-load.json"}
     assert resource(documents, "ConfigMap", "grafana-staff-jwt")["data"]["key.pem"].strip() == "PEM"
     env = {e["name"]: e.get("valueFrom") for e in container(resource(documents, "Deployment"))["env"]}
     assert env["GRAFANA_CLICKHOUSE_CA"] == {"configMapKeyRef": {"name": "wearables-internal-ca", "key": "ca.crt"}}
@@ -706,10 +727,11 @@ def test_importer_backend_switch_changes_only_receipt_settings(monkeypatch):
 
 def test_db_lord_backend_switch_changes_only_clickhouse_settings():
     old, new = (resource(render_backend("services/db-lord", b), "Deployment") for b in ("influxdb", "clickhouse"))
-    assert env_values(old) == {"TELEMETRY_STORAGE_BACKEND": "influxdb"}
+    scope = {"TELEMETRY_SCOPE_ID": "8bec8899-facd-4a87-9f6e-35475f566afe"}
+    assert env_values(old) == {"TELEMETRY_STORAGE_BACKEND": "influxdb", **scope}
     assert env_values(new) == {
         "TELEMETRY_STORAGE_BACKEND": "clickhouse",
-        "TELEMETRY_SCOPE_ID": "8bec8899-facd-4a87-9f6e-35475f566afe",
+        **scope,
         "CLICKHOUSE_URL": "https://clickhouse-telemetry.clickhouse.svc.cluster.local:8443",
         "CLICKHOUSE_USER": "telemetry_reader",
         "SSL_CERT_FILE": "/etc/clickhouse-ca/ca.crt",
@@ -720,22 +742,23 @@ def test_db_lord_backend_switch_changes_only_clickhouse_settings():
     ]
 
 
-def test_grafana_proxy_backend_switch_moves_all_three_grafana_settings_and_restarts():
+def test_grafana_proxy_backend_switch_moves_the_dashboards_and_restarts():
     old, new = (render_backend("monitoring/grafana-proxy", b) for b in ("influxdb", "clickhouse"))
     old_config, new_config = (resource(d, "ConfigMap")["data"] for d in (old, new))
     changed = {key for key in old_config if old_config[key] != new_config[key]}
-    assert changed == {"GRAFANA_BASE_URL", "GRAFANA_PATH_PREFIX", "GRAFANA_DASHBOARD_DATASOURCE"}
-    assert new_config["GRAFANA_BASE_URL"] == "http://grafana.grafana-telemetry.svc.cluster.local:3000"
+    assert changed == {"GRAFANA_ALLOWED_DASHBOARD_IDS", "GRAFANA_TELEMETRY_DASHBOARD_IDS"}
+    assert new_config["GRAFANA_TELEMETRY_DASHBOARD_IDS"] == old_config["GRAFANA_ALLOWED_DASHBOARD_IDS"]
+    assert new_config["GRAFANA_TELEMETRY_BASE_URL"] == "http://grafana.grafana-telemetry.svc.cluster.local:3000"
     old_pod, new_pod = (resource(d, "Deployment")["spec"]["template"]["metadata"]["annotations"] for d in (old, new))
     assert old_pod["checksum/config"] != new_pod["checksum/config"]
 
 
-def test_grafana_proxy_targets_the_patient_grafana_path_and_datasource():
-    proxy = yaml.safe_load((ROOT / "gitops/apps/monitoring/grafana-proxy/values.yaml").read_text())["telemetryGrafana"]
+def test_grafana_proxy_and_the_patient_grafana_use_the_same_path():
+    proxy = yaml.safe_load((ROOT / "gitops/apps/monitoring/grafana-proxy/values.yaml").read_text())
     grafana = yaml.safe_load((ROOT / "gitops/apps/monitoring/grafana/values-telemetry.yaml").read_text())
-    provisioning = (ROOT / "gitops/apps/monitoring/grafana/templates/provisioning.yaml").read_text()
-    assert proxy["pathPrefix"] == grafana["server"]["subPath"]
-    assert f"uid: {proxy['dashboardDatasource']}" in provisioning
+    server = (ROOT / "services/backend/grafana-proxy/src/server.ts").read_text()
+    path = server.split("const TELEMETRY_PATH = '")[1].split("'")[0]
+    assert grafana["server"]["subPath"] == proxy["proxy"]["prefix"] + path
 
 
 @pytest.mark.parametrize("chart", SWITCHED_CHARTS)

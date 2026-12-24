@@ -1,6 +1,9 @@
 {{- /* Checks every entry, also disabled ones, before anything is rendered. */}}
 {{- $fields := list "name" "title" "enabled" "repoURL" "revision" "path" "topics" "internalTopics" }}
-{{- $laterFields := list "api" "configRoles" "exportRoles" "dashboards" "clickhouse" }}
+{{- $optionalFields := list "api" "configRoles" "exportRoles" "dashboards" "clickhouse" "shortTitle" "icon" }}
+{{- /* services/web/src/features/plugins/analysisIcon.tsx */}}
+{{- $icons := list "activity" "book" "calendar" "day-night" "heart" "sleep" "watch" "wave" }}
+{{- $dashboardIds := list }}
 {{- $names := list }}
 {{- range $index, $plugin := .Values.plugins }}
 {{- if not (kindIs "map" $plugin) }}
@@ -15,7 +18,7 @@
 {{- fail (printf "plugin %s: names starting with \"wearables\" or \"plugin\" are reserved" $name) }}
 {{- end }}
 {{- range $field, $_ := $plugin }}
-{{- if not (has $field (concat $fields $laterFields)) }}
+{{- if not (has $field (concat $fields $optionalFields)) }}
 {{- fail (printf "plugin %s: unknown field %q" $name $field) }}
 {{- end }}
 {{- end }}
@@ -25,7 +28,7 @@
 {{- fail (printf "plugin %s: %s is required and must be a string" $name $field) }}
 {{- end }}
 {{- end }}
-{{- range $field := list "enabled" "internalTopics" }}
+{{- range $field := list "enabled" "internalTopics" "api" }}
 {{- if and (hasKey $plugin $field) (not (kindIs "bool" (index $plugin $field))) }}
 {{- fail (printf "plugin %s: %s must be true or false" $name $field) }}
 {{- end }}
@@ -38,6 +41,79 @@
 {{- end }}
 {{- if or (hasPrefix "/" $plugin.path) (has ".." (splitList "/" $plugin.path)) }}
 {{- fail (printf "plugin %s: path must be a directory inside the plugin repository, got %q" $name $plugin.path) }}
+{{- end }}
+{{- if and (hasKey $plugin "shortTitle") (not (and (kindIs "string" $plugin.shortTitle) $plugin.shortTitle (le (len $plugin.shortTitle) 14))) }}
+{{- fail (printf "plugin %s: shortTitle must have 1 to 14 characters, it stands on a round button" $name) }}
+{{- end }}
+{{- if and (hasKey $plugin "icon") (not (has $plugin.icon $icons)) }}
+{{- fail (printf "plugin %s: icon must be one of %s" $name (join ", " $icons)) }}
+{{- end }}
+{{- if and (hasKey $plugin "clickhouse") (ne (toString $plugin.clickhouse) "read") }}
+{{- fail (printf "plugin %s: the only value for clickhouse is read" $name) }}
+{{- end }}
+{{- range $field := list "configRoles" "exportRoles" }}
+{{- if hasKey $plugin $field }}
+{{- if not $plugin.api }}
+{{- fail (printf "plugin %s: %s needs api: true" $name $field) }}
+{{- end }}
+{{- range $role := index $plugin $field }}
+{{- if not (has $role (list "admin" "practitioner" "researcher")) }}
+{{- fail (printf "plugin %s: %s: unknown role %q" $name $field (toString $role)) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- range $dashboard := $plugin.dashboards }}
+{{- if not (kindIs "map" $dashboard) }}
+{{- fail (printf "plugin %s: each dashboard is a map with id, title and description" $name) }}
+{{- end }}
+{{- range $field, $_ := $dashboard }}
+{{- if not (has $field (list "id" "title" "description" "days" "icon" "sameScale" "page" "static")) }}
+{{- fail (printf "plugin %s: a dashboard has the unknown field %q" $name $field) }}
+{{- end }}
+{{- end }}
+{{- $id := toString ($dashboard.id | default "") }}
+{{- /* Grafana accepts at most 40 characters. The prefix keeps a plugin away from other dashboards. */}}
+{{- if not (and (hasPrefix (printf "%s-" $name) $id) (regexMatch "^[a-z0-9-]{3,40}$" $id)) }}
+{{- fail (printf "plugin %s: dashboard id %q must start with \"%s-\" and have at most 40 lower case letters, digits and \"-\"" $name $id $name) }}
+{{- end }}
+{{- if hasKey $dashboard "sameScale" }}
+{{- if not (kindIs "bool" $dashboard.sameScale) }}
+{{- fail (printf "plugin %s: dashboard %s: sameScale must be true or false" $name $id) }}
+{{- end }}
+{{- if and $dashboard.sameScale (gt (len $id) 29) }}
+{{- fail (printf "plugin %s: dashboard %s: with sameScale the id has at most 29 characters, because <id>-same-scale is a dashboard too" $name $id) }}
+{{- end }}
+{{- end }}
+{{- if hasKey $dashboard "page" }}
+{{- if not (kindIs "bool" $dashboard.page) }}
+{{- fail (printf "plugin %s: dashboard %s: page must be true or false" $name $id) }}
+{{- end }}
+{{- if and $dashboard.page (or (not $plugin.api) $dashboard.sameScale $dashboard.days) }}
+{{- fail (printf "plugin %s: dashboard %s: page: true needs api: true and has neither sameScale nor days" $name $id) }}
+{{- end }}
+{{- end }}
+{{- if hasKey $dashboard "static" }}
+{{- if not (kindIs "bool" $dashboard.static) }}
+{{- fail (printf "plugin %s: dashboard %s: static must be true or false" $name $id) }}
+{{- end }}
+{{- if and $dashboard.static (or $dashboard.page $dashboard.sameScale $dashboard.days) }}
+{{- fail (printf "plugin %s: dashboard %s: static: true goes without page, sameScale and days" $name $id) }}
+{{- end }}
+{{- end }}
+{{- if has $id $dashboardIds }}
+{{- fail (printf "plugin %s: dashboard %s is listed twice" $name $id) }}
+{{- end }}
+{{- $dashboardIds = append $dashboardIds $id }}
+{{- if not (and $dashboard.title $dashboard.description) }}
+{{- fail (printf "plugin %s: dashboard %s needs a title and a description for clinicians" $name $id) }}
+{{- end }}
+{{- if and (hasKey $dashboard "icon") (not (has $dashboard.icon $icons)) }}
+{{- fail (printf "plugin %s: dashboard %s: icon must be one of %s" $name $id (join ", " $icons)) }}
+{{- end }}
+{{- if and (hasKey $dashboard "days") (lt (int $dashboard.days) 1) }}
+{{- fail (printf "plugin %s: dashboard %s: days must be at least 1" $name $id) }}
+{{- end }}
 {{- end }}
 {{- /* Rights and topics go by the prefix "<name>-", so no name may start with another one's.
 This also keeps <name>-base unique. */}}
@@ -122,6 +198,8 @@ spec:
         topics: {{ .topics | default list | toJson }}
         internalTopics: {{ .internalTopics | default false }}
         kafkaAuthorization: {{ $.Values.kafkaAuthorization }}
+        dashboards: {{ not (empty .dashboards) }}
+        clickhouse: {{ eq (toString .clickhouse) "read" }}
   destination:
     server: https://kubernetes.default.svc
     namespace: {{ $namespace }}
@@ -163,6 +241,15 @@ spec:
         platform:
           pluginName: {{ .name }}
           imagePullSecret: ghcr-pull
+          scopeId: {{ $.Values.telemetryScopeId }}
+          datasetId: {{ $.Values.telemetryDatasetId }}
+          {{- if .clickhouse }}
+          clickhouse:
+            url: https://clickhouse-telemetry.clickhouse.svc.cluster.local:8443
+            user: plugin_{{ .name | replace "-" "_" }}
+            passwordSecret: {name: {{ $namespace }}-clickhouse, key: password}
+            view: analytics.plugin_{{ .name | replace "-" "_" }}
+          {{- end }}
           kafka:
             bootstrapServers: kafka-kafka-bootstrap.kafka.svc.cluster.local:9095
             username: {{ $namespace }}
