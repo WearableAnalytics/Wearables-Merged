@@ -33,8 +33,6 @@ class Settings(BaseSettings):
     CLICKHOUSE_USER: str = ""
     CLICKHOUSE_PASSWORD: str = ""
     CLICKHOUSE_TIMEOUT_SECONDS: float = 60.0
-    # How long startup waits for ClickHouse to answer before failing.
-    CLICKHOUSE_STARTUP_WAIT_SECONDS: float = 60.0
 
     # Turns on POST /telemetry/newest.
     NEWEST_VALUES_ENABLED: bool = False
@@ -49,8 +47,9 @@ class Settings(BaseSettings):
     GRAPHQL_MAX_ALIASES: int = 15
 
     # Health
-    HEALTHCHECK_DB_TIMEOUT_MS: int = 5_000
-    HEALTHCHECK_CLICKHOUSE_TIMEOUT_MS: int = 5_000
+    # Both below the 5 second timeout of the Kubernetes probe, so /readyz can still answer.
+    HEALTHCHECK_DB_TIMEOUT_MS: int = 4_000
+    HEALTHCHECK_CLICKHOUSE_TIMEOUT_MS: int = 2_000
 
     # Telemetry GraphQL fanout guards
     TELEMETRY_MAX_IDS_PER_TAG: int = 5_000

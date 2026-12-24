@@ -88,8 +88,7 @@ done
 
 db_lord_args=(db-lord gitops/apps/services/db-lord --namespace "$namespace"
   -f "$local_files/db-lord-values.yaml")
-# ClickHouse needs the catalog from the db-lord migration, and db-lord needs ClickHouse to
-# start: run only the migration hook first.
+# ClickHouse needs the catalog from the db-lord migration: run only the migration hook first.
 "${helm_local[@]}" upgrade --install "${db_lord_args[@]}" --set replicaCount=0
 "${helm_local[@]}" upgrade "${postgres_args[@]}"
 "${helm_local[@]}" upgrade --install clickhouse-telemetry gitops/apps/platform/clickhouse-telemetry \
