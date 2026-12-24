@@ -1,28 +1,21 @@
-"""Reading telemetry for the export endpoints: patient filtering, merging and de-duplication."""
+"""Reading telemetry for the export endpoints: patient filtering and de-duplication."""
 
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import aclosing
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from functools import partial
+from typing import TypeVar
 
 import httpx
 
 from .db_lord_api import DbLordApi
-from .schemas import INGESTION_FIELDS, PATIENT_REFERENCE_PREFIX, MeasurementPage, MeasurementPoint, TelemetryPoint
+from .schemas import INGESTION_FIELDS, MeasurementPage, MeasurementPoint, TelemetryPoint
 from .settings import settings
 
-
-def patient_tag_filters(patient_id: str) -> list[dict[str, str]]:
-    """Tag filters that together find all points of one patient.
-
-    Points carry `device-id`, `device-id-reference`, or both, so both are queried and merged.
-    """
-    return [
-        {"patient-id": patient_id}, {"patient_id": patient_id},
-        {"device-id": patient_id}, {"device-id-reference": f"{PATIENT_REFERENCE_PREFIX}{patient_id}"},
-    ]
+T = TypeVar("T")
 
 
 def reading_key(point: TelemetryPoint) -> tuple:
@@ -57,45 +50,42 @@ async def dedupe(points: AsyncIterator[TelemetryPoint]) -> AsyncIterator[Telemet
         yield point
 
 
-async def _patient_window(
-    api: DbLordApi, *, measurement: str | None, start: datetime, end: datetime, patient_id: str
-) -> list[TelemetryPoint]:
-    """All points of one patient in [start, end), newest first."""
-    points: list[TelemetryPoint] = []
-    for tags in patient_tag_filters(patient_id):
-        points.extend(await _read_all(api, measurement=measurement, start=start, end=end, tags=tags))
-    return sorted(points, key=lambda p: p.timestamp, reverse=True)
-
-
-async def _read_all(api: DbLordApi, *, attempts: int = 3, **query) -> list[TelemetryPoint]:
-    """Read one bounded query completely. Retried, since a long export makes many requests
-    and a pooled keep-alive connection can be closed by db_lord just as it is reused."""
+async def _retry(read: Callable[[], Awaitable[T]], attempts: int = 3) -> T:
+    """Repeat a bounded read. A long export makes many requests, and db_lord can close
+    a pooled keep-alive connection just as it is reused."""
     for attempt in range(attempts):
         try:
-            async with aclosing(api.stream_telemetry(**query)) as stream:
-                return [p async for p in stream]
+            return await read()
         except (httpx.RemoteProtocolError, httpx.ConnectError, httpx.ReadError):
             if attempt == attempts - 1:
                 raise
     raise AssertionError("unreachable")
 
 
+async def _read_all(api: DbLordApi, **query) -> list[TelemetryPoint]:
+    async with aclosing(api.stream_telemetry(**query)) as stream:
+        return [point async for point in stream]
+
+
 async def _patient_points(
     api: DbLordApi, *, measurement: str | None, start: datetime, end: datetime | None, patient_id: str
 ) -> AsyncIterator[TelemetryPoint]:
-    """Walks back from `end` in windows and queries both patient tags per window.
-
-    The two tag queries are run one after the other per window rather than as two
-    concurrent streams, so only one window of one patient is held in memory.
-    """
+    """Walks back from `end` in windows. Each is read completely before it is passed on, so a
+    slow download does not hold a db_lord query open."""
+    query = {"measurement": measurement, "patient_id": patient_id}
     window_end = end or datetime.now(UTC)
     while window_end > start:
         window_start = max(start, window_end - settings.patient_window)
-        for point in await _patient_window(
-            api, measurement=measurement, start=window_start, end=window_end, patient_id=patient_id
-        ):
+        points = await _retry(partial(_read_all, api, **query, start=window_start, end=window_end))
+        for point in points:
             yield point
         window_end = window_start
+        if not points and window_end > start:
+            # Continue at the next older reading instead of asking for every empty window.
+            latest = await _retry(partial(api.latest_timestamp, **query, start=start, end=window_end))
+            if latest is None:
+                return
+            window_end = latest + timedelta(microseconds=1)
 
 
 async def iter_readings(

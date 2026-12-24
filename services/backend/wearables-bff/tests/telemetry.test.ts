@@ -39,8 +39,11 @@ test('repeated patient aliases collapse while distinct sources and units survive
     { ...point, tags: { ...tags, host: 'replica' }, fields: { ...point.fields, t_ingested: 'copy' } },
     { ...point, tags: { 'patient_id': 'p1', 'source-key': 's1', valueUnit: '1' } },
   ];
-  t.mock.method(globalThis, 'fetch', async () => new Response(inputs.map(p => JSON.stringify(p)).join('\n')));
+  const fetchMock = t.mock.method(globalThis, 'fetch', async (_url: string) =>
+    new Response(inputs.map(p => JSON.stringify(p)).join('\n')));
   const result = await client.getPatientTelemetry('p1', start, end);
+  assert.equal(fetchMock.mock.callCount(), 1);
+  assert.equal(new URL(fetchMock.mock.calls[0].arguments[0]).searchParams.get('patient_id'), 'p1');
   assert.deepEqual(result.map(p => [p.tags['source-key'], p.tags.valueUnit]),
     [['s1', '1'], ['s2', '1'], ['s1', 'm']]);
 });
@@ -57,42 +60,35 @@ test('a legacy device match cannot override an explicit patient or FHIR referenc
   assert.deepEqual(items.map(p => p.fields.value), [42]);
 });
 
-test('legacy device matches cannot reveal another patient through Latest Data', async t => {
-  t.mock.method(globalThis, 'fetch', async () => Response.json({ items: [wrong] }));
-  assert.equal(await client.getLatestTelemetryTimestamp('p1'), null);
-});
-
 test('malformed telemetry fails the complete request', async t => {
   t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(point) + '\n{"measurement":'));
   await assert.rejects(client.getPatientTelemetry('p1', start, end), /Unreadable telemetry row/);
 });
 
-test('Latest searches full history window while skipping a legacy match for another patient', async t => {
+test('Latest asks once for the newest reading of the patient', async t => {
+  const latest = '2026-04-04T23:59:58+00:00';
   const now = Date.parse(end);
-  const cursor = new Date(now - 1000).toISOString();
-  const actual = new Date(now - 2000).toISOString();
   t.mock.method(Date, 'now', () => now);
-  t.mock.method(globalThis, 'fetch', async (url: string) => {
-    const params = new URL(url).searchParams;
-    assert.equal(params.get('start'), '1970-01-01T00:00:00.000Z');
-    if (params.get('end') === cursor) {
-      return Response.json({ items: [{ ...point, timestamp: actual }] });
-    }
-    assert.equal(Date.parse(params.get('end')!), now);
-    if (!params.has('device-id')) return Response.json({ items: [] });
-    return Response.json({ items: [{ ...wrong, timestamp: cursor }], has_more: true, next_end: cursor });
-  });
-  assert.equal(await client.getLatestTelemetryTimestamp('p1'), actual);
+  const fetchMock = t.mock.method(globalThis, 'fetch', async (_url: string) =>
+    Response.json({ latest_timestamp: latest }));
+  assert.equal(await client.getLatestTelemetryTimestamp('p1'), latest);
+  assert.equal(fetchMock.mock.callCount(), 1);
+  const url = new URL(fetchMock.mock.calls[0].arguments[0]);
+  assert.equal(url.pathname, '/telemetry/latest');
+  assert.deepEqual(Object.fromEntries(url.searchParams), { patient_id: 'p1', end: new Date(now).toISOString() });
 });
 
-test('one failed tag lookup prevents a partial result', async t => {
-  t.mock.method(globalThis, 'fetch', async (url: string) => {
-    const query = new URL(url);
-    if (query.searchParams.has('patient_id')) return new Response(null, { status: 503 });
-    return query.pathname.endsWith('/stream')
-      ? new Response(JSON.stringify(point))
-      : Response.json({ items: [point] });
-  });
+test('Latest returns null without readings and rejects an invalid answer', async t => {
+  let body: object = { latest_timestamp: null };
+  t.mock.method(globalThis, 'fetch', async () => Response.json(body));
+  assert.equal(await client.getLatestTelemetryTimestamp('p1'), null);
+  for (body of [{}, { latest_timestamp: 'yesterday' }]) {
+    await assert.rejects(client.getLatestTelemetryTimestamp('p1'), /Invalid telemetry time/);
+  }
+});
+
+test('a failed lookup is reported', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }));
   await assert.rejects(client.getPatientTelemetry('p1', start, end), /Telemetry request failed/);
   await assert.rejects(client.getLatestTelemetryTimestamp('p1'), /Telemetry lookup failed/);
 });

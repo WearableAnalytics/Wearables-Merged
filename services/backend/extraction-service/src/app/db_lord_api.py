@@ -25,7 +25,7 @@ class DbLordApi:
         measurement: str | None,
         start: datetime,
         end: datetime | None = None,
-        tags: dict[str, str] | None = None,
+        patient_id: str | None = None,
     ) -> AsyncIterator[TelemetryPoint]:
         """Stream structured telemetry from db_lord, newest first, for the whole time range."""
         params: dict[str, str] = {"start": start.isoformat()}
@@ -33,8 +33,8 @@ class DbLordApi:
             params["measurement"] = measurement
         if end:
             params["end"] = end.isoformat()
-        # db_lord treats unknown query params as tag filters (e.g. ?device-id=...).
-        params.update(tags or {})
+        if patient_id:
+            params["patient_id"] = patient_id
 
         async with self._client.stream("GET", "/telemetry/stream", params=params) as r:
             r.raise_for_status()
@@ -46,6 +46,17 @@ class DbLordApi:
                     yield TelemetryPoint.model_validate_json(line)
             if rest:
                 yield TelemetryPoint.model_validate_json(rest)
+
+    async def latest_timestamp(
+        self, *, measurement: str | None, start: datetime, end: datetime, patient_id: str
+    ) -> datetime | None:
+        params = {"start": start.isoformat(), "end": end.isoformat(), "patient_id": patient_id}
+        if measurement:
+            params["measurement"] = measurement
+        r = await self._client.get("/telemetry/latest", params=params)
+        r.raise_for_status()
+        latest = r.json()["latest_timestamp"]
+        return datetime.fromisoformat(latest) if latest else None
 
     async def list_measurements(self) -> list[dict]:
         r = await self._client.get("/telemetry/measurements")
