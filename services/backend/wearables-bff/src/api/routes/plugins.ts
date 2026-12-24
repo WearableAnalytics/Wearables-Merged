@@ -20,7 +20,7 @@ import { tokenService } from '../../services/tokenService.js';
  * All but the first are proxied to the Service `<name>-api` of the plugin. It cannot be reached in another way and does
  * not check the user itself; it gets the email of the session in X-Platform-User and the patient in X-Platform-Patient.
  */
-export type PluginDashboard = { id: string; title: string; description: string; days?: number; icon?: string; sameScale?: boolean; page?: boolean };
+export type PluginDashboard = { id: string; title: string; description: string; days?: number; icon?: string; sameScale?: boolean; page?: boolean; static?: boolean };
 export type Plugin = {
   name: string;
   title: string;

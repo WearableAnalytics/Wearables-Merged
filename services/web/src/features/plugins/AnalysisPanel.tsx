@@ -57,7 +57,7 @@ export function AnalysisPanel({
     from: `now-${days}d`,
     to: 'now',
     theme: isDark ? 'dark' : 'light',
-    ...(live ? { refresh: '30s' } : {}),
+    ...(live && !selected.static ? { refresh: '30s' } : {}),
   }).toString()}`;
 
   return (
@@ -126,20 +126,22 @@ export function AnalysisPanel({
                   Fixed grid for comparing
                 </label>
               ) : null}
-              <label
-                className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-foreground"
-                title="Looks for new results every 30 seconds. Most results are new once an hour or once a day. Not for monitoring a patient."
-              >
-                <input
-                  type="checkbox"
-                  role="switch"
-                  checked={live}
-                  onChange={(event) => setLive(event.target.checked)}
-                  className="h-4 w-4 accent-primary"
-                />
-                Update every 30 seconds
-              </label>
-              {selected.page ? null : (
+              {selected.static ? null : (
+                <label
+                  className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-foreground"
+                  title="Looks for new results every 30 seconds. Most results are new once an hour or once a day. Not for monitoring a patient."
+                >
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={live}
+                    onChange={(event) => setLive(event.target.checked)}
+                    className="h-4 w-4 accent-primary"
+                  />
+                  Update every 30 seconds
+                </label>
+              )}
+              {selected.page || selected.static ? null : (
                 <Choice
                   label="Time range"
                   options={ranges.map((range) => ({ key: String(range.days), label: range.label }))}

@@ -267,6 +267,7 @@ FULL = {
         {"id": "hello-overview", "title": "Overview", "description": "What does it show?", "days": 14, "sameScale": True},
         {"id": "hello-details", "title": "Details", "description": "And in detail?"},
         {"id": "hello-room", "title": "Room", "description": "How does it look?", "page": True},
+        {"id": "hello-terms", "title": "Terms", "description": "What do the terms mean?", "icon": "book", "static": True},
     ],
     "clickhouse": "read",
 }
@@ -418,6 +419,8 @@ def test_clickhouse_login_reads_only_the_view_of_its_plugin():
         ({"api": True, "dashboards": [{"id": "hello-a", "title": "x", "description": "x", "page": "yes"}]}, "page must be true or false"),
         ({"dashboards": [{"id": "hello-a", "title": "x", "description": "x", "page": True}]}, "page: true needs api: true"),
         ({"api": True, "dashboards": [{"id": "hello-a", "title": "x", "description": "x", "page": True, "days": 7}]}, "neither sameScale nor days"),
+        ({"dashboards": [{"id": "hello-a", "title": "x", "description": "x", "static": "yes"}]}, "static must be true or false"),
+        ({"dashboards": [{"id": "hello-a", "title": "x", "description": "x", "static": True, "days": 7}]}, "static: true goes without"),
     ],
 )
 def test_invalid_entries_fail_with_a_clear_message(change, message):

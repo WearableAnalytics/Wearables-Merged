@@ -38,7 +38,7 @@ The topic `wearables-derived-v1` must exist before the first plugin is installed
 | `path` | Directory of the chart in that repository |
 | `topics` | Own topics. Names start with `<name>-`. Each needs `partitions` and either `retentionHours` or `cleanup: compact` |
 | `internalTopics` | `true` for Kafka Streams: the plugin may create topics that start with `plugin-<name>-` |
-| `dashboards` | Offered on the patient page (section 3). Each has `id`, `title`, `description` and optionally `days` (time range at first, default 30), `sameScale` and `page` (see section 3) and `icon` (`activity`, `book`, `calendar`, `day-night`, `heart`, `sleep`, `watch`, `wave`) |
+| `dashboards` | Offered on the patient page (section 3). Each has `id`, `title`, `description` and optionally `days` (time range at first, default 30), `sameScale`, `page` and `static` (see section 3) and `icon` (`activity`, `book`, `calendar`, `day-night`, `heart`, `sleep`, `watch`, `wave`) |
 | `api` | `true`: the plugin has settings, an export (section 4) or own pages (section 3) |
 | `configRoles`, `exportRoles` | Who may change the settings, and who may export the results of all patients: `admin`, `practitioner`, `researcher`. Default: `[admin]`. `[]`: the plugin has none. Need `api: true` |
 | `clickhouse` | `read`: a login that reads only the plugin's own results |
@@ -105,7 +105,13 @@ dashboard answers, such as "How stable is the rhythm between days, and how fragm
 the uid `<id>-same-scale`, which the plugin has to ship too: the same panels, but with fixed axes and lines in 10 % steps, so that
 two patients or two windows can be laid side by side. The `id` then has at most 29 characters. Generate both from one source.
 
-**Live.** Every open analysis has a switch "Update every 30 seconds". The plugin has to do nothing for it. An own page then gets
+**Explanations.** `static: true` is for a dashboard that explains terms or methods and shows no results, such as "Terms explained" with
+the icon `book`. It then has no time range, no "Update every 30 seconds" and no fixed grid. Grafana removes `<svg>` from text panels;
+an image `<img src="data:image/svg+xml;base64,…">` stays.
+
+**Size.** Put every dashboard into its own ConfigMap, as chrono-wear and chrono-icu do. Argo CD cannot apply one larger than about 256 KB.
+
+**Live.** Every other open analysis has a switch "Update every 30 seconds". The plugin has to do nothing for it. An own page then gets
 `platform-data` again and again: draw the new values and keep the view and the chosen options.
 
 **Changed settings.** The view `analytics.grafana_plugin_changes` (filter with `plugin = '<name>'`) has the `config_change` messages of a plugin

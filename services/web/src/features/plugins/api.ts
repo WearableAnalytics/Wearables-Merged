@@ -14,6 +14,8 @@ export type AnalysisView = {
   sameScale?: boolean;
   /** a page of the plugin itself instead of a Grafana dashboard */
   page?: boolean;
+  /** explains something and shows no results: no time range and no updates */
+  static?: boolean;
 };
 
 export type Plugin = {

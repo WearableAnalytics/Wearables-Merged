@@ -104,6 +104,23 @@ test('the results are updated every 30 seconds only when the user wants it', asy
   expect(refresh()).toBe('30s');
 });
 
+test('a page of explanations has no time range and no updates', async () => {
+  const TERMS = { id: 'chrono-wear-terms', title: 'Terms', description: 'What do the terms mean?', static: true };
+  answers['GET /api/plugins'] = { body: { plugins: [plugin({ dashboards: [RHYTHM, TERMS] })] } };
+  showButton();
+  await userEvent.click(await screen.findByRole('button', { name: 'Wearable' }));
+  await userEvent.click(screen.getByRole('button', { name: /Daily rhythm/ }));
+  const dialog = screen.getByRole('dialog');
+  const refresh = () => new URL(dialog.querySelector('iframe')!.src, 'http://localhost').searchParams.get('refresh');
+  await userEvent.click(within(dialog).getByRole('switch', { name: 'Update every 30 seconds' }));
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Terms' }));
+  expect(refresh()).toBeNull();
+  expect(within(dialog).queryByRole('switch')).toBeNull();
+  expect(within(dialog).queryByRole('group', { name: 'Time range' })).toBeNull();
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Daily rhythm' }));
+  expect(refresh()).toBe('30s');
+});
+
 test('a page of the plugin gets new data every 30 seconds and keeps the old if that fails', async () => {
   const path = 'POST /api/plugins/chrono-wear/page/room/data';
   const element = (live: boolean) => (
