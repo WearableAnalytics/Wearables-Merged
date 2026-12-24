@@ -100,6 +100,21 @@ public class ReliableProcessorTest {
     }
 
     @Test
+    public void signedReadingRecordsWhetherItsTimeHadAnOffset() throws Exception {
+        ReliableProcessor processor = new ReliableProcessor(mapper, graphs, KEY, "a".repeat(64));
+        for (String[] example : new String[][]{
+                {"2026-10-30T10:15:00Z", "explicit-offset"},
+                {"2026-10-30T12:15:00+02:00", "explicit-offset"},
+                {"2026-10-30T10:15:00", "legacy-assumed-utc"}}) {
+            JsonObject result = result(processor.process(input(data("HEART_RATE", example[0]))));
+            assertEquals(result.toString(), "normalized", result.get("status").getAsString());
+            String line = result.get("lineProtocol").getAsString();
+            assertTrue(line, line.contains("timestamp_policy=\"" + example[1] + "\""));
+            assertTrue(line, line.endsWith(" " + Instant.parse("2026-10-30T10:15:00Z").getEpochSecond() * 1_000_000_000L));
+        }
+    }
+
+    @Test
     public void signedReadingKeepsItsLocalOffset() throws Exception {
         ReliableProcessor processor = new ReliableProcessor(mapper, graphs, KEY, "a".repeat(64));
         JsonObject data = data("HEART_RATE", "2026-10-30T10:15:00Z");

@@ -105,15 +105,11 @@ public final class ReliableProcessor {
                 JsonElement field = object.get(name);
                 if (times.contains(name) && field.isJsonPrimitive() && field.getAsJsonPrimitive().isString()) {
                     String text = field.getAsString();
-                    final LocalDateTime utc;
-                    if (text.endsWith("Z") || text.matches(".*[+-]\\d\\d:\\d\\d$")) {
-                        utc = OffsetDateTime.parse(text).withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime();
-                    } else {
-                        // Historical clients sent local-looking times. Preserve the
-                        // old UTC assumption; their receipt says upload-only identity.
-                        utc = LocalDateTime.parse(text);
-                    }
-                    object.addProperty(name, utc.format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME));
+                    // Keep the "Z": the mapper records whether a time had an offset. Historical clients
+                    // sent local-looking times without one. The mapper assumes UTC for them, as before.
+                    boolean hasOffset = text.endsWith("Z") || text.matches(".*[+-]\\d\\d:\\d\\d$");
+                    object.addProperty(name, hasOffset ? OffsetDateTime.parse(text).toInstant().toString()
+                            : LocalDateTime.parse(text).format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME));
                 } else normalizeTimes(field);
             }
         }
