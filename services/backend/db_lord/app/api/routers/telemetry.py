@@ -160,7 +160,7 @@ async def stream_telemetry(
     limit: StreamLimitQuery = None,
     max_points: MaxPointsQuery = None,
 ):
+    # Without a schema, because validating every reading slows long streams down.
     return stream_as_ndjson(
-        service.stream_structured(measurement, start, end, tags, fields, limit, bucket, max_points=max_points),
-        TelemetryPointResponse,
+        service.stream_structured(measurement, start, end, tags, fields, limit, bucket, max_points=max_points)
     )

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from collections.abc import AsyncIterator
 from datetime import datetime
 
@@ -39,9 +38,14 @@ class DbLordApi:
 
         async with self._client.stream("GET", "/telemetry/stream", params=params) as r:
             r.raise_for_status()
-            async for line in r.aiter_lines():
-                if line.strip():
-                    yield TelemetryPoint.model_validate(json.loads(line))
+            # Not aiter_lines(): it also splits at characters such as U+2028, which JSON allows in strings.
+            rest = b""
+            async for data in r.aiter_bytes():
+                *lines, rest = (rest + data).split(b"\n")
+                for line in lines:
+                    yield TelemetryPoint.model_validate_json(line)
+            if rest:
+                yield TelemetryPoint.model_validate_json(rest)
 
     async def list_measurements(self) -> list[dict]:
         r = await self._client.get("/telemetry/measurements")

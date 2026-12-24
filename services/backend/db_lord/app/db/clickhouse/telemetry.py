@@ -1,17 +1,18 @@
 """ClickHouse implementation of the telemetry repository."""
 
 import asyncio
-import json
 from collections.abc import AsyncIterator, Iterable
 from contextlib import aclosing
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import httpx
+import orjson
 from sqlalchemy import text
 
 from app.core.config import settings
 from app.core.exceptions import BadRequestError, TelemetryUnavailableError
+from app.core.json_types import JsonObject
 from app.core.utils import to_utc
 from app.db.postgres.engine import AsyncSessionLocal
 from app.telemetry.constants import TELEMETRY_DEFAULT_LIMIT, TELEMETRY_MAX_LIMIT
@@ -60,6 +61,11 @@ def ns(value: datetime) -> int:
 
 def timestamp(value: int | str) -> datetime:
     return EPOCH + timedelta(microseconds=int(value) // 1_000)
+
+
+def field_values(fields: dict[str, str]) -> JsonObject:
+    """Decode the fields map, whose values are JSON texts."""
+    return {name: orjson.loads(value) for name, value in sorted(fields.items())}
 
 
 def normalize_measurement(measurement: str | None) -> str | None:
@@ -117,9 +123,13 @@ class ClickHouseTelemetryRepo:
                 "POST", "/", params=query_params, content=sql + " FORMAT JSONEachRow"
             ) as response:
                 response.raise_for_status()
-                async for line in response.aiter_lines():
-                    if line:
-                        yield json.loads(line)
+                rest = b""
+                async for data in response.aiter_bytes():
+                    *lines, rest = (rest + data).split(b"\n")
+                    for line in lines:
+                        yield orjson.loads(line)
+                if rest:
+                    yield orjson.loads(rest)
         except (httpx.HTTPError, ValueError) as error:
             raise TelemetryUnavailableError("ClickHouse telemetry query failed") from error
 
@@ -148,7 +158,7 @@ class ClickHouseTelemetryRepo:
             params["measurement"] = measurement
         if fields:
             conditions.append("hasAny(mapKeys(fields), JSONExtract({fields:String}, 'Array(String)'))")
-            params["fields"] = json.dumps(fields)
+            params["fields"] = orjson.dumps(fields).decode()
         for index, (key, values) in enumerate((tags or {}).items()):
             name, allowed = f"tag_{index}", f"values_{index}"
             conditions.append(
@@ -166,8 +176,8 @@ class ClickHouseTelemetryRepo:
                 conditions.append(
                     f"patient_id IN (SELECT arrayJoin(JSONExtract({{patients_{index}:String}}, 'Array(UUID)')))"
                 )
-                params[f"patients_{index}"] = json.dumps(patients)
-            params[name], params[allowed] = key, json.dumps(values)
+                params[f"patients_{index}"] = orjson.dumps(patients).decode()
+            params[name], params[allowed] = key, orjson.dumps(values).decode()
         return conditions, params
 
     async def _latest_before(self, dataset, conditions, params, lower, upper):
@@ -243,12 +253,11 @@ class ClickHouseTelemetryRepo:
             async with aclosing(rows):
                 async for row in rows:
                     points += 1
-                    values = {name: json.loads(value) for name, value in sorted(row["fields"].items())}
                     yield StructuredTelemetryItem(
                         timestamp=timestamp(row["storage_time_ns"]),
                         measurement=row["measurement"],
                         tags=row["point_tags"],
-                        fields=values,
+                        fields=field_values(row["fields"]),
                     )
                     yielded += 1
                     if limit is not None and not window and yielded >= limit:
@@ -327,8 +336,8 @@ class ClickHouseTelemetryRepo:
             async for row in rows:
                 min_ts = int(row["min_ts"])
                 max_ts = int(row["max_ts"])
-                min_fields = {k: json.loads(v) for k, v in sorted(row["min_fields"].items())}
-                max_fields = {k: json.loads(v) for k, v in sorted(row["max_fields"].items())}
+                min_fields = field_values(row["min_fields"])
+                max_fields = field_values(row["max_fields"])
                 if min_ts == max_ts and min_fields == max_fields:
                     yield StructuredTelemetryItem(
                         timestamp=timestamp(min_ts),
@@ -449,7 +458,7 @@ class ClickHouseTelemetryRepo:
         ]
         params = {
             "dataset": await self.dataset(None),
-            "patients": json.dumps([str(patient) for patient in patient_ids]),
+            "patients": orjson.dumps([str(patient) for patient in patient_ids]).decode(),
             "upper": ns(now),
         }
         newest = self.select(
@@ -458,7 +467,7 @@ class ClickHouseTelemetryRepo:
             None,
             [*conditions, "has(JSONExtract({measurements:String}, 'Array(String)'), measurement)"],
             f"GROUP BY patient_id, measurement, source ORDER BY patient_id, measurement, source {NEWEST_TIMEOUT_SQL}",
-            measurements=json.dumps(NEWEST_MEASUREMENTS),
+            measurements=orjson.dumps(NEWEST_MEASUREMENTS).decode(),
             lower=ns(now - NEWEST_MAX_AGE),
             **params,
         )
@@ -489,7 +498,7 @@ class ClickHouseTelemetryRepo:
                 measurement=row["measurement"],
                 timestamp=timestamp(row["newest_ns"]),
                 tags=row["newest_tags"],
-                fields={name: json.loads(value) for name, value in sorted(row["newest_fields"].items())},
+                fields={name: orjson.loads(value) for name, value in sorted(row["newest_fields"].items())},
                 last_hour=None,
             )
             if row["measurement"] == "heart-rate":
