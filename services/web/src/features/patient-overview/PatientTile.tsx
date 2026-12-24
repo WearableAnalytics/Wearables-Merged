@@ -5,21 +5,23 @@ import { formatRelativeSync } from '@/features/dashboard/charts/dashboardFormatt
 import { formatBirthDate } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { isOlderThanOneHour, type NewestVital, type NewestVitals, type VitalKey } from './newestVitals';
+import { Sparkline } from './Sparkline';
 import type { TileSize } from './tileLayout';
 import type { OverviewCase } from './types';
 
-const VITAL_META: Record<VitalKey, { label: string; unit: string }> = {
-  heartRate: { label: 'Heart rate', unit: 'bpm' },
-  spo2: { label: 'SpO₂', unit: '%' },
-  breathing: { label: 'Breathing', unit: '/min' },
-  temperature: { label: 'Temp', unit: '°C' },
-  bloodPressure: { label: 'BP', unit: 'mmHg' },
+// Common colours of ICU monitors, darker on a light background. There is no binding standard.
+const VITAL_META: Record<VitalKey, { label: string; unit: string; color: string }> = {
+  heartRate: { label: 'Heart rate', unit: 'bpm', color: 'text-green-700 dark:text-green-400' },
+  spo2: { label: 'SpO₂', unit: '%', color: 'text-cyan-700 dark:text-cyan-300' },
+  breathing: { label: 'Breathing', unit: '/min', color: 'text-yellow-700 dark:text-yellow-300' },
+  temperature: { label: 'Temp', unit: '°C', color: 'text-violet-700 dark:text-violet-300' },
+  bloodPressure: { label: 'BP', unit: 'mmHg', color: 'text-red-700 dark:text-red-400' },
 };
 
 // Together with two lines for the name and five vitals, these must fit into MIN_TILE.
 const SIZE_CLASS: Record<
   TileSize,
-  Record<'card' | 'name' | 'detail' | 'vitals' | 'heartRate' | 'vital', string>
+  Record<'card' | 'name' | 'detail' | 'vitals' | 'heartRate' | 'line' | 'vital', string>
 > = {
   large: {
     card: 'p-4',
@@ -27,6 +29,7 @@ const SIZE_CLASS: Record<
     detail: 'text-sm leading-5',
     vitals: 'mt-2',
     heartRate: 'text-4xl leading-9',
+    line: 'h-7',
     vital: 'text-base leading-[22px]',
   },
   medium: {
@@ -35,6 +38,7 @@ const SIZE_CLASS: Record<
     detail: 'text-xs leading-4',
     vitals: 'mt-1.5',
     heartRate: 'text-3xl leading-8',
+    line: 'h-6',
     vital: 'text-sm leading-[18px]',
   },
   small: {
@@ -43,6 +47,7 @@ const SIZE_CLASS: Record<
     detail: 'text-xs leading-4',
     vitals: 'mt-1',
     heartRate: 'text-2xl leading-6',
+    line: 'h-[18px]',
     vital: 'text-xs leading-4',
   },
 };
@@ -117,10 +122,11 @@ export function PatientTile({
             key={vital.key}
             vital={vital}
             now={now}
-            // In a small tile, "mmHg" would push out the name of a second device
-            hideUnit={size === 'small' && vital.key === 'bloodPressure'}
+            // In a small tile, the unit would push out the name of a second device
+            hideUnit={size === 'small' && vital.device !== devices[0]}
             className={sizeClass.vital}
             heartRateClassName={sizeClass.heartRate}
+            lineClassName={sizeClass.line}
             showDevice={vital.device !== devices[0]}
           />
         ))}
@@ -156,7 +162,7 @@ export function PatientTile({
       {overviewCase ? (
         <p className={cn('m-0 truncate text-muted-foreground', sizeClass.detail)}>
           {patient?.birthDate ? `born ${formatBirthDate(patient.birthDate)}` : 'Birth date unknown'}
-          {showCaseId ? ` · Case ${overviewCase.hospitalCaseId ?? caseId}` : null}
+          {showCaseId ? `, Case ${overviewCase.hospitalCaseId ?? caseId}` : null}
         </p>
       ) : casesLoading ? null : (
         <p className={cn('m-0 truncate text-muted-foreground', sizeClass.detail)}>
@@ -165,7 +171,7 @@ export function PatientTile({
       )}
       {devices.length > 0 ? (
         <p className={cn('m-0 truncate text-muted-foreground', sizeClass.detail)}>
-          {devices.join(' · ')}
+          {devices.join(', ')}
         </p>
       ) : null}
       {content}
@@ -179,6 +185,7 @@ function VitalRow({
   hideUnit,
   className,
   heartRateClassName,
+  lineClassName,
   showDevice,
 }: {
   vital: NewestVital;
@@ -186,9 +193,10 @@ function VitalRow({
   hideUnit: boolean;
   className: string;
   heartRateClassName: string;
+  lineClassName: string;
   showDevice: boolean;
 }) {
-  const { label, unit } = VITAL_META[vital.key];
+  const { label, unit, color } = VITAL_META[vital.key];
   const isHeartRate = vital.key === 'heartRate';
   const old = isOlderThanOneHour(vital.measuredAt, now);
 
@@ -197,9 +205,9 @@ function VitalRow({
       data-old={old || undefined}
       className={cn('flex items-baseline gap-1.5 whitespace-nowrap', className, old && GREY)}
     >
-      <dt className={cn(isHeartRate && 'sr-only')}>{label}</dt>
+      <dt className={cn(isHeartRate && 'sr-only', !old && color)}>{label}</dt>
       <dd className="m-0 flex min-w-0 flex-1 items-baseline gap-1.5">
-        <span className="shrink-0">
+        <span className={cn('shrink-0', !old && color)}>
           <span
             className={cn('font-semibold tabular-nums', isHeartRate && ['font-bold', heartRateClassName])}
           >
@@ -207,6 +215,13 @@ function VitalRow({
           </span>{' '}
           <span className={cn(hideUnit && 'sr-only')}>{unit}</span>
         </span>
+        {vital.lastHour && !old ? (
+          <Sparkline
+            readings={vital.lastHour}
+            endMs={now}
+            className={cn('min-w-0 flex-1 self-center', color, lineClassName)}
+          />
+        ) : null}
         {showDevice ? (
           <span className="min-w-0 truncate opacity-90">{vital.device}</span>
         ) : null}

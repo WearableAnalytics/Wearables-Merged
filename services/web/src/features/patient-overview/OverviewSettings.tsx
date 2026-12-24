@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, X } from 'lucide-react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { formatBirthDate } from '@/lib/date';
 import { cn } from '@/lib/utils';
@@ -29,38 +29,29 @@ function matches(item: OverviewCase, query: string, status: StatusFilter): boole
   );
 }
 
-type ChoosePatientsPanelProps = {
+type OverviewSettingsProps = {
   /** All registered cases, or null while they load. */
   cases: OverviewCase[] | null;
   selected: string[];
   onChange: (caseIds: string[]) => void;
-  onClose: () => void;
-  className?: string;
 };
 
-export function ChoosePatientsPanel({
-  cases,
-  selected,
-  onChange,
-  onClose,
-  className,
-}: ChoosePatientsPanelProps) {
+/** Which patients are shown, and in which order. Every tick counts at once. */
+export function OverviewSettings({ cases, selected, onChange }: OverviewSettingsProps) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<StatusFilter>('all');
-  const panelRef = useRef<HTMLElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   // A ticked row moves to the other list. Without this, the keyboard focus would be lost.
   const nextFocus = useRef<string | null>(null);
   useLayoutEffect(() => {
     if (nextFocus.current === null) return;
-    const rows = panelRef.current?.querySelectorAll<HTMLElement>('[data-focus-key]') ?? [];
+    const rows = sectionRef.current?.querySelectorAll<HTMLElement>('[data-focus-key]') ?? [];
     const target = [...rows].find((row) => row.dataset.focusKey === nextFocus.current);
     (target ?? searchRef.current)?.focus();
     nextFocus.current = null;
   }, [selected]);
-
-  useEffect(() => searchRef.current?.focus(), []);
 
   const caseById = useMemo(() => new Map(cases?.map((item) => [item.caseId, item])), [cases]);
   const sortedCases = useMemo(() => [...(cases ?? [])].sort(compareByLastName), [cases]);
@@ -99,21 +90,12 @@ export function ChoosePatientsPanel({
   };
 
   return (
-    <aside
-      ref={panelRef}
-      aria-label="Choose patients"
-      className={cn('flex min-h-0 flex-col bg-card', className)}
+    <section
+      ref={sectionRef}
+      aria-label="Settings"
+      className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain md:grid md:grid-cols-2 md:grid-rows-[auto_minmax(0,1fr)] md:gap-x-4 md:overflow-hidden"
     >
-      <div className="space-y-3 border-b border-border p-4">
-        <div className="flex items-center gap-2">
-          <h3 className="m-0 text-base font-semibold">Choose patients</h3>
-          <span aria-live="polite" className="ml-auto text-sm tabular-nums text-muted-foreground">
-            {selected.length} of {MAX_PATIENTS}
-          </span>
-          <Button size="icon" variant="ghost" aria-label="Close “Choose patients”" onClick={onClose}>
-            <X aria-hidden />
-          </Button>
-        </div>
+      <div className="flex shrink-0 flex-wrap items-center gap-2 p-0.5">
         <input
           ref={searchRef}
           type="search"
@@ -121,7 +103,7 @@ export function ChoosePatientsPanel({
           placeholder="Search name or case ID"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          className="field-input w-full focus-visible:ring-2 focus-visible:ring-ring"
+          className="field-input min-w-0 flex-1 basis-48 focus-visible:ring-2 focus-visible:ring-ring"
         />
         <div
           role="group"
@@ -133,7 +115,7 @@ export function ChoosePatientsPanel({
               key={value}
               size="sm"
               variant={status === value ? 'default' : 'ghost'}
-              className="h-8 flex-1"
+              className="h-8"
               aria-pressed={status === value}
               onClick={() => setStatus(value)}
             >
@@ -143,103 +125,108 @@ export function ChoosePatientsPanel({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-4">
-        {selected.length > 0 ? (
-          <section aria-label="Shown">
-            <ListHeader title="Shown">
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-8"
-                onClick={() => change([], 'search')}
-              >
-                Clear all
-              </Button>
-            </ListHeader>
-            <ul className="m-0 list-none p-0">
-              {selected.map((caseId, index) => {
-                const item = caseById.get(caseId);
-                const name = getName(item);
-                return (
-                  <li key={caseId} className="flex items-center rounded-lg hover:bg-muted/40">
-                    <PatientCheckbox
-                      checked
-                      focusKey={`remove ${caseId}`}
-                      name={name}
-                      detail={item || !cases ? getDetail(item) : 'No longer available'}
-                      onToggle={() => remove(index)}
-                    />
-                    {([-1, 1] as const).map((step) => {
-                      const Icon = step === -1 ? ArrowUp : ArrowDown;
-                      const atEnd = index + step < 0 || index + step >= selected.length;
-                      return (
-                        <Button
-                          key={step}
-                          size="icon"
-                          variant="ghost"
-                          // Not `disabled`: that would drop the keyboard focus at the end of the list
-                          aria-disabled={atEnd}
-                          className={cn('h-8 w-8 shrink-0', atEnd && 'opacity-30')}
-                          data-focus-key={`${step === -1 ? 'up' : 'down'} ${caseId}`}
-                          aria-label={`Move ${name} ${step === -1 ? 'up' : 'down'}`}
-                          onClick={() => move(index, step)}
-                        >
-                          <Icon aria-hidden />
-                        </Button>
-                      );
-                    })}
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        ) : null}
-
-        <section aria-label="All registered">
-          <ListHeader title="All registered">
-            {found.length > 0 && free > 0 ? (
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-8"
-                onClick={() =>
-                  change([...selected, ...found.slice(0, free).map((item) => item.caseId)], 'search')
-                }
-              >
-                {found.length > free
-                  ? `Add first ${free} of ${found.length} found`
-                  : `Add all ${found.length} found`}
-              </Button>
-            ) : null}
-          </ListHeader>
-          {free <= 0 ? (
-            <p className="mx-2 mb-2 mt-0 text-sm text-muted-foreground">
-              The limit of {MAX_PATIENTS} patients is reached. Remove one to add another.
-            </p>
+      <section
+        aria-label="Shown"
+        className="surface-card max-h-[45dvh] shrink-0 overflow-y-auto px-2 pb-2 md:col-start-2 md:row-span-2 md:row-start-1 md:max-h-none md:min-h-0 md:overscroll-contain"
+      >
+        <ListHeader title={`Shown, ${selected.length} of ${MAX_PATIENTS}`}>
+          {selected.length > 0 ? (
+            <Button size="sm" variant="outline" className="h-8" onClick={() => change([], 'search')}>
+              Clear all
+            </Button>
           ) : null}
-          {!cases ? (
-            <p className="mx-2 my-0 text-sm text-muted-foreground">Loading patients…</p>
-          ) : found.length === 0 ? (
-            <p className="mx-2 my-0 text-sm text-muted-foreground">No other patients found.</p>
-          ) : (
-            <ul className="m-0 list-none p-0">
-              {found.map((item, index) => (
-                <li key={item.caseId} className="flex rounded-lg hover:bg-muted/40">
+        </ListHeader>
+        {selected.length === 0 ? (
+          <p className="mx-2 my-0 text-sm text-muted-foreground">
+            No patients chosen yet. Tick a patient in the list.
+          </p>
+        ) : (
+          <ul className="m-0 list-none p-0">
+            {selected.map((caseId, index) => {
+              const item = caseById.get(caseId);
+              const name = getName(item);
+              return (
+                <li key={caseId} className="flex items-center rounded-lg hover:bg-muted/40">
                   <PatientCheckbox
-                    checked={false}
-                    disabled={free <= 0}
-                    focusKey={`add ${item.caseId}`}
-                    name={getName(item)}
-                    detail={getDetail(item)}
-                    onToggle={() => add(index)}
+                    checked
+                    focusKey={`remove ${caseId}`}
+                    name={name}
+                    detail={item || !cases ? getDetail(item) : 'No longer available'}
+                    onToggle={() => remove(index)}
                   />
+                  {([-1, 1] as const).map((step) => {
+                    const Icon = step === -1 ? ArrowUp : ArrowDown;
+                    const atEnd = index + step < 0 || index + step >= selected.length;
+                    return (
+                      <Button
+                        key={step}
+                        size="icon"
+                        variant="ghost"
+                        // Not `disabled`: that would drop the keyboard focus at the end of the list
+                        aria-disabled={atEnd}
+                        className={cn('h-8 w-8 shrink-0', atEnd && 'opacity-30')}
+                        data-focus-key={`${step === -1 ? 'up' : 'down'} ${caseId}`}
+                        aria-label={`Move ${name} ${step === -1 ? 'up' : 'down'}`}
+                        onClick={() => move(index, step)}
+                      >
+                        <Icon aria-hidden />
+                      </Button>
+                    );
+                  })}
                 </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
-    </aside>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      <section
+        aria-label="All registered"
+        className="surface-card shrink-0 px-2 pb-2 md:min-h-0 md:overflow-y-auto md:overscroll-contain"
+      >
+        <ListHeader title="All registered">
+          {found.length > 0 && free > 0 ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8"
+              onClick={() =>
+                change([...selected, ...found.slice(0, free).map((item) => item.caseId)], 'search')
+              }
+            >
+              {found.length > free
+                ? `Add first ${free} of ${found.length} found`
+                : `Add all ${found.length} found`}
+            </Button>
+          ) : null}
+        </ListHeader>
+        {free <= 0 ? (
+          <p className="mx-2 mb-2 mt-0 text-sm text-muted-foreground">
+            The limit of {MAX_PATIENTS} patients is reached. Remove one to add another.
+          </p>
+        ) : null}
+        {!cases ? (
+          <p className="mx-2 my-0 text-sm text-muted-foreground">Loading patients…</p>
+        ) : found.length === 0 ? (
+          <p className="mx-2 my-0 text-sm text-muted-foreground">No other patients found.</p>
+        ) : (
+          <ul className="m-0 list-none p-0">
+            {found.map((item, index) => (
+              <li key={item.caseId} className="flex rounded-lg hover:bg-muted/40">
+                <PatientCheckbox
+                  checked={false}
+                  disabled={free <= 0}
+                  focusKey={`add ${item.caseId}`}
+                  name={getName(item)}
+                  detail={getDetail(item)}
+                  onToggle={() => add(index)}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </section>
   );
 }
 
@@ -249,13 +236,13 @@ function getDetail(item: OverviewCase | undefined): string {
     item.patient?.birthDate ? formatBirthDate(item.patient.birthDate) : 'Birth date unknown',
     `Case ${item.hospitalCaseId ?? item.caseId}`,
     ...(item.status === 'inactive' ? ['Inactive'] : []),
-  ].join(' · ');
+  ].join(', ');
 }
 
 function ListHeader({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="sticky top-0 z-10 flex min-h-12 items-center justify-between gap-2 bg-card px-2 py-2">
-      <h4 className="m-0 text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+      <h4 className="m-0 text-xs font-semibold uppercase tracking-[0.06em] tabular-nums text-muted-foreground">
         {title}
       </h4>
       {children}

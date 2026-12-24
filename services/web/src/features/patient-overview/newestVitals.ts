@@ -3,7 +3,7 @@ import {
   formatSourceLabel,
   isGenericDeviceHint,
 } from '@/features/dashboard/telemetryAdapter';
-import type { NewestPoint } from './types';
+import type { NewestPoint, Reading } from './types';
 
 export type VitalKey = 'heartRate' | 'spo2' | 'breathing' | 'temperature' | 'bloodPressure';
 
@@ -12,6 +12,8 @@ export type NewestVital = {
   value: string;
   measuredAt: string;
   device: string;
+  /** Readings of the same device in the last hour, oldest first. */
+  lastHour?: Reading[];
 };
 
 export type NewestVitals = {
@@ -76,7 +78,7 @@ export function pickNewestVitals(points: NewestPoint[], nowMs: number): NewestVi
   const systolic = new Map<string, number>();
   const diastolic = new Map<string, { value: number; measuredAt: string; device: string }>();
 
-  for (const { measurement, timestamp, tags, fields } of points) {
+  for (const { measurement, timestamp, tags, fields, lastHour } of points) {
     const measuredMs = Date.parse(timestamp);
     const value = toNumber(fields?.value);
     // Also leaves out times that cannot be read
@@ -99,6 +101,7 @@ export function pickNewestVitals(points: NewestPoint[], nowMs: number): NewestVi
       value: value.toFixed(vital.decimals),
       measuredAt: timestamp,
       device,
+      ...(vital.key === 'heartRate' && lastHour ? { lastHour } : {}),
     });
   }
 

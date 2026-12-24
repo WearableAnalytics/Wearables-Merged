@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { PatientOverviewOverlay } from './PatientOverviewOverlay';
 import { MAX_PATIENTS, useSavedSelection } from './savedSelection';
-import type { FetchNewestValues, NewestPoint, NewestValuesCase, OverviewCase } from './types';
+import type { FetchNewestValues, NewestPoint, NewestValuesCase, OverviewCase, Reading } from './types';
 import { REFRESH_MS } from './useNewestValues';
 import { useOverlayInUrl } from './useOverlayInUrl';
 
@@ -71,18 +71,20 @@ afterEach(() => {
 
 function Page({ cases, fetchNewest }: { cases: OverviewCase[] | null; fetchNewest: FetchNewestValues }) {
   const [selected, setSelected] = useSavedSelection('user-1');
-  const { open, openOverlay, closeOverlay } = useOverlayInUrl();
+  const { view, openOverlay, changeView, closeOverlay } = useOverlayInUrl();
   const { pathname, search } = useLocation();
   return (
     <>
       <p data-testid="address">{pathname + search}</p>
       <button onClick={openOverlay}>Patient overview</button>
-      {open ? (
+      {view ? (
         <PatientOverviewOverlay
           cases={cases}
           selected={selected}
           onSelectedChange={setSelected}
           fetchNewest={fetchNewest}
+          view={view}
+          onViewChange={changeView}
           onClose={closeOverlay}
         />
       ) : null}
@@ -124,6 +126,22 @@ test('greys out values older than one hour', async () => {
   });
   expect((await screen.findByText('97')).closest('[data-old]')).toBeInTheDocument();
   expect(screen.getByText('72').closest('[data-old]')).toBeNull();
+  // Only recent values have the colour of their vital
+  expect(screen.getByText('72').parentElement).toHaveClass('text-green-700');
+  expect(screen.getByText('97').parentElement?.className).not.toMatch(/text-cyan/);
+});
+
+test('shows the heart rate of the last hour as a line', async () => {
+  const readings = [58, 34, 6].map((minutes, i): Reading => [(Date.now() - minutes * MINUTE) / 1000, 70 + i]);
+  show({
+    selected: ['1', '2'],
+    fetchNewest: answer({
+      1: [{ ...point('heart-rate', 72, 6 * MINUTE), lastHour: readings }],
+      2: [point('heart-rate', 80, 6 * MINUTE)],
+    }),
+  });
+  expect(await screen.findByRole('img', { name: 'Last hour: 70 to 72 bpm' })).toBeInTheDocument();
+  expect(within(tile('Anna Beispiel')).queryByRole('img')).not.toBeInTheDocument();
 });
 
 test('says so if there are no vitals', async () => {
@@ -192,21 +210,36 @@ test('a case that is gone can be removed', async () => {
   expect(savedIds()).toEqual(['1']);
 });
 
-test('opens the panel by itself only if nobody is chosen', () => {
-  const { unmount } = show();
-  expect(screen.getByRole('complementary', { name: 'Choose patients' })).toBeInTheDocument();
-  unmount();
-  show({ selected: ['1'] });
-  expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+test('shows the settings first, then the view', async () => {
+  const user = userEvent.setup();
+  const fetchNewest = vi.fn(answer());
+  show({ selected: ['1'], fetchNewest, address: '/overview?tab=a' });
+  await user.click(screen.getByRole('button', { name: 'Patient overview' }));
+  expect(screen.getByTestId('address').textContent).toBe('/overview?tab=a&view=settings');
+  expect(screen.getByRole('checkbox', { name: /Max Muster/ })).toBeChecked();
+  expect(screen.queryByRole('article')).not.toBeInTheDocument();
+  expect(fetchNewest).not.toHaveBeenCalled();
+
+  expect(screen.getByRole('button', { name: 'Show 1 patient' })).toHaveFocus();
+  await user.keyboard('{Enter}');
+  expect(tile('Max Muster')).toBeInTheDocument();
+  expect(screen.getByTestId('address').textContent).toBe('/overview?tab=a&view=tiles');
+  expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus();
 });
 
-test('search and filter keep the ticks, and every tick changes the tiles', async () => {
+test('shows the settings if nobody is chosen', () => {
+  show();
+  expect(screen.getByTestId('address').textContent).toBe('/overview?view=settings');
+  expect(screen.getByRole('searchbox')).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Show patients' })).toBeDisabled();
+});
+
+test('search and filter keep the ticks', async () => {
   const user = userEvent.setup();
   show();
   const search = screen.getByRole('searchbox', { name: 'Search name or case ID' });
   await user.type(search, 'muster');
   await user.click(screen.getByRole('checkbox', { name: /Max Muster/ }));
-  expect(tile('Max Muster')).toBeInTheDocument();
 
   await user.clear(search);
   await user.type(search, '92'); // hospital case ID
@@ -220,14 +253,16 @@ test('search and filter keep the ticks, and every tick changes the tiles', async
   expect(savedIds()).toEqual(['1', '2']);
 
   await user.click(screen.getByRole('checkbox', { name: /Max Muster/ }));
-  expect(screen.queryByRole('heading', { name: 'Max Muster' })).not.toBeInTheDocument();
   expect(savedIds()).toEqual(['2']);
+  await user.click(screen.getByRole('button', { name: 'Show 1 patient' }));
+  expect(tile('Anna Beispiel')).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Max Muster' })).not.toBeInTheDocument();
 });
 
 test('changes the order and keeps the keyboard focus', async () => {
   const user = userEvent.setup();
   show({ selected: ['1', '2', '3'] });
-  await user.click(screen.getByRole('button', { name: 'Choose patients' }));
+  await user.click(screen.getByRole('button', { name: 'Settings' }));
   await user.click(screen.getByRole('button', { name: 'Move Max Muster down' }));
   expect(savedIds()).toEqual(['2', '1', '3']);
   expect(screen.getByRole('button', { name: 'Move Max Muster down' })).toHaveFocus();
@@ -262,22 +297,31 @@ test('tells two cases of one patient apart', () => {
   expect(screen.queryByText(/Case 92/)).not.toBeInTheDocument();
 });
 
-test('Esc closes the panel first, then the overlay', async () => {
+test('Esc leads from the settings back to the tiles, then closes the overlay', async () => {
   const user = userEvent.setup();
-  show();
+  show({ selected: ['1'] });
+  await user.click(screen.getByRole('button', { name: 'Settings' }));
+  expect(screen.getByRole('searchbox')).toBeInTheDocument();
   await user.keyboard('{Escape}');
-  expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Choose patients' })).toHaveFocus();
+  expect(tile('Max Muster')).toBeInTheDocument();
   await user.keyboard('{Escape}');
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  expect(screen.getByTestId('address')).toHaveTextContent('/overview');
+  expect(screen.getByTestId('address').textContent).toBe('/overview');
+});
+
+test('Esc in the first settings closes the overlay', async () => {
+  const user = userEvent.setup();
+  show({ selected: ['1'], address: '/overview?view=settings' });
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
 test('Esc goes back exactly once if the overlay was opened with the button', async () => {
   const user = userEvent.setup();
   show({ selected: ['1'], address: '/overview?tab=a' });
   await user.click(screen.getByRole('button', { name: 'Patient overview' }));
-  expect(screen.getByTestId('address')).toHaveTextContent('/overview?tab=a&view=tiles');
+  await user.click(screen.getByRole('button', { name: 'Show 1 patient' }));
+  expect(screen.getByTestId('address').textContent).toBe('/overview?tab=a&view=tiles');
 
   const dialog = screen.getByRole('dialog', { name: 'Patient overview' });
   act(() => {

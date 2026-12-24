@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { isOlderThanOneHour, pickNewestVitals } from './newestVitals';
-import type { NewestPoint } from './types';
+import type { NewestPoint, Reading } from './types';
 
 const NOW = Date.parse('2026-12-24T13:32:10Z');
 const MINUTE = 60_000;
@@ -49,6 +49,13 @@ test('an average from Withings or WHOOP does not hide a real heart rate', () => 
   );
   expect(vitals).toMatchObject([{ key: 'heartRate', value: '72', device: 'Polar 360' }]);
   expect(devices).toEqual(['Polar 360']);
+});
+
+test('the line comes from the device of the shown heart rate', () => {
+  const withings = { ...point('heart-rate', 61, MINUTE, WITHINGS), lastHour: [[1, 61]] as Reading[] };
+  const polar = { ...point('heart-rate', 72, 6 * MINUTE), lastHour: [[2, 72]] as Reading[] };
+  const garmin = { ...point('heart-rate', 75, 9 * MINUTE, GARMIN), lastHour: [[3, 75]] as Reading[] };
+  expect(pick(withings, polar, garmin).vitals).toMatchObject([{ value: '72', lastHour: [[2, 72]] }]);
 });
 
 test('leaves out the temperature from Garmin, but keeps its heart rate', () => {

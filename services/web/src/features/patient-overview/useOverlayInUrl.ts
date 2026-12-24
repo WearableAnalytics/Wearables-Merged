@@ -2,29 +2,43 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 const PARAM = 'view';
-const VALUE = 'tiles';
+
+/** First the settings, then the tiles. */
+export type OverviewView = 'settings' | 'tiles';
 
 /**
- * Keeps the open overlay in the address (`?view=tiles`). It survives a reload, and the browser's
- * back button closes it.
+ * Keeps the open overlay in the address (`?view=settings` or `?view=tiles`). It survives a reload,
+ * and the browser's back button closes it.
  */
 export function useOverlayInUrl() {
   const { search, state } = useLocation();
   const navigate = useNavigate();
-  const open = new URLSearchParams(search).get(PARAM) === VALUE;
+  const param = new URLSearchParams(search).get(PARAM);
+  const view: OverviewView | null = param === 'settings' || param === 'tiles' ? param : null;
   const openedHere = Boolean((state as { overlayOpenedHere?: boolean } | null)?.overlayOpenedHere);
 
   // Going back takes a moment. A second Esc in between must not go back twice.
   const closing = useRef(false);
   useEffect(() => {
     closing.current = false;
-  }, [open]);
+  }, [view]);
 
   const openOverlay = useCallback(() => {
     const params = new URLSearchParams(search);
-    params.set(PARAM, VALUE);
+    params.set(PARAM, 'settings');
     void navigate({ search: params.toString() }, { state: { overlayOpenedHere: true } });
   }, [navigate, search]);
+
+  // Replaces the address, so that one step back always closes the overlay
+  const changeView = useCallback(
+    (next: OverviewView) => {
+      if (closing.current) return;
+      const params = new URLSearchParams(search);
+      params.set(PARAM, next);
+      void navigate({ search: params.toString() }, { replace: true, state });
+    },
+    [navigate, search, state],
+  );
 
   const closeOverlay = useCallback(() => {
     if (closing.current) return;
@@ -38,5 +52,5 @@ export function useOverlayInUrl() {
     void navigate({ search: params.toString() }, { replace: true });
   }, [navigate, openedHere, search]);
 
-  return { open, openOverlay, closeOverlay };
+  return { view, openOverlay, changeView, closeOverlay };
 }
