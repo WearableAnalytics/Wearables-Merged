@@ -365,3 +365,19 @@ test('says so when a page of the plugin does not answer', async () => {
     vi.useRealTimers();
   }
 });
+
+test('says so when the case has no token, but not while it is loading', async () => {
+  answers['GET /api/plugins'] = { body: { plugins: [plugin()] } };
+  const element = (caseToken: string | null | undefined) => (
+    <MemoryRouter>
+      <ThemeProvider>
+        <AnalysisButtons caseToken={caseToken} patientLabel="Max M." />
+      </ThemeProvider>
+    </MemoryRouter>
+  );
+  const { rerender } = render(element(undefined));
+  await waitFor(() => expect(requests).toHaveLength(1));
+  expect(screen.queryByRole('status')).toBeNull();
+  rerender(element(null));
+  expect(await screen.findByText(/no access token/)).toBeInTheDocument();
+});

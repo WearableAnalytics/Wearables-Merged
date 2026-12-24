@@ -8,7 +8,7 @@ import type { AnalysisView, Plugin } from './api';
 import { usePlugins } from './usePlugins';
 
 type AnalysisButtonsProps = {
-  /** what the dashboards are embedded with; grafana-proxy turns it into the patient */
+  /** what the dashboards are embedded with; grafana-proxy turns it into the patient. undefined while the case is loading */
   caseToken: string | null | undefined;
   /** shown above the results, so that they cannot be taken for those of someone else */
   patientLabel: string;
@@ -45,17 +45,19 @@ export function AnalysisButtons({ caseToken, patientLabel }: AnalysisButtonsProp
     };
   }, [menuOf]);
 
-  if (caseToken && error) {
+  const offered = (plugins ?? []).filter((plugin) => plugin.dashboards.length > 0);
+  if (caseToken !== undefined && (error || (!caseToken && offered.length > 0))) {
     return (
       <p
         role="status"
         className="fixed bottom-5 right-5 z-40 m-0 max-w-xs rounded-xl border border-border bg-popover px-3 py-2 text-xs text-muted-foreground shadow-lg print:hidden"
       >
-        The analyses of the plugins are not shown, because their list could not be loaded ({error}). Reload the page to try again.
+        {error
+          ? `The analyses of the plugins are not shown, because their list could not be loaded (${error}). Reload the page to try again.`
+          : 'The analyses of the plugins are not shown, because this case has no access token.'}
       </p>
     );
   }
-  const offered = (plugins ?? []).filter((plugin) => plugin.dashboards.length > 0);
   if (!caseToken || offered.length === 0) return null;
   const open = offered.find((plugin) => plugin.name === menuOf);
 
