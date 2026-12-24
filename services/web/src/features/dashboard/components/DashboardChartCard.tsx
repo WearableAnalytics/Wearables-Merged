@@ -218,7 +218,7 @@ export function DashboardChartCard({
       const srcLabel = activeSleepSeries
         ? sourceMap.get(activeSleepSeries.sourceId)?.label ?? activeSleepSeries.sourceId
         : null;
-      return srcLabel ? `${rangeStr} · ${srcLabel}` : rangeStr;
+      return srcLabel ? `${rangeStr}, ${srcLabel}` : rangeStr;
     })();
     const cardTitle =
       isHypnogram && sleepSessions.length > 1 ? 'Sleep Stages' : group.config.label;
@@ -401,12 +401,12 @@ export function DashboardChartCard({
             <span className="text-[11px] text-muted-foreground">
               {group.config.unit || CATEGORY_LABELS[group.config.category]}
               {group.config.referenceBand
-                ? ` · Ref ${group.config.referenceBand[0]}-${group.config.referenceBand[1]}${group.config.ageAdjustedReference && patientAge !== null
+                ? `, ref ${group.config.referenceBand[0]}-${group.config.referenceBand[1]}${group.config.ageAdjustedReference && patientAge !== null
                   ? ` (age ${patientAge})`
                   : ''
                 }`
                 : ''}
-              {singleSource ? ` · ${singleSource}` : ''}
+              {singleSource ? `, ${singleSource}` : ''}
             </span>
           )}
         </div>

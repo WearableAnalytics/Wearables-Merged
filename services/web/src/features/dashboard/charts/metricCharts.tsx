@@ -94,7 +94,7 @@ export function renderSingleReadingView(
                   style={{ backgroundColor: row.color }}
                 />
                 <span className="truncate text-xs font-medium text-foreground">{row.label}</span>
-                <span className="text-[11px] text-muted-foreground">· {row.tsLabel}</span>
+                <span className="text-[11px] text-muted-foreground">{row.tsLabel}</span>
               </div>
               <div className="text-right">
                 <span className="text-lg font-bold tracking-tight text-foreground">
@@ -128,7 +128,7 @@ export function renderSingleReadingView(
                       className={`font-medium ${inRef ? 'text-emerald-500' : 'text-amber-500'
                         }`}
                     >
-                      · {row.value < refBand[0] ? 'Below ref' : row.value > refBand[1] ? 'Above ref' : 'In ref'}
+                      {row.value < refBand[0] ? 'Below ref' : row.value > refBand[1] ? 'Above ref' : 'In ref'}
                     </span>
                   </span>
                   {row.baselineDelta !== null ? (
@@ -664,9 +664,9 @@ export function buildChartOption(
                 const durMins = Math.max(1, (activeWorkout.endMs - activeWorkout.startMs) / 60_000);
                 const srcText =
                   activeWorkout.sources.length > 0
-                    ? ` · ${activeWorkout.sources.join(', ')}`
+                    ? `<div style="opacity:0.75">${activeWorkout.sources.join(', ')}</div>`
                     : '';
-                return `<div style="margin-top:6px;padding-top:5px;border-top:1px solid ${tooltipBorder};color:${isDark ? '#38bdf8' : '#0284c7'};font-size:11px">${getWorkoutGlyph(activeWorkout.label)} <strong>${activeWorkout.label}</strong> · ${fmtT(activeWorkout.startMs)}-${fmtT(activeWorkout.endMs)} (${formatMinutes(durMins)})${srcText}<div style="opacity:0.75;font-size:10px">Click marker to open in Activity</div></div>`;
+                return `<div style="margin-top:6px;padding-top:5px;border-top:1px solid ${tooltipBorder};color:${isDark ? '#38bdf8' : '#0284c7'};font-size:11px">${getWorkoutGlyph(activeWorkout.label)} <strong>${activeWorkout.label}</strong>, ${fmtT(activeWorkout.startMs)}-${fmtT(activeWorkout.endMs)} (${formatMinutes(durMins)})${srcText}<div style="opacity:0.75;font-size:10px">Click marker to open in Activity</div></div>`;
               })()
               : '';
             if (rows.length === 0 && !workoutFooter) {

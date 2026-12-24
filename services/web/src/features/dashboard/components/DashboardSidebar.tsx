@@ -258,7 +258,7 @@ export function DashboardSidebar({
                     ) : null}
                     {src.deviceHint ? (
                       <p
-                        title={src.deviceHint.replace(/\n/g, ' · ')}
+                        title={src.deviceHint.replace(/\n/g, ', ')}
                         className="mt-0.5 pl-4 text-[11px] leading-snug text-muted-foreground whitespace-pre-line line-clamp-2"
                       >
                         {src.deviceHint}

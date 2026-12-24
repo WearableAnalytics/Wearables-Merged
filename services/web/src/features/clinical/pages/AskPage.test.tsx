@@ -140,7 +140,7 @@ describe('the answer', () => {
     await openFlu();
     const summary = screen.getByRole('region', { name: 'AI summary' });
     expect(summary).not.toHaveTextContent(/\b[dsc]\d*:\w+/);
-    await user.click(within(summary).getByRole('button', { name: 'Resting heart rate · 11 Mar' }));
+    await user.click(within(summary).getByRole('button', { name: 'Resting heart rate, 11 Mar' }));
     const cell = screen.getByTestId('cell-d3:rhr');
     expect(cell).toHaveAttribute('data-cited', 'true');
   });
