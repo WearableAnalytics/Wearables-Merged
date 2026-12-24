@@ -4,21 +4,9 @@ import { Activity, ArrowDown, ArrowRight, ArrowUp, ArrowUpDown } from 'lucide-re
 import { PageHeader } from '@/components/custom/PageHeader';
 import { API_BASE_PATH, defaultApi } from '@/api/defaultApi';
 import type { Case, Patient } from '@/api/openapi-client';
+import { formatBirthDate } from '@/lib/date';
 import { useMessageToast } from '@/lib/toast';
 import { Button } from '@/components/ui/button';
-
-const formatBirthDate = (birthDate: Date | null | undefined) => {
-  if (!(birthDate instanceof Date) || Number.isNaN(birthDate.getTime())) {
-    return 'Unknown';
-  }
-
-  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const day = birthDate.getUTCDate();
-  const month = monthNames[birthDate.getUTCMonth()];
-  const year = birthDate.getUTCFullYear();
-
-  return `${day}. ${month} ${year}`;
-};
 
 const formatStatusLabel = (status: string) => {
   if (!status) return 'Unknown';
