@@ -1,0 +1,61 @@
+{{- $platform := .Values.platform }}
+{{- if not $platform.kafka }}
+{{- fail "platform.* is set by the platform's plugin list (gitops/ADDING-A-PLUGIN.md)" }}
+{{- end }}
+{{- $kafka := $platform.kafka }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-code
+data:
+  hello.py: |
+    {{- .Files.Get "files/hello.py" | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: {{ .Release.Name }}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: {{ .Release.Name }}}
+      annotations:
+        checksum/code: {{ .Files.Get "files/hello.py" | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: {{ $platform.imagePullSecret }}
+      securityContext:
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: hello
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          command: [python, /plugin/hello.py]
+          env:
+            - {name: PLUGIN_NAME, value: {{ $platform.pluginName | quote }}}
+            - {name: PLUGIN_VERSION, value: {{ .Chart.AppVersion | quote }}}
+            - {name: KAFKA_BOOTSTRAP_SERVERS, value: {{ $kafka.bootstrapServers | quote }}}
+            - {name: KAFKA_USERNAME, value: {{ $kafka.username | quote }}}
+            - name: KAFKA_PASSWORD
+              valueFrom:
+                secretKeyRef: {{ $kafka.passwordSecret | toJson }}
+            - {name: KAFKA_CA_FILE, value: "/etc/kafka-ca/{{ $kafka.caConfigMap.key }}"}
+            - {name: KAFKA_GROUP_ID, value: {{ $kafka.groupId | quote }}}
+            - {name: KAFKA_INPUT_TOPIC, value: {{ $kafka.inputTopic | quote }}}
+            - {name: KAFKA_OUTPUT_TOPIC, value: {{ $kafka.outputTopic | quote }}}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: code, mountPath: /plugin, readOnly: true}
+            - {name: kafka-ca, mountPath: /etc/kafka-ca, readOnly: true}
+      volumes:
+        - name: code
+          configMap: {name: {{ .Release.Name }}-code}
+        - name: kafka-ca
+          configMap: {name: {{ $kafka.caConfigMap.name }}}

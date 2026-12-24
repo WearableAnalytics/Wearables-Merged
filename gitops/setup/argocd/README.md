@@ -45,6 +45,8 @@ Open `https://localhost:8080` (Username: `admin`).
 
 `gitops/setup/argocd/apps/` is a small Helm chart: `templates/applications.yaml` creates one Argo CD application per entry in `values.yaml`. To add or remove an application, edit the `apps` list there. Entries with `productionOnly: true` are skipped by `values-local.yaml` (`production: false`); entries with `enabled: false` are not rendered. Paths are Helm charts; an entry with `kustomize: true` points to a directory with a `kustomization.yaml` instead and gets no `helm` block (no value files).
 
+Plugins from other repositories have their own list, `plugins`, in the same file (`templates/plugins.yaml`); see [`gitops/ADDING-A-PLUGIN.md`](../../ADDING-A-PLUGIN.md).
+
 The local minikube cluster uses the same chart with `values-local.yaml` (see `gitops/local/README.md`, step 16), so both setups deploy the same applications. Check what the chart renders with:
 
 ```bash

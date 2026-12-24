@@ -1,0 +1,189 @@
+{{- /* Checks every entry, also disabled ones, before anything is rendered. */}}
+{{- $fields := list "name" "title" "enabled" "repoURL" "revision" "path" "topics" "internalTopics" }}
+{{- $laterFields := list "api" "configRoles" "exportRoles" "dashboards" "clickhouse" }}
+{{- $names := list }}
+{{- range $index, $plugin := .Values.plugins }}
+{{- if not (kindIs "map" $plugin) }}
+{{- fail (printf "plugins[%d] must be a map with name, title, repoURL, revision and path" $index) }}
+{{- end }}
+{{- $name := toString ($plugin.name | default "") }}
+{{- if not (and (regexMatch "^[a-z][a-z0-9]*(-[a-z0-9]+)*$" $name) (ge (len $name) 2) (le (len $name) 39)) }}
+{{- fail (printf "plugins[%d]: name %q must be 2 to 39 lower case letters, digits and single \"-\", starting with a letter" $index $name) }}
+{{- end }}
+{{- /* "wearables-*" are the platform's topics, "plugin-<name>-*" those of Kafka Streams. */}}
+{{- if has (index (splitList "-" $name) 0) (list "wearables" "plugin") }}
+{{- fail (printf "plugin %s: names starting with \"wearables\" or \"plugin\" are reserved" $name) }}
+{{- end }}
+{{- range $field, $_ := $plugin }}
+{{- if not (has $field (concat $fields $laterFields)) }}
+{{- fail (printf "plugin %s: unknown field %q" $name $field) }}
+{{- end }}
+{{- end }}
+{{- range $field := list "title" "repoURL" "revision" "path" }}
+{{- $value := index $plugin $field }}
+{{- if not (and (kindIs "string" $value) $value) }}
+{{- fail (printf "plugin %s: %s is required and must be a string" $name $field) }}
+{{- end }}
+{{- end }}
+{{- range $field := list "enabled" "internalTopics" }}
+{{- if and (hasKey $plugin $field) (not (kindIs "bool" (index $plugin $field))) }}
+{{- fail (printf "plugin %s: %s must be true or false" $name $field) }}
+{{- end }}
+{{- end }}
+{{- if not (regexMatch "^https://github\\.com/WearableAnalytics/[A-Za-z0-9_-][A-Za-z0-9._-]*$" $plugin.repoURL) }}
+{{- fail (printf "plugin %s: repoURL must be https://github.com/WearableAnalytics/<repo>.git, got %q" $name $plugin.repoURL) }}
+{{- end }}
+{{- if not (regexMatch "^(v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?|[0-9a-f]{40})$" $plugin.revision) }}
+{{- fail (printf "plugin %s: revision must be a version tag (v1.2.3) or a full commit SHA, got %q" $name $plugin.revision) }}
+{{- end }}
+{{- if or (hasPrefix "/" $plugin.path) (has ".." (splitList "/" $plugin.path)) }}
+{{- fail (printf "plugin %s: path must be a directory inside the plugin repository, got %q" $name $plugin.path) }}
+{{- end }}
+{{- /* Rights and topics go by the prefix "<name>-", so no name may start with another one's.
+This also keeps <name>-base unique. */}}
+{{- range $other := $names }}
+{{- if eq $name $other }}
+{{- fail (printf "plugin %s is listed twice" $name) }}
+{{- end }}
+{{- if or (hasPrefix (printf "%s-" $other) $name) (hasPrefix (printf "%s-" $name) $other) }}
+{{- fail (printf "plugins %s and %s: one name must not start with the other, they would share topics and rights" $other $name) }}
+{{- end }}
+{{- end }}
+{{- $names = append $names $name }}
+{{- range $.Values.apps }}
+{{- if has .name (list $name (printf "%s-base" $name)) }}
+{{- fail (printf "plugin %s: the platform already has an application named %s" $name .name) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- range .Values.plugins }}
+---
+# Limits for the plugin's own chart: only its repo and its namespace, so no plugin reaches
+# another one's workloads or Kafka password. Disabled plugins keep it, because Argo CD needs
+# the project to remove their workloads. <name>-base comes from this repo and runs in the
+# default project, so no plugin chart needs access to the kafka namespace.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: plugin-{{ .name }}
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  # Argo CD keeps the project until no application uses it.
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: Chart of the plugin {{ .name }}
+  sourceRepos:
+    - {{ .repoURL }}
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: plugin-{{ .name }}
+  # No cluster-wide resources, and in the namespace only what is listed. Not listed on
+  # purpose: NetworkPolicy and quota (set by plugin-base), Secret, RBAC and public routes.
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - {group: "", kind: ConfigMap}
+    - {group: "", kind: PersistentVolumeClaim}
+    - {group: "", kind: Pod}
+    - {group: "", kind: Service}
+    - {group: "", kind: ServiceAccount}
+    - {group: apps, kind: Deployment}
+    - {group: apps, kind: ReplicaSet}
+    - {group: apps, kind: StatefulSet}
+    - {group: batch, kind: CronJob}
+    - {group: batch, kind: Job}
+    - {group: policy, kind: PodDisruptionBudget}
+{{- end }}
+{{- range .Values.plugins }}
+{{- if ne .enabled false }}
+{{- $namespace := printf "plugin-%s" .name }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ .name }}-base
+  namespace: argocd
+  # Always set, unlike in applications.yaml: without it, enabled: false would leave
+  # everything running. The topics are protected by annotations in plugin-base.
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: {{ $.Values.repoURL }}
+    targetRevision: {{ $.Values.revision }}
+    path: gitops/apps/platform/plugin-base
+    helm:
+      valueFiles:
+        {{- toYaml $.Values.valueFiles | nindent 8 }}
+      valuesObject:
+        name: {{ .name }}
+        topics: {{ .topics | default list | toJson }}
+        internalTopics: {{ .internalTopics | default false }}
+        kafkaAuthorization: {{ $.Values.kafkaAuthorization }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ $namespace }}
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m
+    syncOptions:
+      - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ .name }}
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: {{ $namespace }}
+  info:
+    - name: Plugin
+      value: {{ .title | quote }}
+  source:
+    repoURL: {{ .repoURL }}
+    targetRevision: {{ .revision | quote }}
+    path: {{ .path | quote }}
+    helm:
+      valueFiles:
+        {{- toYaml $.Values.valueFiles | nindent 8 }}
+      ignoreMissingValueFiles: true
+      # What the platform gives every plugin chart (gitops/ADDING-A-PLUGIN.md).
+      valuesObject:
+        platform:
+          pluginName: {{ .name }}
+          imagePullSecret: ghcr-pull
+          kafka:
+            bootstrapServers: kafka-kafka-bootstrap.kafka.svc.cluster.local:9095
+            username: {{ $namespace }}
+            passwordSecret: {name: {{ $namespace }}-kafka, key: password}
+            caConfigMap: {name: wearables-internal-ca, key: ca.crt}
+            groupId: {{ $namespace }}
+            inputTopic: wearables-telemetry-v1
+            outputTopic: wearables-derived-v1
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ $namespace }}
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    # The namespace comes from <name>-base; until it exists, the sync is retried.
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m
+{{- end }}
+{{- end }}
