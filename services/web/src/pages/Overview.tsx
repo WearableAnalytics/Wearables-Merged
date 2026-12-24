@@ -2,8 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Activity, ArrowDown, ArrowRight, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { PageHeader } from '@/components/custom/PageHeader';
-import { API_BASE_PATH, defaultApi } from '@/api/defaultApi';
-import type { Case, Patient } from '@/api/openapi-client';
+import { API_BASE_PATH } from '@/api/defaultApi';
+import { useAuth } from '@/context/AuthContext';
+import { fetchCases } from '@/features/patient-overview/api';
+import { PatientOverviewButton } from '@/features/patient-overview/PatientOverviewButton';
+import type { OverviewCase } from '@/features/patient-overview/types';
 import { formatBirthDate } from '@/lib/date';
 import { useMessageToast } from '@/lib/toast';
 import { Button } from '@/components/ui/button';
@@ -34,7 +37,8 @@ type SortDirection = 'asc' | 'desc';
 
 export function OverviewPage() {
   const navigate = useNavigate();
-  const [cases, setCases] = useState<(Case & { patient?: Patient })[]>([]);
+  const { user } = useAuth();
+  const [cases, setCases] = useState<OverviewCase[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -47,23 +51,15 @@ export function OverviewPage() {
   useEffect(() => {
     let cancelled = false;
 
-    const fetchCases = async () => {
+    const loadCases = async () => {
       setLoading(true);
       setError(null);
 
       try {
-        const [casesData, patientsData] = await Promise.all([defaultApi.casesGet(), defaultApi.patientsGet()]);
-
-        if (cancelled) return;
-
-        const patientMap = new Map(patientsData.map((patient) => [patient.patientId, patient]));
-        const merged = casesData.map((caseItem) => ({
-          ...caseItem,
-          patient: patientMap.get(caseItem.patientId),
-        }));
+        const allCases = await fetchCases();
 
         if (!cancelled) {
-          setCases(merged);
+          setCases(allCases);
         }
       } catch (err) {
         if (!cancelled) {
@@ -76,7 +72,7 @@ export function OverviewPage() {
       }
     };
 
-    fetchCases();
+    void loadCases();
 
     return () => {
       cancelled = true;
@@ -231,6 +227,17 @@ export function OverviewPage() {
                 );
               })}
             </div>
+
+            {user ? (
+              <PatientOverviewButton
+                userId={user.id}
+                cases={loading || error ? null : cases}
+                onCasesChange={(newCases) => {
+                  setCases(newCases);
+                  setError(null);
+                }}
+              />
+            ) : null}
           </div>
         </div>
 

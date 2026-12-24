@@ -2,8 +2,8 @@
 
 Shows the newest vitals of several patients at once, one tile each, and how old every value is. It is not live monitoring.
 
-!!! note "Preview only"
-    So far it exists only as a local preview with invented patients. The real overview page does not have it yet.
+!!! note "Switched off by default"
+    The button on `/overview` appears only if `newestValues.enabled` is `true` in `gitops/apps/services/db-lord/values.yaml`. The values always come from ClickHouse. The preview below works without it.
 
 ![Patient overview with twelve invented patients](../../assets/patient-overview.png)
 
@@ -11,7 +11,7 @@ Shows the newest vitals of several patients at once, one tile each, and how old 
 
 ## Use
 
-1. **Patient overview:** the button opens it
+1. **Patient overview:** the button next to the search on `/overview` opens it
 2. **Settings:** choose up to 64 patients and their order. The choice is remembered in this browser
 3. **Show patients:** opens the view. A click on a tile opens the patient's dashboard
 
@@ -28,6 +28,7 @@ Shows the newest vitals of several patients at once, one tile each, and how old 
 - The newest reading counts. Averages, such as the heart rate from WHOOP and Withings, are left out
 - **Update every minute** can be switched off. **Update now** then asks for new values. Ages keep counting either way
 - **Connection lost** means that the last update failed. The old values stay
+- Blood pressure does not appear with real data yet, because the mapper does not store it
 
 ## Try it
 
