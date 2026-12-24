@@ -106,7 +106,7 @@ the uid `<id>-same-scale`, which the plugin has to ship too: the same panels, bu
 two patients or two windows can be laid side by side. The `id` then has at most 29 characters. Generate both from one source.
 
 **Explanations.** `static: true` is for a dashboard that explains terms or methods and shows no results, such as "Terms explained" with
-the icon `book`. It then has no time range, no "Update every 30 seconds" and no fixed grid. Grafana removes `<svg>` from text panels;
+the icon `book`. It is always the last entry of the menu and has no time range, no "Update every 30 seconds" and no fixed grid. Grafana removes `<svg>` from text panels;
 an image `<img src="data:image/svg+xml;base64,…">` stays.
 
 **Size.** Put every dashboard into its own ConfigMap, as chrono-wear and chrono-icu do. Argo CD cannot apply one larger than about 256 KB.

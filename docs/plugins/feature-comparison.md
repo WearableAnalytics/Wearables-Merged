@@ -1,6 +1,6 @@
 # Original theses and plugins compared
 
-What the two Bachelor's theses can do, and where it is now. As of 23 December 2026, from the code, dashboards and texts of WATCH (`a051514`) and CircadianStreams (`b035114`).
+What the two Bachelor's theses (advisor: Elias Grünewald) can do, and where it is now. As of 23 December 2026, from the code, dashboards and texts of WATCH (`a051514`) and CircadianStreams (`b035114`).
 
 ✅ there · 🔄 the platform or something else does it · ❌ missing
 
@@ -10,7 +10,7 @@ What the two Bachelor's theses can do, and where it is now. As of 23 December 20
 |---|---|---|
 | Cosinor: mesor, amplitude, acrophase, goodness of fit (R²) | ✅ | Amplitude, acrophase and R² as charts, the mesor in a sentence. Acrophase in local time instead of UTC |
 | Wavelet: circadian rhythm index over time | ✅ | |
-| Scalogram | ✅ | The original values for every period and hour. Captured by itself once a day; in WATCH only after "Capture spectrum". New: cone of influence, 24 h line |
+| Scalogram | ✅ | The original values for every period and hour. Captured by itself once a day; in WATCH only after "Capture spectrum". New: cone of influence, label at 24 h |
 | Scalogram on real step data | ✅ | Works with windows that do not end at midnight UTC |
 | Interdaily stability (IS) and intradaily variability (IV) | ✅ | |
 | Growing windows, six ways to fill gaps, no result for thin data | ✅ | Late data is computed again; WATCH only counted it |

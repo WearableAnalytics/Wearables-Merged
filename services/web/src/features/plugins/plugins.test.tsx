@@ -106,9 +106,11 @@ test('the results are updated every 30 seconds only when the user wants it', asy
 
 test('a page of explanations has no time range and no updates', async () => {
   const TERMS = { id: 'chrono-wear-terms', title: 'Terms', description: 'What do the terms mean?', static: true };
-  answers['GET /api/plugins'] = { body: { plugins: [plugin({ dashboards: [RHYTHM, TERMS] })] } };
+  answers['GET /api/plugins'] = { body: { plugins: [plugin({ dashboards: [TERMS, RHYTHM, REGULARITY] })] } };
   showButton();
   await userEvent.click(await screen.findByRole('button', { name: 'Wearable' }));
+  const entries = screen.getAllByRole('button').map((entry) => entry.textContent);
+  expect(entries.findIndex((entry) => entry?.startsWith('Terms'))).toBeGreaterThan(entries.findIndex((entry) => entry?.startsWith(REGULARITY.title)));
   await userEvent.click(screen.getByRole('button', { name: /Daily rhythm/ }));
   const dialog = screen.getByRole('dialog');
   const refresh = () => new URL(dialog.querySelector('iframe')!.src, 'http://localhost').searchParams.get('refresh');

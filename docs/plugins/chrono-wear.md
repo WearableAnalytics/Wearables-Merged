@@ -5,7 +5,7 @@ hide:
 
 # chrono-wear
 
-Circadian rhythm analysis of wearable data. Based on WATCH (Wearable-Based Analytical Tracking of Circadian Health), the Bachelor's thesis of **Linus Gustafsson**.
+Circadian rhythm analysis of wearable data. Based on WATCH (Wearable-Based Analytical Tracking of Circadian Health), the Bachelor's thesis of **Linus Gustafsson** (advisor: Elias Grünewald).
 Code: [WearableAnalytics/chrono-wear](https://github.com/WearableAnalytics/chrono-wear) (private repository).
 
 ## What it answers

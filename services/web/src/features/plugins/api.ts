@@ -14,7 +14,7 @@ export type AnalysisView = {
   sameScale?: boolean;
   /** a page of the plugin itself instead of a Grafana dashboard */
   page?: boolean;
-  /** explains something and shows no results: no time range and no updates */
+  /** explains something and shows no results: no time range, no updates, last in the menu */
   static?: boolean;
 };
 
@@ -103,7 +103,12 @@ function filterQuery({ from, to, patient, analysis }: ExportFilter): string {
 }
 
 export const pluginsApi = {
-  list: async () => (await request<{ plugins: Plugin[] }>('')).plugins,
+  /** Explanations come last in every menu, wherever the plugin lists them. */
+  list: async () =>
+    (await request<{ plugins: Plugin[] }>('')).plugins.map((plugin) => ({
+      ...plugin,
+      dashboards: [...plugin.dashboards].sort((a, b) => Number(a.static ?? false) - Number(b.static ?? false)),
+    })),
   schema: async (name: string) => (await request<{ analyses: AnalysisSchema[] }>(`/${name}/config/schema`)).analyses,
   settings: async (name: string) => (await request<{ analyses: AnalysisSettings[] }>(`/${name}/config`)).analyses,
   changes: async (name: string) => (await request<{ data: SettingChange[] }>(`/${name}/config/changes`)).data,

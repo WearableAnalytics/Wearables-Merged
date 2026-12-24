@@ -5,7 +5,7 @@ hide:
 
 # chrono-icu
 
-Circadian rhythm analysis of ICU vital signs. Based on CircadianStreams, the Bachelor's thesis of **Daniil Cherepko**.
+Circadian rhythm analysis of ICU vital signs. Based on CircadianStreams, the Bachelor's thesis of **Daniil Cherepko** (advisor: Elias Grünewald).
 Code: [WearableAnalytics/chrono-icu](https://github.com/WearableAnalytics/chrono-icu) (private repository).
 
 !!! warning "Synthetic data only"
@@ -75,10 +75,10 @@ None. The analyses are set in the chart. The settings page shows the plugin's na
 | Rhythm strength and stability | Status with its reason, circadian rhythm index (CRI), R², IS and IV |
 | Scalogram | Wavelet power of every period over time, with the cone of influence |
 | Data quality | Values that arrived, were left out or came too late |
-| Terms explained | What the terms mean, with small drawings and the formulas |
 | Light plan | Brightness and colour temperature over 24 hours |
 | 3D light ceiling (beta) | A room with a luminous ceiling in the light of this plan, at any time of day |
 | Light ceiling, bed view | The drawing from Daniil Cherepko's thesis proposal, in the same light |
+| Terms explained | What the terms mean, with small drawings and the formulas |
 
 The light plan and the first three have a fixed grid for comparing. All tabs can update every 30 seconds.
 
