@@ -16,7 +16,7 @@ import { useOverlayInUrl } from './useOverlayInUrl';
 const STATES: { value: InventedState; label: string }[] = [
   { value: 'normal', label: 'Normal' },
   { value: 'loading', label: 'Loading' },
-  { value: 'lost', label: 'Connection lost after 30 seconds' },
+  { value: 'lost', label: 'Connection lost after one minute' },
   { value: 'gone', label: 'Two cases no longer available' },
 ];
 

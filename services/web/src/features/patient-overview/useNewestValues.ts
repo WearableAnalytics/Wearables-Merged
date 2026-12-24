@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { pickNewestVitals, type NewestVitals } from './newestVitals';
 import type { FetchNewestValues } from './types';
 
-export const REFRESH_MS = 30_000;
+export const REFRESH_MS = 60_000;
+const NO_ANSWER_MS = 30_000;
 
 export type NewestValues = {
   /** Without an entry, the case is still loading. */
@@ -13,9 +14,21 @@ export type NewestValues = {
 
 const NOTHING_YET: NewestValues = { byCase: new Map(), updatedAt: null, connectionLostSince: null };
 
-/** Asks for the newest values every 30 seconds while the tab is visible. Old values stay if that fails. */
-export function useNewestValues(caseIds: string[], fetchNewest: FetchNewestValues): NewestValues {
+type Refresh = () => void;
+const DO_NOTHING: Refresh = () => {};
+
+/**
+ * Asks for the newest values once, and with `autoUpdate` every minute while the tab is visible.
+ * Old values stay if that fails. `refresh` asks now, unless an answer is still on its way.
+ */
+export function useNewestValues(
+  caseIds: string[],
+  fetchNewest: FetchNewestValues,
+  autoUpdate: boolean,
+): NewestValues & { refresh: Refresh } {
   const [values, setValues] = useState<NewestValues>(NOTHING_YET);
+  const refreshRef = useRef<Refresh>(DO_NOTHING);
+  const refresh = useCallback(() => refreshRef.current(), []);
   // A new order of the tiles needs no new request
   const request = JSON.stringify([...caseIds].sort());
 
@@ -24,19 +37,17 @@ export function useNewestValues(caseIds: string[], fetchNewest: FetchNewestValue
     if (ids.length === 0) return;
     let pending: AbortController | null = null;
 
-    const markLost = () =>
-      setValues((previous) => ({
-        ...previous,
-        connectionLostSince: previous.connectionLostSince ?? Date.now(),
-      }));
-
     const load = async () => {
-      pending?.abort();
+      if (pending) return;
       const controller = new AbortController();
       pending = controller;
+      const { signal } = controller;
       try {
-        const { generatedAt, cases } = await fetchNewest(ids, controller.signal);
-        if (controller.signal.aborted) return;
+        const { generatedAt, cases } = await Promise.race([
+          fetchNewest(ids, signal),
+          rejectAfter(NO_ANSWER_MS, signal),
+        ]);
+        if (signal.aborted) return;
         const readAt = Date.parse(generatedAt);
         setValues({
           byCase: new Map(
@@ -49,30 +60,43 @@ export function useNewestValues(caseIds: string[], fetchNewest: FetchNewestValue
           connectionLostSince: null,
         });
       } catch {
-        if (controller.signal.aborted) return;
-        markLost();
+        if (signal.aborted) return;
+        setValues((previous) => ({
+          ...previous,
+          connectionLostSince: previous.connectionLostSince ?? Date.now(),
+        }));
       }
+      controller.abort(); // also stops the timer, or a request that took too long
       pending = null;
     };
 
-    const refresh = () => {
-      if (document.hidden) return;
-      if (pending) markLost(); // no answer to the last request
-      void load();
-    };
-    const refreshWhenVisible = () => {
-      if (!document.hidden && !pending) void load();
-    };
-
+    refreshRef.current = () => void load();
     void load();
-    const timer = window.setInterval(refresh, REFRESH_MS);
-    document.addEventListener('visibilitychange', refreshWhenVisible);
     return () => {
+      refreshRef.current = DO_NOTHING;
       pending?.abort();
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', refreshWhenVisible);
     };
   }, [request, fetchNewest]);
 
-  return values;
+  useEffect(() => {
+    if (!autoUpdate) return;
+    const refreshIfVisible = () => {
+      if (!document.hidden) refresh();
+    };
+    refreshIfVisible(); // does nothing right after opening, when the first request is on its way
+    const timer = window.setInterval(refreshIfVisible, REFRESH_MS);
+    document.addEventListener('visibilitychange', refreshIfVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshIfVisible);
+    };
+  }, [autoUpdate, refresh]);
+
+  return { ...values, refresh };
 }
+
+const rejectAfter = (ms: number, signal: AbortSignal) =>
+  new Promise<never>((_, reject) => {
+    const timer = window.setTimeout(() => reject(new Error('No answer')), ms);
+    signal.addEventListener('abort', () => window.clearTimeout(timer));
+  });

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
-import { AlertTriangle, LayoutGrid, SlidersHorizontal, X } from 'lucide-react';
+import { AlertTriangle, LayoutGrid, RefreshCw, SlidersHorizontal, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { OverviewSettings } from './OverviewSettings';
 import { PatientTile } from './PatientTile';
 import { getTileLayout, TILE_GAP } from './tileLayout';
 import type { FetchNewestValues, OverviewCase } from './types';
+import { useAutoUpdate } from './useAutoUpdate';
 import { useElementSize } from './useElementSize';
 import { useNewestValues } from './useNewestValues';
 import { useNow } from './useNow';
@@ -53,7 +54,12 @@ export function PatientOverviewOverlay({
   const nobody = selected.length === 0;
   const inSettings = view === 'settings' || nobody;
   const { setElement: setTileArea, width, height } = useElementSize();
-  const { byCase, updatedAt, connectionLostSince } = useNewestValues(inSettings ? NOBODY : selected, fetchNewest);
+  const [autoUpdate, setAutoUpdate] = useAutoUpdate();
+  const { byCase, updatedAt, connectionLostSince, refresh } = useNewestValues(
+    inSettings ? NOBODY : selected,
+    fetchNewest,
+    autoUpdate,
+  );
   const now = useNow();
 
   const openedFrom = useRef<Element | null>(null);
@@ -144,6 +150,26 @@ export function PatientOverviewOverlay({
               Updated {formatTime(updatedAt, true)}
             </span>
           ) : null}
+          {inSettings ? null : (
+            <>
+              {autoUpdate ? null : (
+                <Button variant="outline" onClick={refresh}>
+                  <RefreshCw aria-hidden />
+                  Update now
+                </Button>
+              )}
+              <label className="flex cursor-pointer items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={autoUpdate}
+                  onChange={(event) => setAutoUpdate(event.target.checked)}
+                  className="relative m-0 h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full border border-muted-foreground transition-colors before:absolute before:left-0.5 before:top-0.5 before:h-3.5 before:w-3.5 before:rounded-full before:bg-muted-foreground before:transition-transform before:content-[''] checked:border-primary checked:bg-primary checked:before:translate-x-4 checked:before:bg-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                />
+                Update every minute
+              </label>
+            </>
+          )}
           {inSettings ? (
             <Button ref={showButtonRef} disabled={nobody} onClick={() => onViewChange('tiles')}>
               <LayoutGrid aria-hidden />

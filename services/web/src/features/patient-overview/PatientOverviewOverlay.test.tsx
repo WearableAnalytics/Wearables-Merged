@@ -200,6 +200,47 @@ test('asks for nothing while the tab is hidden', async () => {
   expect(fetchNewest).toHaveBeenCalledTimes(2);
 });
 
+test('updates once per minute, only while that is switched on', async () => {
+  vi.useFakeTimers();
+  const fetchNewest = vi.fn(answer());
+  const { unmount } = show({ selected: ['1'], fetchNewest });
+  await act(() => vi.advanceTimersByTimeAsync(3 * MINUTE));
+  expect(fetchNewest).toHaveBeenCalledTimes(4);
+
+  const autoUpdate = screen.getByRole('switch', { name: 'Update every minute' });
+  expect(autoUpdate).toBeChecked();
+  expect(screen.queryByRole('button', { name: 'Update now' })).not.toBeInTheDocument();
+  fireEvent.click(autoUpdate);
+  await act(() => vi.advanceTimersByTimeAsync(10 * MINUTE));
+  expect(fetchNewest).toHaveBeenCalledTimes(4);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Update now' }));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(fetchNewest).toHaveBeenCalledTimes(5);
+
+  // Remembered. Opening the view still asks once
+  unmount();
+  show({ selected: ['1'], fetchNewest });
+  await act(() => vi.advanceTimersByTimeAsync(10 * MINUTE));
+  expect(screen.getByRole('switch')).not.toBeChecked();
+  expect(fetchNewest).toHaveBeenCalledTimes(6);
+
+  // Switching on asks at once
+  fireEvent.click(screen.getByRole('switch'));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(fetchNewest).toHaveBeenCalledTimes(7);
+  await act(() => vi.advanceTimersByTimeAsync(MINUTE));
+  expect(fetchNewest).toHaveBeenCalledTimes(8);
+});
+
+test('says so if an update fails while auto-update is off', async () => {
+  vi.useFakeTimers();
+  window.localStorage.setItem('wearables.patientOverview.autoUpdate', 'off');
+  show({ selected: ['1'], fetchNewest: noAnswer });
+  await act(() => vi.advanceTimersByTimeAsync(MINUTE));
+  expect(screen.getByText(/^Connection lost since/)).toBeInTheDocument();
+});
+
 test('a case that is gone can be removed', async () => {
   const user = userEvent.setup();
   const fetchNewest: FetchNewestValues = () =>
