@@ -8,6 +8,7 @@ dependencies = [
     "asyncpg>=0.31.0",
     "cachetools>=7.0.5",
     "clickhouse-connect[async]>=1.14.0",
+    "httpx>=0.28.1",
     "fastapi>=0.135.2",
     "fastapi-filters>=0.3.3",
     "fastapi-pagination>=0.15.12",
@@ -22,7 +23,6 @@ dependencies = [
 [dependency-groups]
 dev = [
     "aiosqlite>=0.22.1",
-    "httpx>=0.28.1",
     "pyright[nodejs]>=1.1.408",
     "pytest>=9.0.2",
     "pytest-asyncio>=1.3.0",

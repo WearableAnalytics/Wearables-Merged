@@ -10,6 +10,7 @@ from pydantic import AwareDatetime
 from app.api.dependencies import NewestValuesRepoDep, TelemetryServiceDep
 from app.api.streaming import NDJSON_MEDIA_TYPE
 from app.api.telemetry_params import get_telemetry_tags
+from app.db.clickhouse.export import ExportFormat
 from app.schemas.telemetry import (
     MeasurementResponse,
     NewestPointResponse,
@@ -22,6 +23,8 @@ from app.telemetry.constants import TELEMETRY_DEFAULT_LIMIT, TELEMETRY_MAX_LIMIT
 from app.telemetry.types import TelemetryTags
 
 router = APIRouter()
+
+EXPORT_MEDIA_TYPES = {"csv": "text/csv", "parquet": "application/vnd.apache.parquet"}
 
 
 @router.head("/ready", status_code=204, include_in_schema=False)
@@ -139,6 +142,26 @@ async def read_telemetry(
     page = await service.read_lines(measurement, start, end, tags, fields, limit, bucket)
     rest = orjson.dumps({"has_more": page.has_more, "next_end": page.next_end}, option=orjson.OPT_UTC_Z)
     return Response(b'{"items":[' + b",".join(page.items) + b"]," + rest[1:], media_type="application/json")
+
+
+@router.get(
+    "/export.{file_format}",
+    summary="Export telemetry as a file",
+    description="Returns all matching readings as one CSV or Parquet file that ClickHouse writes, ordered by patient, "
+    "measurement and time. A reading that was sent more than once appears once. The response starts when the file is "
+    "complete. One export runs at a time; others wait briefly and then get a 503.",
+)
+async def export_telemetry(
+    service: TelemetryServiceDep,
+    file_format: ExportFormat,
+    measurement: MeasurementQuery = None,
+    bucket: BucketQuery = None,
+    tags: Annotated[TelemetryTags | None, Depends(get_telemetry_tags)] = None,
+    start: StartQuery = None,
+    end: EndQuery = None,
+):
+    content = await service.export(file_format, measurement, start, end, tags, bucket)
+    return StreamingResponse(content, media_type=EXPORT_MEDIA_TYPES[file_format])
 
 
 @router.get(

@@ -67,7 +67,7 @@ def reading_line(row):
 @pytest.fixture
 def repo_for():
     def build(server):
-        repo = ClickHouseTelemetryRepo(server, SCOPE)
+        repo = ClickHouseTelemetryRepo(server, None, SCOPE)
 
         async def dataset(bucket):
             return DATASET
@@ -112,7 +112,7 @@ async def test_patient_id_filters_the_patient_column_only(repo_for):
     assert params["patients_0"] == [SCOPE]
 
 
-@pytest.mark.parametrize("tag", ["patient-id", "source-key"])
+@pytest.mark.parametrize("tag", ["patient-id", "source-device-id"])
 async def test_other_tags_keep_the_exact_tag_condition(repo_for, tag):
     server = FakeClickHouse()
     await repo_for(server).read_window("heart-rate", END - timedelta(days=1), END, {tag: ["value"]})
@@ -219,7 +219,7 @@ async def test_dataset_is_looked_up_again_after_the_cache_expires(monkeypatch):
     now = 100.0
     monkeypatch.setattr(telemetry, "AsyncSessionLocal", Session)
     monkeypatch.setattr(telemetry.time, "monotonic", lambda: now)
-    repo = ClickHouseTelemetryRepo(FakeClickHouse(), SCOPE)
+    repo = ClickHouseTelemetryRepo(FakeClickHouse(), None, SCOPE)
     assert [await repo.dataset(alias) for alias in ("a", "a", "b")] == [DATASET] * 3
     assert lookups == ["a", "b"]
     now += telemetry.DATASET_CACHE_SECONDS

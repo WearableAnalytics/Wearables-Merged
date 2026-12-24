@@ -1,15 +1,15 @@
-import csv
-import io
 import json
 import textwrap
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
 import yaml
 from fastapi.testclient import TestClient
 
+from src.app.db_lord_api import DbLordApi
 from src.app.fhir import category_for, default_mapping
 from src.app.main import app, get_db_lord_api
 from src.app.schemas import TelemetryPoint
@@ -145,14 +145,60 @@ def test_all_measurements_of_a_patient(client):
     assert [i["measurement"] for i in items] == ["steps", "heart-rate", "steps", "steps", "steps"]
 
 
-def test_csv_export(client):
-    r = client.get("/v1/measurements/export.csv", params={"measurement": "steps", "patient_id": PATIENT})
-    assert r.status_code == 200
-    assert r.headers["content-type"].startswith("text/csv")
-    rows = list(csv.DictReader(io.StringIO(r.text)))
-    assert [row["value"] for row in rows] == ["5", "7", "9", "3"]
-    assert rows[0]["patient_id"] == PATIENT
-    assert rows[0]["category"] == "measurements.cumulative"
+@pytest.fixture
+def export_upstream():
+    """Serve export requests from `answer` and record them."""
+    upstream = SimpleNamespace(requests=[], answer=httpx.Response(200))
+
+    def handle(request):
+        upstream.requests.append(request)
+        if isinstance(upstream.answer, Exception):
+            raise upstream.answer
+        return upstream.answer
+
+    db_lord_client = httpx.AsyncClient(transport=httpx.MockTransport(handle), base_url="http://db-lord")
+    app.dependency_overrides[get_db_lord_api] = lambda: DbLordApi(db_lord_client)
+    yield upstream
+    app.dependency_overrides.clear()
+
+
+@pytest.mark.parametrize(
+    ("file_format", "media_type"), [("csv", "text/csv"), ("parquet", "application/vnd.apache.parquet")]
+)
+def test_export_files_are_passed_on_unchanged(export_upstream, file_format, media_type):
+    content = bytes(range(256)) * 1000
+    export_upstream.answer = httpx.Response(200, content=content, headers={"content-type": media_type})
+    r = TestClient(app).get(
+        f"/v1/measurements/export.{file_format}",
+        params={"measurement": "steps", "patient_id": PATIENT, "source_key": "k", "end": "2026-10-01T00:00:00"},
+    )
+    assert r.status_code == 200 and r.content == content
+    assert r.headers["content-type"].startswith(media_type)
+    assert r.headers["content-disposition"] == f'attachment; filename="measurements.{file_format}"'
+    [request] = export_upstream.requests
+    assert request.url.path == f"/telemetry/export.{file_format}"
+    assert dict(request.url.params) == {
+        "measurement": "steps",
+        "patient_id": PATIENT,
+        "source-key": "k",
+        "start": "2020-01-01T00:00:00+00:00",
+        "end": "2026-10-01T00:00:00+00:00",
+    }
+
+
+@pytest.mark.parametrize(
+    ("answer", "detail"),
+    [
+        (httpx.Response(503, json={"code": "telemetry_busy", "detail": "Try again later."}), "Try again later."),
+        (httpx.Response(503, json={"code": "telemetry_unavailable", "detail": "x"}), "Telemetry export unavailable"),
+        (httpx.Response(500, text="Internal Server Error"), "Telemetry export unavailable"),
+        (httpx.ConnectError("refused"), "Telemetry export unavailable"),
+    ],
+)
+def test_failed_export_is_an_error_and_not_a_file(export_upstream, answer, detail):
+    export_upstream.answer = answer
+    r = TestClient(app).get("/v1/measurements/export.csv")
+    assert r.status_code == 503 and r.json() == {"detail": detail}
 
 
 def test_fhir_category_falls_back_to_the_mapping_that_knows_the_measurement():

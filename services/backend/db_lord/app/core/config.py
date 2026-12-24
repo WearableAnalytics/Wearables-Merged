@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     CLICKHOUSE_USER: str = ""
     CLICKHOUSE_PASSWORD: str = ""
     CLICKHOUSE_TIMEOUT_SECONDS: float = 60.0
+    CLICKHOUSE_EXPORT_TIMEOUT_SECONDS: float = 240.0
 
     # Turns on POST /telemetry/newest.
     NEWEST_VALUES_ENABLED: bool = False

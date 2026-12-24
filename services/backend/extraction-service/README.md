@@ -5,7 +5,8 @@ Researcher-facing Extraction API. Reads telemetry from `db_lord` and exports it.
 ## Endpoints
 - `GET /v1/measurements/types`: measurement types stored in ClickHouse
 - `GET /v1/measurements`: paged JSON, newest first (follow `next_end` until `has_more` is false)
-- `GET /v1/measurements/export.csv`: streaming CSV
+- `GET /v1/measurements/export.csv`: CSV file
+- `GET /v1/measurements/export.parquet`: Parquet file, smaller and quicker to load for analysis
 - `GET /v1/measurements/export.fhir`: streaming FHIR `collection` Bundle of Observations
 - `GET /docs`: Swagger UI, `GET /openapi.json`: OpenAPI document
 
@@ -14,6 +15,8 @@ All data endpoints take `measurement`, `patient_id`, `start` and `end`, all opti
 - `patient_id` is the db-lord patient id.
 - The same reading can be stored more than once (one copy per Telegraf pod that ingested it,
   told apart only by the `host` tag). Copies are removed from every response.
+- ClickHouse writes the CSV and Parquet files, ordered by patient, measurement and time; db_lord and this
+  service only pass them on. The download starts when the file is complete.
 - FHIR uses the point's `mapping_id` mapping from db_lord when it has one, otherwise
   `src/app/default_fhir_mapping.yaml` (a copy of the mapper-validator mapping in
   `gitops/apps/services/mapper-validator/templates/mappings-config-map.yaml`; keep them in sync).

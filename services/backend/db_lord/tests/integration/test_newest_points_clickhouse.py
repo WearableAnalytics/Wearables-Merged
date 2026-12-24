@@ -52,7 +52,7 @@ def clickhouse_url():
 @pytest.fixture
 async def repo(clickhouse_url):
     client = ClickHouseClient(clickhouse_url, "telemetry_admin", "synthetic", 30)
-    repo = ClickHouseTelemetryRepo(client, SCOPE)
+    repo = ClickHouseTelemetryRepo(client, None, SCOPE)
     repo.dataset = AsyncMock(return_value=DATASET)
     yield repo
     await client.close()
@@ -136,7 +136,7 @@ async def test_the_reader_account_may_run_the_query(repo, clickhouse_url):
     await admin.command("CREATE USER reader IDENTIFIED BY 'synthetic'")
     await admin.command("GRANT telemetry_db_lord TO reader")
     client = ClickHouseClient(clickhouse_url, "reader", "synthetic", 30)
-    reader = ClickHouseTelemetryRepo(client, SCOPE)
+    reader = ClickHouseTelemetryRepo(client, None, SCOPE)
     reader.dataset = AsyncMock(return_value=DATASET)
     assert await reader.newest_points([UUID(int=1)], NOW) == {}
     await client.close()

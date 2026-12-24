@@ -69,6 +69,7 @@ The codebase follows a layered architecture:
 - Stream endpoints are the full-range/export path for telemetry reads. ClickHouse builds the JSON lines and db_lord passes them on unchanged.
 - `patient_id` filters by the patient stored with each reading, not by a tag.
 - `max_points` on `/telemetry/stream` reduces momentary series (`category` tag `measurements.instantaneous`) to the lowest and highest reading per time step. Steps, energy, sleep and other readings are returned in full.
+- `/telemetry/export.csv` and `/telemetry/export.parquet` return a file that ClickHouse writes, without repeated copies of a reading. ClickHouse finishes the file on its disk before the response starts, so a failed export is an HTTP error and never a partial file. Each db_lord process runs one export at a time, because all db_lord queries share 4 GB of ClickHouse memory; `CLICKHOUSE_EXPORT_TIMEOUT_SECONDS` limits its duration.
 - `bucket` names a dataset alias in `telemetry.bucket_alias`. It defaults to `TELEMETRY_DEFAULT_BUCKET`. Each db_lord process keeps an alias's dataset for 60 seconds.
 
 ## Data Model (Relational)

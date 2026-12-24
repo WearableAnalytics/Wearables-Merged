@@ -2,6 +2,7 @@ from collections.abc import AsyncIterator
 from datetime import datetime
 from uuid import UUID
 
+from app.db.clickhouse.export import ExportFormat
 from app.db.clickhouse.telemetry import ClickHouseTelemetryRepo
 from app.telemetry.constants import TELEMETRY_DEFAULT_LIMIT
 from app.telemetry.types import (
@@ -62,6 +63,17 @@ class TelemetryService:
         max_points: int | None = None,
     ) -> AsyncIterator[bytes]:
         return self.repo.stream_lines(measurement, start, end, tags, fields, limit, bucket, max_points=max_points)
+
+    async def export(
+        self,
+        file_format: ExportFormat,
+        measurement: str | None = None,
+        start: datetime | None = None,
+        end: datetime | None = None,
+        tags: TelemetryTags | None = None,
+        bucket: str | None = None,
+    ) -> AsyncIterator[bytes]:
+        return await self.repo.export(file_format, measurement, start, end, tags, bucket)
 
     async def measurements(
         self, bucket: str | None = None, measurement: str | None = None, patient_id: UUID | None = None

@@ -82,9 +82,9 @@ async def clickhouse_client(clickhouse_url):
 
 
 @pytest.fixture
-async def integration_telemetry_repo(clickhouse_url):
+async def integration_telemetry_repo(clickhouse_url, clickhouse_client):
     client = ClickHouseClient(clickhouse_url, "test", "test", 30)
-    yield SingleDatasetRepo(client, SCOPE_ID)
+    yield SingleDatasetRepo(client, clickhouse_client, SCOPE_ID)
     await client.close()
 
 
@@ -114,6 +114,6 @@ def telemetry_row(payload: JsonObject) -> JsonObject:
         "point_id": str(uuid4()),
         "point_tags": {**entity_ids, **payload.get("other_tags", {})},
         "fields": {name: json.dumps(value) for name, value in fields.items()},
-        "value": fields.get("value", "nan"),
+        "value": value if isinstance(value := fields.get("value"), int | float) else "nan",
         "typed_offset": 0,
     }
