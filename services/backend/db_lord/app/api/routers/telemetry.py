@@ -3,10 +3,11 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response
+from fastapi.responses import StreamingResponse
 from pydantic import AwareDatetime
 
 from app.api.dependencies import NewestValuesRepoDep, TelemetryServiceDep
-from app.api.streaming import stream_as_ndjson
+from app.api.streaming import NDJSON_MEDIA_TYPE
 from app.api.telemetry_params import get_telemetry_tags
 from app.schemas.telemetry import (
     MeasurementResponse,
@@ -147,7 +148,8 @@ async def read_telemetry(
     summary="Stream structured telemetry",
     description="Stream structured telemetry items as NDJSON. Points are read in bounded time "
     "chunks, newest first. "
-    "Omitting `limit` streams the full requested range.",
+    "Omitting `limit` streams the full requested range. With `max_points`, momentary series such as heart rate are "
+    "reduced to the lowest and highest reading per time step and come first; all other readings follow in full.",
 )
 async def stream_telemetry(
     service: TelemetryServiceDep,
@@ -160,7 +162,6 @@ async def stream_telemetry(
     limit: StreamLimitQuery = None,
     max_points: MaxPointsQuery = None,
 ):
-    # Without a schema, because validating every reading slows long streams down.
-    return stream_as_ndjson(
-        service.stream_structured(measurement, start, end, tags, fields, limit, bucket, max_points=max_points)
-    )
+    # ClickHouse builds the lines, so they are passed on without decoding them.
+    lines = service.stream_lines(measurement, start, end, tags, fields, limit, bucket, max_points=max_points)
+    return StreamingResponse(lines, media_type=NDJSON_MEDIA_TYPE)

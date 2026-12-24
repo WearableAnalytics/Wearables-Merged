@@ -38,7 +38,7 @@ class TelemetryService:
     ) -> TelemetryWindowResult[StructuredTelemetryItem]:
         return await self.repo.read_window(measurement, start, end, tags, fields, limit, bucket)
 
-    def stream_structured(
+    def stream_lines(
         self,
         measurement: str | None = None,
         start: datetime | None = None,
@@ -48,10 +48,8 @@ class TelemetryService:
         limit: int | None = None,
         bucket: str | None = None,
         max_points: int | None = None,
-    ) -> AsyncIterator[StructuredTelemetryItem]:
-        return self.repo.stream_structured(
-            measurement, start, end, tags, fields, limit, bucket, max_points=max_points
-        )
+    ) -> AsyncIterator[bytes]:
+        return self.repo.stream_lines(measurement, start, end, tags, fields, limit, bucket, max_points=max_points)
 
     async def measurements(
         self, bucket: str | None = None, measurement: str | None = None, patient_id: UUID | None = None

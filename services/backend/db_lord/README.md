@@ -66,8 +66,10 @@ The codebase follows a layered architecture:
 
 - db_lord only reads telemetry. importservice's telemetry adapter and Kafka write it to ClickHouse.
 - Window reads use `limit`, `has_more`, and `next_end`.
-- Stream endpoints are the full-range/export path for telemetry reads.
-- `bucket` names a dataset alias in `telemetry.bucket_alias`. It defaults to `TELEMETRY_DEFAULT_BUCKET`.
+- Stream endpoints are the full-range/export path for telemetry reads. ClickHouse builds the JSON lines and db_lord passes them on unchanged.
+- `patient_id` filters by the patient stored with each reading, not by a tag.
+- `max_points` on `/telemetry/stream` reduces momentary series (`category` tag `measurements.instantaneous`) to the lowest and highest reading per time step. Steps, energy, sleep and other readings are returned in full.
+- `bucket` names a dataset alias in `telemetry.bucket_alias`. It defaults to `TELEMETRY_DEFAULT_BUCKET`. Each db_lord process keeps an alias's dataset for 60 seconds.
 
 ## Data Model (Relational)
 

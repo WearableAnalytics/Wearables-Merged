@@ -1,7 +1,8 @@
 """ClickHouse implementation of the telemetry repository."""
 
 import asyncio
-from collections.abc import AsyncIterator, Iterable
+import time
+from collections.abc import AsyncGenerator, Iterable
 from contextlib import aclosing
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
@@ -12,7 +13,6 @@ from sqlalchemy import text
 
 from app.core.config import settings
 from app.core.exceptions import BadRequestError, TelemetryUnavailableError
-from app.core.json_types import JsonObject
 from app.core.utils import to_utc
 from app.db.postgres.engine import AsyncSessionLocal
 from app.telemetry.constants import TELEMETRY_DEFAULT_LIMIT, TELEMETRY_MAX_LIMIT
@@ -25,16 +25,23 @@ MICROSECOND = "intDiv(storage_time_ns, 1000) - (storage_time_ns % 1000 < 0)"
 CHUNK_INITIAL_NS = 86_400 * 10**9
 CHUNK_MAX_NS = 7 * 86_400 * 10**9
 CHUNK_GROWTH = 4
-NON_DOWNSAMPLED_SQL = (
-    "(startsWith(upper(measurement), 'SLEEP') "
-    "OR upper(measurement) = 'BLOOD_PRESSURE' "
-    "OR startsWith(upper(measurement), 'STEP') "
-    "OR positionCaseInsensitive(measurement, 'CALORIE') > 0 "
-    "OR startsWith(upper(measurement), 'ACTIVE_ENERGY') "
-    "OR startsWith(upper(measurement), 'DISTANCE') "
-    "OR startsWith(upper(measurement), 'FLOOR') "
-    "OR startsWith(upper(measurement), 'WORKOUT') "
-    "OR startsWith(upper(measurement), 'EXERCISE'))"
+# How long a bucket's dataset is kept before PostgreSQL is asked again.
+DATASET_CACHE_SECONDS = 60
+SELECTED_FIELDS = "mapFilter((k, v) -> has(JSONExtract({fields:String}, 'Array(String)'), k), fields)"
+NEWEST_FIRST = "ORDER BY storage_time_ns DESC, measurement, point_id"
+# A reading as the JSON line that clients receive. The values in `fields` are JSON texts already.
+READING_LINE = (
+    """concat('{"measurement":', toJSONString(measurement), ',"timestamp":"', """
+    f"formatDateTime(fromUnixTimestamp64Micro({MICROSECOND}, 'UTC'), '%Y-%m-%dT%H:%i:%S.%fZ'), "
+    """'","tags":', toJSONString(point_tags), ',"fields":{', """
+    "arrayStringConcat(arrayMap((k, v) -> concat(toJSONString(k), ':', v), "
+    """mapKeys(mapSort(fields)), mapValues(mapSort(fields))), ','), '}}')"""
+)
+# Only momentary values may be thinned out: dropping steps or energy readings would change their totals.
+# The FHIR mapping can also file distance increments and sleep sessions as momentary.
+THINNABLE = (
+    "(point_tags['category'] = 'measurements.instantaneous' AND NOT isNaN(value) "
+    "AND measurement NOT IN ('distance-delta', 'sleep-session'))"
 )
 
 NEWEST_MEASUREMENTS = (
@@ -63,9 +70,10 @@ def timestamp(value: int | str) -> datetime:
     return EPOCH + timedelta(microseconds=int(value) // 1_000)
 
 
-def field_values(fields: dict[str, str]) -> JsonObject:
-    """Decode the fields map, whose values are JSON texts."""
-    return {name: orjson.loads(value) for name, value in sorted(fields.items())}
+def parse_reading(line: bytes) -> StructuredTelemetryItem:
+    item = orjson.loads(line)
+    item["timestamp"] = datetime.fromisoformat(item["timestamp"])
+    return item
 
 
 def normalize_measurement(measurement: str | None) -> str | None:
@@ -97,6 +105,7 @@ class ClickHouseTelemetryRepo:
     def __init__(self, client: httpx.AsyncClient, scope_id: UUID):
         self.client = client
         self.scope_id = scope_id
+        self._datasets: dict[str, tuple[UUID, float]] = {}
 
     async def ready(self) -> bool:
         try:
@@ -106,47 +115,62 @@ class ClickHouseTelemetryRepo:
             return False
 
     async def dataset(self, bucket: str | None) -> UUID:
+        alias = resolve_bucket(bucket)
+        cached = self._datasets.get(alias)
+        if cached and time.monotonic() < cached[1]:
+            return cached[0]
         async with AsyncSessionLocal() as session:
             dataset = await session.scalar(
                 text("SELECT dataset_id FROM telemetry.bucket_alias WHERE scope_id = :scope AND alias = :alias"),
-                {"scope": self.scope_id, "alias": resolve_bucket(bucket)},
+                {"scope": self.scope_id, "alias": alias},
             )
         if dataset is None:
             raise BadRequestError("Unknown telemetry bucket")
+        self._datasets[alias] = dataset, time.monotonic() + DATASET_CACHE_SECONDS
         return dataset
 
-    async def query(self, sql: str, **params) -> AsyncIterator[dict]:
+    async def query_lines(self, sql: str, **params) -> AsyncGenerator[bytes]:
+        """Run a query and yield its output in blocks of whole lines."""
         query_params = {"param_" + name: str(value) for name, value in params.items()}
         query_params["max_execution_time"] = str(settings.CLICKHOUSE_TIMEOUT_SECONDS)
+        query_params["output_format_json_escape_forward_slashes"] = "0"
+        # Build the lines in parallel before sorting instead of in one thread afterwards.
+        query_params["query_plan_execute_functions_after_sorting"] = "0"
         try:
-            async with self.client.stream(
-                "POST", "/", params=query_params, content=sql + " FORMAT JSONEachRow"
-            ) as response:
+            async with self.client.stream("POST", "/", params=query_params, content=sql) as response:
                 response.raise_for_status()
                 rest = b""
                 async for data in response.aiter_bytes():
-                    *lines, rest = (rest + data).split(b"\n")
-                    for line in lines:
-                        yield orjson.loads(line)
+                    # An error after the first rows is written into the output, after a carriage return.
+                    # JSON escapes that character, so rows never contain it.
+                    if b"\r" in data:
+                        raise TelemetryUnavailableError("ClickHouse telemetry query failed")
+                    lines, newline, tail = data.rpartition(b"\n")
+                    if newline:
+                        yield rest + lines + newline
+                        rest = tail
+                    else:
+                        rest += tail
                 if rest:
-                    yield orjson.loads(rest)
-        except (httpx.HTTPError, ValueError) as error:
+                    raise TelemetryUnavailableError("ClickHouse telemetry response is incomplete")
+        except httpx.HTTPError as error:
             raise TelemetryUnavailableError("ClickHouse telemetry query failed") from error
 
-    async def select(self, projection, bucket, where=(), suffix="", outer_order="", dataset=None, **params):
+    async def query(self, sql: str, **params) -> AsyncGenerator[dict]:
+        async with aclosing(self.query_lines(sql + " FORMAT JSONEachRow", **params)) as blocks:
+            async for block in blocks:
+                for line in block.splitlines():
+                    yield orjson.loads(line)
+
+    async def select(self, projection, bucket, where=(), suffix="", dataset=None, **params):
         conditions = ["scope_id = {scope:UUID}", "dataset_id = {dataset:UUID}", *where]
-        where_sql = " AND ".join(conditions)
-        sql = f"SELECT {projection} FROM analytics.deduplicated_points WHERE {where_sql} {suffix}"
-        if outer_order:
-            sql = f"SELECT * FROM ({sql}) ORDER BY {outer_order}"
-        async with aclosing(
-            self.query(
-                sql,
-                scope=self.scope_id,
-                dataset=dataset or await self.dataset(bucket),
-                **params,
-            )
-        ) as rows:
+        rows = self.query(
+            f"SELECT {projection} FROM analytics.deduplicated_points WHERE {' AND '.join(conditions)} {suffix}",
+            scope=self.scope_id,
+            dataset=dataset or await self.dataset(bucket),
+            **params,
+        )
+        async with aclosing(rows):
             async for row in rows:
                 yield row
 
@@ -160,23 +184,25 @@ class ClickHouseTelemetryRepo:
             conditions.append("hasAny(mapKeys(fields), JSONExtract({fields:String}, 'Array(String)'))")
             params["fields"] = orjson.dumps(fields).decode()
         for index, (key, values) in enumerate((tags or {}).items()):
-            name, allowed = f"tag_{index}", f"values_{index}"
-            conditions.append(
-                f"mapContains(point_tags, {{{name}:String}}) "
-                f"AND has(JSONExtract({{{allowed}:String}}, 'Array(String)'), point_tags[{{{name}:String}}])"
-            )
-            if key in {"device-id", "device-id-reference"}:
+            if key in {"patient_id", "device-id", "device-id-reference"}:
                 patients = []
                 for value in values:
-                    selector = value.removeprefix("Patient/") if key == "device-id-reference" else value
                     try:
-                        patients.append(str(UUID(selector)))
+                        patients.append(str(UUID(value.removeprefix("Patient/"))))
                     except ValueError:
                         continue
                 conditions.append(
                     f"patient_id IN (SELECT arrayJoin(JSONExtract({{patients_{index}:String}}, 'Array(UUID)')))"
                 )
                 params[f"patients_{index}"] = orjson.dumps(patients).decode()
+            if key == "patient_id":
+                # Every reading has its patient in the column, whichever tags it carries.
+                continue
+            name, allowed = f"tag_{index}", f"values_{index}"
+            conditions.append(
+                f"mapContains(point_tags, {{{name}:String}}) "
+                f"AND has(JSONExtract({{{allowed}:String}}, 'Array(String)'), point_tags[{{{name}:String}}])"
+            )
             params[name], params[allowed] = key, orjson.dumps(values).decode()
         return conditions, params
 
@@ -195,174 +221,90 @@ class ClickHouseTelemetryRepo:
             row = await anext(rows)
         return int(row["latest"]) if int(row["points"]) else None
 
-    async def _stream(
-        self,
-        measurement,
-        start,
-        end,
-        tags,
-        fields,
-        limit,
-        bucket,
-        window=False,
-        only_non_downsampled=False,
-    ):
-        """Yield points, newest first.
+    async def _read(
+        self, measurement, start, end, tags, fields, bucket, limit=None, complete_timestamps=False, where=()
+    ) -> AsyncGenerator[bytes]:
+        """Yield blocks of reading lines, newest first.
 
-        Reads one time chunk per query, newest first, so memory stays bounded by the chunk.
-        With window=True, each query keeps every point of
-        the last microsecond it returns (LIMIT ... WITH TIES), so a page never splits a
-        timestamp.
+        Reads one time chunk per query, so memory stays bounded by the chunk. With
+        complete_timestamps, the result goes past the limit to include every reading of the
+        last microsecond, so a page never splits a timestamp.
         """
-        if limit is not None and not window and not 1 <= limit <= TELEMETRY_MAX_LIMIT:
-            raise ValueError("Invalid telemetry limit")
         start, end = time_bounds(start, end)
         if start >= end:
             return
         dataset = await self.dataset(bucket)
         conditions, params = self._filters(measurement, tags, fields)
-        if only_non_downsampled:
-            conditions.append(NON_DOWNSAMPLED_SQL)
-        selected = "mapFilter((k, v) -> has(JSONExtract({fields:String}, 'Array(String)'), k), fields)"
-        projection = f"storage_time_ns, measurement, point_id, point_tags, {selected if fields else 'fields'} AS fields"
-        order = "storage_time_ns DESC, measurement, point_id"
+        conditions.extend(where)
+        if limit is None:
+            page = ""
+        elif complete_timestamps:
+            page = f"ORDER BY {MICROSECOND} DESC LIMIT {{limit:UInt32}} WITH TIES"
+        else:
+            page = f"{NEWEST_FIRST} LIMIT {{limit:UInt32}}"
+        sql = (
+            f"SELECT {READING_LINE} FROM (SELECT measurement, storage_time_ns, point_id, point_tags, "
+            f"{SELECTED_FIELDS if fields else 'fields'} AS fields FROM analytics.deduplicated_points "
+            f"WHERE {' AND '.join(['scope_id = {scope:UUID}', 'dataset_id = {dataset:UUID}', *conditions])} "
+            "AND storage_time_ns >= {lower:Int64} AND storage_time_ns < {upper:Int128} "
+            f"{page}) {NEWEST_FIRST} FORMAT TSVRaw"
+        )
         lower, upper = max(ns(start), -(2**63)), min(ns(end), 2**63)
-        chunk, yielded = CHUNK_INITIAL_NS, 0
+        chunk, count = CHUNK_INITIAL_NS, 0
         while upper > lower:
-            chunk_lower = max(lower, upper - chunk)
-            suffix, outer_order = f"ORDER BY {order}", ""
+            chunk_lower, before = max(lower, upper - chunk), count
             if limit is not None:
-                params["limit"] = str(limit - yielded)
-                if window:
-                    suffix = f"ORDER BY {MICROSECOND} DESC LIMIT {{limit:UInt32}} WITH TIES"
-                    outer_order = order
-                else:
-                    suffix += " LIMIT {limit:UInt32}"
-            rows = self.select(
-                projection,
-                None,
-                [*conditions, "storage_time_ns >= {lower:Int64}", "storage_time_ns < {upper:Int128}"],
-                suffix,
-                outer_order,
-                dataset=dataset,
-                lower=str(chunk_lower),
-                upper=str(upper),
-                **params,
+                params["limit"] = limit - count
+            blocks = self.query_lines(
+                sql, scope=self.scope_id, dataset=dataset, lower=chunk_lower, upper=upper, **params
             )
-            points = 0
-            async with aclosing(rows):
-                async for row in rows:
-                    points += 1
-                    yield StructuredTelemetryItem(
-                        timestamp=timestamp(row["storage_time_ns"]),
-                        measurement=row["measurement"],
-                        tags=row["point_tags"],
-                        fields=field_values(row["fields"]),
-                    )
-                    yielded += 1
-                    if limit is not None and not window and yielded >= limit:
-                        return
-            if limit is not None and window and yielded >= limit:
+            async with aclosing(blocks):
+                async for block in blocks:
+                    count += block.count(b"\n")
+                    yield block
+            if limit is not None and count >= limit:
                 return
             upper, chunk = chunk_lower, min(chunk * CHUNK_GROWTH, CHUNK_MAX_NS)
-            if not points and upper > lower:
+            if count == before and upper > lower:
                 # Skip the empty span before the next chunk.
+                params.pop("limit", None)
                 latest = await self._latest_before(dataset, conditions, params, lower, upper)
                 if latest is None:
                     return
                 upper = (latest // 1_000 + 1) * 1_000
 
-    async def _stream_downsampled_dense(
-        self,
-        measurement,
-        start,
-        end,
-        tags,
-        fields,
-        bucket,
-        max_points: int,
-    ):
-        """Stream min-max decimated dense continuous series directly via ClickHouse SQL."""
+    async def _read_thinned(self, measurement, start, end, tags, fields, bucket, max_points) -> AsyncGenerator[bytes]:
+        """Yield the lowest and highest thinnable reading per series and time step, newest first."""
         start, end = time_bounds(start, end)
         if start >= end:
             return
         lower, upper = max(ns(start), -(2**63)), min(ns(end), 2**63)
-        bucket_ns = max(1_000_000_000, (upper - lower) // max(1, max_points // 2))
-        dataset = await self.dataset(bucket)
+        steps = max_points // 2
         conditions, params = self._filters(measurement, tags, fields)
-        conditions.extend(
-            [
-                "storage_time_ns >= {lower:Int64}",
-                "storage_time_ns < {upper:Int128}",
-                f"NOT {NON_DOWNSAMPLED_SQL}",
-            ]
-        )
-        val_expr = (
-            "coalesce("
-            "toFloat64OrNull(fields['value']), "
-            "toFloat64OrNull(fields['bpm']), "
-            "toFloat64OrNull(fields['hr']), "
-            "toFloat64OrNull(fields['spo2']), "
-            "toFloat64OrNull(fields['rmssd']), "
-            "toFloat64OrNull(fields['sdnn'])"
-            ")"
-        )
-        conditions.append(f"{val_expr} IS NOT NULL")
-        selected = "mapFilter((k, v) -> has(JSONExtract({fields:String}, 'Array(String)'), k), fields)"
-        fields_expr = selected if fields else "fields"
-        projection = (
-            "measurement, "
-            "intDiv(storage_time_ns, {bucket_ns:Int64}) AS bucket_idx, "
-            f"argMin(storage_time_ns, {val_expr}) AS min_ts, "
-            f"argMin(point_tags, {val_expr}) AS min_tags, "
-            f"argMin({fields_expr}, {val_expr}) AS min_fields, "
-            f"argMax(storage_time_ns, {val_expr}) AS max_ts, "
-            f"argMax(point_tags, {val_expr}) AS max_tags, "
-            f"argMax({fields_expr}, {val_expr}) AS max_fields"
-        )
-        suffix = "GROUP BY measurement, point_tags['source'], bucket_idx ORDER BY bucket_idx DESC, measurement"
-        rows = self.select(
-            projection,
-            None,
-            conditions,
-            suffix,
-            dataset=dataset,
-            lower=str(lower),
-            upper=str(upper),
-            bucket_ns=str(bucket_ns),
+        where = ["scope_id = {scope:UUID}", "dataset_id = {dataset:UUID}", *conditions, THINNABLE]
+        reading = f"(storage_time_ns, point_id, point_tags, {SELECTED_FIELDS if fields else 'fields'})"
+        rank = "(value, storage_time_ns, point_id)"
+        blocks = self.query_lines(
+            f"SELECT {READING_LINE} FROM (SELECT measurement, reading.1 AS storage_time_ns, reading.2 AS point_id, "
+            "reading.3 AS point_tags, reading.4 AS fields FROM (SELECT measurement, "
+            f"arrayJoin([argMin({reading}, {rank}), argMax({reading}, {rank})]) AS reading "
+            f"FROM analytics.deduplicated_points WHERE {' AND '.join(where)} "
+            "AND storage_time_ns >= {lower:Int64} AND storage_time_ns < {upper:Int128} "
+            "GROUP BY patient_id, measurement, point_tags['source-key'], point_tags['valueUnit'], "
+            "intDiv(toInt128(storage_time_ns) - {lower:Int64}, {step:Int64})) "
+            f"LIMIT 1 BY storage_time_ns, point_id) {NEWEST_FIRST} FORMAT TSVRaw",
+            scope=self.scope_id,
+            dataset=await self.dataset(bucket),
+            lower=lower,
+            upper=upper,
+            step=(upper - lower + steps - 1) // steps,
             **params,
         )
-        async with aclosing(rows):
-            async for row in rows:
-                min_ts = int(row["min_ts"])
-                max_ts = int(row["max_ts"])
-                min_fields = field_values(row["min_fields"])
-                max_fields = field_values(row["max_fields"])
-                if min_ts == max_ts and min_fields == max_fields:
-                    yield StructuredTelemetryItem(
-                        timestamp=timestamp(min_ts),
-                        measurement=row["measurement"],
-                        tags=row["min_tags"],
-                        fields=min_fields,
-                    )
-                else:
-                    pts = sorted(
-                        [
-                            (max_ts, row["max_tags"], max_fields),
-                            (min_ts, row["min_tags"], min_fields),
-                        ],
-                        key=lambda item: item[0],
-                        reverse=True,
-                    )
-                    for ts_ns, pt_tags, pt_fields in pts:
-                        yield StructuredTelemetryItem(
-                            timestamp=timestamp(ts_ns),
-                            measurement=row["measurement"],
-                            tags=pt_tags,
-                            fields=pt_fields,
-                        )
+        async with aclosing(blocks):
+            async for block in blocks:
+                yield block
 
-    async def stream_structured(
+    async def stream_lines(
         self,
         measurement=None,
         start=None,
@@ -372,36 +314,24 @@ class ClickHouseTelemetryRepo:
         limit=None,
         bucket=None,
         max_points: int | None = None,
-    ):
-        if max_points is not None and limit is None:
-            yielded_dense = False
-            try:
-                async for item in self._stream_downsampled_dense(
-                    measurement, start, end, tags, fields, bucket, max_points
-                ):
-                    yielded_dense = True
-                    yield item
-            except TelemetryUnavailableError:
-                if yielded_dense:
-                    raise
-                async for item in self._stream(measurement, start, end, tags, fields, limit, bucket):
-                    yield item
-                return
-            async for item in self._stream(
-                measurement,
-                start,
-                end,
-                tags,
-                fields,
-                limit,
-                bucket,
-                only_non_downsampled=True,
-            ):
-                yield item
-            return
+    ) -> AsyncGenerator[bytes]:
+        """Yield readings as blocks of JSON lines, newest first.
 
-        async for item in self._stream(measurement, start, end, tags, fields, limit, bucket):
-            yield item
+        With max_points and no limit, thinned series come first and all other readings follow.
+        """
+        if limit is not None and not 1 <= limit <= TELEMETRY_MAX_LIMIT:
+            raise ValueError("Invalid telemetry limit")
+        where = []
+        if max_points is not None and limit is None:
+            thinned = self._read_thinned(measurement, start, end, tags, fields, bucket, max_points)
+            async with aclosing(thinned):
+                async for block in thinned:
+                    yield block
+            where = [f"NOT {THINNABLE}"]
+        blocks = self._read(measurement, start, end, tags, fields, bucket, limit, where=where)
+        async with aclosing(blocks):
+            async for block in blocks:
+                yield block
 
     async def read_window(
         self, measurement=None, start=None, end=None, tags=None, fields=None, limit=TELEMETRY_DEFAULT_LIMIT, bucket=None
@@ -409,12 +339,13 @@ class ClickHouseTelemetryRepo:
         if not 1 <= limit <= TELEMETRY_MAX_LIMIT:
             raise ValueError("Invalid telemetry limit")
         page = []
-        stream = self._stream(measurement, start, end, tags, fields, limit + 1, bucket, window=True)
-        async with aclosing(stream):
-            async for item in stream:
-                if len(page) >= limit and page[-1]["timestamp"] != item["timestamp"]:
-                    return TelemetryWindowResult(page, True, page[-1]["timestamp"])
-                page.append(item)
+        blocks = self._read(measurement, start, end, tags, fields, bucket, limit + 1, complete_timestamps=True)
+        async with aclosing(blocks):
+            async for block in blocks:
+                for item in map(parse_reading, block.splitlines()):
+                    if len(page) >= limit and page[-1]["timestamp"] != item["timestamp"]:
+                        return TelemetryWindowResult(page, True, page[-1]["timestamp"])
+                    page.append(item)
         if len(page) <= limit:
             return TelemetryWindowResult(page, False, None)
         # The query stopped at the end of the last timestamp, past the limit; older rows may remain.

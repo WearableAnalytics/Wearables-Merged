@@ -5,6 +5,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import httpx
+import orjson
 import pytest
 
 from app.core.json_types import JsonObject
@@ -34,10 +35,10 @@ class RecordingTelemetryRepo:
         self.calls.append({"measurement": measurement, "tags": tags, "fields": fields, "bucket": bucket})
         return TelemetryWindowResult(self.items, False, None)
 
-    async def stream_structured(self, measurement, start, end, tags, fields, limit, bucket, max_points=None):
+    async def stream_lines(self, measurement, start, end, tags, fields, limit, bucket, max_points=None):
         self.calls.append({"measurement": measurement, "tags": tags, "fields": fields, "bucket": bucket})
         for item in self.items:
-            yield item
+            yield orjson.dumps(item, option=orjson.OPT_APPEND_NEWLINE | orjson.OPT_UTC_Z)
 
 
 class SingleDatasetRepo(ClickHouseTelemetryRepo):
@@ -106,6 +107,6 @@ def telemetry_row(payload: JsonObject) -> JsonObject:
         "point_id": str(uuid4()),
         "point_tags": {**entity_ids, **payload.get("other_tags", {})},
         "fields": {name: json.dumps(value) for name, value in fields.items()},
-        "value": fields.get("value"),
+        "value": fields.get("value", "nan"),
         "typed_offset": 0,
     }
