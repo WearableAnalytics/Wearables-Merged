@@ -1109,7 +1109,7 @@
           "sort": "desc"
         }
       },
-      "description": "Kafka Streams `record-e2e-latency`: now minus the record's *timestamp*, not wall-clock pipeline latency — for event-time records it includes how old the data already was."
+      "description": "Kafka Streams `record-e2e-latency`: now minus the record's *timestamp*, not wall-clock pipeline latency \u2014 for event-time records it includes how old the data already was."
     },
     {
       "id": 17,
