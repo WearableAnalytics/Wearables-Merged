@@ -8,6 +8,7 @@ import fhirMappingRouter from './api/routes/fhirMapping.js';
 import { clinicalRouter } from './api/routes/clinical.js';
 import { parsePlugins, pluginsRouter } from './api/routes/plugins.js';
 import hospitalCasesRouter from './api/routes/hospitalCases.js';
+import newestValuesRouter from './api/routes/newestValues.js';
 import {
   auth,
   requestLogger,
@@ -76,6 +77,7 @@ app.use(
 );
 
 app.use(config.apiPrefix, hospitalCasesRouter);
+app.use(config.apiPrefix, newestValuesRouter);
 
 app.get(route('/patients'), async (_req, res) => {
   try {

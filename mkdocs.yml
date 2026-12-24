@@ -73,6 +73,7 @@ nav:
           - Demo Patients: services/wearables-bff/demo-patients.md
       - Web Frontend:
           - services/web/index.md
+          - Patient Overview: services/web/patient-overview.md
   - Plugins:
       - plugins/index.md
       - chrono-wear: plugins/chrono-wear.md

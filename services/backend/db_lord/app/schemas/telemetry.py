@@ -46,6 +46,28 @@ class TelemetryPointResponse(TunedBase):
     )
 
 
+class NewestPointsRequest(TunedBase):
+    patient_ids: list[UUID] = Field(max_length=64, description="Up to 64 patients. Empty: only checks the connection.")
+
+
+class NewestPointResponse(TelemetryPointResponse):
+    last_hour: list[tuple[int, float]] | None = Field(
+        default=None,
+        description="Only for heart-rate: the readings of this source in the last hour, at most the newest one per "
+        "minute, oldest first, each as [seconds since 1970, value].",
+    )
+
+
+class NewestPointsOfPatient(TunedBase):
+    patient_id: UUID
+    items: list[NewestPointResponse]
+
+
+class NewestPointsResponse(TunedBase):
+    generated_at: AwareDatetime = Field(description="When the points were read. No point is newer.")
+    patients: list[NewestPointsOfPatient] = Field(description="In the order of the request, also without points.")
+
+
 class TelemetryRawPointResponse(TunedBase):
     timestamp: AwareDatetime = Field(description="Timestamp of the raw telemetry row.")
     measurement: str = Field(description="Influx measurement name.")

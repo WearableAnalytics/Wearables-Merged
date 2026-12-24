@@ -10,7 +10,7 @@ React + Vite app for clinicians, researchers, and admins.
 | Patient Dashboard | `/cases/:caseId/dashboard` | ECharts telemetry views + link to Grafana |
 | FHIR Diagnostics | `/admin/fhir-mappings` | Multi-pod mapper status, DLQ errors, LOINC search, `mapping.yaml` editor |
 | API Access | `/researcher/api-access` | Scoped researcher tokens and export access |
-| Dev Preview | `/dev/dashboard`, `/dev/fhir-mappings` | Local mock views without backend login |
+| Dev Preview | `/dev/dashboard`, [`/dev/patient-overview`](patient-overview.md), `/dev/fhir-mappings` | Local mock views without backend login |
 
 ## Dashboard notes
 

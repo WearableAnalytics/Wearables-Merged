@@ -72,6 +72,23 @@ export interface TelemetryPoint {
   fields: Record<string, unknown>;
 }
 
+/** Newest point of one vital from one source. */
+export interface NewestPoint extends TelemetryPoint {
+  /** Only heart-rate: the last hour as [seconds since 1970, value], oldest first. */
+  lastHour?: [number, number][];
+}
+
+// What the web app needs to show a value and name its device. The rest stays here.
+const NEWEST_TAGS = [
+  'source-key', 'source_key', 'source-device-id', 'source-app', 'source-name', 'source-label',
+  'source', 'provider', 'device-model', 'device_model', 'device',
+];
+const NEWEST_FIELDS = ['value', 'source_platform', 'source_name', 'source_device_id'];
+
+function pick<T>(values: Record<string, T>, names: string[]): Record<string, T> {
+  return Object.fromEntries(names.filter((name) => name in values).map((name) => [name, values[name]]));
+}
+
 // Match extraction-service TelemetryPoint.patient_id. A legacy device tag may
 // still match the query after the explicit patient identity has changed.
 function belongsToPatient(tags: TelemetryPoint['tags'], patientId: string): boolean {
@@ -272,6 +289,34 @@ class DatabaseApiClient {
 
   async getCases(): Promise<Case[]> {
     return this.listAll<Case>('/cases/');
+  }
+
+  /** Newest vitals of up to 64 patients. db_lord answers 404 while this is switched off. */
+  async getNewestPoints(
+    patientIds: string[],
+  ): Promise<{ generatedAt: string; itemsByPatient: Map<string, NewestPoint[]> }> {
+    const body = await this.request<{
+      generated_at: string;
+      patients: { patient_id: string; items: (TelemetryPoint & { last_hour?: [number, number][] })[] }[];
+    }>('/telemetry/newest', {
+      method: 'POST',
+      body: JSON.stringify({ patient_ids: patientIds }),
+    });
+    return {
+      generatedAt: body.generated_at,
+      itemsByPatient: new Map(
+        body.patients.map(({ patient_id, items }) => [
+          patient_id,
+          items.map(({ measurement, timestamp, tags, fields, last_hour }) => ({
+            measurement,
+            timestamp,
+            tags: pick(tags, NEWEST_TAGS),
+            fields: pick(fields, NEWEST_FIELDS),
+            ...(last_hour ? { lastHour: last_hour } : {}),
+          })),
+        ]),
+      ),
+    };
   }
 
   // Researcher export API tokens

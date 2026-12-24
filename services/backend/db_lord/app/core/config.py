@@ -49,6 +49,11 @@ class Settings(BaseSettings):
     # How long startup waits for ClickHouse to answer before failing.
     CLICKHOUSE_STARTUP_WAIT_SECONDS: float = 60.0
 
+    # POST /telemetry/newest reads ClickHouse, also while everything else reads InfluxDB.
+    NEWEST_VALUES_ENABLED: bool = False
+    # CA certificate for this connection only. Empty: the usual CAs.
+    CLICKHOUSE_CA_FILE: str = ""
+
     # Runtime / concurrency
     WEB_CONCURRENCY: int = 4
     GRAPHQL_DB_MAX_CONCURRENCY: int = 8

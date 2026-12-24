@@ -4,9 +4,17 @@
 {{- $clickhouse := eq .Values.telemetryBackend "clickhouse" }}
 {{- /* The scope also decides who may see a patient's plugin pages, so it is set with either backend. */}}
 {{- $env := dict "TELEMETRY_STORAGE_BACKEND" .Values.telemetryBackend "TELEMETRY_SCOPE_ID" (required "clickhouse.scopeId is required" .Values.clickhouse.scopeId) }}
-{{- if $clickhouse }}
+{{- $newestValues := .Values.newestValues.enabled }}
+{{- $readsClickhouse := or $clickhouse $newestValues }}
+{{- if $readsClickhouse }}
 {{- $_ := set $env "CLICKHOUSE_URL" .Values.clickhouse.url }}
 {{- $_ := set $env "CLICKHOUSE_USER" .Values.clickhouse.user }}
+{{- end }}
+{{- if $newestValues }}
+{{- $_ := set $env "NEWEST_VALUES_ENABLED" "true" }}
+{{- $_ := set $env "CLICKHOUSE_CA_FILE" "/etc/clickhouse-ca/ca.crt" }}
+{{- end }}
+{{- if $clickhouse }}
 {{- $_ := set $env "SSL_CERT_FILE" "/etc/clickhouse-ca/ca.crt" }}
 {{- else if ne .Values.telemetryBackend "influxdb" }}
 {{- fail "telemetryBackend must be influxdb or clickhouse" }}
@@ -43,7 +51,7 @@ spec:
             - secretRef:
                 name: {{ . | quote }}
             {{- end }}
-            {{- if $clickhouse }}
+            {{- if $readsClickhouse }}
             - secretRef:
                 name: {{ required "clickhouse.secretName is required" .Values.clickhouse.secretName | quote }}
             {{- end }}
@@ -63,9 +71,9 @@ spec:
             periodSeconds: 20
             timeoutSeconds: 5
             failureThreshold: 6
-          {{- if or $clickhouse .Values.extraVolumeMounts }}
+          {{- if or $readsClickhouse .Values.extraVolumeMounts }}
           volumeMounts:
-            {{- if $clickhouse }}
+            {{- if $readsClickhouse }}
             - name: telemetry-clickhouse-ca
               mountPath: /etc/clickhouse-ca
               readOnly: true
@@ -74,9 +82,9 @@ spec:
             {{- toYaml . | nindent 12 }}
             {{- end }}
           {{- end }}
-      {{- if or $clickhouse .Values.extraVolumes }}
+      {{- if or $readsClickhouse .Values.extraVolumes }}
       volumes:
-        {{- if $clickhouse }}
+        {{- if $readsClickhouse }}
         - name: telemetry-clickhouse-ca
           configMap:
             name: {{ required "clickhouse.caConfigMap is required" .Values.clickhouse.caConfigMap }}

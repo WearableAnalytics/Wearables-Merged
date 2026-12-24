@@ -84,7 +84,7 @@ function looksLikeOpaqueId(value: string): boolean {
   return /^[a-f0-9]{20,}$/i.test(v) || /^[a-f0-9-]{32,}$/i.test(v);
 }
 
-function formatSourceLabel(sourceId: string): string {
+export function formatSourceLabel(sourceId: string): string {
   const lower = sourceId.toLowerCase();
   if (lower === 'legacy') return 'Mobile App';
   if (lower === 'wearable') return 'Wearables App';
@@ -147,7 +147,7 @@ function isPhoneHintLine(val: string): boolean {
   return /^via\s+/i.test(trimmed) || /\((android|ios)\b/i.test(trimmed);
 }
 
-function isGenericDeviceHint(val?: string): boolean {
+export function isGenericDeviceHint(val?: string): boolean {
   if (!val) return true;
   const trimmed = val.trim();
   if (!trimmed) return true;
@@ -252,7 +252,7 @@ function formatAppOrVendorLabel(raw: string): string | undefined {
   return undefined;
 }
 
-function extractSource(
+export function extractSource(
   tags: Record<string, string> | undefined,
   fields: Record<string, unknown> | undefined,
 ): { id: string; label?: string; deviceHint?: string } {

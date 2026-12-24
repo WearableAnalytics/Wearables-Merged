@@ -18,6 +18,7 @@ import { RegisterPage } from './pages/Register';
 import { ResearcherApiAccessPage } from './pages/ResearcherApiAccess';
 import { DashboardPreviewPage } from './features/dashboard/DashboardPreviewPage';
 import { CaseDashboardPage } from './features/dashboard/CaseDashboardPage';
+import { PatientOverviewPreviewPage } from './features/patient-overview/PatientOverviewPreviewPage';
 import { AskPage } from './features/clinical/pages/AskPage';
 import { HandoverPage } from './features/clinical/pages/HandoverPage';
 import { RulesPage } from './features/clinical/pages/RulesPage';
@@ -153,6 +154,7 @@ export function Routing() {
       {import.meta.env.DEV ? (
         <>
           <Route path="/dev/dashboard" element={<DashboardPreviewPage />} />
+          <Route path="/dev/patient-overview" element={<PatientOverviewPreviewPage />} />
           <Route path="/dev/fhir-mappings" element={<AdminFhirMappingsPage />} />
         </>
       ) : null}

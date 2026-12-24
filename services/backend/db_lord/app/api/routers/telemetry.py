@@ -1,12 +1,17 @@
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import AwareDatetime
 
-from app.api.dependencies import TelemetryServiceDep
+from app.api.dependencies import NewestValuesRepoDep, TelemetryServiceDep
 from app.api.streaming import stream_as_ndjson
 from app.api.telemetry_params import get_telemetry_tags
 from app.schemas.telemetry import (
+    NewestPointResponse,
+    NewestPointsOfPatient,
+    NewestPointsRequest,
+    NewestPointsResponse,
     TelemetryCreate,
     TelemetryPointResponse,
     TelemetryRawPointResponse,
@@ -93,6 +98,29 @@ async def read_latest_telemetry_timestamp(
 ):
     latest = await service.latest_timestamp(measurement, start, end, tags, bucket)
     return {"latest_timestamp": latest.isoformat() if latest is not None else None}
+
+
+@router.post(
+    "/newest",
+    response_model=NewestPointsResponse,
+    response_model_exclude_none=True,
+    summary="Newest vitals of several patients",
+    description="Newest point of the last 7 days per patient, vital and source, read from ClickHouse. "
+    "404 unless NEWEST_VALUES_ENABLED is set.",
+)
+async def read_newest_points(request: NewestPointsRequest, repo: NewestValuesRepoDep):
+    now = datetime.now(UTC)
+    points = await repo.newest_points(request.patient_ids, now)
+    return NewestPointsResponse(
+        generated_at=now,
+        patients=[
+            NewestPointsOfPatient(
+                patient_id=patient_id,
+                items=[NewestPointResponse.model_validate(item) for item in points.get(patient_id, [])],
+            )
+            for patient_id in request.patient_ids
+        ],
+    )
 
 
 @router.get(
