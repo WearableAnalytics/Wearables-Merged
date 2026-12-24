@@ -1,6 +1,7 @@
 """Command line of the platform benchmarks.
 
 wearables-bench up
+wearables-bench run reads --trial
 wearables-bench run reads --repeat 3
 wearables-bench compare .local/results/A .local/results/B
 wearables-bench down
@@ -50,24 +51,30 @@ def _list(args: argparse.Namespace) -> int:
 
 def _run(args: argparse.Namespace) -> int:
     from .report import render
-    from .run import Runner
-    from .scenario import load_scenario
+    from .run import Runner, problems
+    from .scenario import load_scenario, trial
     from .stack import Stack
 
     scenario = load_scenario(args.scenario)
+    if args.trial:
+        scenario = trial(scenario)
     stack = Stack(args.repo, args.env_file)
     if not stack.env_file.exists() or not stack.containers():
         raise SystemExit("The benchmark stack is not running; start it with: wearables-bench up")
     out = args.out or LOCAL / "results" / f"{datetime.now(UTC):%Y%m%d-%H%M%S}-{scenario.name}"
     if out.exists():
         raise SystemExit(f"{out} exists")
-    runner = Runner(stack, args.cache, workers=args.workers, seed=args.seed, log=_log)
+    runner = Runner(stack, args.cache, workers=args.workers, seed=args.seed, max_minutes=args.max_minutes, log=_log)
     result = asyncio.run(runner.run(scenario, args.repeat, out))
     report = render(result)
     (out / "report.md").write_text(report, encoding="utf-8", newline="\n")
     print(report)
     _log(f"Results: {out}")
-    return 0
+    found = problems(result)
+    if args.trial:
+        _log("\n  ".join(["The trial found problems:", *found]) if found else "The trial found no problems")
+        return int(bool(found))
+    return int("stopped" in result)
 
 
 def _report(args: argparse.Namespace) -> int:
@@ -108,6 +115,12 @@ def main(argv: list[str] | None = None) -> int:
 
     run = sub.add_parser("run", parents=[stack], help="empty the stack's store, load data and run a scenario")
     run.add_argument("scenario", help="bundled scenario or a TOML file")
+    run.add_argument(
+        "--trial", action="store_true", help="run every step for a few seconds with little data and check that it works"
+    )
+    run.add_argument(
+        "--max-minutes", type=float, default=60, help="stop the run after this time and keep what it measured"
+    )
     run.add_argument("--repeat", type=int, default=1, help="rounds of all steps; use 3 or more to compare versions")
     run.add_argument("--seed", type=int, default=1, help="seed of arrival times and patient choice")
     run.add_argument(

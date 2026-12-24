@@ -2,14 +2,17 @@
 
 import tomllib
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
+
+from persona_gen import load_profile
 
 from .operations import OPERATIONS, UPLOAD
 
 FOLDER = Path(__file__).parent / "scenarios"
 ARRIVALS = ("rate", "clients", "speed")
+TIME_LIMIT = 180.0  # seconds
 
 
 class ScenarioError(ValueError):
@@ -54,6 +57,7 @@ class Step:
     seconds: float
     warmup: float
     loads: tuple[Load, ...]
+    time_limit: float = TIME_LIMIT  # requests that are unanswered this long after the start of the step fail
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,17 +106,23 @@ def _loads(raw: Mapping[str, Any], where: str) -> list[Load]:
 
 def _steps(raw: Mapping[str, Any]) -> Iterator[Step]:
     name = raw.get("name")
-    if not name or (unknown := {*raw} - {"name", "seconds", "warmup", "load"}):
-        raise ScenarioError(f"step {name!r}: needs a name and allows only seconds, warmup and load, not {unknown}")
+    if not name or (unknown := {*raw} - {"name", "seconds", "warmup", "time_limit", "load"}):
+        raise ScenarioError(
+            f"step {name!r}: needs a name and allows only seconds, warmup, time_limit and load, not {unknown}"
+        )
     swept = [_loads(load, f"step {name!r}, load {k + 1}") for k, load in enumerate(raw.get("load", []))]
     if not swept:
         raise ScenarioError(f"step {name!r}: needs at least one load")
     points = max(len(loads) for loads in swept)
     if any(len(loads) not in (1, points) for loads in swept):
         raise ScenarioError(f"step {name!r}: swept loads need the same number of values")
+    seconds, warmup = float(raw.get("seconds", 20)), float(raw.get("warmup", 3))
+    time_limit = float(raw.get("time_limit", max(TIME_LIMIT, 3 * (seconds + warmup))))
+    if time_limit <= seconds + warmup:
+        raise ScenarioError(f"step {name!r}: time_limit must be longer than warmup and seconds together")
     for k in range(points):
         loads = tuple(loads[k if len(loads) > 1 else 0] for loads in swept)
-        yield Step(name, float(raw.get("seconds", 20)), float(raw.get("warmup", 3)), loads)
+        yield Step(name, seconds, warmup, loads, time_limit)
 
 
 def load_scenario(name: str | Path) -> Scenario:
@@ -134,6 +144,22 @@ def load_scenario(name: str | Path) -> Scenario:
     if reads and not data:
         raise ScenarioError(f"{path.name}: reads need stored data; add a [[data]] table")
     return Scenario(path.stem, raw.get("description", ""), data, steps, text)
+
+
+def _small(spec: DataSpec) -> DataSpec:
+    recipe = load_profile(spec.profile).recipe(personas=spec.personas, days=spec.days)
+    return replace(spec, personas=min(recipe.personas, 3), days=min(recipe.days, 7), copies=min(spec.copies, 2))
+
+
+def trial(scenario: Scenario) -> Scenario:
+    """The same steps with little data and a few seconds each. Of swept amounts only the last one remains."""
+    steps: dict[Any, Step] = {}
+    for step in scenario.steps:
+        loads = tuple(replace(load, data=_small(load.data)) if load.data else load for load in step.loads)
+        key = (step.name, *((load.operation, load.arrival, *load.params.items()) for load in loads))
+        steps[key] = replace(step, seconds=min(step.seconds, 5.0), warmup=min(step.warmup, 1.0), loads=loads)
+    data = tuple(_small(spec) for spec in scenario.data)
+    return replace(scenario, name=f"{scenario.name}-trial", data=data, steps=tuple(steps.values()))
 
 
 def scenario_files() -> list[Path]:

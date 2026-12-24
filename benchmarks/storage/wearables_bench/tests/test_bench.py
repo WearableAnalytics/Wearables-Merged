@@ -3,6 +3,7 @@ import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from random import Random
+from typing import cast
 from urllib.parse import parse_qs, urlsplit
 
 import aiohttp
@@ -12,13 +13,13 @@ from aiohttp import web
 
 from wearables_bench import report
 from wearables_bench.data import _template_upload, batches
-from wearables_bench.engine import Sample, arrivals, run_clients, run_schedule
+from wearables_bench.engine import CUT_OFF, Sample, arrivals, run_clients, run_schedule
 from wearables_bench.measure import parse_size
 from wearables_bench.operations import OPERATIONS, SQL, UPLOAD, Access, Patient, Request, window
 from wearables_bench.platform import sign
-from wearables_bench.run import summarize
-from wearables_bench.scenario import Load, ScenarioError, load_scenario, scenario_files
-from wearables_bench.stack import USERS_SQL, raise_memory
+from wearables_bench.run import Runner, problems, summarize
+from wearables_bench.scenario import Load, Scenario, ScenarioError, Step, load_scenario, scenario_files, trial
+from wearables_bench.stack import USERS_SQL, Stack, raise_memory
 
 type Handler = Callable[[web.Request], Awaitable[web.Response]]
 DAY = 86_400
@@ -263,3 +264,79 @@ def test_docker_sizes() -> None:
     assert parse_size("12.5MB") == 12.5e6
     with pytest.raises(ValueError, match="size"):
         parse_size("--")
+
+
+def test_requests_fail_at_the_time_limit() -> None:
+    async def handler(_: web.Request) -> web.Response:
+        await asyncio.sleep(2)
+        return web.Response()
+
+    async def use(session: aiohttp.ClientSession, url: str):
+        begin = time.time()
+        reads, _ = await run_schedule(session, "x", lambda _: Request(url), [0.0] * 3, begin, begin + 0.2)
+        begin = time.time()
+        uploads, _ = await run_schedule(
+            session, "x", lambda _: Request(url, after="phone"), [0.0] * 3, begin, begin + 0.2
+        )
+        begin = time.time()
+        clients = await run_clients(session, "x", iter([Request(url)] * 9), 2, begin, 0.1, begin + 0.2)
+        assert time.time() - begin < 1
+        return reads, uploads, clients
+
+    outcomes = asyncio.run(_with_server(handler, use))
+    assert [len(samples) for samples in outcomes] == [3, 3, 2]
+    assert {sample.error for samples in outcomes for sample in samples} == {CUT_OFF}
+
+
+def test_time_limit_leaves_room_for_the_step(tmp_path: Path) -> None:
+    load = 'load = [{ operation = "page", rate = 1 }]'
+    assert load_scenario(_scenario(tmp_path, f"seconds = 100\n{load}")).steps[0].time_limit > 180
+    with pytest.raises(ScenarioError, match="time_limit"):
+        load_scenario(_scenario(tmp_path, f"time_limit = 20\n{load}"))
+
+
+@pytest.mark.parametrize("path", scenario_files(), ids=lambda p: p.stem)
+def test_trial_covers_every_operation_in_little_time(path: Path) -> None:
+    scenario = load_scenario(path.stem)
+    short = trial(scenario)
+
+    def covered(steps: tuple[Step, ...]) -> set[tuple[str, str]]:
+        return {(step.name, load.operation) for step in steps for load in step.loads}
+
+    assert covered(short.steps) == covered(scenario.steps)
+    assert sum(step.warmup + step.seconds for step in short.steps) <= 60
+    assert all((spec.personas or 0) <= 3 and (spec.days or 0) <= 7 for spec in short.data)
+
+
+def test_trial_reports_what_did_not_work() -> None:
+    result = _result(0.1)
+    result["steps"][0]["containers"] = {"db-lord": {}}
+    assert problems(result) == []
+    load = result["steps"][0]["loads"][0]
+    load |= {"requests": 0, "errors": {"500 broken": 2}}
+    load["uploads"] = {"unfinished": 3, "accepted": 3, "readings_sent": 9, "readings_stored": 0}
+    assert len(problems(result | {"stopped": "Stopped after 60 minutes"})) == 4
+
+
+def test_run_stops_at_its_time_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    class FakeStack:
+        stopped = 0
+
+        def stop_queries(self) -> None:
+            self.stopped += 1
+
+    stack, out = FakeStack(), tmp_path / "out"
+    runner = Runner(cast(Stack, stack), tmp_path, workers=1, seed=1, max_minutes=0.2 / 60, log=lambda _: None)
+    scenario = Scenario("s", "", (), (Step("s", 0.1, 0, ()),))
+
+    async def slow(_scenario: Scenario, _repeat: int, out: Path, result: dict) -> None:
+        out.mkdir()
+        result |= {"steps": ["first"]}
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(runner, "_run", slow)
+    result = asyncio.run(runner.run(scenario, 1, out))
+    assert result["steps"] == ["first"] and "Stopped" in result["stopped"] and stack.stopped == 1
+    assert orjson.loads((out / "result.json").read_bytes()) == result
+    with pytest.raises(ValueError, match="more than the limit"):
+        asyncio.run(runner.run(scenario, 100, tmp_path / "other"))

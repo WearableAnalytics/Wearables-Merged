@@ -111,6 +111,8 @@ def render(result: dict[str, Any]) -> str:
         f"{size(host['docker_memory'] or 0)}\n"
         f"- ClickHouse memory for all queries of the services: {_limit(platform)}",
     ]
+    if "stopped" in result:
+        parts.append(f"**{result['stopped']}.**")
     if data["patients"]:
         rows = [
             (t["table"], number(t["rows"]), size(t["bytes"]), size(t["uncompressed"]), t["parts"], t["partitions"])
