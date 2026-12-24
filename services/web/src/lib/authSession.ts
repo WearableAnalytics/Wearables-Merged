@@ -17,6 +17,7 @@ export const GUEST_ROUTE_PATHS = [
   '/request-sent',
   '/error-magic_link',
   '/dev/dashboard',
+  '/dev/patient-overview',
 ];
 
 export const isGuestRoute = (pathname: string): boolean => GUEST_ROUTE_PATHS.includes(pathname);

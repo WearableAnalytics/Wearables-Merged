@@ -16,6 +16,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/logout': 'Logged out',
   '/request-sent': 'Request received',
   '/error-magic_link': 'Link not valid',
+  '/dev/patient-overview': 'Patient overview preview',
 };
 
 // Patient names are left out of the tab title so they don't end up in browser history.

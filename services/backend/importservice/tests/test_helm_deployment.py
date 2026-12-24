@@ -693,6 +693,30 @@ def test_db_lord_backend_switch_changes_only_clickhouse_settings():
     ]
 
 
+def test_db_lord_newest_values_are_off_and_add_only_a_clickhouse_connection():
+    off, on = (
+        resource(render_backend("services/db-lord", "influxdb", *arguments), "Deployment")
+        for arguments in ((), ("--set", "newestValues.enabled=true"))
+    )
+    assert "volumes" not in off["spec"]["template"]["spec"]
+    assert env_values(on) == {
+        "TELEMETRY_STORAGE_BACKEND": "influxdb",
+        "NEWEST_VALUES_ENABLED": "true",
+        "TELEMETRY_SCOPE_ID": "8bec8899-facd-4a87-9f6e-35475f566afe",
+        "CLICKHOUSE_URL": "https://clickhouse-telemetry.clickhouse.svc.cluster.local:8443",
+        "CLICKHOUSE_USER": "telemetry_reader",
+        # Not SSL_CERT_FILE, which would also change the connections to PostgreSQL and InfluxDB
+        "CLICKHOUSE_CA_FILE": "/etc/clickhouse-ca/ca.crt",
+    }
+    assert container(on)["envFrom"] == container(off)["envFrom"] + [{"secretRef": {"name": "db-lord-telemetry"}}]
+    assert container(on)["volumeMounts"] == [
+        {"name": "telemetry-clickhouse-ca", "mountPath": "/etc/clickhouse-ca", "readOnly": True}
+    ]
+    assert on["spec"]["template"]["spec"]["volumes"] == [
+        {"name": "telemetry-clickhouse-ca", "configMap": {"name": "wearables-internal-ca"}}
+    ]
+
+
 def test_grafana_proxy_backend_switch_moves_all_three_grafana_settings_and_restarts():
     old, new = (render_backend("monitoring/grafana-proxy", b) for b in ("influxdb", "clickhouse"))
     old_config, new_config = (resource(d, "ConfigMap")["data"] for d in (old, new))

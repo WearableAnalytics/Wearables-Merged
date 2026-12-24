@@ -73,6 +73,7 @@ nav:
           - Demo Patients: services/wearables-bff/demo-patients.md
       - Web Frontend:
           - services/web/index.md
+          - Patient Overview: services/web/patient-overview.md
   - Benchmarking:
       - benchmarking/index.md
       - Data sets:

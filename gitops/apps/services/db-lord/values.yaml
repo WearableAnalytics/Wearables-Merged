@@ -27,7 +27,12 @@ env: {}
 # chart sets the same value for db-lord, importservice and grafana-proxy.
 telemetryBackend: influxdb
 
-# Rendered only with telemetryBackend: clickhouse.
+# Newest vitals for the "Patient overview" (POST /telemetry/newest). Always read from
+# ClickHouse, whatever telemetryBackend says. Needs the secret below before it is turned on.
+newestValues:
+  enabled: false
+
+# Rendered only with telemetryBackend: clickhouse or newestValues.enabled: true.
 clickhouse:
   url: "https://clickhouse-telemetry.clickhouse.svc.cluster.local:8443"
   user: telemetry_reader
