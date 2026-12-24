@@ -133,6 +133,7 @@ test.each([
   await user.click(await findButton());
   await user.click(await screen.findByRole('button', { name: 'Show 1 patient' }));
   expect(await screen.findByText(/^Connection lost since/)).toBeInTheDocument();
+  expect(screen.getByText('No values received yet')).toBeInTheDocument();
 });
 
 test('an expired session signs the user out', async () => {

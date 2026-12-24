@@ -61,6 +61,7 @@ type PatientTileProps = {
   casesLoading: boolean;
   /** Missing while loading. */
   newest: NewestVitals | 'not_found' | undefined;
+  connectionLost: boolean;
   size: TileSize;
   now: number;
   /** For patients with more than one tile. */
@@ -73,6 +74,7 @@ export function PatientTile({
   overviewCase,
   casesLoading,
   newest,
+  connectionLost,
   size,
   now,
   showCaseId,
@@ -104,6 +106,8 @@ export function PatientTile({
         </Button>
       </div>
     );
+  } else if (!newest && connectionLost) {
+    content = <p className={cn('mb-0 mt-3', GREY, sizeClass.vital)}>No values received yet</p>;
   } else if (!newest) {
     content = (
       <div aria-hidden className="mt-3 animate-pulse space-y-2 motion-reduce:animate-none">
@@ -136,7 +140,7 @@ export function PatientTile({
 
   return (
     <article
-      aria-busy={available && !newest}
+      aria-busy={available && !newest && !connectionLost}
       className={cn(
         'surface-card relative flex h-full min-w-0 flex-col shadow-sm',
         available &&

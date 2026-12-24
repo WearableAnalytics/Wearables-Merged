@@ -238,6 +238,7 @@ export function PatientOverviewOverlay({
                           overviewCase={overviewCase}
                           casesLoading={cases === null}
                           newest={byCase.get(caseId)}
+                          connectionLost={connectionLostSince !== null}
                           size={layout.size}
                           now={now}
                           showCaseId={(tilesPerPatient.get(overviewCase?.patientId ?? '') ?? 0) > 1}
