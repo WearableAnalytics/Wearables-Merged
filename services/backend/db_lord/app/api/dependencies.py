@@ -1,11 +1,12 @@
 from collections.abc import AsyncGenerator
 from typing import Annotated
 
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Request
 from fastapi_filters.filter_set import FilterSet
 from fastapi_filters.types import SortingValues
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.clickhouse.telemetry import ClickHouseTelemetryRepo
 from app.db.postgres.engine import AsyncSessionLocal
 from app.db.postgres.repos.assignment_repo import AssignmentRepo
 from app.db.postgres.repos.case_repo import CaseRepo
@@ -141,6 +142,13 @@ def get_telemetry_service(request: Request) -> TelemetryService:
     return request.app.state.telemetry_service
 
 
+def get_newest_values_repo(request: Request) -> ClickHouseTelemetryRepo:
+    repo = getattr(request.app.state, "newest_values_repo", None)
+    if repo is None:
+        raise HTTPException(status_code=404, detail="NOT_ENABLED")
+    return repo
+
+
 def get_fhir_mapping_service(repo: FHIRMappingRepoDep) -> FHIRMappingService:
     return FHIRMappingService(repo)
 
@@ -172,6 +180,7 @@ ContextServiceDep = Annotated[ContextService, Depends(get_context_service)]
 AssignmentServiceDep = Annotated[AssignmentService, Depends(get_assignment_service)]
 ApiTokenServiceDep = Annotated[ApiTokenService, Depends(get_api_token_service)]
 TelemetryServiceDep = Annotated[TelemetryService, Depends(get_telemetry_service)]
+NewestValuesRepoDep = Annotated[ClickHouseTelemetryRepo, Depends(get_newest_values_repo)]
 FHIRMappingServiceDep = Annotated[FHIRMappingService, Depends(get_fhir_mapping_service)]
 DotDependencyFileServiceDep = Annotated[DotDependencyFileService, Depends(get_dot_dependency_file_service)]
 

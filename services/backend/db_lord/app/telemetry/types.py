@@ -17,6 +17,10 @@ class StructuredTelemetryItem(TypedDict):
     fields: JsonObject
 
 
+class NewestPoint(StructuredTelemetryItem):
+    last_hour: list[tuple[int, float]] | None
+
+
 class RawTelemetryItem(TypedDict):
     timestamp: datetime | None
     measurement: str | None

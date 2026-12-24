@@ -1,5 +1,6 @@
 """ClickHouse implementation of the telemetry repository."""
 
+import asyncio
 import json
 from collections.abc import AsyncIterator, Iterable
 from contextlib import aclosing
@@ -18,7 +19,13 @@ from app.db.influx.telemetry.reads import TelemetryReader
 from app.db.postgres.engine import AsyncSessionLocal
 from app.schemas.telemetry import TelemetryCreate
 from app.telemetry.constants import TELEMETRY_DEFAULT_LIMIT, TELEMETRY_MAX_LIMIT
-from app.telemetry.types import MeasurementSchema, RawTelemetryItem, StructuredTelemetryItem, TelemetryWindowResult
+from app.telemetry.types import (
+    MeasurementSchema,
+    NewestPoint,
+    RawTelemetryItem,
+    StructuredTelemetryItem,
+    TelemetryWindowResult,
+)
 
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 WRITES_REJECTED = "telemetry writes go through importservice"
@@ -39,6 +46,25 @@ NON_DOWNSAMPLED_SQL = (
     "OR startsWith(upper(measurement), 'WORKOUT') "
     "OR startsWith(upper(measurement), 'EXERCISE'))"
 )
+
+NEWEST_MEASUREMENTS = (
+    "heart-rate",
+    "blood-oxygen",
+    "oxygen-saturation",
+    "respiratory-rate",
+    "body-temperature",
+    # Not stored yet: the mapper does not know them.
+    "blood-pressure-systolic",
+    "blood-pressure-diastolic",
+)
+NEWEST_MAX_AGE = timedelta(days=7)
+# Everything that names the source and its device.
+SOURCE_SQL = (
+    "[point_tags['source-key'], point_tags['source-device-id'], "
+    "fields['source_platform'], fields['source_name'], fields['source_device_id']]"
+)
+# The overview asks again after a minute.
+NEWEST_TIMEOUT_SQL = "SETTINGS max_execution_time = 10"
 
 
 def ns(value: datetime) -> int:
@@ -432,6 +458,68 @@ class ClickHouseTelemetryRepo:
         self, measurement=None, start=None, end=None, tags=None, fields=None, limit=TELEMETRY_DEFAULT_LIMIT, bucket=None
     ):
         return await self._window(True, measurement, start, end, tags, fields, limit, bucket)
+
+    async def newest_points(self, patient_ids: Iterable[UUID], now: datetime) -> dict[UUID, list[NewestPoint]]:
+        """Newest vitals of the last 7 days per patient, measurement and source.
+
+        Per source, because an average from one source must not hide a reading from another one.
+        Heart rates also carry the last hour, at most the newest reading per minute, oldest first.
+        """
+        conditions = [
+            "patient_id IN (SELECT arrayJoin(JSONExtract({patients:String}, 'Array(UUID)')))",
+            "storage_time_ns >= {lower:Int64}",
+            "storage_time_ns <= {upper:Int64}",
+            "isFinite(value)",
+        ]
+        params = {
+            "dataset": await self.dataset(None),
+            "patients": json.dumps([str(patient) for patient in patient_ids]),
+            "upper": ns(now),
+        }
+        newest = self.select(
+            f"patient_id, measurement, {SOURCE_SQL} AS source, max(storage_time_ns) AS newest_ns, "
+            "argMax(point_tags, storage_time_ns) AS newest_tags, argMax(fields, storage_time_ns) AS newest_fields",
+            None,
+            [*conditions, "has(JSONExtract({measurements:String}, 'Array(String)'), measurement)"],
+            f"GROUP BY patient_id, measurement, source ORDER BY patient_id, measurement, source {NEWEST_TIMEOUT_SQL}",
+            measurements=json.dumps(NEWEST_MEASUREMENTS),
+            lower=ns(now - NEWEST_MAX_AGE),
+            **params,
+        )
+        last_hour = self.select(
+            f"patient_id, {SOURCE_SQL} AS source, storage_time_ns, value",
+            None,
+            [*conditions, "measurement = 'heart-rate'"],
+            "ORDER BY storage_time_ns DESC LIMIT 1 BY patient_id, source, intDiv(storage_time_ns, 60000000000) "
+            + NEWEST_TIMEOUT_SQL,
+            lower=ns(now - timedelta(hours=1)),
+            **params,
+        )
+
+        async def collect(rows):
+            async with aclosing(rows):
+                return [row async for row in rows]
+
+        newest_rows, last_hour_rows = await asyncio.gather(collect(newest), collect(last_hour))
+
+        lines: dict[tuple, list[tuple[int, float]]] = {}
+        for row in reversed(last_hour_rows):
+            reading = (int(row["storage_time_ns"]) // 10**9, row["value"])
+            lines.setdefault((row["patient_id"], *row["source"]), []).append(reading)
+
+        points: dict[UUID, list[NewestPoint]] = {}
+        for row in newest_rows:
+            point = NewestPoint(
+                measurement=row["measurement"],
+                timestamp=timestamp(row["newest_ns"]),
+                tags=row["newest_tags"],
+                fields={name: json.loads(value) for name, value in sorted(row["newest_fields"].items())},
+                last_hour=None,
+            )
+            if row["measurement"] == "heart-rate":
+                point["last_hour"] = lines.get((row["patient_id"], *row["source"]), [])
+            points.setdefault(UUID(row["patient_id"]), []).append(point)
+        return points
 
     async def list_measurements(self, bucket=None):
         return [
