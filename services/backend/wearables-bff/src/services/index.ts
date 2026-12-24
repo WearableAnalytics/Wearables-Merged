@@ -66,6 +66,15 @@ const normalizeCaseStatus = (status?: string): CaseStatusEnum => {
   return 'inactive';
 };
 
+/** Full years; undefined without a valid date of birth. */
+export function ageOn(day: Date, dob?: string): number | undefined {
+  const [year, month, date] = (dob ?? '').slice(0, 10).split('-').map(Number);
+  if (!year || !month || !date) return undefined;
+  const hadBirthday = day.getUTCMonth() + 1 > month || (day.getUTCMonth() + 1 === month && day.getUTCDate() >= date);
+  const age = day.getUTCFullYear() - year - (hadBirthday ? 0 : 1);
+  return age >= 0 && age < 130 ? age : undefined;
+}
+
 class PatientService {
   async listPatients(): Promise<Patient[]> {
     if (config.useMockData) {
@@ -102,6 +111,23 @@ class PatientService {
     } catch (error) {
       logger.error(`Error fetching patient ${patientId}`, error as Error);
       return undefined;
+    }
+  }
+
+  /** Whether the dashboards would show this patient to the user. Throws if that is not known. */
+  async mayView(patientId: string, userId: string): Promise<boolean> {
+    return config.useMockData || databaseApiClient.mayView(patientId, userId);
+  }
+
+  /** As recorded; what is unknown is left out. */
+  async getAgeAndSex(patientId: string): Promise<{ age?: number; sex?: 'female' | 'male' }> {
+    if (config.useMockData) return {};
+    try {
+      const { dob, sex } = await databaseApiClient.getPatient(patientId);
+      return { age: ageOn(new Date(), dob), sex: sex === 'female' || sex === 'male' ? sex : undefined };
+    } catch (error) {
+      logger.error(`Error fetching age and sex of patient ${patientId}`, error as Error);
+      return {};
     }
   }
 

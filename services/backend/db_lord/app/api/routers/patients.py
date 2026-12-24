@@ -42,6 +42,15 @@ async def get_patient_cases(id: UUID, service: PatientServiceDep):
     return await service.get_cases(id)
 
 
+@router.get(
+    "/{id:uuid}/viewers/{user_id:uuid}",
+    summary="May this user see the patient's telemetry?",
+    description="The access rules of the patient dashboards. Unknown users and patients are answered with false.",
+)
+async def get_viewer(id: UUID, user_id: UUID, service: PatientServiceDep) -> dict[str, bool]:
+    return {"allowed": await service.may_view(id, user_id)}
+
+
 @router.post(
     "/{id:uuid}/active-case",
     response_model=ActiveCaseResponse,

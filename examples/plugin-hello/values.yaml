@@ -1,0 +1,13 @@
+# Any image with Python and confluent-kafka works; the importservice image has both and is
+# public. A real plugin brings its own image with a pinned tag.
+image:
+  repository: ghcr.io/wearableanalytics/wearables-importservice
+  tag: latest
+
+resources:
+  requests: {cpu: 50m, memory: 96Mi}
+  limits: {cpu: 500m, memory: 256Mi}
+
+# Set by the platform when it installs the plugin (gitops/ADDING-A-PLUGIN.md). A plugin
+# reads these values and does not define them itself.
+platform: {}

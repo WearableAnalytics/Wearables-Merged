@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { FlaskConical } from 'lucide-react';
 import { appRuntimeConfig } from '@/config/runtimeConfig';
 import { usePageLoading } from '@/lib/pageLoading';
+import { AnalysisButtons } from '@/features/plugins/AnalysisButtons';
 import { PatientDashboard, type PatientSidebarMeta } from './PatientDashboard';
 import { WearableLoadingStatus } from './components/WearableLoadingStatus';
 import {
@@ -245,6 +246,10 @@ export function DashboardPreviewPage() {
         }
         grafanaUrl={grafanaUrl}
         sidebarFooter={devSimulatorControl}
+      />
+      <AnalysisButtons
+        caseToken={activeMeta.caseToken}
+        patientLabel={`${activeMeta.firstName} ${activeMeta.lastName}, ${activeMeta.birthDate}`}
       />
     </>
   );

@@ -1,10 +1,24 @@
 {{- $configMapName := default (printf "%s-config" .Release.Name) .Values.configMap.name -}}
 {{- if .Values.configMap.create }}
-{{- $grafana := .Values.grafana -}}
+{{- /* Plugin dashboards are always in the ClickHouse Grafana, the others follow telemetryBackend. */}}
+{{- $influx := list }}
+{{- $telemetry := list }}
 {{- if eq .Values.telemetryBackend "clickhouse" }}
-{{- $grafana = mergeOverwrite (deepCopy .Values.grafana) .Values.telemetryGrafana -}}
-{{- else if ne .Values.telemetryBackend "influxdb" }}
+{{- $telemetry = append $telemetry .Values.grafana.allowedDashboardIds }}
+{{- else if eq .Values.telemetryBackend "influxdb" }}
+{{- $influx = append $influx .Values.grafana.allowedDashboardIds }}
+{{- else }}
 {{- fail "telemetryBackend must be influxdb or clickhouse" }}
+{{- end }}
+{{- range .Values.plugins }}
+{{- range .dashboards }}
+{{- if not .page }}
+{{- $telemetry = append $telemetry .id }}
+{{- end }}
+{{- if .sameScale }}
+{{- $telemetry = append $telemetry (printf "%s-same-scale" .id) }}
+{{- end }}
+{{- end }}
 {{- end }}
 apiVersion: v1
 kind: ConfigMap
@@ -20,11 +34,14 @@ data:
   AUTH_API_URL: {{ .Values.session.authApiUrl | quote }}
   ALLOW_PRIVATE_AUTHORITY_HTTP: {{ .Values.session.allowPrivateAuthorityHttp | quote }}
   APP_JWT_ISSUER: {{ .Values.session.jwtIssuer | quote }}
-  GRAFANA_BASE_URL: {{ $grafana.baseUrl | quote }}
-  GRAFANA_PATH_PREFIX: {{ $grafana.pathPrefix | quote }}
+  GRAFANA_BASE_URL: {{ .Values.grafana.baseUrl | quote }}
+  GRAFANA_PATH_PREFIX: {{ .Values.grafana.pathPrefix | quote }}
+  GRAFANA_TELEMETRY_BASE_URL: {{ .Values.telemetryGrafana.baseUrl | quote }}
+  GRAFANA_TELEMETRY_DASHBOARD_IDS: {{ join "," $telemetry | quote }}
+  GRAFANA_ADMIN_DASHBOARD_IDS: {{ .Values.telemetryGrafana.adminDashboardIds | quote }}
   GRAFANA_TLS_SKIP_VERIFY: {{ .Values.grafana.tlsSkipVerify | quote }}
-  GRAFANA_ALLOWED_DASHBOARD_IDS: {{ .Values.grafana.allowedDashboardIds | quote }}
-  GRAFANA_DASHBOARD_DATASOURCE: {{ $grafana.dashboardDatasource | quote }}
+  GRAFANA_ALLOWED_DASHBOARD_IDS: {{ join "," $influx | quote }}
+  GRAFANA_DASHBOARD_DATASOURCE: {{ .Values.grafana.dashboardDatasource | quote }}
   GRAFANA_ORG_ID: {{ .Values.grafana.orgId | quote }}
   GRAFANA_JWT_HEADER: {{ .Values.grafana.jwtHeader | quote }}
   GRAFANA_JWT_ISSUER: {{ .Values.grafana.jwtIssuer | quote }}

@@ -73,6 +73,12 @@ nav:
           - Demo Patients: services/wearables-bff/demo-patients.md
       - Web Frontend:
           - services/web/index.md
+  - Plugins:
+      - plugins/index.md
+      - chrono-wear: plugins/chrono-wear.md
+      - chrono-icu: plugins/chrono-icu.md
+      - Theses and plugins compared: plugins/feature-comparison.md
+      - Write your own: plugins/write-your-own.md
   - Benchmarking:
       - benchmarking/index.md
       - Data sets:

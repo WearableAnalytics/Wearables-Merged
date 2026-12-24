@@ -1,0 +1,42 @@
+# Installed once per plugin into the namespace plugin-<name>. The first six values come from
+# the plugin list in gitops/setup/argocd/apps/values.yaml; do not set them here.
+name: example
+topics: []
+internalTopics: false
+kafkaAuthorization: false
+dashboards: false      # the patient Grafana may read the ConfigMaps of this namespace
+clickhouse: false      # the plugin may connect to ClickHouse
+
+kafka:
+  namespace: kafka
+  cluster: kafka       # Strimzi cluster
+  port: 9095           # SCRAM/TLS listener
+  topicReplicas: 3
+
+clickhouseServer: {namespace: clickhouse, port: 8443}
+
+# Service account of the patient Grafana, see the sidecar in gitops/apps/monitoring/grafana.
+dashboardReader: {namespace: grafana-telemetry, serviceAccount: grafana}
+
+networkPolicy:
+  # Namespaces whose pods may call the plugin.
+  allowedNamespaces: [wearables-bff, prometheus]
+  # Address of the DNS cache on each node, where a cluster uses one. Not a pod, so the rule
+  # for kube-system does not cover it.
+  nodeLocalDNS: 169.254.20.10
+
+quota:
+  requests.cpu: "4"
+  requests.memory: 8Gi
+  limits.cpu: "8"
+  limits.memory: 12Gi
+  requests.storage: 20Gi
+  persistentvolumeclaims: "2"
+  pods: "10"
+  services.loadbalancers: "0"
+  services.nodeports: "0"
+
+# For containers without own values: with a quota, pods without them are rejected.
+containerDefaults:
+  defaultRequest: {cpu: 100m, memory: 128Mi}
+  default: {cpu: 500m, memory: 512Mi}

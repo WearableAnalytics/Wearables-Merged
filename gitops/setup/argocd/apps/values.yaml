@@ -18,6 +18,42 @@ production: true
 # because the root app ignores helm.parameters (written by the image updater).
 telemetryBackend: influxdb
 
+# Plugins: one entry installs one plugin (gitops/ADDING-A-PLUGIN.md). Each enabled entry
+# becomes two applications: <name>-base (gitops/apps/platform/plugin-base: topics, Kafka
+# user, network rules, quota) and <name> (the plugin's own chart, namespace plugin-<name>).
+#
+#   - name: chrono-wear         # lower case letters, digits, "-"; at most 39 characters
+#     title: Circadian rhythm (wearables)
+#     enabled: true             # false removes the workloads; topics and results stay
+#     repoURL: https://github.com/WearableAnalytics/chrono-wear.git
+#     revision: v0.1.0          # a version tag or a full commit SHA, never a branch
+#     path: deploy/chart
+#     topics:                   # own topics; every name starts with "<name>-"
+#       - {name: chrono-wear-config, partitions: 1, cleanup: compact}
+#       - {name: chrono-wear-dlq, partitions: 1, retentionHours: 24}
+#     internalTopics: true      # may create topics named plugin-<name>-* (Kafka Streams)
+#     dashboards:               # offered on the patient page
+#       - id: chrono-wear-rhythm    # uid of the dashboard in the plugin's chart
+#         title: Cosinor analysis
+#         description: What are mesor, amplitude and acrophase?
+#         days: 30                  # time range shown at first
+#         icon: day-night           # activity, book, calendar, day-night, heart, sleep, watch or wave
+#         # static: true            # explains terms or methods, shows no results
+#     api: true                 # the BFF serves /api/plugins/<name>/ from the Service <name>-api
+#     configRoles: [admin]      # may change the settings; default admin
+#     exportRoles: [admin]      # may export the results of all patients; default admin
+#     clickhouse: read          # a login that reads only this plugin's results
+plugins: []
+
+# Given to the plugins, so their results reach the patient dashboards. The same ids as in
+# gitops/apps/platform/clickhouse-telemetry/values-server.yaml.
+telemetryScopeId: 8bec8899-facd-4a87-9f6e-35475f566afe
+telemetryDatasetId: 5960fb02-7170-42b0-bebe-e70813fbc2c4
+
+# Set to true together with kafka.authorization in gitops/apps/platform/kafka: Strimzi
+# rejects users with ACLs while authorization is off.
+kafkaAuthorization: false
+
 # FHIR server for "Add Case" (docs/services/wearables-bff/hospital-fhir.md).
 # dummy: true deploys fhir-dummy (synthetic patients) and uses it. With false it is not
 # deployed, and the values below are required. The login goes into wearables-bff-secrets.
@@ -80,6 +116,7 @@ apps:
     prune: false
     productionOnly: true
     valueFiles: [values.yaml, values-server.yaml]
+    plugins: true             # gets the plugin list
 
   # Application Services
   - name: db-lord
@@ -107,6 +144,7 @@ apps:
   - name: wearables-bff
     path: gitops/apps/services/wearables-bff
     namespace: wearables-bff
+    plugins: true             # gets the plugin list
     hospitalFhir: true
   - name: web-frontend
     path: gitops/apps/web-frontend
@@ -124,6 +162,7 @@ apps:
     path: gitops/apps/monitoring/grafana-proxy
     namespace: monitoring
     telemetryBackend: true
+    plugins: true             # gets the plugin list
   # Patient dashboards on ClickHouse, embedded through grafana-proxy
   # (gitops/setup/clickhouse-rollout/README.md).
   - name: grafana-telemetry
@@ -132,6 +171,7 @@ apps:
     releaseName: grafana
     productionOnly: true
     valueFiles: [values.yaml, values-telemetry.yaml]
+    plugins: true             # gets the plugin list
 
   # ML pipeline: Kafka -> Spark raw -> bronze -> silver in lakeFS on SeaweedFS
   # (gitops/apps/ml-pipeline/README.md). Locally: gitops/local/setup-ml-local.sh.
