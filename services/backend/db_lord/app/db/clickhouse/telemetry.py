@@ -333,29 +333,36 @@ class ClickHouseTelemetryRepo:
             async for block in blocks:
                 yield block
 
-    async def read_window(
+    async def read_lines(
         self, measurement=None, start=None, end=None, tags=None, fields=None, limit=TELEMETRY_DEFAULT_LIMIT, bucket=None
-    ):
+    ) -> TelemetryWindowResult[bytes]:
+        """Read a page of reading lines that ends with a complete timestamp."""
         if not 1 <= limit <= TELEMETRY_MAX_LIMIT:
             raise ValueError("Invalid telemetry limit")
-        page = []
+        lines = []
         blocks = self._read(measurement, start, end, tags, fields, bucket, limit + 1, complete_timestamps=True)
         async with aclosing(blocks):
             async for block in blocks:
-                for item in map(parse_reading, block.splitlines()):
-                    if len(page) >= limit and page[-1]["timestamp"] != item["timestamp"]:
-                        return TelemetryWindowResult(page, True, page[-1]["timestamp"])
-                    page.append(item)
-        if len(page) <= limit:
-            return TelemetryWindowResult(page, False, None)
+                lines += block.splitlines()
+        if len(lines) <= limit:
+            return TelemetryWindowResult(lines, False, None)
+        last, size = parse_reading(lines[limit - 1])["timestamp"], limit
+        while size < len(lines) and parse_reading(lines[size])["timestamp"] == last:
+            size += 1
+        if size < len(lines):
+            return TelemetryWindowResult(lines[:size], True, last)
         # The query stopped at the end of the last timestamp, past the limit; older rows may remain.
         start, _ = time_bounds(start, end)
         conditions, params = self._filters(measurement, tags, fields)
         older = await self._latest_before(
-            await self.dataset(bucket), conditions, params, max(ns(start), -(2**63)), ns(page[-1]["timestamp"])
+            await self.dataset(bucket), conditions, params, max(ns(start), -(2**63)), ns(last)
         )
         more = older is not None
-        return TelemetryWindowResult(page, more, page[-1]["timestamp"] if more else None)
+        return TelemetryWindowResult(lines, more, last if more else None)
+
+    async def read_window(self, *args, **kwargs) -> TelemetryWindowResult[StructuredTelemetryItem]:
+        page = await self.read_lines(*args, **kwargs)
+        return TelemetryWindowResult([parse_reading(line) for line in page.items], page.has_more, page.next_end)
 
     async def latest_timestamp(
         self,

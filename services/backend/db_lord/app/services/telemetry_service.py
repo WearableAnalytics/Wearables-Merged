@@ -38,6 +38,18 @@ class TelemetryService:
     ) -> TelemetryWindowResult[StructuredTelemetryItem]:
         return await self.repo.read_window(measurement, start, end, tags, fields, limit, bucket)
 
+    async def read_lines(
+        self,
+        measurement: str | None = None,
+        start: datetime | None = None,
+        end: datetime | None = None,
+        tags: TelemetryTags | None = None,
+        fields: list[str] | None = None,
+        limit: int = TELEMETRY_DEFAULT_LIMIT,
+        bucket: str | None = None,
+    ) -> TelemetryWindowResult[bytes]:
+        return await self.repo.read_lines(measurement, start, end, tags, fields, limit, bucket)
+
     def stream_lines(
         self,
         measurement: str | None = None,

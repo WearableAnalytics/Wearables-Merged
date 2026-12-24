@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
+import orjson
 from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import StreamingResponse
 from pydantic import AwareDatetime
@@ -15,7 +16,6 @@ from app.schemas.telemetry import (
     NewestPointsOfPatient,
     NewestPointsRequest,
     NewestPointsResponse,
-    TelemetryPointResponse,
     TelemetryWindowResponse,
 )
 from app.telemetry.constants import TELEMETRY_DEFAULT_LIMIT, TELEMETRY_MAX_LIMIT
@@ -135,12 +135,10 @@ async def read_telemetry(
     end: EndQuery = None,
     limit: WindowLimitQuery = TELEMETRY_DEFAULT_LIMIT,
 ):
-    result = await service.read_window(measurement, start, end, tags, fields, limit, bucket)
-    return TelemetryWindowResponse(
-        items=[TelemetryPointResponse.model_validate(item) for item in result.items],
-        has_more=result.has_more,
-        next_end=result.next_end,
-    )
+    # The readings are JSON already, so the page is put together without decoding them.
+    page = await service.read_lines(measurement, start, end, tags, fields, limit, bucket)
+    rest = orjson.dumps({"has_more": page.has_more, "next_end": page.next_end}, option=orjson.OPT_UTC_Z)
+    return Response(b'{"items":[' + b",".join(page.items) + b"]," + rest[1:], media_type="application/json")
 
 
 @router.get(

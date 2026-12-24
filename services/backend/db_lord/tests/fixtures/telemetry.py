@@ -35,6 +35,10 @@ class RecordingTelemetryRepo:
         self.calls.append({"measurement": measurement, "tags": tags, "fields": fields, "bucket": bucket})
         return TelemetryWindowResult(self.items, False, None)
 
+    async def read_lines(self, *args):
+        page = await self.read_window(*args)
+        return TelemetryWindowResult([orjson.dumps(item, option=orjson.OPT_UTC_Z) for item in page.items], False, None)
+
     async def stream_lines(self, measurement, start, end, tags, fields, limit, bucket, max_points=None):
         self.calls.append({"measurement": measurement, "tags": tags, "fields": fields, "bucket": bucket})
         for item in self.items:
