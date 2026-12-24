@@ -11,6 +11,7 @@ from app.schemas.context import ContextResponse
 from app.schemas.device import DeviceResponse
 from app.schemas.patient import PatientResponse
 from app.schemas.wearable import WearableResponse
+from tests.fixtures.telemetry import TelemetryWriter
 
 type IdLike = UUID | str
 
@@ -111,7 +112,7 @@ async def create_context(client: AsyncClient, *, group_name: str, coordinator: s
 
 
 async def record_telemetry(
-    client: AsyncClient,
+    write_telemetry: TelemetryWriter,
     *,
     measurement: str,
     patient_id: IdLike,
@@ -141,11 +142,7 @@ async def record_telemetry(
     if context_id is not None:
         payload["context_id"] = str(context_id)
 
-    response = await client.post(
-        "/telemetry/",
-        json=payload,
-    )
-    assert response.status_code == 201, response.text
+    await write_telemetry([payload])
 
 
 def assert_api_error(

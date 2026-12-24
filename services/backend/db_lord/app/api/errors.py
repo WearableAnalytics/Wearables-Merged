@@ -7,11 +7,16 @@ from asyncpg.exceptions import (
 )
 from fastapi import Request, status
 from fastapi.responses import JSONResponse
-from influxdb_client.rest import ApiException as InfluxApiException
 from sqlalchemy.exc import DBAPIError, IntegrityError, InvalidRequestError, OperationalError
 
 from app.core.config import settings
-from app.core.exceptions import BadRequestError, ConflictError, DuplicateEntityError, EntityNotFoundError
+from app.core.exceptions import (
+    BadRequestError,
+    ConflictError,
+    DuplicateEntityError,
+    EntityNotFoundError,
+    TelemetryUnavailableError,
+)
 from app.core.json_types import JsonObject, JsonValue
 
 type IntegrityMapping = tuple[int, str, str]
@@ -149,42 +154,14 @@ async def sqlalchemy_invalid_request_handler(_: Request, exc: InvalidRequestErro
     raise exc
 
 
-# InfluxDB handler
-async def influx_api_exception_handler(_: Request, exc: InfluxApiException) -> JSONResponse:
-    s = getattr(exc, "status", None)
-    body = getattr(exc, "body", None)
-    reason = getattr(exc, "reason", None)
-
-    # Down/unreachable/unknown -> 503
-    if s is None or s == 0 or (isinstance(s, int) and s >= 500):
-        extra: JsonObject = {}
-        if settings.ERRORS_INCLUDE_TECHNICAL_DETAILS:
-            extra["message"] = str(reason) if reason else None
-            extra["technical_detail"] = str(body) if body is not None else None
-
-        return _json_error(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "influx_unavailable",
-            "Telemetry storage service is currently unavailable.",
-            **extra,
-        )
-
-    if s == 400:
-        extra = {}
-        if settings.ERRORS_INCLUDE_TECHNICAL_DETAILS and body is not None:
-            extra["technical_detail"] = str(body)
-
-        return _json_error(
-            status.HTTP_400_BAD_REQUEST,
-            "influx_bad_request",
-            "Invalid telemetry query.",
-            **extra,
-        )
-
-    # Fallback
-    status_code = s if isinstance(s, int) and 100 <= s <= 599 else status.HTTP_502_BAD_GATEWAY
-    extra = {"message": str(reason) if reason else None}
-    if settings.ERRORS_INCLUDE_TECHNICAL_DETAILS and body is not None:
-        extra["technical_detail"] = str(body)
-
-    return _json_error(status_code, "influx_error", "Telemetry service error.", **extra)
+# ClickHouse handler
+async def telemetry_unavailable_handler(_: Request, exc: TelemetryUnavailableError) -> JSONResponse:
+    extra: JsonObject = {}
+    if settings.ERRORS_INCLUDE_TECHNICAL_DETAILS:
+        extra["technical_detail"] = str(exc.__cause__ or exc)
+    return _json_error(
+        status.HTTP_503_SERVICE_UNAVAILABLE,
+        "telemetry_unavailable",
+        "Telemetry storage service is currently unavailable.",
+        **extra,
+    )

@@ -8,7 +8,7 @@ import httpx
 
 from .schemas import DotDependencyFileResponse, FhirMappingResponse, TelemetryPoint
 
-MEASUREMENTS_QUERY = "{ influxDbIntrospection(includeTagValues: false) { measurements { measurement fieldKeys } } }"
+MEASUREMENTS_QUERY = "{ telemetryIntrospection(includeTagValues: false) { measurements { measurement fieldKeys } } }"
 
 
 class DbLordApi:
@@ -36,7 +36,7 @@ class DbLordApi:
             params["measurement"] = measurement
         if end:
             params["end"] = end.isoformat()
-        # db_lord treats unknown query params as Influx tag filters (e.g. ?device-id=...).
+        # db_lord treats unknown query params as tag filters (e.g. ?device-id=...).
         params.update(tags or {})
 
         async with self._client.stream("GET", "/telemetry/stream", params=params) as r:
@@ -51,7 +51,7 @@ class DbLordApi:
         body = r.json()
         if body.get("errors"):
             raise RuntimeError(f"db_lord GraphQL error: {body['errors']}")
-        return body["data"]["influxDbIntrospection"]["measurements"]
+        return body["data"]["telemetryIntrospection"]["measurements"]
 
     async def get_fhir_mapping(self, mapping_id: str) -> FhirMappingResponse:
         r = await self._client.get(f"/fhir-mappings/{mapping_id}")

@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import Awaitable, Callable
 
 from strawberry.relay.utils import from_base64, to_base64
 
@@ -30,20 +30,3 @@ def relay_node_id(global_id: str) -> str:
 
 def relay_global_id(type_name: str, node_id: str) -> str:
     return to_base64(type_name, node_id)
-
-
-def extract_tag_param_values(captured_params: dict[str, object]) -> list[str]:
-    values: list[str] = []
-    for key, value in captured_params.items():
-        if not (key.startswith("tag_val_") or key.startswith("tag_vals_")):
-            continue
-        if isinstance(value, list):
-            values.extend(str(item) for item in value)
-            continue
-        values.append(str(value))
-    return values
-
-
-async def empty_async_iterator() -> AsyncIterator[None]:
-    if False:
-        yield None

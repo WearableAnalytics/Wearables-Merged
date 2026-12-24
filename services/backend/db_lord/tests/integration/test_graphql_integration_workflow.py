@@ -1,10 +1,8 @@
-import asyncio
 from datetime import UTC, datetime, timedelta
 from uuid import uuid7
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from strawberry.relay.utils import to_base64
 
 from app.core.config import settings
@@ -80,9 +78,7 @@ class TestGraphQLPostgresIntegration:
 
         assign_device_response = await integration_client.post(f"/cases/{ongoing_case.id}/devices/{device.id}")
         _assert_json_response(assign_device_response, status_code=201)
-        assign_wearable_response = await integration_client.post(
-            f"/cases/{ongoing_case.id}/wearables/{wearable.id}"
-        )
+        assign_wearable_response = await integration_client.post(f"/cases/{ongoing_case.id}/wearables/{wearable.id}")
         _assert_json_response(assign_wearable_response, status_code=201)
         link_context_response = await integration_client.post(f"/cases/{ongoing_case.id}/contexts/{context.id}")
         _assert_json_response(link_context_response, status_code=201)
@@ -200,9 +196,7 @@ class TestGraphQLPostgresIntegration:
 
         assign_device_response = await integration_client.post(f"/cases/{ongoing_case.id}/devices/{device.id}")
         _assert_json_response(assign_device_response, status_code=201)
-        assign_wearable_response = await integration_client.post(
-            f"/cases/{ongoing_case.id}/wearables/{wearable.id}"
-        )
+        assign_wearable_response = await integration_client.post(f"/cases/{ongoing_case.id}/wearables/{wearable.id}")
         _assert_json_response(assign_wearable_response, status_code=201)
 
         query = """
@@ -772,8 +766,8 @@ class TestGraphQLPostgresIntegration:
         _assert_graphql_error(response)
 
 
-class TestGraphQLInfluxAndCrossDbIntegration:
-    async def test_influx_telemetry_window_and_codes(self, integration_client: AsyncClient):
+class TestGraphQLTelemetryAndCrossDbIntegration:
+    async def test_telemetry_window_and_codes(self, integration_client: AsyncClient, write_telemetry):
         measurement = f"gql_telemetry_{uuid7().hex[:10]}"
         heart_rate_dot_id = str(uuid7())
         resp_rate_dot_id = str(uuid7())
@@ -793,7 +787,7 @@ class TestGraphQLInfluxAndCrossDbIntegration:
         ]
 
         await _record_telemetry_helper(
-            integration_client,
+            write_telemetry,
             measurement=measurement,
             patient_id=patient_id,
             case_id=case_id,
@@ -807,7 +801,7 @@ class TestGraphQLInfluxAndCrossDbIntegration:
             other_tags={"sensor_type": "ecg"},
         )
         await _record_telemetry_helper(
-            integration_client,
+            write_telemetry,
             measurement=measurement,
             patient_id=patient_id,
             case_id=case_id,
@@ -821,7 +815,7 @@ class TestGraphQLInfluxAndCrossDbIntegration:
             other_tags={"sensor_type": "ecg"},
         )
         await _record_telemetry_helper(
-            integration_client,
+            write_telemetry,
             measurement=measurement,
             patient_id=patient_id,
             case_id=case_id,
@@ -884,7 +878,7 @@ class TestGraphQLInfluxAndCrossDbIntegration:
             return telemetry if telemetry["items"] else None
 
         first_page = await _eventually(fetch_first_page)
-        assert first_page is not None, "GraphQL Influx query did not return telemetry data"
+        assert first_page is not None, "GraphQL telemetry query did not return telemetry data"
         assert len(first_page["items"]) == 2
         assert first_page["hasMore"] is True
         assert first_page["nextEnd"] is not None
@@ -907,7 +901,7 @@ class TestGraphQLInfluxAndCrossDbIntegration:
             return telemetry if telemetry["items"] else None
 
         second_page = await _eventually(fetch_second_page)
-        assert second_page is not None, "GraphQL Influx second page did not return data"
+        assert second_page is not None, "GraphQL telemetry second page did not return data"
         assert len(second_page["items"]) == 1
         assert second_page["hasMore"] is False
 
@@ -918,7 +912,9 @@ class TestGraphQLInfluxAndCrossDbIntegration:
         }
         assert all(item["measurement"] == measurement for item in merged_items)
 
-    async def test_influx_db_introspection_reports_measurements_tags_and_fields(self, integration_client: AsyncClient):
+    async def test_telemetry_introspection_reports_measurements_tags_and_fields(
+        self, integration_client: AsyncClient, write_telemetry
+    ):
         measurement = f"gql_introspect_{uuid7().hex[:10]}"
         patient_id = str(uuid7())
         heart_rate_dot_id = str(uuid7())
@@ -926,7 +922,7 @@ class TestGraphQLInfluxAndCrossDbIntegration:
         now_utc = datetime.now(UTC).replace(microsecond=0)
 
         await _record_telemetry_helper(
-            integration_client,
+            write_telemetry,
             measurement=measurement,
             patient_id=patient_id,
             case_id=str(uuid7()),
@@ -940,7 +936,7 @@ class TestGraphQLInfluxAndCrossDbIntegration:
             other_tags={"sensor_type": "ecg"},
         )
         await _record_telemetry_helper(
-            integration_client,
+            write_telemetry,
             measurement=measurement,
             patient_id=patient_id,
             case_id=str(uuid7()),
@@ -955,8 +951,8 @@ class TestGraphQLInfluxAndCrossDbIntegration:
         )
 
         measurement_query = """
-            query InfluxMeasurementIntrospection($measurement: String!) {
-                influxDbIntrospection(
+            query MeasurementIntrospection($measurement: String!) {
+                telemetryIntrospection(
                     measurement: $measurement
                     includeTagValues: true
                     tagValueLimit: 50
@@ -982,7 +978,7 @@ class TestGraphQLInfluxAndCrossDbIntegration:
             )
             payload = _assert_graphql_ok(response)
 
-            introspection = payload["data"]["influxDbIntrospection"]
+            introspection = payload["data"]["telemetryIntrospection"]
             measurements = introspection["measurements"]
             if not measurements:
                 return None
@@ -997,8 +993,8 @@ class TestGraphQLInfluxAndCrossDbIntegration:
             return None
 
         introspection = await _eventually(fetch_measurement_introspection)
-        assert introspection is not None, "Influx measurement introspection did not expose expected schema details"
-        assert introspection["bucket"] == settings.INFLUX_BUCKET
+        assert introspection is not None, "Measurement introspection did not expose expected schema details"
+        assert introspection["bucket"] == settings.TELEMETRY_DEFAULT_BUCKET
         assert len(introspection["measurements"]) == 1
         measurement_info = introspection["measurements"][0]
         assert measurement_info["measurement"] == measurement
@@ -1015,8 +1011,8 @@ class TestGraphQLInfluxAndCrossDbIntegration:
         assert {"heart_rate", "resp_rate"}.issubset(set(measurement_info["fieldKeys"]))
 
         all_query = """
-            query InfluxAllMeasurements {
-                influxDbIntrospection(includeTagValues: false) {
+            query AllMeasurements {
+                telemetryIntrospection(includeTagValues: false) {
                     measurements {
                         measurement
                         tags {
@@ -1030,21 +1026,21 @@ class TestGraphQLInfluxAndCrossDbIntegration:
         all_response = await integration_client.post("/graphql", json={"query": all_query})
         all_payload = _assert_graphql_ok(all_response)
         all_measurements = {
-            item["measurement"] for item in all_payload["data"]["influxDbIntrospection"]["measurements"]
+            item["measurement"] for item in all_payload["data"]["telemetryIntrospection"]["measurements"]
         }
         assert measurement in all_measurements
         matching_measurements = [
             item
-            for item in all_payload["data"]["influxDbIntrospection"]["measurements"]
+            for item in all_payload["data"]["telemetryIntrospection"]["measurements"]
             if item["measurement"] == measurement
         ]
         assert len(matching_measurements) == 1
         assert all(tag["values"] == [] for tag in matching_measurements[0]["tags"])
 
-    async def test_influx_db_introspection_rejects_invalid_arguments(self, integration_client: AsyncClient):
+    async def test_telemetry_introspection_rejects_invalid_arguments(self, integration_client: AsyncClient):
         invalid_measurement_query = """
             query InvalidMeasurement {
-                influxDbIntrospection(measurement: "   ") {
+                telemetryIntrospection(measurement: "   ") {
                     bucket
                 }
             }
@@ -1059,7 +1055,7 @@ class TestGraphQLInfluxAndCrossDbIntegration:
 
         invalid_tag_limit_query = """
             query InvalidTagLimit {
-                influxDbIntrospection(tagValueLimit: 0) {
+                telemetryIntrospection(tagValueLimit: 0) {
                     bucket
                 }
             }
@@ -1114,146 +1110,16 @@ class TestGraphQLInfluxAndCrossDbIntegration:
         payload = _assert_graphql_error(response)
         assert "UUID" in payload["errors"][0]["message"]
 
-    async def test_telemetry_subscription_stream_with_real_influx(
-        self,
-        integration_client: AsyncClient,
-        integration_db_session: AsyncSession,
-        integration_influx_client,
+    async def test_cross_db_query_postgres_and_clickhouse_in_single_operation(
+        self, integration_client: AsyncClient, write_telemetry
     ):
-        from app.db.influx.telemetry import TelemetryRepo
-        from app.graphql.context import GraphQLContext
-        from app.graphql.dataloaders import Loaders
-        from app.graphql.schema import schema
-        from app.services.telemetry_service import TelemetryService
-
-        measurement = f"gql_stream_{uuid7().hex[:10]}"
-        patient_id = str(uuid7())
-        heart_rate_dot_id = str(uuid7())
-        now_utc = datetime.now(UTC).replace(microsecond=0)
-
-        await _record_telemetry_helper(
-            integration_client,
-            measurement=measurement,
-            patient_id=patient_id,
-            case_id=str(uuid7()),
-            device_id=str(uuid7()),
-            wearable_id=str(uuid7()),
-            mapping_id=str(uuid7()),
-            context_id=str(uuid7()),
-            dot_dependency_file_id=heart_rate_dot_id,
-            timestamp=now_utc - timedelta(minutes=1),
-            fields={"heart_rate": 68},
-            other_tags={"sensor_type": "ecg"},
-        )
-        await _record_telemetry_helper(
-            integration_client,
-            measurement=measurement,
-            patient_id=patient_id,
-            case_id=str(uuid7()),
-            device_id=str(uuid7()),
-            wearable_id=str(uuid7()),
-            mapping_id=str(uuid7()),
-            context_id=str(uuid7()),
-            dot_dependency_file_id=heart_rate_dot_id,
-            timestamp=now_utc,
-            fields={"heart_rate": 72},
-            other_tags={"sensor_type": "ecg"},
-        )
-
-        # Wait for writes to be queryable before opening the subscription stream.
-        warmup_query = """
-            query Warmup($measurement: String!, $patientId: String!) {
-                telemetry(
-                    query: {
-                        measurement: $measurement
-                        tags: [{ key: "patient_id", match: { value: $patientId } }]
-                        limit: 2
-                    }
-                ) {
-                    items { tags }
-                }
-            }
-        """
-
-        async def fetch_warmup_items():
-            response = await integration_client.post(
-                "/graphql",
-                json={"query": warmup_query, "variables": {"measurement": measurement, "patientId": patient_id}},
-            )
-            payload = _assert_graphql_ok(response)
-            items = payload["data"]["telemetry"]["items"]
-            return items if len(items) == 2 else None
-
-        assert await _eventually(fetch_warmup_items) is not None
-
-        subscription = """
-            subscription StreamTelemetry($measurement: String!, $patientId: String!) {
-                telemetryStream(
-                    query: {
-                        measurement: $measurement
-                        tags: [{ key: "patient_id", match: { value: $patientId } }]
-                        limit: 2
-                    }
-                ) {
-                    measurement
-                    tags
-                    fields
-                }
-            }
-        """
-
-        session_factory = async_sessionmaker(
-            integration_db_session.bind,
-            class_=AsyncSession,
-            expire_on_commit=False,
-            autoflush=False,
-            join_transaction_mode="create_savepoint",
-        )
-        db_semaphore = asyncio.Semaphore(1)
-        result = await schema.subscribe(
-            subscription,
-            variable_values={"measurement": measurement, "patientId": patient_id},
-            context_value=GraphQLContext(
-                session_factory=session_factory,
-                db_semaphore=db_semaphore,
-                loaders=Loaders(session_factory, db_semaphore),
-                telemetry_service=TelemetryService(TelemetryRepo(integration_influx_client)),
-            ),
-        )
-
-        assert hasattr(result, "__aiter__"), "Expected an async event stream"
-
-        first_event = await anext(result)
-        second_event = await anext(result)
-
-        assert first_event.errors is None
-        assert second_event.errors is None
-        assert first_event.data is not None
-        assert second_event.data is not None
-
-        first_payload = first_event.data["telemetryStream"]
-        second_payload = second_event.data["telemetryStream"]
-
-        assert first_payload["measurement"] == measurement
-        assert second_payload["measurement"] == measurement
-        assert first_payload["tags"]["patient_id"] == patient_id
-        assert second_payload["tags"]["patient_id"] == patient_id
-        assert first_payload["tags"]["dot_dependency_file_id"] == heart_rate_dot_id
-        assert second_payload["tags"]["dot_dependency_file_id"] == heart_rate_dot_id
-        assert first_payload["fields"]["heart_rate"] == 72
-        assert second_payload["fields"]["heart_rate"] == 68
-
-        with pytest.raises(StopAsyncIteration):
-            await anext(result)
-
-    async def test_cross_db_query_postgres_and_influx_in_single_operation(self, integration_client: AsyncClient):
         spo2_dot_id = str(uuid7())
         patient = await _create_patient_helper(integration_client, name="GraphQL CrossDB Patient")
         case = await _create_case_helper(integration_client, patient_id=patient.id, status="ONGOING")
 
         measurement = f"gql_crossdb_{uuid7().hex[:10]}"
         await _record_telemetry_helper(
-            integration_client,
+            write_telemetry,
             measurement=measurement,
             patient_id=patient.id,
             case_id=case.id,
@@ -1336,7 +1202,9 @@ class TestGraphQLInfluxAndCrossDbIntegration:
         assert telemetry_item["tags"]["sensor_type"] == "pulse_ox"
         assert telemetry_item["fields"] == {"spo2": 98}
 
-    async def test_cross_db_patient_filter_with_arbitrary_tag_in(self, integration_client: AsyncClient):
+    async def test_cross_db_patient_filter_with_arbitrary_tag_in(
+        self, integration_client: AsyncClient, write_telemetry
+    ):
         heart_rate_dot_id = str(uuid7())
         older_patient = await _create_patient_helper(
             integration_client,
@@ -1362,7 +1230,7 @@ class TestGraphQLInfluxAndCrossDbIntegration:
 
         now_utc = datetime.now(UTC).replace(microsecond=0)
         await _record_telemetry_helper(
-            integration_client,
+            write_telemetry,
             patient_id=older_patient.id,
             timestamp=now_utc - timedelta(minutes=1),
             fields={"heart_rate": 72},
@@ -1370,7 +1238,7 @@ class TestGraphQLInfluxAndCrossDbIntegration:
             **common,
         )
         await _record_telemetry_helper(
-            integration_client,
+            write_telemetry,
             patient_id=younger_patient.id,
             timestamp=now_utc,
             fields={"heart_rate": 74},
@@ -1425,7 +1293,9 @@ class TestGraphQLInfluxAndCrossDbIntegration:
         assert item["tags"]["sensor_type"] == "ecg"
         assert item["fields"] == {"heart_rate": 72}
 
-    async def test_cross_db_patient_filter_can_return_resolved_metadata(self, integration_client: AsyncClient):
+    async def test_cross_db_patient_filter_can_return_resolved_metadata(
+        self, integration_client: AsyncClient, write_telemetry
+    ):
         heart_rate_dot_id = str(uuid7())
         older_patient = await _create_patient_helper(
             integration_client,
@@ -1440,7 +1310,7 @@ class TestGraphQLInfluxAndCrossDbIntegration:
 
         measurement = f"gql_resolved_{uuid7().hex[:10]}"
         await _record_telemetry_helper(
-            integration_client,
+            write_telemetry,
             measurement=measurement,
             patient_id=older_patient.id,
             case_id=str(uuid7()),
@@ -1507,7 +1377,7 @@ class TestGraphQLInfluxAndCrossDbIntegration:
         assert _relay_node_id(page["resolved"]["patients"][0]["id"]) == str(older_patient.id)
         assert page["resolved"]["patients"][0]["name"] == "Resolved Older Patient"
 
-    async def test_cross_db_device_filter_with_arbitrary_tag_in(self, integration_client: AsyncClient):
+    async def test_cross_db_device_filter_with_arbitrary_tag_in(self, integration_client: AsyncClient, write_telemetry):
         spo2_dot_id = str(uuid7())
         patient = await _create_patient_helper(integration_client, name="CrossDB Device Filter Patient")
         case = await _create_case_helper(integration_client, patient_id=patient.id, status="ONGOING")
@@ -1526,7 +1396,7 @@ class TestGraphQLInfluxAndCrossDbIntegration:
         }
         now_utc = datetime.now(UTC).replace(microsecond=0)
         await _record_telemetry_helper(
-            integration_client,
+            write_telemetry,
             device_id=target_device.id,
             timestamp=now_utc - timedelta(minutes=1),
             fields={"spo2": 98},
@@ -1534,7 +1404,7 @@ class TestGraphQLInfluxAndCrossDbIntegration:
             **common,
         )
         await _record_telemetry_helper(
-            integration_client,
+            write_telemetry,
             device_id=other_device.id,
             timestamp=now_utc,
             fields={"spo2": 95},
@@ -1589,7 +1459,9 @@ class TestGraphQLInfluxAndCrossDbIntegration:
         assert item["tags"]["sensor_type"] == "pulse_ox"
         assert item["fields"] == {"spo2": 98}
 
-    async def test_cross_db_mapping_filter_can_return_full_mapping_json(self, integration_client: AsyncClient):
+    async def test_cross_db_mapping_filter_can_return_full_mapping_json(
+        self, integration_client: AsyncClient, write_telemetry
+    ):
         mapping_payload = {
             "resourceType": "Observation",
             "map": {"spo2": "valueQuantity.value"},
@@ -1606,7 +1478,7 @@ class TestGraphQLInfluxAndCrossDbIntegration:
         measurement = f"gql_map_json_{uuid7().hex[:10]}"
         spo2_dot_id = str(uuid7())
         await _record_telemetry_helper(
-            integration_client,
+            write_telemetry,
             measurement=measurement,
             patient_id=str(uuid7()),
             case_id=str(uuid7()),

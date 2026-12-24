@@ -11,7 +11,6 @@ dependencies = [
     "fastapi-filters>=0.3.3",
     "fastapi-pagination>=0.15.12",
     "httpx>=0.28.1",
-    "influxdb-client[async,ciso]>=1.50.0",
     "orjson>=3.11.7",
     "pydantic-settings>=2.13.1",
     "sqlakeyset>=2.0.1762907931",
@@ -50,9 +49,8 @@ testpaths = ["tests"]
 asyncio_mode = "strict"
 asyncio_default_fixture_loop_scope = "function"
 markers = [
-    "unit: Fast tests (SQLite + mocked InfluxDB)",
-    "integration: Real dependency tests (PostgreSQL + InfluxDB via testcontainers)",
+    "unit: Fast tests (SQLite + recording telemetry repository)",
+    "integration: Real dependency tests (PostgreSQL + ClickHouse via testcontainers)",
     "smoke: Startup/transport smoke tests",
-    "perf: Manual telemetry performance benchmarks",
 ]
 addopts = "-v --tb=short"

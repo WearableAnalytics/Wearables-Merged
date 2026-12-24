@@ -5,9 +5,8 @@ from uuid import UUID
 
 import httpx
 import pytest
-from influxdb_client.rest import ApiException
 
-from app.core.exceptions import BadRequestError
+from app.core.exceptions import TelemetryUnavailableError
 from app.db.clickhouse.telemetry import CHUNK_MAX_NS, ClickHouseTelemetryRepo, ns
 from app.telemetry.constants import TELEMETRY_MAX_LIMIT
 
@@ -81,19 +80,11 @@ def repo_for():
     yield build
 
 
-async def test_writes_are_rejected(repo_for):
-    repo = repo_for(FakeClickHouse())
-    with pytest.raises(BadRequestError, match="importservice"):
-        await repo.write_point(None)
-    with pytest.raises(BadRequestError, match="importservice"):
-        await repo.write_batch([])
-
-
 async def test_device_id_filter_narrows_by_patient_and_keeps_the_tag_condition(repo_for):
     server = FakeClickHouse([point(END - timedelta(hours=1), {"value": 60})])
     repo = repo_for(server)
-    result = await repo.read_raw_window("heart-rate", END - timedelta(days=30), END, {"device-id": [str(SCOPE)]})
-    assert [item["value"] for item in result.items] == [60]
+    result = await repo.read_window("heart-rate", END - timedelta(days=30), END, {"device-id": [str(SCOPE)]})
+    assert [item["fields"] for item in result.items] == [{"value": 60}]
     sql, params = server.point_queries()[0]
     assert "FROM analytics.deduplicated_points" in sql
     assert "patient_id IN (SELECT arrayJoin" in sql
@@ -134,13 +125,12 @@ async def test_window_reads_the_newest_day_first_with_ties(repo_for):
     assert int(params["param_upper"]) - int(params["param_lower"]) == 86_400 * 10**9
 
 
-async def test_raw_items_follow_field_order_and_keep_64_bit_values(repo_for):
+async def test_fields_are_sorted_and_keep_64_bit_values(repo_for):
     big = 9223372036854775807
     server = FakeClickHouse([point(END - timedelta(seconds=1), {"value": 1.5, "count": big, "unit": "bpm"})])
     repo = repo_for(server)
-    result = await repo.read_raw_window(None, END - timedelta(days=1), END)
-    fields = [(item["field"], item["value"]) for item in result.items]
-    assert fields == [("count", big), ("unit", "bpm"), ("value", 1.5)]
+    result = await repo.read_window(None, END - timedelta(days=1), END)
+    assert list(result.items[0]["fields"].items()) == [("count", big), ("unit", "bpm"), ("value", 1.5)]
 
 
 async def test_window_does_not_split_a_timestamp_and_probes_for_older_points(repo_for):
@@ -189,12 +179,6 @@ async def test_stream_reads_bounded_chunks_and_skips_empty_spans(repo_for):
     assert any(lower <= ns(old) < upper for lower, upper in chunks)
 
 
-async def test_stream_limit_counts_raw_items(repo_for):
-    server = FakeClickHouse([point(END - timedelta(minutes=1), {"a": 1, "b": 2, "c": 3})])
-    items = [item async for item in repo_for(server).stream_raw(None, END - timedelta(days=1), END, limit=2)]
-    assert [item["field"] for item in items] == ["a", "b"]
-
-
 async def test_field_filter_selects_fields_in_clickhouse(repo_for):
     server = FakeClickHouse()
     await repo_for(server).read_window(None, END - timedelta(days=1), END, fields=["value"])
@@ -204,9 +188,8 @@ async def test_field_filter_selects_fields_in_clickhouse(repo_for):
 
 
 async def test_failed_queries_raise_service_unavailable(repo_for):
-    with pytest.raises(ApiException) as error:
+    with pytest.raises(TelemetryUnavailableError):
         await repo_for(FakeClickHouse(fail=True)).read_window(None, END - timedelta(days=1), END)
-    assert error.value.status == 503
 
 
 @pytest.mark.parametrize("limit", [0, TELEMETRY_MAX_LIMIT + 1])

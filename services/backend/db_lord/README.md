@@ -7,7 +7,7 @@ Backend service for managing wearable domain entities and telemetry.
 - REST API (FastAPI)
 - GraphQL API (Strawberry)
 - PostgreSQL 18 for relational/domain data
-- InfluxDB 2.7 for telemetry time-series data
+- ClickHouse for telemetry time-series data (read only)
 
 ## What This Service Does
 
@@ -15,7 +15,7 @@ Backend service for managing wearable domain entities and telemetry.
 - Allows users to query telemetry data.
 - Tracks temporal assignments between cases and hardware.
 - Stores FHIR mappings and dot dependency files needed to map stored telemetry data to FHIR format.
-- Exposes GraphQL with nested Relay connections and subscriptions.
+- Exposes GraphQL with nested Relay connections.
 
 ## Architecture
 
@@ -36,7 +36,7 @@ The codebase follows a layered architecture:
 3. Repository Layer (`app/db/*/repos`)
 
 - Postgres repositories for relational data
-- Influx repository for telemetry query/write logic
+- ClickHouse repository for telemetry queries (`app/db/clickhouse`)
 
 4. Data Model / Schemas
 
@@ -62,12 +62,12 @@ The codebase follows a layered architecture:
 
 ### Telemetry flow
 
-`REST/GraphQL telemetry query -> TelemetryService -> TelemetryRepo -> InfluxDB Flux query`
+`REST/GraphQL telemetry query -> TelemetryService -> ClickHouseTelemetryRepo -> analytics.deduplicated_points`
 
-- Telemetry points are written/read from InfluxDB.
+- db_lord only reads telemetry. importservice's telemetry adapter and Kafka write it to ClickHouse.
 - Window reads use `limit`, `has_more`, and `next_end`.
 - Stream endpoints are the full-range/export path for telemetry reads.
-- Bucket defaults to `INFLUX_BUCKET`, but can be overridden per query.
+- `bucket` names a dataset alias in `telemetry.bucket_alias`. It defaults to `TELEMETRY_DEFAULT_BUCKET`.
 
 ## Data Model (Relational)
 
@@ -93,25 +93,16 @@ Important relational constraints:
 - Check constraints enforcing `assigned_to > assigned_from` when `assigned_to` is set.
 - Additional connection/query indexes for keyset and grouped pagination paths.
 
-## Telemetry Model (InfluxDB)
+## Telemetry Model (ClickHouse)
 
-Core telemetry tags include IDs used to link back to relational entities:
-
-- `patient_id`, `case_id`, `device_id`, `wearable_id`, `mapping_id`, `context_id`
-- `dot_dependency_file_id`
-
-Each point also includes:
+Each reading has:
 
 - `measurement`
 - `timestamp`
-- `fields` (dynamic values)
-- `other_tags` (additional tag metadata)
+- `tags`: the FHIR mapper sets `device-id` and `device-id-reference` to the patient, and `source-key` to the data source
+- `fields`: the values as JSON
 
-Telemetry read modes:
- 
- - Structured reads group field rows into one logical telemetry item. Returned items include `tags` (containing both core and non-core tags) and `fields`. The write payload uses `other_tags` for non-core tags.
- - Raw reads return one row per field value and expose tags as flat top-level keys.
- - Note: `other_tags` is part of the write model (`TelemetryCreate`); structured read responses merge non-core tags into the returned `tags`. See [app/schemas/telemetry.py](app/schemas/telemetry.py#L1-L80) for details.
+Unknown query parameters of the telemetry endpoints filter by the tag of that name.
 
 ## Project Structure
 
@@ -121,13 +112,13 @@ app/
   core/             # settings, domain exceptions
   db/
     postgres/       # SQLAlchemy engine, ORM models, Postgres repos
-    influx/         # Influx client + telemetry repo package
+    clickhouse/     # telemetry queries
   graphql/          # schema, types, resolvers, connections, batching
   schemas/          # Pydantic I/O models
   services/         # business services
   telemetry/        # telemetry shared constants, tag helpers, and types
 alembic/            # DB migrations
-tests/              # unit, integration, smoke, perf
+tests/              # unit, integration, smoke
 ```
 
 ## Local Development
@@ -136,7 +127,7 @@ tests/              # unit, integration, smoke, perf
 
 - Python 3.14+
 - `uv`
-- Docker (for Postgres/Influx and integration tests)
+- Docker (for Postgres, ClickHouse and integration tests)
 
 ### Install dependencies
 
@@ -148,6 +139,16 @@ uv sync --all-groups
 
 ```bash
 docker compose up --build
+```
+
+Telemetry reads also need a dataset alias for the scope in `docker-compose.yaml`:
+
+```bash
+docker compose exec -T db psql -U postgres -d wearables <<'SQL'
+INSERT INTO telemetry.scope (id, code) VALUES ('8bec8899-facd-4a87-9f6e-35475f566afe', 'local');
+INSERT INTO telemetry.dataset (scope_id, id, code) SELECT id, gen_random_uuid(), 'local' FROM telemetry.scope;
+INSERT INTO telemetry.bucket_alias (scope_id, dataset_id, alias) SELECT scope_id, id, 'measurements' FROM telemetry.dataset;
+SQL
 ```
 
 ### Run migrations
@@ -173,9 +174,8 @@ uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
   - `/fhir-mappings`
   - `/telemetry`
   - `/graphql`
-- `POST /telemetry/newest`: newest vitals of up to 64 patients from ClickHouse, also while everything else reads InfluxDB.
-  Needs `NEWEST_VALUES_ENABLED=true`, `TELEMETRY_SCOPE_ID` and the `CLICKHOUSE_*` login, optionally `CLICKHOUSE_CA_FILE`.
-  Otherwise 404. Without ClickHouse 503, all other routes keep working
+- `POST /telemetry/newest`: newest vitals of up to 64 patients.
+  Needs `NEWEST_VALUES_ENABLED=true`, otherwise 404. Without ClickHouse 503
 - Health:
   - `/livez` (liveness)
   - `/readyz` (dependency readiness)
@@ -230,7 +230,7 @@ See `tests/README.md` for detailed fixture/test conventions.
 Main settings live in `app/core/config.py` and are loaded from `.env`.
 
 - Postgres connection + pool tuning
-- Influx connection + schema cache
+- ClickHouse connection, scope and default dataset alias
 - GraphQL safety/performance limits
 - Healthcheck timeouts
 - Error payload detail mode (`ERRORS_INCLUDE_TECHNICAL_DETAILS`)
@@ -239,5 +239,4 @@ Main settings live in `app/core/config.py` and are loaded from `.env`.
 
 - DB connection budget warning is emitted at startup based on:
   - `WEB_CONCURRENCY * (DB_POOL_SIZE + DB_MAX_OVERFLOW)`
-- GraphQL WebSocket protocol is `graphql-transport-ws`.
 - GraphQL GET queries are disabled in production mode.

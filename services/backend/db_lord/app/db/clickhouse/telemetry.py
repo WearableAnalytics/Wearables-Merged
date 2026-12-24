@@ -8,27 +8,21 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import httpx
-from influxdb_client.rest import ApiException
 from sqlalchemy import text
 
 from app.core.config import settings
-from app.core.exceptions import BadRequestError
+from app.core.exceptions import BadRequestError, TelemetryUnavailableError
 from app.core.utils import to_utc
-from app.db.influx.telemetry.queries import normalize_measurement, resolve_bucket
-from app.db.influx.telemetry.reads import TelemetryReader
 from app.db.postgres.engine import AsyncSessionLocal
-from app.schemas.telemetry import TelemetryCreate
 from app.telemetry.constants import TELEMETRY_DEFAULT_LIMIT, TELEMETRY_MAX_LIMIT
 from app.telemetry.types import (
     MeasurementSchema,
     NewestPoint,
-    RawTelemetryItem,
     StructuredTelemetryItem,
     TelemetryWindowResult,
 )
 
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
-WRITES_REJECTED = "telemetry writes go through importservice"
 # storage_time_ns floored to microseconds, the precision of the returned timestamps.
 MICROSECOND = "intDiv(storage_time_ns, 1000) - (storage_time_ns % 1000 < 0)"
 # Streams read one time chunk per query, starting small for windows near the end.
@@ -73,6 +67,31 @@ def timestamp(value: int | str) -> datetime:
     return EPOCH + timedelta(microseconds=int(value) // 1_000)
 
 
+def normalize_measurement(measurement: str | None) -> str | None:
+    if measurement is None:
+        return None
+    normalized = measurement.strip()
+    if not normalized:
+        raise ValueError("measurement must be a non-empty string when provided")
+    return normalized
+
+
+def resolve_bucket(bucket: str | None) -> str:
+    normalized = settings.TELEMETRY_DEFAULT_BUCKET if bucket is None else bucket.strip()
+    if not normalized:
+        raise ValueError("bucket must be a non-empty string when provided")
+    return normalized
+
+
+def time_bounds(start: datetime | None, end: datetime | None) -> tuple[datetime, datetime]:
+    """Return the UTC range to read; without a start it covers the last 24 hours before the end."""
+    end = to_utc(end) if end is not None else datetime.now(UTC)
+    start = to_utc(start) if start is not None else end - timedelta(hours=24)
+    if start > end:
+        raise ValueError("start must be <= end")
+    return start, end
+
+
 class ClickHouseTelemetryRepo:
     def __init__(self, client: httpx.AsyncClient, scope_id: UUID):
         self.client = client
@@ -82,14 +101,14 @@ class ClickHouseTelemetryRepo:
         try:
             async with aclosing(self.query("SELECT point_id FROM analytics.deduplicated_points LIMIT 0")) as rows:
                 return await anext(rows, None) is None
-        except ApiException:
+        except TelemetryUnavailableError:
             return False
 
     async def dataset(self, bucket: str | None) -> UUID:
         async with AsyncSessionLocal() as session:
             dataset = await session.scalar(
                 text("SELECT dataset_id FROM telemetry.bucket_alias WHERE scope_id = :scope AND alias = :alias"),
-                {"scope": self.scope_id, "alias": resolve_bucket(settings.INFLUX_BUCKET, bucket)},
+                {"scope": self.scope_id, "alias": resolve_bucket(bucket)},
             )
         if dataset is None:
             raise BadRequestError("Unknown telemetry bucket")
@@ -97,7 +116,7 @@ class ClickHouseTelemetryRepo:
 
     async def query(self, sql: str, **params) -> AsyncIterator[dict]:
         query_params = {"param_" + name: str(value) for name, value in params.items()}
-        query_params["max_execution_time"] = str((settings.INFLUX_TIMEOUT_MS or 60_000) / 1_000)
+        query_params["max_execution_time"] = str(settings.CLICKHOUSE_TIMEOUT_SECONDS)
         try:
             async with self.client.stream(
                 "POST", "/", params=query_params, content=sql + " FORMAT JSONEachRow"
@@ -107,7 +126,7 @@ class ClickHouseTelemetryRepo:
                     if line:
                         yield json.loads(line)
         except (httpx.HTTPError, ValueError) as error:
-            raise ApiException(status=503, reason="ClickHouse telemetry query failed") from error
+            raise TelemetryUnavailableError("ClickHouse telemetry query failed") from error
 
     async def select(self, projection, bucket, where=(), suffix="", outer_order="", dataset=None, **params):
         conditions = ["scope_id = {scope:UUID}", "dataset_id = {dataset:UUID}", *where]
@@ -125,12 +144,6 @@ class ClickHouseTelemetryRepo:
         ) as rows:
             async for row in rows:
                 yield row
-
-    async def write_point(self, point: TelemetryCreate) -> None:
-        raise BadRequestError(WRITES_REJECTED)
-
-    async def write_batch(self, points: Iterable[TelemetryCreate]) -> None:
-        raise BadRequestError(WRITES_REJECTED)
 
     @staticmethod
     def _filters(measurement, tags, fields):
@@ -179,7 +192,6 @@ class ClickHouseTelemetryRepo:
 
     async def _stream(
         self,
-        raw,
         measurement,
         start,
         end,
@@ -190,16 +202,16 @@ class ClickHouseTelemetryRepo:
         window=False,
         only_non_downsampled=False,
     ):
-        """Yield points, or their fields with raw=True, newest first.
+        """Yield points, newest first.
 
         Reads one time chunk per query, newest first, so memory stays bounded by the chunk.
-        limit counts the items yielded. With window=True, each query keeps every point of
+        With window=True, each query keeps every point of
         the last microsecond it returns (LIMIT ... WITH TIES), so a page never splits a
         timestamp.
         """
         if limit is not None and not window and not 1 <= limit <= TELEMETRY_MAX_LIMIT:
             raise ValueError("Invalid telemetry limit")
-        start, end = TelemetryReader._requested_time_bounds(start, end)
+        start, end = time_bounds(start, end)
         if start >= end:
             return
         dataset = await self.dataset(bucket)
@@ -237,26 +249,13 @@ class ClickHouseTelemetryRepo:
                 async for row in rows:
                     points += 1
                     values = {name: json.loads(value) for name, value in sorted(row["fields"].items())}
-                    if not raw:
-                        yield StructuredTelemetryItem(
-                            timestamp=timestamp(row["storage_time_ns"]),
-                            measurement=row["measurement"],
-                            tags=row["point_tags"],
-                            fields=values,
-                        )
-                        yielded += 1
-                    else:
-                        for name, value in values.items():
-                            yield RawTelemetryItem(
-                                timestamp=timestamp(row["storage_time_ns"]),
-                                measurement=row["measurement"],
-                                tags=row["point_tags"],
-                                field=name,
-                                value=value,
-                            )
-                            yielded += 1
-                            if limit is not None and not window and yielded >= limit:
-                                return
+                    yield StructuredTelemetryItem(
+                        timestamp=timestamp(row["storage_time_ns"]),
+                        measurement=row["measurement"],
+                        tags=row["point_tags"],
+                        fields=values,
+                    )
+                    yielded += 1
                     if limit is not None and not window and yielded >= limit:
                         return
             if limit is not None and window and yielded >= limit:
@@ -280,7 +279,7 @@ class ClickHouseTelemetryRepo:
         max_points: int,
     ):
         """Stream min-max decimated dense continuous series directly via ClickHouse SQL."""
-        start, end = TelemetryReader._requested_time_bounds(start, end)
+        start, end = time_bounds(start, end)
         if start >= end:
             return
         lower, upper = max(ns(start), -(2**63)), min(ns(end), 2**63)
@@ -317,10 +316,7 @@ class ClickHouseTelemetryRepo:
             f"argMax(point_tags, {val_expr}) AS max_tags, "
             f"argMax({fields_expr}, {val_expr}) AS max_fields"
         )
-        suffix = (
-            "GROUP BY measurement, point_tags['source'], bucket_idx "
-            "ORDER BY bucket_idx DESC, measurement"
-        )
+        suffix = "GROUP BY measurement, point_tags['source'], bucket_idx ORDER BY bucket_idx DESC, measurement"
         rows = self.select(
             projection,
             None,
@@ -362,9 +358,6 @@ class ClickHouseTelemetryRepo:
                             fields=pt_fields,
                         )
 
-    def stream_raw(self, measurement=None, start=None, end=None, tags=None, fields=None, limit=None, bucket=None):
-        return self._stream(True, measurement, start, end, tags, fields, limit, bucket)
-
     async def stream_structured(
         self,
         measurement=None,
@@ -384,14 +377,13 @@ class ClickHouseTelemetryRepo:
                 ):
                     yielded_dense = True
                     yield item
-            except ApiException:
+            except TelemetryUnavailableError:
                 if yielded_dense:
                     raise
-                async for item in self._stream(False, measurement, start, end, tags, fields, limit, bucket):
+                async for item in self._stream(measurement, start, end, tags, fields, limit, bucket):
                     yield item
                 return
             async for item in self._stream(
-                False,
                 measurement,
                 start,
                 end,
@@ -404,14 +396,16 @@ class ClickHouseTelemetryRepo:
                 yield item
             return
 
-        async for item in self._stream(False, measurement, start, end, tags, fields, limit, bucket):
+        async for item in self._stream(measurement, start, end, tags, fields, limit, bucket):
             yield item
 
-    async def _window(self, raw, measurement, start, end, tags, fields, limit, bucket):
+    async def read_window(
+        self, measurement=None, start=None, end=None, tags=None, fields=None, limit=TELEMETRY_DEFAULT_LIMIT, bucket=None
+    ):
         if not 1 <= limit <= TELEMETRY_MAX_LIMIT:
             raise ValueError("Invalid telemetry limit")
         page = []
-        stream = self._stream(raw, measurement, start, end, tags, fields, limit + 1, bucket, window=True)
+        stream = self._stream(measurement, start, end, tags, fields, limit + 1, bucket, window=True)
         async with aclosing(stream):
             async for item in stream:
                 if len(page) >= limit and page[-1]["timestamp"] != item["timestamp"]:
@@ -420,7 +414,7 @@ class ClickHouseTelemetryRepo:
         if len(page) <= limit:
             return TelemetryWindowResult(page, False, None)
         # The query stopped at the end of the last timestamp, past the limit; older rows may remain.
-        start, _ = TelemetryReader._requested_time_bounds(start, end)
+        start, _ = time_bounds(start, end)
         conditions, params = self._filters(measurement, tags, fields)
         older = await self._latest_before(
             await self.dataset(bucket), conditions, params, max(ns(start), -(2**63)), ns(page[-1]["timestamp"])
@@ -445,16 +439,6 @@ class ClickHouseTelemetryRepo:
         lower, upper = max(ns(effective_start), -(2**63)), min(ns(effective_end), 2**63)
         latest_ns = await self._latest_before(dataset, conditions, params, lower, upper)
         return timestamp(latest_ns) if latest_ns is not None else None
-
-    async def read_window(
-        self, measurement=None, start=None, end=None, tags=None, fields=None, limit=TELEMETRY_DEFAULT_LIMIT, bucket=None
-    ):
-        return await self._window(False, measurement, start, end, tags, fields, limit, bucket)
-
-    async def read_raw_window(
-        self, measurement=None, start=None, end=None, tags=None, fields=None, limit=TELEMETRY_DEFAULT_LIMIT, bucket=None
-    ):
-        return await self._window(True, measurement, start, end, tags, fields, limit, bucket)
 
     async def newest_points(self, patient_ids: Iterable[UUID], now: datetime) -> dict[UUID, list[NewestPoint]]:
         """Newest vitals of the last 7 days per patient, measurement and source.
