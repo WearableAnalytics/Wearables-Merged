@@ -289,7 +289,7 @@
       "The export service of WATCH under its original name, now also for the settings. Reached only through the BFF.", "chrono-wear: app/src/main/java/org/example/api",
       "BFF, ClickHouse view plugin_chrono_wear", "chrono-wear-config, CSV and FHIR files"),
     "ch-view": pluginNode("View plugin_chrono_wear", "Own read-only ClickHouse login",
-      "Shows only this plugin's rows.", "gitops/apps/platform/clickhouse-telemetry/sql/plugin.sql",
+      "Shows only this plugin's rows, for one patient or for all.", "gitops/apps/platform/clickhouse-telemetry/sql/plugin.sql",
       "derived_metrics", "EXPORT"),
     "cm-analyses": pluginNode("ConfigMap: analyses", "Default settings", "analyses.yaml with the default settings.",
       "chrono-wear: deploy/chart/files/analyses.yaml", "Helm chart", "ZEIT and EXPORT"),

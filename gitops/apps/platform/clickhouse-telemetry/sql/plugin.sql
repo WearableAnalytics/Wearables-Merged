@@ -1,4 +1,6 @@
--- Read access of one plugin to its own results, for exports: only this view, only its rows.
+-- Read access of one plugin to its own results: only this view, only its rows. One patient:
+-- analytics.__LOGIN__(patient = '<uuid>'), which reads no rows of others. Everyone: patient = 'all'.
+-- Changed settings: the UUID with only zeros. Anything else, also an empty text, finds nothing.
 -- Unlike analytics.grafana_derived it also has configuration changes. A window that was
 -- computed again shows only the newest computation (derived-message.md).
 CREATE OR REPLACE VIEW analytics.__LOGIN__
@@ -17,6 +19,7 @@ SELECT * EXCEPT (computed_at_ns, newest_ns) FROM
     WHERE scope_id = toUUID('__SCOPE_UUID__')
         AND dataset_id = toUUID('__DATASET_UUID__')
         AND plugin = '__PLUGIN__'
+        AND ({patient:String} = 'all' OR patient_id = toUUIDOrNull({patient:String}))
 )
 WHERE kind NOT IN ('result', 'warning') OR computed_at_ns = newest_ns;
 

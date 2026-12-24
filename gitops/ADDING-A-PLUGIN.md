@@ -91,7 +91,7 @@ The plugin's chart receives these values:
 | `platform.kafka.inputTopic`, `.outputTopic` | `wearables-telemetry-v1` and `wearables-derived-v1` |
 | `platform.imagePullSecret` | Name for `imagePullSecrets` |
 | `platform.scopeId`, `.datasetId` | Results need both to appear in the patient dashboards |
-| `platform.clickhouse.url`, `.user`, `.passwordSecret`, `.view` | Only with `clickhouse: read`. The view has the plugin's results and nothing else |
+| `platform.clickhouse.url`, `.user`, `.passwordSecret`, `.view` | Only with `clickhouse: read`. The view has the plugin's results and nothing else. Name the patient as in `SELECT … FROM <view>(patient = '<uuid>')`: only then ClickHouse does not read the results of the others. `'all'` stands for all patients |
 
 Format of the results: `gitops/apps/platform/clickhouse-telemetry/derived-message.md`.
 
@@ -155,7 +155,8 @@ data:
   the platform hands it. A sandbox cannot stop it from opening another address with this data, so review pages like other code
 - The platform checks the role, the case token of the open patient, and that the user may see this patient in the dashboards
   (`telemetry.grafana_access_policy`: all approved staff, or individual grants). The plugin's ClickHouse
-  login sees the plugin's results of all patients, so `/data` must return only those of `X-Platform-Patient`
+  login may read the plugin's results of all patients, so `/data` must return only those of `X-Platform-Patient`: hand this
+  header to the view as `patient`
 - It says `parent.postMessage({type: 'page-ready'}, '*')`. The platform answers with messages of the type `platform-data`
   that contain `theme` (`light` or `dark`), and `data` (the JSON from above) with `patient`, or `error`
 - `patient` has the recorded `age` and `sex` (`female`, `male`), if known, for drawings. The plugin's server does not get them

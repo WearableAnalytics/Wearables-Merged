@@ -364,6 +364,9 @@ def test_clickhouse_login_reads_only_the_view_of_its_plugin():
     assert [k for k in setup if k.startswith("plugin-")] == ["plugin-hello.sql"]
     sql = setup["plugin-hello.sql"]
     assert "__" not in sql and "AND plugin = 'hello'" in sql
+    # Inside the view, next to the table: a filter around the view would read the results of all patients.
+    inner = sql.split("FROM analytics.derived_metrics FINAL")[1].split("\n)\n")[0]
+    assert "AND ({patient:String} = 'all' OR patient_id = toUUIDOrNull({patient:String}))" in inner
     assert [line for line in sql.splitlines() if line.startswith("GRANT")] == [
         "GRANT SELECT ON analytics.plugin_hello TO plugin_hello;"
     ]
