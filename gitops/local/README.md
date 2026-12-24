@@ -203,7 +203,7 @@ To open the InfluxDB UI: `kubectl port-forward -n influx svc/influxdb-service 80
 
 ## 6. Postgres and db_lord
 
-Needs the Dev Secrets (step 2a), InfluxDB from step 5 and the image from step 2 (`./gitops/local/build-local-images.sh db-lord`).
+Needs the Dev Secrets (step 2a) and the image from step 2 (`./gitops/local/build-local-images.sh db-lord`).
 
 ```bash
 helm upgrade --install prod-postgres gitops/apps/platform/prod-postgres \
@@ -215,7 +215,10 @@ kubectl rollout status statefulset/prod-postgres -n prod-postgres
 
 Locally Postgres gets a 2 Gi volume, smaller resources and local-only passwords (`postgres` for the admin, `dblord` for the db_lord user). Both passwords are in the Dev Secret `prod-postgres-secret` (`POSTGRES_PASSWORD`, `DBLORD_PASSWORD`), not in the values files: on an empty volume the chart's init script creates each user in `databases` with the password from the key named in `passwordKey`, and skips it if the key is missing. `DBLORD_PASSWORD` must match `POSTGRES_PASSWORD` in `db-lord-secrets`. Only the `dblord` database is created; production also creates `lakefs` for the ML pipeline.
 
-db_lord reads the credentials of the local Postgres and InfluxDB and its Operator Tokens from the Dev Secret `db-lord-secrets` (`CONTROL_BOOTSTRAP_ADMIN_EMAILS` is `admin@example.com`, the local admin login):
+> db_lord needs ClickHouse to start, and this setup does not include it. Use the
+> [ClickHouse setup](clickhouse/README.md) to run db_lord on minikube.
+
+db_lord reads the credentials of the local Postgres and its Operator Tokens from the Dev Secret `db-lord-secrets` (`CONTROL_BOOTSTRAP_ADMIN_EMAILS` is `admin@example.com`, the local admin login):
 
 ```bash
 helm upgrade --install db-lord gitops/apps/services/db-lord \
@@ -226,13 +229,13 @@ helm upgrade --install db-lord gitops/apps/services/db-lord \
 
 To change a value, edit `gitops/secrets/local/db-lord/db-lord-secrets.yaml` and continue as described in step 2a, then restart db_lord (`kubectl rollout restart deployment/db-lord -n db-lord`).
 
-Check that db_lord reaches Postgres and InfluxDB:
+Check that db_lord reaches Postgres and ClickHouse:
 
 ```bash
 kubectl logs -n db-lord job/db-lord-migrate | tail -1   # last alembic migration
 kubectl exec -n db-lord deployment/db-lord -- python -c \
   "import urllib.request; print(urllib.request.urlopen('http://localhost:8000/readyz').read().decode())"
-# {"status":"healthy","postgres":true,"influx":true}
+# {"status":"healthy","postgres":true,"clickhouse":true}
 ```
 
 ## 7. Traefik (ingress)

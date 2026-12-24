@@ -74,7 +74,7 @@ Not verified yet:
 |---|---|---|
 | Docker memory | 4 GB | 8 GB (measured: ~6.9 GB in use) |
 | Free Docker disk | ~15 GB | ~25 GB |
-| Free host ports | 80, 3003, 5432, 8000, 8086, 8088, 8090, 29092 | + 8001, 8333 |
+| Free host ports | 80, 3003, 5432, 8000, 8086, 8088, 8090, 8123, 29092 | + 8001, 8333 |
 
 Docker Desktop: *Settings → Resources* sets memory and the disk limit. The disk is shared with every other project on the machine; `docker system df` shows what is using it.
 
@@ -91,6 +91,8 @@ docker compose ps                          # one-shot *-init / keygen services e
 The generated `.env` is required. Existing nonempty credentials and archive keys
 are retained. Existing databases with different ingestion roles/ownership require
 an explicit operator migration; setup does not overwrite a role or discard data.
+Run `init_env.py` again after an update that adds variables. Readings stored before
+ClickHouse became part of the stack are only in InfluxDB, which db_lord does not read.
 The legacy bootstrap script is not a replacement for these account credentials.
 
 ### Day-to-day
@@ -137,6 +139,7 @@ A shared, always-on environment (for example a team test server) should be deplo
 | http://localhost:3003/proxy/ | Grafana admin (admin / admin); embedded dashboards go through `/proxy` |
 | http://localhost:8088 | Traefik dashboard |
 | http://localhost:8000/docs | db_lord REST + GraphQL |
+| http://localhost:8123/play | ClickHouse (telemetry_admin, `CLICKHOUSE_PASSWORD` in `.env`) |
 | http://localhost:8086 | InfluxDB UI (admin / admin-password) |
 | localhost:29092 | Kafka for host clients |
 | localhost:5432 | Postgres (postgres / postgres) |
@@ -191,7 +194,10 @@ Then create a case in the web UI and scan its QR code with the app.
 
 ### Data flow
 
-App or generator → importservice → Kafka `wearables-raw` → fhir-mapper-validator → Kafka `wearables-lp` → Telegraf → InfluxDB → db_lord → BFF / extraction / Grafana.
+App or generator → importservice → Kafka `wearables-raw` → fhir-mapper-validator → Kafka `wearables-lp`. From there:
+
+- telemetry-adapter → Kafka `wearables-telemetry-v1` → ClickHouse → db_lord → BFF / extraction
+- Telegraf → InfluxDB → Grafana
 
 With the `ml` profile, Spark also reads `wearables-lp`: bronze (Delta on SeaweedFS) → silver (Delta on lakeFS branch `processed`). The silver job restarts until the bronze table exists.
 
@@ -213,4 +219,4 @@ Found while testing this stack; these need development work rather than local co
 
 1. **Patient id lost in the ML pipeline.** The mapper writes only `device-id-reference=Patient/<id>` to `wearables-lp`; Telegraf patches in `device-id`, but `bronze_to_silver.py` parses `device-id=` and gets an empty string.
 2. **No persistent user database.** BFF users, roles, approvals, sessions and API tokens are in-memory maps.
-3. **Inconsistent Influx tags.** db_lord's `patient_id` / `case_id` filters find nothing because the data carries only `device-id`. extraction-service works around it. Case-to-device assignments in db_lord are not used by the pipeline.
+3. **Inconsistent telemetry tags.** db_lord's `patient_id` / `case_id` filters find nothing because the data carries only `device-id`. extraction-service works around it. Case-to-device assignments in db_lord are not used by the pipeline.

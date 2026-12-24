@@ -59,18 +59,16 @@ def event(params, point_id, device, at, fields, offset):
 
 async def main():
     scope = settings.TELEMETRY_SCOPE_ID
-    dataset, patient, case = [uuid4() for _ in range(3)]
+    dataset, patient = uuid4(), uuid4()
     params = {
         "scope": scope,
         "dataset": dataset,
         "patient": patient,
-        "case": case,
         "code": str(scope),
     }
     async with AsyncSessionLocal.begin() as session:
         for sql in (
             "INSERT INTO patients (id, charite_id, name) VALUES (:patient, :patient, 'Synthetic fixture')",
-            "INSERT INTO cases (id, patient_id, status) VALUES (:case, :patient, 'PLANNED')",
             "INSERT INTO telemetry.scope VALUES (:scope, :code)",
             "INSERT INTO telemetry.dataset VALUES (:scope, :dataset, 'reader_fixture')",
             "INSERT INTO telemetry.bucket_alias VALUES (:scope, 'measurements', :dataset)",
@@ -123,23 +121,6 @@ async def main():
             content="\n".join(json.dumps(row) for row in events),
         )
         insert.raise_for_status()
-        point = {
-            name: str(uuid4())
-            for name in (
-                "device_id",
-                "wearable_id",
-                "mapping_id",
-                "dot_dependency_file_id",
-            )
-        }
-        point.update(
-            patient_id=str(patient),
-            case_id=str(case),
-            measurement=MEASUREMENT,
-            fields={"count": 1},
-        )
-        reply = await client.post("/telemetry/", json=point)
-        assert reply.status_code == 400, reply.text
 
         filters = {**YEARS, "measurement": MEASUREMENT, "limit": 1}
         reply = await client.get("/telemetry/", params=filters)
@@ -159,8 +140,8 @@ async def main():
         )
         assert full["fields"] == {**fields, "count": 2, "t_ingested": LANDED_NS}, full
 
-        raw = await client.get(
-            "/telemetry/raw",
+        counts = await client.get(
+            "/telemetry/",
             params={
                 **filters,
                 "limit": 100,
@@ -168,7 +149,10 @@ async def main():
                 "fields": "count",
             },
         )
-        assert [row["value"] for row in raw.json()["items"]] == [2, 4], raw.text
+        assert [item["fields"] for item in counts.json()["items"]] == [
+            {"count": 2},
+            {"count": 4},
+        ], counts.text
         stream = await client.get("/telemetry/stream", params=filters)
         assert stream.status_code == 200 and len(stream.text.splitlines()) == 1, (
             stream.text

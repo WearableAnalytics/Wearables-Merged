@@ -12,10 +12,11 @@ deleteResources: false
 # Apps with enabled: false are not rendered.
 production: true
 
-# Telemetry store that db-lord, importservice and grafana-proxy read: influxdb or
-# clickhouse. Telegraf and the telemetry adapter write to both stores, so switching
-# back is a rollback. Passed as helm.valuesObject to apps with telemetryBackend: true,
-# because the root app ignores helm.parameters (written by the image updater).
+# Telemetry store that importservice and grafana-proxy read: influxdb or clickhouse.
+# db-lord always reads ClickHouse. Telegraf and the telemetry adapter write to both
+# stores, so switching back is a rollback for the other two. Passed as
+# helm.valuesObject to apps with telemetryBackend: true, because the root app ignores
+# helm.parameters (written by the image updater).
 telemetryBackend: influxdb
 
 # Plugins: one entry installs one plugin (gitops/ADDING-A-PLUGIN.md). Each enabled entry
@@ -109,7 +110,8 @@ apps:
     path: gitops/apps/platform/kafka
     namespace: kafka
     prune: false
-  # Telemetry store, written alongside InfluxDB; read once telemetryBackend is clickhouse.
+  # Telemetry store, written alongside InfluxDB; read by db-lord, and by the
+  # others once telemetryBackend is clickhouse.
   - name: clickhouse-telemetry
     path: gitops/apps/platform/clickhouse-telemetry
     namespace: clickhouse
@@ -122,7 +124,6 @@ apps:
   - name: db-lord
     path: gitops/apps/services/db-lord
     namespace: db-lord
-    telemetryBackend: true
   - name: extraction-service
     path: gitops/apps/services/extraction-service
     namespace: extraction-service

@@ -86,29 +86,22 @@ done
 "${helm_local[@]}" upgrade --install mapper-validator gitops/apps/services/mapper-validator \
   --namespace kafka -f gitops/apps/services/mapper-validator/values-local.yaml -f "$local_files/mapper-values.yaml"
 
-deploy_readers() {
-  local backend="$1"
-  "${helm_local[@]}" upgrade --install db-lord gitops/apps/services/db-lord \
-    --namespace "$namespace" -f "$local_files/db-lord-values.yaml" --set-string "telemetryBackend=$backend"
-  "${helm_local[@]}" upgrade --install importservice gitops/apps/services/importservice \
-    --namespace "$namespace" -f "$local_files/importservice-values.yaml" --set-string "telemetryBackend=$backend"
-  for service in db-lord importservice; do
-    "${kubectl_local[@]}" -n "$namespace" rollout status "deployment/$service" --timeout=4m
-  done
-}
-
-# ClickHouse needs the catalog from the db-lord migration, so the readers start on InfluxDB.
-deploy_readers influxdb
+db_lord_args=(db-lord gitops/apps/services/db-lord --namespace "$namespace"
+  -f "$local_files/db-lord-values.yaml")
+# ClickHouse needs the catalog from the db-lord migration, and db-lord needs ClickHouse to
+# start: run only the migration hook first.
+"${helm_local[@]}" upgrade --install "${db_lord_args[@]}" --set replicaCount=0
 "${helm_local[@]}" upgrade "${postgres_args[@]}"
 "${helm_local[@]}" upgrade --install clickhouse-telemetry gitops/apps/platform/clickhouse-telemetry \
   --namespace "$namespace" -f gitops/apps/platform/clickhouse-telemetry/values-server.yaml \
   -f "$local_files/clickhouse-values.yaml" --wait --timeout 5m
+"${helm_local[@]}" upgrade "${db_lord_args[@]}"
 "${helm_local[@]}" upgrade --install extraction-service gitops/apps/services/extraction-service \
   --namespace "$namespace" -f gitops/apps/services/extraction-service/values-local.yaml \
   --set image.tag=clickhouse-test --set config.DB_LORD_BASE_URL=http://db-lord:8080 --set-string config.ROOT_PATH=
 
 "${kubectl_local[@]}" -n kafka rollout status deployment/mapper-validator --timeout=4m
-for service in telegraf extraction-service clickhouse-telemetry-adapter; do
+for service in db-lord telegraf extraction-service clickhouse-telemetry-adapter; do
   "${kubectl_local[@]}" -n "$namespace" rollout status "deployment/$service" --timeout=4m
 done
 # The adapter skips uploads made before it has committed its starting offsets.
@@ -140,4 +133,6 @@ finally:
     consumer.close()
 PYTHON
 
-deploy_readers clickhouse
+"${helm_local[@]}" upgrade --install importservice gitops/apps/services/importservice \
+  --namespace "$namespace" -f "$local_files/importservice-values.yaml"
+"${kubectl_local[@]}" -n "$namespace" rollout status deployment/importservice --timeout=4m
