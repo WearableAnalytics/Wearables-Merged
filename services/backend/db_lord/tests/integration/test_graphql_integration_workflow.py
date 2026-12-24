@@ -5,7 +5,6 @@ import pytest
 from httpx import AsyncClient
 from strawberry.relay.utils import to_base64
 
-from app.core.config import settings
 from app.schemas.context import ContextResponse
 from app.schemas.device import DeviceResponse
 from app.schemas.wearable import WearableResponse
@@ -912,162 +911,63 @@ class TestGraphQLTelemetryAndCrossDbIntegration:
         }
         assert all(item["measurement"] == measurement for item in merged_items)
 
-    async def test_telemetry_introspection_reports_measurements_tags_and_fields(
-        self, integration_client: AsyncClient, write_telemetry
-    ):
-        measurement = f"gql_introspect_{uuid7().hex[:10]}"
-        patient_id = str(uuid7())
-        heart_rate_dot_id = str(uuid7())
-        resp_rate_dot_id = str(uuid7())
-        now_utc = datetime.now(UTC).replace(microsecond=0)
-
-        await _record_telemetry_helper(
-            write_telemetry,
-            measurement=measurement,
-            patient_id=patient_id,
-            case_id=str(uuid7()),
-            device_id=str(uuid7()),
-            wearable_id=str(uuid7()),
-            mapping_id=str(uuid7()),
-            context_id=str(uuid7()),
-            dot_dependency_file_id=heart_rate_dot_id,
-            timestamp=now_utc - timedelta(minutes=1),
-            fields={"heart_rate": 68},
-            other_tags={"sensor_type": "ecg"},
-        )
-        await _record_telemetry_helper(
-            write_telemetry,
-            measurement=measurement,
-            patient_id=patient_id,
-            case_id=str(uuid7()),
-            device_id=str(uuid7()),
-            wearable_id=str(uuid7()),
-            mapping_id=str(uuid7()),
-            context_id=str(uuid7()),
-            dot_dependency_file_id=resp_rate_dot_id,
-            timestamp=now_utc,
-            fields={"resp_rate": 19},
-            other_tags={"sensor_type": "ppg"},
-        )
-
-        measurement_query = """
-            query MeasurementIntrospection($measurement: String!) {
-                telemetryIntrospection(
-                    measurement: $measurement
-                    includeTagValues: true
-                    tagValueLimit: 50
-                ) {
-                    bucket
-                    measurements {
-                        measurement
-                        tagKeys
-                        fieldKeys
-                        tags {
-                            key
-                            values
-                        }
+    async def test_telemetry_measurements(self, integration_client: AsyncClient, write_telemetry):
+        measurement = f"gql_measurements_{uuid7().hex[:10]}"
+        first, last = datetime(2026, 1, 1, tzinfo=UTC), datetime(2026, 1, 2, tzinfo=UTC)
+        for patient_id, timestamp, field, source in (
+            (str(uuid7()), first, "heart_rate", "watch"),
+            (patient := str(uuid7()), last, "resp_rate", "ring"),
+        ):
+            await write_telemetry(
+                [
+                    {
+                        "measurement": measurement,
+                        "patient_id": patient_id,
+                        "timestamp": timestamp.isoformat(),
+                        "fields": {field: 1},
+                        "other_tags": {"source-key": source},
                     }
-                }
-            }
-        """
-
-        async def fetch_measurement_introspection():
-            response = await integration_client.post(
-                "/graphql",
-                json={"query": measurement_query, "variables": {"measurement": measurement}},
+                ]
             )
-            payload = _assert_graphql_ok(response)
 
-            introspection = payload["data"]["telemetryIntrospection"]
-            measurements = introspection["measurements"]
-            if not measurements:
-                return None
+        query = """
+            query Measurements($measurement: String!, $patientId: UUID) {
+                telemetryMeasurements(measurement: $measurement, patientId: $patientId) {
+                    measurement fieldKeys tagKeys sourceKeys firstTimestamp lastTimestamp
+                }
+                telemetryTagValues(measurement: $measurement, tagKey: "source-key")
+            }
+        """
 
-            measurement_info = measurements[0]
-            field_keys = set(measurement_info["fieldKeys"])
-            tag_values_by_key = {tag["key"]: set(tag["values"]) for tag in measurement_info["tags"]}
-            if {"heart_rate", "resp_rate"}.issubset(field_keys) and {"ecg", "ppg"}.issubset(
-                tag_values_by_key.get("sensor_type", set())
-            ):
-                return introspection
-            return None
+        async def fetch(**variables):
+            response = await integration_client.post(
+                "/graphql", json={"query": query, "variables": {"measurement": measurement, **variables}}
+            )
+            return _assert_graphql_ok(response)["data"]
 
-        introspection = await _eventually(fetch_measurement_introspection)
-        assert introspection is not None, "Measurement introspection did not expose expected schema details"
-        assert introspection["bucket"] == settings.TELEMETRY_DEFAULT_BUCKET
-        assert len(introspection["measurements"]) == 1
-        measurement_info = introspection["measurements"][0]
-        assert measurement_info["measurement"] == measurement
-        required_tag_keys = {
-            "patient_id",
-            "case_id",
-            "device_id",
-            "wearable_id",
-            "mapping_id",
-            "context_id",
-            "dot_dependency_file_id",
+        everyone = {
+            "measurement": measurement,
+            "fieldKeys": ["heart_rate", "resp_rate"],
+            "tagKeys": ["patient_id", "source-key"],
+            "sourceKeys": ["ring", "watch"],
+            "firstTimestamp": first.isoformat(),
+            "lastTimestamp": last.isoformat(),
         }
-        assert required_tag_keys.issubset(set(measurement_info["tagKeys"]))
-        assert {"heart_rate", "resp_rate"}.issubset(set(measurement_info["fieldKeys"]))
+        assert await fetch() == {"telemetryMeasurements": [everyone], "telemetryTagValues": ["ring", "watch"]}
+        one = {**everyone, "fieldKeys": ["resp_rate"], "sourceKeys": ["ring"], "firstTimestamp": last.isoformat()}
+        assert (await fetch(patientId=patient))["telemetryMeasurements"] == [one]
 
-        all_query = """
-            query AllMeasurements {
-                telemetryIntrospection(includeTagValues: false) {
-                    measurements {
-                        measurement
-                        tags {
-                            key
-                            values
-                        }
-                    }
-                }
-            }
-        """
-        all_response = await integration_client.post("/graphql", json={"query": all_query})
-        all_payload = _assert_graphql_ok(all_response)
-        all_measurements = {
-            item["measurement"] for item in all_payload["data"]["telemetryIntrospection"]["measurements"]
-        }
-        assert measurement in all_measurements
-        matching_measurements = [
-            item
-            for item in all_payload["data"]["telemetryIntrospection"]["measurements"]
-            if item["measurement"] == measurement
-        ]
-        assert len(matching_measurements) == 1
-        assert all(tag["values"] == [] for tag in matching_measurements[0]["tags"])
+        response = await integration_client.get("/telemetry/measurements", params={"patient_id": patient})
+        assert response.status_code == 200, response.text
+        assert [(item["measurement"], item["source_keys"]) for item in response.json()] == [(measurement, ["ring"])]
 
-    async def test_telemetry_introspection_rejects_invalid_arguments(self, integration_client: AsyncClient):
-        invalid_measurement_query = """
-            query InvalidMeasurement {
-                telemetryIntrospection(measurement: "   ") {
-                    bucket
-                }
-            }
-        """
-        invalid_measurement_response = await integration_client.post(
-            "/graphql",
-            json={"query": invalid_measurement_query},
-        )
-        invalid_measurement_payload = _assert_graphql_error(invalid_measurement_response)
-        invalid_measurement_message = invalid_measurement_payload["errors"][0]["message"]
-        assert "measurement must be a non-empty string" in invalid_measurement_message
-
-        invalid_tag_limit_query = """
-            query InvalidTagLimit {
-                telemetryIntrospection(tagValueLimit: 0) {
-                    bucket
-                }
-            }
-        """
-        invalid_tag_limit_response = await integration_client.post(
-            "/graphql",
-            json={"query": invalid_tag_limit_query},
-        )
-        invalid_tag_limit_payload = _assert_graphql_error(invalid_tag_limit_response)
-        invalid_tag_limit_message = invalid_tag_limit_payload["errors"][0]["message"]
-        assert "tag_value_limit" in invalid_tag_limit_message
-        assert ">= 1" in invalid_tag_limit_message
+    async def test_telemetry_measurements_reject_invalid_arguments(self, integration_client: AsyncClient):
+        for query, message in (
+            ('{ telemetryMeasurements(measurement: "  ") { measurement } }', "measurement must be a non-empty string"),
+            ('{ telemetryTagValues(measurement: "a", tagKey: "b", limit: 0) }', "limit must be >= 1"),
+        ):
+            payload = _assert_graphql_error(await integration_client.post("/graphql", json={"query": query}))
+            assert message in payload["errors"][0]["message"]
 
     async def test_graphql_rejects_ilike_on_non_string_field(self, integration_client: AsyncClient):
         query = """

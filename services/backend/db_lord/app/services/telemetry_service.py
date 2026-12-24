@@ -1,10 +1,11 @@
 from collections.abc import AsyncIterator
 from datetime import datetime
+from uuid import UUID
 
 from app.db.clickhouse.telemetry import ClickHouseTelemetryRepo
 from app.telemetry.constants import TELEMETRY_DEFAULT_LIMIT
 from app.telemetry.types import (
-    MeasurementSchema,
+    MeasurementSummary,
     StructuredTelemetryItem,
     TelemetryTags,
     TelemetryWindowResult,
@@ -52,17 +53,10 @@ class TelemetryService:
             measurement, start, end, tags, fields, limit, bucket, max_points=max_points
         )
 
-    async def list_measurements(self, bucket: str | None = None) -> list[str]:
-        return await self.repo.list_measurements(bucket)
+    async def measurements(
+        self, bucket: str | None = None, measurement: str | None = None, patient_id: UUID | None = None
+    ) -> list[MeasurementSummary]:
+        return await self.repo.measurements(bucket, measurement, patient_id)
 
-    async def describe_measurement(self, measurement: str, bucket: str | None = None) -> MeasurementSchema:
-        return await self.repo.describe_measurement(measurement, bucket=bucket)
-
-    async def get_measurement_tag_values(
-        self,
-        measurement: str,
-        tag_key: str,
-        limit: int | None = 500,
-        bucket: str | None = None,
-    ) -> list[str]:
-        return await self.repo.get_measurement_tag_values(measurement, tag_key, limit, bucket)
+    async def tag_values(self, measurement: str, tag_key: str, limit: int, bucket: str | None = None) -> list[str]:
+        return await self.repo.tag_values(measurement, tag_key, limit, bucket)

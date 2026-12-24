@@ -102,6 +102,8 @@ Each reading has:
 - `tags`: the FHIR mapper sets `device-id` and `device-id-reference` to the patient, and `source-key` to the data source
 - `fields`: the values as JSON
 
+`GET /telemetry/measurements` and `telemetryMeasurements` list the measurements with their fields, tags, sources and time range from `analytics.measurement_catalog`, which ClickHouse updates on every insert.
+
 Unknown query parameters of the telemetry endpoints filter by the tag of that name.
 
 ## Project Structure

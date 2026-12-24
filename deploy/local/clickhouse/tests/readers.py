@@ -159,19 +159,18 @@ async def main():
         )
         ready = await client.get("/readyz")
         assert ready.status_code == 200, ready.text
-        assert await repo.list_measurements() == [MEASUREMENT]
-        schema = await repo.describe_measurement(MEASUREMENT)
-        assert schema.field_keys == {
-            "count",
-            "text",
+        summaries = await repo.measurements()
+        assert [summary.measurement for summary in summaries] == [MEASUREMENT]
+        assert summaries[0].field_keys == [
             "active",
+            "count",
             "signed",
             "t_ingested",
-        }, schema
-        assert await repo.get_measurement_tag_values(MEASUREMENT, "device-id") == [
-            device,
-            "second fixture",
-        ]
+            "text",
+        ], summaries
+        assert await repo.tag_values(MEASUREMENT, "device-id") == sorted(
+            [device, "second fixture"]
+        )
 
 
 if __name__ == "__main__":

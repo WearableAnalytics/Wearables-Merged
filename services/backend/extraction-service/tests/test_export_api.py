@@ -55,7 +55,7 @@ class FakeDbLord:
             yield p
 
     async def list_measurements(self):
-        return [{"measurement": "steps", "fieldKeys": ["t_ingested", "value"]}]
+        return [{"measurement": "steps", "field_keys": ["t_ingested", "value"]}]
 
     async def get_fhir_mapping(self, mapping_id):
         raise LookupError(mapping_id)

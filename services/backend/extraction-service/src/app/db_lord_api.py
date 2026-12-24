@@ -8,8 +8,6 @@ import httpx
 
 from .schemas import DotDependencyFileResponse, FhirMappingResponse, TelemetryPoint
 
-MEASUREMENTS_QUERY = "{ telemetryIntrospection(includeTagValues: false) { measurements { measurement fieldKeys } } }"
-
 
 class DbLordApi:
     def __init__(self, client: httpx.AsyncClient):
@@ -46,12 +44,9 @@ class DbLordApi:
                     yield TelemetryPoint.model_validate(json.loads(line))
 
     async def list_measurements(self) -> list[dict]:
-        r = await self._client.post("/graphql", json={"query": MEASUREMENTS_QUERY})
+        r = await self._client.get("/telemetry/measurements")
         r.raise_for_status()
-        body = r.json()
-        if body.get("errors"):
-            raise RuntimeError(f"db_lord GraphQL error: {body['errors']}")
-        return body["data"]["telemetryIntrospection"]["measurements"]
+        return r.json()
 
     async def get_fhir_mapping(self, mapping_id: str) -> FhirMappingResponse:
         r = await self._client.get(f"/fhir-mappings/{mapping_id}")

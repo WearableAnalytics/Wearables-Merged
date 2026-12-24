@@ -23,7 +23,7 @@ compose=(docker compose --env-file /tmp/wearables-clickhouse.env
 `docker compose up` in `deploy/local` starts ClickHouse, the telemetry adapter and
 two one-shot services:
 
-- `clickhouse-logins` creates the logins `telemetry_reader` (db_lord) and
+- `clickhouse-setup` applies `sql/migrations` and creates the logins `telemetry_reader` (db_lord) and
   `telemetry_verifier` (importer) from
   [users.sql](../../../gitops/apps/platform/clickhouse-telemetry/sql/users.sql).
   `sql/init` creates only their roles. `init_env.py` generates the passwords.

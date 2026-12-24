@@ -1,6 +1,6 @@
-import asyncio
 from collections import defaultdict
 from collections.abc import Iterable
+from dataclasses import asdict
 from typing import Any
 from uuid import UUID
 
@@ -29,10 +29,8 @@ from app.graphql.types import (
     Case,
     Context,
     Device,
-    MeasurementIntrospection,
+    Measurement,
     Patient,
-    TagIntrospection,
-    TelemetryIntrospection,
     TelemetryPoint,
     TelemetryResolvedMetadata,
     TelemetryWindow,
@@ -236,55 +234,24 @@ class Query:
     ) -> Iterable[DotDependencyFileType]:
         return _keyset_source(info, DotDependencyFileModel, DotDependencyFileType, filter)
 
-    @strawberry.field(description="List measurements with their tag keys, field keys, and optional tag values.")
-    async def telemetry_introspection(
+    @strawberry.field(description="List measurements with their fields, tags, data sources and time range.")
+    async def telemetry_measurements(
         self,
         info: strawberry.Info,
         measurement: str | None = None,
+        patient_id: UUID | None = None,
         bucket: str | None = None,
-        include_tag_values: bool = True,
-        tag_value_limit: int | None = 500,
-    ) -> TelemetryIntrospection:
-        telemetry_service: TelemetryService = context_from_info(info).telemetry_service
-        bucket_name = resolve_bucket(bucket)
-        if measurement is not None and measurement.strip() == "":
-            raise ValueError("measurement must be a non-empty string when provided.")
-        if tag_value_limit is not None and tag_value_limit < 1:
-            raise ValueError("tag_value_limit must be >= 1 when provided.")
+    ) -> list[Measurement]:
+        summaries = await context_from_info(info).telemetry_service.measurements(bucket, measurement, patient_id)
+        return [Measurement(**asdict(summary)) for summary in summaries]
 
-        measurement_names = (
-            [measurement] if measurement is not None else await telemetry_service.list_measurements(bucket=bucket_name)
-        )
-        introspection_semaphore = asyncio.Semaphore(max(1, settings.GRAPHQL_INTROSPECTION_MAX_CONCURRENCY))
-
-        async def build_measurement(measurement_name: str) -> MeasurementIntrospection:
-            async with introspection_semaphore:
-                schema = await telemetry_service.describe_measurement(measurement_name, bucket=bucket_name)
-                tags: list[TagIntrospection] = []
-                for tag_key in schema.tag_keys:
-                    tag_values = (
-                        await telemetry_service.get_measurement_tag_values(
-                            measurement_name,
-                            tag_key,
-                            tag_value_limit,
-                            bucket_name,
-                        )
-                        if include_tag_values
-                        else []
-                    )
-                    tags.append(TagIntrospection(key=tag_key, values=tag_values))
-
-                return MeasurementIntrospection(
-                    measurement=measurement_name,
-                    tag_keys=list(schema.tag_keys),
-                    field_keys=sorted(schema.field_keys),
-                    tags=tags,
-                )
-
-        measurements = await asyncio.gather(
-            *(build_measurement(measurement_name) for measurement_name in measurement_names),
-        )
-        return TelemetryIntrospection(bucket=bucket_name, measurements=list(measurements))
+    @strawberry.field(description="List the values of one tag. Scans all readings of the measurement.")
+    async def telemetry_tag_values(
+        self, info: strawberry.Info, measurement: str, tag_key: str, limit: int = 500, bucket: str | None = None
+    ) -> list[str]:
+        if limit < 1:
+            raise ValueError("limit must be >= 1.")
+        return await context_from_info(info).telemetry_service.tag_values(measurement, tag_key, limit, bucket)
 
     @strawberry.field(description="Query telemetry data.")
     async def telemetry(self, info: strawberry.Info, query: TelemetryQueryInput) -> TelemetryWindow:

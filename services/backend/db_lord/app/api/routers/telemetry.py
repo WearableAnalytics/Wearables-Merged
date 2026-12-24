@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response
 from pydantic import AwareDatetime
@@ -8,6 +9,7 @@ from app.api.dependencies import NewestValuesRepoDep, TelemetryServiceDep
 from app.api.streaming import stream_as_ndjson
 from app.api.telemetry_params import get_telemetry_tags
 from app.schemas.telemetry import (
+    MeasurementResponse,
     NewestPointResponse,
     NewestPointsOfPatient,
     NewestPointsRequest,
@@ -56,6 +58,20 @@ MaxPointsQuery = Annotated[
         description="Optional target max points per dense series for SQL min-max downsampling (ClickHouse).",
     ),
 ]
+
+
+@router.get(
+    "/measurements",
+    response_model=list[MeasurementResponse],
+    summary="List measurements",
+    description="Returns every measurement with its field names, tag names, data sources and time range.",
+)
+async def list_measurements(
+    service: TelemetryServiceDep,
+    bucket: BucketQuery = None,
+    patient_id: Annotated[UUID | None, Query(description="Only measurements of this patient.")] = None,
+):
+    return await service.measurements(bucket, patient_id=patient_id)
 
 
 @router.get(

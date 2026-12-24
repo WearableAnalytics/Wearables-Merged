@@ -15,12 +15,7 @@ from app.core.exceptions import BadRequestError, TelemetryUnavailableError
 from app.core.utils import to_utc
 from app.db.postgres.engine import AsyncSessionLocal
 from app.telemetry.constants import TELEMETRY_DEFAULT_LIMIT, TELEMETRY_MAX_LIMIT
-from app.telemetry.types import (
-    MeasurementSchema,
-    NewestPoint,
-    StructuredTelemetryItem,
-    TelemetryWindowResult,
-)
+from app.telemetry.types import MeasurementSummary, NewestPoint, StructuredTelemetryItem, TelemetryWindowResult
 
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 # storage_time_ns floored to microseconds, the precision of the returned timestamps.
@@ -502,27 +497,38 @@ class ClickHouseTelemetryRepo:
             points.setdefault(UUID(row["patient_id"]), []).append(point)
         return points
 
-    async def list_measurements(self, bucket=None):
+    async def measurements(self, bucket=None, measurement=None, patient_id: UUID | None = None):
+        """Summarize each measurement from the catalog that ClickHouse updates on insert."""
+        where, params = ["scope_id = {scope:UUID}", "dataset_id = {dataset:UUID}"], {}
+        if measurement := normalize_measurement(measurement):
+            where.append("measurement = {measurement:String}")
+            params["measurement"] = measurement
+        if patient_id is not None:
+            where.append("patient_id = {patient:UUID}")
+            params["patient"] = patient_id
+        rows = self.query(
+            "SELECT measurement, groupUniqArrayArray(field_keys) AS fields, groupUniqArrayArray(tag_keys) AS tags, "
+            "groupUniqArrayArray(source_keys) AS sources, min(first_time_ns) AS first, max(last_time_ns) AS last "
+            f"FROM analytics.measurement_catalog WHERE {' AND '.join(where)} "
+            "GROUP BY measurement ORDER BY measurement",
+            scope=self.scope_id,
+            dataset=await self.dataset(bucket),
+            **params,
+        )
         return [
-            row["measurement"]
-            async for row in self.select("DISTINCT measurement", bucket, suffix="ORDER BY measurement")
+            MeasurementSummary(
+                measurement=row["measurement"],
+                field_keys=sorted(row["fields"]),
+                tag_keys=sorted(row["tags"]),
+                source_keys=sorted(row["sources"]),
+                first_timestamp=timestamp(row["first"]),
+                last_timestamp=timestamp(row["last"]),
+            )
+            async for row in rows
         ]
 
-    async def describe_measurement(self, measurement, bucket=None):
-        name = normalize_measurement(measurement)
-        if name is None:
-            raise ValueError("measurement must be a non-empty string")
-        rows = self.select(
-            "groupUniqArrayArray(mapKeys(point_tags)) AS tags, groupUniqArrayArray(mapKeys(fields)) AS fields",
-            bucket,
-            ["measurement = {name:String}"],
-            name=name,
-        )
-        async with aclosing(rows):
-            row = await anext(rows)
-        return MeasurementSchema(tuple(sorted(row["tags"])), frozenset(row["fields"]))
-
-    async def get_measurement_tag_values(self, measurement, tag_key, limit=500, bucket=None):
+    async def tag_values(self, measurement, tag_key, limit=500, bucket=None):
+        """List a tag's values by scanning the measurement's readings."""
         name = normalize_measurement(measurement)
         if name is None:
             raise ValueError("measurement must be a non-empty string")
@@ -532,7 +538,7 @@ class ClickHouseTelemetryRepo:
                 "DISTINCT point_tags[{key:String}] AS tag_value",
                 bucket,
                 ["measurement = {name:String}", "mapContains(point_tags, {key:String})"],
-                "ORDER BY tag_value" + (" LIMIT {limit:UInt32}" if limit is not None else ""),
+                "ORDER BY tag_value LIMIT {limit:UInt32}",
                 name=name,
                 key=tag_key,
                 limit=limit,

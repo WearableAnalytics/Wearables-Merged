@@ -450,24 +450,14 @@ class TelemetryResolvedMetadata:
     dot_dependency_files: list[DotDependencyFile]
 
 
-@strawberry.type(description="Tag metadata for one measurement tag key.")
-class TagIntrospection:
-    key: str
-    values: list[str]
-
-
-@strawberry.type(description="Measurement metadata including tag and field keys.")
-class MeasurementIntrospection:
+@strawberry.type(description="Names, data sources and time range of a measurement's readings.")
+class Measurement:
     measurement: str
-    tag_keys: list[str]
     field_keys: list[str]
-    tags: list[TagIntrospection]
-
-
-@strawberry.type(description="Measurements of one dataset.")
-class TelemetryIntrospection:
-    bucket: str
-    measurements: list[MeasurementIntrospection]
+    tag_keys: list[str]
+    source_keys: list[str]
+    first_timestamp: datetime
+    last_timestamp: datetime
 
 
 @strawberry.type(description="Structured telemetry window result.")

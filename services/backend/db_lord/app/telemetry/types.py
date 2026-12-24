@@ -29,6 +29,10 @@ class TelemetryWindowResult[TItem]:
 
 
 @dataclass(frozen=True)
-class MeasurementSchema:
-    tag_keys: tuple[str, ...]
-    field_keys: frozenset[str]
+class MeasurementSummary:
+    measurement: str
+    field_keys: list[str]
+    tag_keys: list[str]
+    source_keys: list[str]
+    first_timestamp: datetime
+    last_timestamp: datetime

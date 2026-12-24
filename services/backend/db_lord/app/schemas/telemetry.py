@@ -41,6 +41,15 @@ class NewestPointsResponse(TunedBase):
     patients: list[NewestPointsOfPatient] = Field(description="In the order of the request, also without points.")
 
 
+class MeasurementResponse(TunedBase):
+    measurement: str = Field(description="Measurement name.")
+    field_keys: list[str] = Field(description="Names of the fields that readings have.")
+    tag_keys: list[str] = Field(description="Names of the tags that readings have.")
+    source_keys: list[str] = Field(description="Data sources that sent readings.")
+    first_timestamp: AwareDatetime = Field(description="Timestamp of the oldest reading.")
+    last_timestamp: AwareDatetime = Field(description="Timestamp of the newest reading.")
+
+
 class TelemetryWindowResponse(TunedBase):
     items: list[TelemetryPointResponse] = Field(default_factory=list)
     has_more: bool = Field(default=False, description="Whether older matching telemetry exists beyond this window.")
