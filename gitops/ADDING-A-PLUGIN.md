@@ -111,7 +111,7 @@ an image `<img src="data:image/svg+xml;base64,…">` stays.
 
 **Size.** Put every dashboard into its own ConfigMap, as chrono-wear and chrono-icu do. Argo CD cannot apply one larger than about 256 KB.
 
-**Live.** Every other open analysis has a switch "Update every 30 seconds". The plugin has to do nothing for it. An own page then gets
+**Live.** Every open analysis without `static: true` has a switch "Update every 30 seconds". The plugin has to do nothing for it. An own page then gets
 `platform-data` again and again: draw the new values and keep the view and the chosen options.
 
 **Changed settings.** The view `analytics.grafana_plugin_changes` (filter with `plugin = '<name>'`) has the `config_change` messages of a plugin
