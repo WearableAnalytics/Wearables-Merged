@@ -63,6 +63,17 @@ It does not read the platform's measurements.
 - Its ClickHouse login reads only its own results
 - The pages run in a sandbox: they have no session, cannot call the platform, and see only the light plan, age and sex of the open patient
 
+## Replay of a recording
+
+Instead of the invented patients, the plugin can replay a recorded export (CSV) of ICU vital signs. It is off by default, and needs the approval for the data.
+
+1. Export one row per reading: patient number, time with offset, signal, value and unit
+2. Name the platform's patient ID for each patient number in a second file. The patient numbers are not sent
+3. Look at the file with `--dry-run`: it shows signals, units, time span and what would be left out
+4. Put both files on a volume of the plugin and turn on the replay Job
+
+The exact format and all steps are in the plugin's [README](https://github.com/WearableAnalytics/chrono-icu/blob/main/deploy/README.md#replay-of-hospital-data) (private repository).
+
 ## Settings and export
 
 None. The analyses are set in the chart. The settings page shows the plugin's name and version.
