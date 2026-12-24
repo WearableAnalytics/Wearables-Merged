@@ -76,15 +76,13 @@ const point = (
 /** Each patient gets one of these in turn. */
 const PATTERNS: InventedValue[][] = [
   [point('heart-rate', 72, 4 * MINUTE, POLAR, 5 * MINUTE)],
-  // Two devices and all five vitals
+  // Two devices and all four vitals
   [
     point('heart-rate', 88, 11 * MINUTE, GARMIN, MINUTE),
     point('blood-oxygen', 97, 8 * HOUR, GARMIN),
     point('respiratory-rate', 14, 8 * HOUR, GARMIN),
     point('body-temperature', 0.3, 8 * HOUR, GARMIN),
     point('body-temperature', 36.8, 2 * DAY, WITHINGS),
-    point('blood-pressure-systolic', 124, 26 * HOUR, WITHINGS),
-    point('blood-pressure-diastolic', 81, 26 * HOUR, WITHINGS),
   ],
   [point('heart-rate', 64, 3 * HOUR, APPLE), point('oxygen-saturation', 96, 9 * HOUR, APPLE)],
   // The newer average from Withings must not hide the reading from Polar
@@ -107,8 +105,6 @@ const PATTERNS: InventedValue[][] = [
     point('blood-oxygen', 96, 6 * MINUTE, GARMIN),
     point('respiratory-rate', 17, 6 * MINUTE, GARMIN),
     point('body-temperature', 37.9, 20 * MINUTE, WITHINGS),
-    point('blood-pressure-systolic', 131, 25 * MINUTE, WITHINGS),
-    point('blood-pressure-diastolic', 84, 25 * MINUTE, WITHINGS),
   ],
   // Heart rate from WHOOP is an average and is left out
   [

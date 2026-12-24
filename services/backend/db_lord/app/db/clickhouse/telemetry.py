@@ -53,9 +53,6 @@ NEWEST_MEASUREMENTS = (
     "oxygen-saturation",
     "respiratory-rate",
     "body-temperature",
-    # Not stored yet: the mapper does not know them.
-    "blood-pressure-systolic",
-    "blood-pressure-diastolic",
 )
 NEWEST_MAX_AGE = timedelta(days=7)
 # Everything that names the source and its device.

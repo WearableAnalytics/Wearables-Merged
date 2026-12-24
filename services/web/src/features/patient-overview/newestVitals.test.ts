@@ -86,25 +86,6 @@ test('reads the provider from the tags if the fields do not name it', () => {
   expect(pick({ ...point('blood-oxygen', 97, MINUTE, {}), tags }).devices).toEqual(['Withings']);
 });
 
-test('shows blood pressure only if both values were measured at the same time', () => {
-  const systolic = (value: number, age: number) => point('blood-pressure-systolic', value, age, WITHINGS);
-  const diastolic = (value: number, age: number) => point('blood-pressure-diastolic', value, age, WITHINGS);
-
-  expect(pick(systolic(120, MINUTE)).vitals).toEqual([]);
-  expect(pick(systolic(120, MINUTE), diastolic(80, 2 * MINUTE)).vitals).toEqual([]);
-  expect(
-    pick(systolic(120, 9 * MINUTE), diastolic(80, 9 * MINUTE), systolic(130, MINUTE), diastolic(85, 3 * MINUTE)).vitals,
-  ).toMatchObject([{ key: 'bloodPressure', value: '120/80', measuredAt: ago(9 * MINUTE) }]);
-});
-
-test('does not pair blood pressure values of two devices', () => {
-  const { vitals } = pick(
-    point('blood-pressure-systolic', 120, MINUTE, WITHINGS),
-    point('blood-pressure-diastolic', 80, MINUTE, GARMIN),
-  );
-  expect(vitals).toEqual([]);
-});
-
 test('leaves out times in the future, older than 7 days or unreadable', () => {
   const { vitals } = pick(
     point('heart-rate', 99, -MINUTE),

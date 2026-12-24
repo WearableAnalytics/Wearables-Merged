@@ -15,10 +15,9 @@ const VITAL_META: Record<VitalKey, { label: string; unit: string; color: string 
   spo2: { label: 'SpO₂', unit: '%', color: 'text-cyan-700 dark:text-cyan-300' },
   breathing: { label: 'Breathing', unit: '/min', color: 'text-yellow-700 dark:text-yellow-300' },
   temperature: { label: 'Temp', unit: '°C', color: 'text-violet-700 dark:text-violet-300' },
-  bloodPressure: { label: 'BP', unit: 'mmHg', color: 'text-red-700 dark:text-red-400' },
 };
 
-// Together with two lines for the name and five vitals, these must fit into MIN_TILE.
+// Together with two lines for the name and four vitals, these must fit into MIN_TILE.
 const SIZE_CLASS: Record<
   TileSize,
   Record<'card' | 'name' | 'detail' | 'vitals' | 'heartRate' | 'line' | 'vital', string>

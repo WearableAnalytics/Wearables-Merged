@@ -19,7 +19,7 @@ Shows the newest vitals of several patients at once, one tile each, and how old 
 
 | What you see | Meaning |
 |---|---|
-| Green, cyan, yellow, violet, red | Heart rate, SpO₂, breathing, temperature, blood pressure |
+| Green, cyan, yellow, violet | Heart rate, SpO₂, breathing, temperature |
 | Grey value | Older than 1 hour |
 | Vital is missing | No value in the last 7 days |
 | Line next to the heart rate | The last hour, from left to right. A gap means that readings are missing |
@@ -28,7 +28,6 @@ Shows the newest vitals of several patients at once, one tile each, and how old 
 - The newest reading counts. Averages, such as the heart rate from WHOOP and Withings, are left out
 - **Update every minute** can be switched off. **Update now** then asks for new values. Ages keep counting either way
 - **Connection lost** means that the last update failed. The old values stay
-- Blood pressure does not appear with real data yet, because the mapper does not store it
 
 ## Try it
 

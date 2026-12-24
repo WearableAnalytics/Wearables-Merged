@@ -5,7 +5,7 @@ import {
 } from '@/features/dashboard/telemetryAdapter';
 import type { NewestPoint, Reading } from './types';
 
-export type VitalKey = 'heartRate' | 'spo2' | 'breathing' | 'temperature' | 'bloodPressure';
+export type VitalKey = 'heartRate' | 'spo2' | 'breathing' | 'temperature';
 
 export type NewestVital = {
   key: VitalKey;
@@ -26,7 +26,7 @@ export type NewestVitals = {
 const HOUR_MS = 3600_000;
 const MAX_AGE_MS = 7 * 24 * HOUR_MS;
 
-const VITAL_ORDER: VitalKey[] = ['heartRate', 'spo2', 'breathing', 'temperature', 'bloodPressure'];
+const VITAL_ORDER: VitalKey[] = ['heartRate', 'spo2', 'breathing', 'temperature'];
 
 const VITAL_OF_MEASUREMENT: Record<string, { key: VitalKey; decimals: number }> = {
   'heart-rate': { key: 'heartRate', decimals: 0 },
@@ -67,16 +67,7 @@ function getDevice(sourceId: string, deviceHint: string | undefined): string {
  */
 export function pickNewestVitals(points: NewestPoint[], nowMs: number): NewestVitals {
   const newest = new Map<VitalKey, NewestVital>();
-  const keepNewest = (vital: NewestVital) => {
-    const current = newest.get(vital.key);
-    if (!current || Date.parse(vital.measuredAt) > Date.parse(current.measuredAt)) {
-      newest.set(vital.key, vital);
-    }
-  };
-
   const allDevices = new Set<string>();
-  const systolic = new Map<string, number>();
-  const diastolic = new Map<string, { value: number; measuredAt: string; device: string }>();
 
   for (const { measurement, timestamp, tags, fields, lastHour } of points) {
     const measuredMs = Date.parse(timestamp);
@@ -88,31 +79,16 @@ export function pickNewestVitals(points: NewestPoint[], nowMs: number): NewestVi
     const device = getDevice(sourceId, deviceHint);
     allDevices.add(device);
 
-    const pairKey = `${measuredMs} ${sourceId} ${device}`;
-    if (measurement === 'blood-pressure-systolic') systolic.set(pairKey, value);
-    if (measurement === 'blood-pressure-diastolic') {
-      diastolic.set(pairKey, { value, measuredAt: timestamp, device });
-    }
-
     const vital = VITAL_OF_MEASUREMENT[measurement];
     if (!vital || NOT_A_READING[vital.key]?.includes(sourceId)) continue;
-    keepNewest({
+    const current = newest.get(vital.key);
+    if (current && Date.parse(current.measuredAt) >= measuredMs) continue;
+    newest.set(vital.key, {
       key: vital.key,
       value: value.toFixed(vital.decimals),
       measuredAt: timestamp,
       device,
       ...(vital.key === 'heartRate' && lastHour ? { lastHour } : {}),
-    });
-  }
-
-  for (const [pairKey, { value, measuredAt, device }] of diastolic) {
-    const upper = systolic.get(pairKey);
-    if (upper === undefined) continue;
-    keepNewest({
-      key: 'bloodPressure',
-      value: `${upper.toFixed(0)}/${value.toFixed(0)}`,
-      measuredAt,
-      device,
     });
   }
 

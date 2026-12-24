@@ -10,7 +10,7 @@ export type TileLayout = {
 export const TILE_GAP = 12;
 export const MAX_TILE = { width: 480, height: 320 };
 
-// Smallest tile of each size that still holds a name of two lines and all five vitals.
+// Smallest tile of each size that still holds a name of two lines and all four vitals.
 export const MIN_TILE: Record<TileSize, { width: number; height: number }> = {
   large: { width: 360, height: 250 },
   medium: { width: 260, height: 205 },
