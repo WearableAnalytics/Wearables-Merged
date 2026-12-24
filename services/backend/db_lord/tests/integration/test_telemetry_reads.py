@@ -1,10 +1,14 @@
+import csv
+import io
 import json
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid7
 
 import pytest
 
-from app.core.exceptions import TelemetryUnavailableError
+from app.core.exceptions import TelemetryBusyError, TelemetryUnavailableError
+from app.db.clickhouse import telemetry
+from app.db.clickhouse.export import SETTINGS
 from tests.fixtures.telemetry import DATASET_ID, SCOPE_ID
 
 pytestmark = [pytest.mark.anyio, pytest.mark.integration]
@@ -124,3 +128,88 @@ async def test_error_after_the_first_rows_fails_the_read(integration_telemetry_r
             received += len(block)
     assert received
     assert "code 395, FUNCTION_THROW_IF_VALUE_IS_NON_ZERO" in caplog.text
+
+
+async def export(repo, file_format, **query):
+    return b"".join([data async for data in await repo.export(file_format, start=START, end=END, **query)])
+
+
+async def test_csv_export_leaves_out_copies(integration_telemetry_repo, write_telemetry):
+    patient = uuid7()
+    tags = {"patient_id": [str(patient)]}
+    record = {"value": 8, "source_record_id": "r1"}
+    await write_telemetry(
+        [
+            {**reading(patient, "steps", 2, 0, "cumulative", source), "fields": fields} | extra
+            for source, fields, extra in [
+                ("watch", {**record, "revision": 1}, {}),
+                # The same record sent again, with other details and another tag.
+                ("watch", {**record, "revision": 1}, {"other_tags": {"source-key": "watch", "category": "x"}}),
+                ("ring", record, {}),
+            ]
+        ]
+        + [reading(patient, "steps", 1, 7.5, "cumulative")]
+        + [{**reading(patient, "sleep", 1, 0), "fields": {"value": 'deep, "REM"\nü', "ok": True}}]
+        + [reading(uuid7(), "steps", 1, 9)]
+    )
+    rows = list(csv.DictReader(io.StringIO((await export(integration_telemetry_repo, "csv", tags=tags)).decode())))
+    assert [(row["measurement"], row["timestamp"][11:16], row["value"]) for row in rows] == [
+        ("sleep", "00:01", 'deep, "REM"\nü'),
+        ("steps", "00:01", "7.5"),
+        ("steps", "00:02", "8"),
+        ("steps", "00:02", "8"),
+    ]
+    assert json.loads(rows[0]["fields"]) == {"ok": True}
+    assert rows[1]["fields"] == "" and rows[1]["category"] == "measurements.cumulative"
+    assert {row["patient_id"] for row in rows} == {str(patient)}
+    ring = await export(integration_telemetry_repo, "csv", tags={**tags, "source-key": ["ring"]})
+    assert len(ring.splitlines()) == 2
+    legacy = await export(integration_telemetry_repo, "csv", tags={**tags, "source-key": ["legacy"]})
+    assert len(legacy.splitlines()) == 1
+
+
+async def test_parquet_export_has_typed_columns(integration_telemetry_repo, write_telemetry, clickhouse_client):
+    patient = uuid7()
+    await write_telemetry(
+        [
+            reading(patient, "steps", 1, 7.5),
+            {**reading(patient, "sleep", 1, 0), "fields": {"value": "REM", "ok": True}},
+        ]
+    )
+    content = await export(integration_telemetry_repo, "parquet", tags={"patient_id": [str(patient)]})
+    columns = (
+        "timestamp DateTime64(6, 'UTC'), measurement String, patient_id String, value Nullable(Float64), fields String"
+    )
+    for sql, body in [
+        (f"CREATE OR REPLACE TABLE default.export ({columns}) ENGINE = Memory", b""),
+        ("INSERT INTO default.export FORMAT Parquet", content),
+        ("SELECT * FROM default.export FORMAT JSONEachRow", b""),
+    ]:
+        response = await clickhouse_client.post("/", params={"query": sql}, content=body)
+        assert response.status_code == 200, response.text
+    minute = {"timestamp": "2025-03-01 00:01:00.000000", "patient_id": str(patient)}
+    # A value that is not a number stays in `fields`.
+    assert [json.loads(line) for line in response.text.splitlines()] == [
+        {**minute, "measurement": "sleep", "value": None, "fields": '{"ok":true,"value":"REM"}'},
+        {**minute, "measurement": "steps", "value": 7.5, "fields": ""},
+    ]
+
+
+async def test_failed_export_raises_before_the_download(
+    integration_telemetry_repo, write_telemetry, monkeypatch, caplog
+):
+    await write_telemetry([reading(uuid7(), "steps", 1, 7)])
+    monkeypatch.setitem(SETTINGS, "max_memory_usage", "1000")
+    with pytest.raises(TelemetryUnavailableError):
+        await integration_telemetry_repo.export("csv", start=START, end=END)
+    assert "MEMORY_LIMIT_EXCEEDED" in caplog.text
+    monkeypatch.undo()
+    assert await export(integration_telemetry_repo, "csv")
+
+
+async def test_second_export_waits_for_the_first(integration_telemetry_repo, monkeypatch):
+    monkeypatch.setattr(telemetry, "EXPORT_QUEUE_SECONDS", 0.05)
+    async with integration_telemetry_repo._export_slot:
+        with pytest.raises(TelemetryBusyError):
+            await integration_telemetry_repo.export("csv", start=START, end=END)
+    assert await export(integration_telemetry_repo, "csv")
