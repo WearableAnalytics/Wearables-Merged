@@ -663,7 +663,7 @@ export function DashboardTopBar({
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
                 <div className="inline-flex items-center gap-2">
-                  <span className="opacity-70">Ctrl + Scroll to zoom · Double-click to reset</span>
+                  <span className="opacity-70">Ctrl + Scroll to zoom, double-click to reset</span>
                   <button
                     type="button"
                     onClick={() => onChangeShowZoomControls((v) => !v)}

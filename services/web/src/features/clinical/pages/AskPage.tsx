@@ -239,7 +239,7 @@ function RecentList({ tasks, error, directory, current, onOpen }: {
                 </span>
               </span>
               <span className="text-xs tabular-nums text-muted-foreground">
-                {fmtDay(p.start)} – {fmtDay(p.end)} · {fmtDateTime(t.created_at)}
+                {fmtDay(p.start)} – {fmtDay(p.end)}, asked {fmtDateTime(t.created_at)}
               </span>
             </button>
           </li>

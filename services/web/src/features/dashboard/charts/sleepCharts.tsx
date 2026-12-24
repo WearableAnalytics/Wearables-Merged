@@ -227,8 +227,8 @@ export function buildSleepStagesStackedOption(
           })
           .join('');
         return `<div style="min-width:170px">
-          <div style="font-weight:600;margin-bottom:2px">${night.label} · ${fmt(night.startMs)}-${fmt(night.endMs)}</div>
-          <div style="font-size:11px;opacity:0.75;margin-bottom:6px">Asleep: ${formatMinutes(night.asleepMins)} · In bed: ${formatMinutes(night.totalBedMins)}</div>
+          <div style="font-weight:600;margin-bottom:2px">${night.label}, ${fmt(night.startMs)}-${fmt(night.endMs)}</div>
+          <div style="font-size:11px;opacity:0.75;margin-bottom:6px">Asleep: ${formatMinutes(night.asleepMins)}, in bed: ${formatMinutes(night.totalBedMins)}</div>
           ${rows}
         </div>`;
       },
@@ -388,14 +388,14 @@ export function renderSingleNightScheduleView(entries: SleepStageSourceEntry[]) 
                 />
                 {entry.label}
                 <span className="text-[11px] font-normal text-muted-foreground">
-                  · {night.label}
+                  {night.label}
                 </span>
               </span>
               <span className="tabular-nums text-[11px] text-muted-foreground">
                 <strong className="text-foreground">
                   {fmtTime(night.startMs)} - {fmtTime(night.endMs)}
                 </strong>{' '}
-                · {formatMinutes(night.asleepMins)} asleep
+                ({formatMinutes(night.asleepMins)} asleep)
               </span>
             </div>
             <div className="relative h-4 w-full rounded-md bg-muted/50 overflow-hidden">
@@ -470,13 +470,13 @@ export function buildSleepScheduleOption(
             hour12: false,
           });
         const header = multi
-          ? `<div style="font-weight:600;margin-bottom:4px"><span style="display:inline-block;width:8px;height:8px;border-radius:999px;background:${entry.color};margin-right:6px;"></span>${entry.label} · ${night.label}</div>`
+          ? `<div style="font-weight:600;margin-bottom:4px"><span style="display:inline-block;width:8px;height:8px;border-radius:999px;background:${entry.color};margin-right:6px;"></span>${entry.label}, ${night.label}</div>`
           : `<div style="font-weight:600;margin-bottom:4px">${night.label}</div>`;
         return `<div>
           ${header}
           <div>Bedtime: <strong>${fmt(night.startMs)}</strong></div>
           <div>Wake time: <strong>${fmt(night.endMs)}</strong></div>
-          <div style="margin-top:4px;font-size:11px;opacity:0.8">Asleep: ${formatMinutes(night.asleepMins)} · In bed: ${formatMinutes(night.totalBedMins)}</div>
+          <div style="margin-top:4px;font-size:11px;opacity:0.8">Asleep: ${formatMinutes(night.asleepMins)}, in bed: ${formatMinutes(night.totalBedMins)}</div>
         </div>`;
       },
     },

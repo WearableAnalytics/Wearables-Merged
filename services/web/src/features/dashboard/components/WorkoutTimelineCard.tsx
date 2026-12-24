@@ -186,7 +186,7 @@ function buildMiniChartOption(
         });
         const rounded = Math.abs(val) >= 100 ? Math.round(val) : Math.round(val * 10) / 10;
         const unitSuffix = item.unit ? ` ${item.unit}` : '';
-        return `<div style="font-size:11px"><div style="opacity:0.7">${timeStr}</div><div><strong>${rounded}${unitSuffix}</strong> · ${item.label}</div></div>`;
+        return `<div style="font-size:11px"><div style="opacity:0.7">${timeStr}</div><div><strong>${rounded}${unitSuffix}</strong> ${item.label}</div></div>`;
       },
     },
     xAxis: {
@@ -591,11 +591,11 @@ function WorkoutDetailPanel({
                   {activeChart.unit ? ` (${activeChart.unit})` : ''}
                 </span>
               )}
-              <span>· {activeChart.sourceLabel}</span>
+              <span>{activeChart.sourceLabel}</span>
             </div>
             {activeChart.min !== null && activeChart.max !== null ? (
               <span className="tabular-nums">
-                Min {Math.round(activeChart.min)} · Max {Math.round(activeChart.max)}
+                Min {Math.round(activeChart.min)}, max {Math.round(activeChart.max)}
                 {activeChart.unit ? ` ${activeChart.unit}` : ''}
               </span>
             ) : null}
@@ -761,10 +761,10 @@ export function WorkoutTimelineCard({
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <span>
           <strong className="text-foreground">{filteredSessions.length}</strong>{' '}
-          {filteredSessions.length === 1 ? 'session' : 'sessions'} ·{' '}
+          {filteredSessions.length === 1 ? 'session' : 'sessions'},{' '}
           <strong className="text-foreground">{formatMinutes(totalMins)}</strong> total
           {filteredSessions.length > 0 ? (
-            <span className="ml-2 text-[11px] opacity-75">· Click a session for details</span>
+            <span className="ml-2 text-[11px] opacity-75">Click a session for details</span>
           ) : null}
         </span>
         {bySport.length > 0 ? (
@@ -841,7 +841,7 @@ export function WorkoutTimelineCard({
                   <div className="min-w-0">
                     <div className="truncate font-medium text-foreground">{s.activityLabel}</div>
                     <div className="text-[11px] text-muted-foreground">
-                      {fmtDate(s.startMs)} · {fmtTime(s.startMs)} - {fmtTime(s.endMs)}
+                      {fmtDate(s.startMs)}, {fmtTime(s.startMs)} - {fmtTime(s.endMs)}
                     </div>
                   </div>
                 </div>
