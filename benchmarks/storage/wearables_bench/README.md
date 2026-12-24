@@ -17,6 +17,7 @@ uv sync --all-packages
 uv run wearables-bench up                 # build and start the stack (Compose project wearables-bench)
 uv run wearables-bench list               # scenarios and operations
 uv run wearables-bench run smoke          # one to two minutes, checks that everything works
+uv run wearables-bench run reads --trial    # first a short trial of the scenario
 uv run wearables-bench run reads --repeat 3
 uv run wearables-bench down               # remove the stack with its data and images
 ```
@@ -30,6 +31,19 @@ Each run writes to `.local/results/<time>-<scenario>/`:
 - `report.md`: the tables below
 - `result.json`: everything the report is made from, with commit, host, scenario and seed
 - `requests-<round>-<step>.parquet`: every request
+
+## Trial and time limits
+
+`run <scenario> --trial` runs every step for a few seconds with at most three generated personas and seven days of data.
+It exits with an error and lists what did not work: failed or missing requests, a step without any finished upload,
+and missing container measurements. Its timings are not results. Run it before every long run and after a change of a
+scenario. On a slow version, uploads with many readings can miss the wait of one minute; the message then says how many
+readings were stored.
+
+- **Step**: requests that are unanswered 180 seconds after the step began fail and count as errors, and the platform's
+  queries are stopped. Steps longer than a minute get three times their length. `time_limit` in a step sets another value.
+- **Run**: `--max-minutes` (default 60) ends the run. The report keeps the finished steps and says that it was stopped.
+  Data generation and Docker commands finish first; a Docker command ends after 30 minutes at the latest.
 
 ## Memory
 

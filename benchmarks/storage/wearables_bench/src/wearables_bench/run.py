@@ -20,7 +20,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from .data import Sent, Uploads, bulk_load, prepare_uploads
-from .engine import Sample, arrivals, run_clients, run_schedule
+from .engine import CUT_OFF, Sample, arrivals, run_clients, run_schedule
 from .measure import ContainerSampler, clock_offset, landed, queries, query_memory, quiet, storage
 from .operations import OPERATIONS, UPLOAD, Access, Patient, Request
 from .platform import Platform
@@ -97,12 +97,72 @@ def summarize_uploads(
     }
 
 
+def problems(result: dict[str, Any]) -> list[str]:
+    """Reasons why a run did not measure what its scenario describes."""
+    found = [result["stopped"]] if "stopped" in result else []
+    for step in result["steps"]:
+        if not step["containers"]:
+            found.append(f"{step['name']}: the load on the containers was not measured")
+        for load in step["loads"]:
+            where = f"{step['name']}, {load['operation']}"
+            if not load["requests"]:
+                found.append(f"{where}: no request was sent in the measured time")
+            found += [f"{where}: {count} failed with {error}" for error, count in load["errors"].items()]
+            if load["dropped"]:
+                found.append(f"{where}: {load['dropped']} requests were given up")
+            if uploads := load.get("uploads"):
+                # A backlog is a result, but without any finished upload there are no times to report.
+                if uploads["accepted"] and uploads["unfinished"] == uploads["accepted"]:
+                    found.append(
+                        f"{where}: none of {uploads['accepted']} uploads finished within {SETTLE_SECONDS:g} s "
+                        f"({uploads['readings_stored']} of {uploads['readings_sent']} readings stored)"
+                    )
+                elif uploads["accepted"] and not uploads["readings_stored"]:
+                    found.append(f"{where}: no reading was stored")
+    return found
+
+
 class Runner:
-    def __init__(self, stack: Stack, cache: Path, *, workers: int, seed: int, log: Callable[[str], None]) -> None:
+    def __init__(
+        self,
+        stack: Stack,
+        cache: Path,
+        *,
+        workers: int,
+        seed: int,
+        max_minutes: float,
+        log: Callable[[str], None],
+    ) -> None:
         self.stack, self.cache, self.workers, self.seed, self.log = stack, cache, workers, seed, log
+        self.max_minutes = max_minutes
 
     async def run(self, scenario: Scenario, repeat: int, out: Path) -> dict[str, Any]:
-        """Run every step ``repeat`` times on an emptied store and write the results to ``out``."""
+        """Run every step ``repeat`` times on an emptied store and write the results to ``out``.
+
+        After ``max_minutes`` the run stops and keeps the steps that it has finished.
+        """
+        shortest = repeat * sum(step.warmup + step.seconds for step in scenario.steps) / 60
+        if shortest >= self.max_minutes:
+            raise ValueError(
+                f"The steps alone take {shortest:.0f} minutes, more than the limit of {self.max_minutes:g}"
+            )
+        result: dict[str, Any] = {}
+        limit = asyncio.timeout(self.max_minutes * 60)
+        try:
+            async with limit:
+                await self._run(scenario, repeat, out, result)
+        except TimeoutError:
+            if not limit.expired():
+                raise
+            self.stack.stop_queries()
+            if not result:
+                raise TimeoutError(f"Loading the data took longer than {self.max_minutes:g} minutes") from None
+            result["stopped"] = f"Stopped after {self.max_minutes:g} minutes; the remaining steps are missing"
+            self.log(result["stopped"])
+            _write_result(out, result)
+        return result
+
+    async def _run(self, scenario: Scenario, repeat: int, out: Path, result: dict[str, Any]) -> None:
         timeout = aiohttp.ClientTimeout(total=None, sock_connect=10, sock_read=120)
         # The services close idle connections after five seconds; reusing one at that moment would fail.
         connector = aiohttp.TCPConnector(limit=0, keepalive_timeout=3)
@@ -119,7 +179,7 @@ class Runner:
                 patients = await bulk_load(target, scenario.data, self.cache, self.workers)
             loading = time.perf_counter() - loading
             await quiet(target)
-            result: dict[str, Any] = {
+            result |= {
                 "format": FORMAT,
                 "scenario": {"name": scenario.name, "description": scenario.description, "source": scenario.source},
                 "started": started.isoformat(timespec="seconds"),
@@ -135,6 +195,7 @@ class Runner:
                 "steps": [],
             }
             out.mkdir(parents=True)
+            _write_result(out, result)
             for round_number in range(repeat):
                 for number, step in enumerate(scenario.steps):
                     await quiet(target)
@@ -144,10 +205,9 @@ class Runner:
                     result["steps"].append(entry)
                     _write_requests(out / f"requests-{round_number}-{number:02d}.parquet", samples)
                     # Written after every step, so an interrupted run keeps what it measured.
-                    (out / "result.json").write_bytes(orjson.dumps(result, option=orjson.OPT_INDENT_2))
+                    _write_result(out, result)
             result["tables_after"] = await storage(target)
-            (out / "result.json").write_bytes(orjson.dumps(result, option=orjson.OPT_INDENT_2))
-        return result
+            _write_result(out, result)
 
     async def _step(
         self, target: Platform, access: Access, patients: list[Patient], step: Step, label: str
@@ -164,12 +224,15 @@ class Runner:
         async with ContainerSampler(self.stack.containers()) as containers:
             runs = [
                 self._load(
-                    target, access, patients, load, feeds.get(k), Random(f"{self.seed}/{label}/{k}"), begin, total
+                    target, access, patients, load, feeds.get(k), Random(f"{self.seed}/{label}/{k}"), begin, step
                 )
                 for k, load in enumerate(step.loads)
             ]
             outcomes = await asyncio.gather(*runs)
             finished = time.time()
+            if any(sample.error == CUT_OFF for samples, _ in outcomes for sample in samples):
+                self.log(f"{step.name}: reached its time limit of {step.time_limit:g} s")
+                self.stack.stop_queries()
             settled = {}
             for k, uploads in feeds.items():
                 samples = outcomes[k][0]
@@ -208,12 +271,13 @@ class Runner:
         uploads: Uploads | None,
         rng: Random,
         begin: float,
-        seconds: float,
+        step: Step,
     ) -> tuple[list[Sample], int]:
         session, operation = target.session, load.operation
+        seconds, deadline = step.warmup + step.seconds, begin + step.time_limit
         if load.arrival == "clients":
             requests = iter(uploads.requests) if uploads else self._requests(access, patients, load, rng)
-            return await run_clients(session, operation, requests, int(load.amount), begin, seconds), 0
+            return await run_clients(session, operation, requests, int(load.amount), begin, seconds, deadline), 0
         if load.arrival == "speed" and uploads:
             due = (uploads.sync_time - uploads.sync_time[0]) / load.amount if len(uploads.sync_time) else np.zeros(0)
             times = [float(at) for at in due if at < seconds]
@@ -221,10 +285,10 @@ class Runner:
             times = arrivals(load.amount, seconds, rng)
         if uploads:
             times = times[: len(uploads.requests)]
-            return await run_schedule(session, operation, uploads.requests.__getitem__, times, begin)
+            return await run_schedule(session, operation, uploads.requests.__getitem__, times, begin, deadline)
         source = self._requests(access, patients, load, rng)
         planned = [next(source) for _ in times]
-        return await run_schedule(session, operation, planned.__getitem__, times, begin)
+        return await run_schedule(session, operation, planned.__getitem__, times, begin, deadline)
 
     def _requests(self, access: Access, patients: list[Patient], load: Load, rng: Random) -> Iterator[Request]:
         build = OPERATIONS[load.operation].build
@@ -253,6 +317,10 @@ def describe_host() -> dict[str, Any]:
         "docker_memory": int(docker[2]) if docker else None,
         "python": host.python_version(),
     }
+
+
+def _write_result(out: Path, result: dict[str, Any]) -> None:
+    (out / "result.json").write_bytes(orjson.dumps(result, option=orjson.OPT_INDENT_2))
 
 
 def _write_requests(path: Path, samples: list[Sample]) -> None:

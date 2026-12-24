@@ -16,6 +16,7 @@ import aiohttp
 from .operations import Request
 
 MAX_IN_FLIGHT = 512
+CUT_OFF = "time limit of the step"
 type Turns = defaultdict[str, asyncio.Lock]
 
 
@@ -50,14 +51,19 @@ def arrivals(rate: float, seconds: float, rng: Random) -> list[float]:
     return times
 
 
-async def send(session: aiohttp.ClientSession, operation: str, request: Request, planned: float) -> Sample:
+async def send(
+    session: aiohttp.ClientSession, operation: str, request: Request, planned: float, deadline: float | None = None
+) -> Sample:
+    """Send one request. It fails when it is still unanswered at ``deadline``."""
     started = first = time.time()
     status = size = 0
     body, error = b"", ""
+    limit = asyncio.timeout(None if deadline is None else deadline - started)
     try:
-        async with session.request(
-            request.method, request.url, headers=dict(request.headers), data=request.body
-        ) as response:
+        async with (
+            limit,
+            session.request(request.method, request.url, headers=dict(request.headers), data=request.body) as response,
+        ):
             status, first = response.status, time.time()
             parts = []
             async for chunk in response.content.iter_any():
@@ -70,18 +76,23 @@ async def send(session: aiohttp.ClientSession, operation: str, request: Request,
         elif request.keep_body and b'"errors"' in body[:200]:
             error = f"GraphQL {body[:200].decode(errors='replace')}"
     except (aiohttp.ClientError, TimeoutError, OSError) as failure:
-        error = type(failure).__name__
+        error = CUT_OFF if limit.expired() else type(failure).__name__
     return Sample(operation, planned, started, first, time.time(), status, size, error, body)
 
 
 async def _send_in_turn(
-    session: aiohttp.ClientSession, operation: str, request: Request, planned: float, turns: Turns
+    session: aiohttp.ClientSession,
+    operation: str,
+    request: Request,
+    planned: float,
+    turns: Turns,
+    deadline: float | None,
 ) -> Sample:
     if request.after is None:
-        return await send(session, operation, request, planned)
+        return await send(session, operation, request, planned, deadline)
     async with turns[request.after]:
         # A phone sends its next upload after the last one, so that wait is not the platform's latency.
-        return await send(session, operation, request, max(planned, time.time()))
+        return await send(session, operation, request, max(planned, time.time()), deadline)
 
 
 async def run_schedule(
@@ -90,6 +101,7 @@ async def run_schedule(
     requests: Callable[[int], Request],
     times: Sequence[float],
     begin: float,
+    deadline: float | None = None,
 ) -> tuple[list[Sample], int]:
     """Send request ``k`` at ``begin + times[k]``. Return the samples and how many could not be sent.
 
@@ -102,7 +114,7 @@ async def run_schedule(
     dropped = 0
 
     async def one(index: int, request: Request, planned: float) -> None:
-        sample = await _send_in_turn(session, operation, request, planned, turns)
+        sample = await _send_in_turn(session, operation, request, planned, turns, deadline)
         sample.index = index
         samples.append(sample)
 
@@ -129,6 +141,7 @@ async def run_clients(
     clients: int,
     begin: float,
     seconds: float,
+    deadline: float | None = None,
 ) -> list[Sample]:
     """Let ``clients`` workers send one request after the other until the time or the requests run out."""
     samples: list[Sample] = []
@@ -141,7 +154,7 @@ async def run_clients(
             index = next(counter)
             if (request := next(requests, None)) is None:
                 return
-            sample = await _send_in_turn(session, operation, request, now, turns)
+            sample = await _send_in_turn(session, operation, request, now, turns, deadline)
             sample.index = index
             samples.append(sample)
 

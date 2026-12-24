@@ -42,6 +42,7 @@ UPLOAD_TOPICS = {
     "wearables-lp",
     "wearables-telemetry-v1",
 }
+COMMAND_SECONDS = 1800  # the slowest command builds every image
 MEMORY_LIMIT = re.compile(r"(max_memory_usage_for_user = )\d+")
 TELEMETRY_TABLES = ("telemetry_events", "telemetry_points", "receipt_index", "telemetry_sink_rejects")
 
@@ -76,6 +77,7 @@ class Stack:
             stdout=subprocess.PIPE if capture else None,
             text=True,
             check=True,
+            timeout=COMMAND_SECONDS,
         )
         return done.stdout or ""
 
@@ -148,11 +150,17 @@ class Stack:
 
     def reset(self) -> None:
         """Empty the telemetry store, the patients and the upload archive of this project's stack."""
-        # A load that was interrupted would otherwise go on writing into the emptied store.
-        self._clickhouse("KILL QUERY WHERE query LIKE '%wearables_bench.%' AND query_id != queryID() SYNC FORMAT Null;")
+        self.stop_queries()
         self._clickhouse("".join(f"TRUNCATE TABLE analytics.{name};\n" for name in TELEMETRY_TABLES))
         self._postgres("db_lord", "TRUNCATE public.patients CASCADE;")
         self.reset_uploads()
+
+    def stop_queries(self) -> None:
+        """Stop queries of an interrupted load or step. They would go on without anyone waiting for them."""
+        self._clickhouse(
+            "KILL QUERY WHERE (query LIKE '%wearables_bench.%' OR user = 'telemetry_reader') "
+            "AND query_id != queryID() SYNC FORMAT Null;"
+        )
 
     def reset_uploads(self) -> None:
         """Empty the upload archive, including uploads that the platform is still working on."""
