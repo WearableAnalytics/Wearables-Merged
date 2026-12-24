@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import ssl
 from collections.abc import AsyncGenerator
 from contextlib import AsyncExitStack, asynccontextmanager
 
@@ -80,6 +81,24 @@ async def _wait_for_clickhouse(repo: ClickHouseTelemetryRepo, interval_seconds: 
         await asyncio.sleep(interval_seconds)
 
 
+def _create_clickhouse_client(name: str, timeout_seconds: float) -> httpx.AsyncClient:
+    if not settings.TELEMETRY_SCOPE_ID or not all(
+        (
+            settings.CLICKHOUSE_URL,
+            settings.CLICKHOUSE_USER,
+            settings.CLICKHOUSE_PASSWORD,
+        )
+    ):
+        raise ValueError(f"{name} requires a scope and storage credentials")
+    ca_file = settings.CLICKHOUSE_CA_FILE
+    return httpx.AsyncClient(
+        base_url=settings.CLICKHOUSE_URL,
+        auth=(settings.CLICKHOUSE_USER, settings.CLICKHOUSE_PASSWORD),
+        timeout=timeout_seconds,
+        verify=ssl.create_default_context(cafile=ca_file) if ca_file else True,
+    )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     max_conn_per_pod = settings.WEB_CONCURRENCY * (settings.DB_POOL_SIZE + settings.DB_MAX_OVERFLOW)
@@ -97,23 +116,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     owns_telemetry_service = not hasattr(app.state, "telemetry_service")
     async with AsyncExitStack() as resources:
         if settings.TELEMETRY_STORAGE_BACKEND == "clickhouse":
-            if not settings.TELEMETRY_SCOPE_ID or not all(
-                (
-                    settings.CLICKHOUSE_URL,
-                    settings.CLICKHOUSE_USER,
-                    settings.CLICKHOUSE_PASSWORD,
-                )
-            ):
-                raise ValueError("ClickHouse telemetry requires a scope and storage credentials")
+            timeout_seconds = (settings.INFLUX_TIMEOUT_MS or 60_000) / 1_000
+            client = await resources.enter_async_context(
+                _create_clickhouse_client("ClickHouse telemetry", timeout_seconds)
+            )
             async with pg_engine.begin() as conn:
                 await conn.exec_driver_sql("SELECT 1")
-            client = await resources.enter_async_context(
-                httpx.AsyncClient(
-                    base_url=settings.CLICKHOUSE_URL,
-                    auth=(settings.CLICKHOUSE_USER, settings.CLICKHOUSE_PASSWORD),
-                    timeout=(settings.INFLUX_TIMEOUT_MS or 60_000) / 1_000,
-                )
-            )
             repo = ClickHouseTelemetryRepo(client, settings.TELEMETRY_SCOPE_ID)
             if not await _wait_for_clickhouse(repo):
                 raise ConnectionError("Failed to query ClickHouse during startup.")
@@ -130,6 +138,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
                 resources.callback(delattr, app.state, "influx_client")
             if owns_telemetry_service:
                 repo = TelemetryRepo(influx_client)
+
+        app.state.newest_values_repo = None
+        if settings.NEWEST_VALUES_ENABLED:
+            # Not checked here or in /readyz: without ClickHouse, only this route answers 503
+            newest_client = await resources.enter_async_context(_create_clickhouse_client("NEWEST_VALUES_ENABLED", 12))
+            app.state.newest_values_repo = ClickHouseTelemetryRepo(newest_client, settings.TELEMETRY_SCOPE_ID)
 
         if owns_telemetry_service:
             app.state.telemetry_service = TelemetryService(repo)

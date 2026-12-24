@@ -173,6 +173,9 @@ uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
   - `/fhir-mappings`
   - `/telemetry`
   - `/graphql`
+- `POST /telemetry/newest`: newest vitals of up to 64 patients from ClickHouse, also while everything else reads InfluxDB.
+  Needs `NEWEST_VALUES_ENABLED=true`, `TELEMETRY_SCOPE_ID` and the `CLICKHOUSE_*` login, optionally `CLICKHOUSE_CA_FILE`.
+  Otherwise 404. Without ClickHouse 503, all other routes keep working
 - Health:
   - `/livez` (liveness)
   - `/readyz` (dependency readiness)
