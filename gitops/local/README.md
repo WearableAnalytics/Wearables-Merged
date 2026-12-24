@@ -215,7 +215,7 @@ kubectl rollout status statefulset/prod-postgres -n prod-postgres
 
 Locally Postgres gets a 2 Gi volume, smaller resources and local-only passwords (`postgres` for the admin, `dblord` for the db_lord user). Both passwords are in the Dev Secret `prod-postgres-secret` (`POSTGRES_PASSWORD`, `DBLORD_PASSWORD`), not in the values files: on an empty volume the chart's init script creates each user in `databases` with the password from the key named in `passwordKey`, and skips it if the key is missing. `DBLORD_PASSWORD` must match `POSTGRES_PASSWORD` in `db-lord-secrets`. Only the `dblord` database is created; production also creates `lakefs` for the ML pipeline.
 
-> db_lord needs ClickHouse to start, and this setup does not include it. Use the
+> The db_lord chart needs ClickHouse's secret and certificate, and this setup does not include them. Use the
 > [ClickHouse setup](clickhouse/README.md) to run db_lord on minikube.
 
 db_lord reads the credentials of the local Postgres and its Operator Tokens from the Dev Secret `db-lord-secrets` (`CONTROL_BOOTSTRAP_ADMIN_EMAILS` is `admin@example.com`, the local admin login):

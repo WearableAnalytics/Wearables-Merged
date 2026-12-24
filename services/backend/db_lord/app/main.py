@@ -50,26 +50,12 @@ from app.services.telemetry_service import TelemetryService
 # There currently isnt any real logging implemented
 logger = logging.getLogger(__name__)
 
+CLICKHOUSE_CONNECT_SECONDS = 5.0
+
 
 def _max_graphql_db_concurrency() -> int:
     max_pool_capacity = max(1, settings.DB_POOL_SIZE + settings.DB_MAX_OVERFLOW)
     return max(1, min(settings.GRAPHQL_DB_MAX_CONCURRENCY, max_pool_capacity))
-
-
-async def _wait_for_clickhouse(repo: ClickHouseTelemetryRepo, interval_seconds: float = 2.0) -> bool:
-    """Poll until ClickHouse answers or the startup wait expires.
-
-    ClickHouse may still be running its init scripts when db_lord starts.
-    """
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + settings.CLICKHOUSE_STARTUP_WAIT_SECONDS
-    while True:
-        if await repo.ready():
-            return True
-        if loop.time() + interval_seconds > deadline:
-            return False
-        logger.warning("ClickHouse is not ready yet; retrying in %ss.", interval_seconds)
-        await asyncio.sleep(interval_seconds)
 
 
 @asynccontextmanager
@@ -100,12 +86,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
                 httpx.AsyncClient(
                     base_url=settings.CLICKHOUSE_URL,
                     auth=(settings.CLICKHOUSE_USER, settings.CLICKHOUSE_PASSWORD),
-                    timeout=settings.CLICKHOUSE_TIMEOUT_SECONDS,
+                    timeout=httpx.Timeout(settings.CLICKHOUSE_TIMEOUT_SECONDS, connect=CLICKHOUSE_CONNECT_SECONDS),
                 )
             )
             repo = ClickHouseTelemetryRepo(client, settings.TELEMETRY_SCOPE_ID)
-            if not await _wait_for_clickhouse(repo):
-                raise ConnectionError("Failed to query ClickHouse during startup.")
             app.state.telemetry_service = TelemetryService(repo)
             app.state.newest_values_repo = repo if settings.NEWEST_VALUES_ENABLED else None
         app.state.graphql_db_semaphore = asyncio.Semaphore(_max_graphql_db_concurrency())
@@ -133,6 +117,7 @@ async def _check_clickhouse_readiness(request: Request) -> bool:
         async with asyncio.timeout(settings.HEALTHCHECK_CLICKHOUSE_TIMEOUT_MS / 1000):
             return await request.app.state.telemetry_service.repo.ready()
     except TimeoutError:
+        logger.warning("ClickHouse did not answer the readiness check in time.")
         return False
 
 
@@ -145,13 +130,10 @@ async def readyz(request: Request) -> JSONResponse:
         _check_postgres_readiness(),
         _check_clickhouse_readiness(request),
     )
-    all_ready = postgres_ok and clickhouse_ok
-    status_code = 200 if all_ready else 503
-    payload: JsonObject = {
-        "status": "healthy" if all_ready else "unhealthy",
-        "postgres": postgres_ok,
-        "clickhouse": clickhouse_ok,
-    }
+    # Accounts and cases need only PostgreSQL, so a ClickHouse outage must not take them offline.
+    status = "unhealthy" if not postgres_ok else "healthy" if clickhouse_ok else "degraded"
+    status_code = 200 if postgres_ok else 503
+    payload: JsonObject = {"status": status, "postgres": postgres_ok, "clickhouse": clickhouse_ok}
     return JSONResponse(status_code=status_code, content=payload)
 
 
