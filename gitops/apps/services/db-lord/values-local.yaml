@@ -1,6 +1,5 @@
 # Local minikube: image built into minikube. db-lord-secrets is a Dev Secret in
-# gitops/secrets/local with the credentials of the local Postgres. Telemetry reads also
-# need ClickHouse (gitops/local/clickhouse).
+# gitops/secrets/local with the credentials of the local Postgres.
 image:
   repository: wearables-local/db-lord
   tag: dev

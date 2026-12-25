@@ -116,8 +116,7 @@ apps:
     path: gitops/apps/platform/clickhouse-telemetry
     namespace: clickhouse
     prune: false
-    productionOnly: true
-    valueFiles: [values.yaml, values-server.yaml]
+    valueFiles: [values.yaml, values-server.yaml]   # locally also values-local.yaml
     plugins: true             # gets the plugin list
 
   # Application Services
