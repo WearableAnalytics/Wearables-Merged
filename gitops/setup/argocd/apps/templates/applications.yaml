@@ -56,6 +56,9 @@ spec:
         {{- range (.valueFiles | default $.Values.valueFiles) }}
         - {{ . }}
         {{- end }}
+        {{- if and .valueFiles (not $.Values.production) }}
+        - values-local.yaml
+        {{- end }}
       {{- $plugins := list }}
       {{- if .plugins }}
       {{- range $.Values.plugins }}
