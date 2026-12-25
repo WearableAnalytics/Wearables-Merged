@@ -2,7 +2,7 @@
 
 Runs the platform's Helm charts on a single-node Minikube cluster on a developer machine. Each chart keeps its production defaults in `values.yaml`; a `values-local.yaml` next to it holds only the local differences (fewer replicas, smaller resources, Minikube storage).
 
-Everything the production setup script installs runs locally, except cert-manager (no TLS locally) and the ML pipeline (optional, see below). Locally it needs about 2 CPUs and 3.5 GiB of the cluster's memory.
+Everything the production setup script installs runs locally, except the ML pipeline (optional, see below). Locally it needs about 2.5 CPUs and 5 GiB of the cluster's memory.
 
 The ML pipeline (step 17) is a separate, optional layer with its own script. Read [How local development works](#how-local-development-works) once: it explains which layer you need for what, how the local setup differs from production and why, and what you have to do by hand locally.
 
@@ -26,7 +26,7 @@ With `--argocd`, Argo CD deploys the applications from GitHub instead of Helm, a
 
 | Layer | Script | Contains | You need it for |
 |---|---|---|---|
-| 1. Platform | `setup-local.sh` | Kafka, mapper, InfluxDB, Postgres + db_lord, Traefik, importservice, BFF, web, Grafana, extraction-service, Prometheus, cloud-connector, llm-worker (model on the host, step 15a) | any work on the app, ingestion or the platform services |
+| 1. Platform | `setup-local.sh` | cert-manager and internal CA, Kafka, mapper, InfluxDB, Postgres, ClickHouse + db_lord, Traefik, importservice, BFF, web, Grafana, extraction-service, Prometheus, cloud-connector, llm-worker (model on the host, step 15a) | any work on the app, ingestion or the platform services |
 | 2. ML pipeline | `setup-ml-local.sh` (step 17) | Argo Workflows, SeaweedFS, lakeFS, Spark operator, streaming jobs raw → bronze → silver | real (generated) data in bronze and silver |
 
 Layer 2 builds on layer 1 and needs a bigger cluster (step 17).
@@ -105,7 +105,14 @@ Some values must match across secrets, as in production:
 
 To change a Dev Secret, edit its file and run the `helm upgrade` above (or `setup-local.sh`) again. In Argo CD mode (step 16), commit and push instead. Pods do not notice a changed secret, so restart the affected deployment afterwards, e.g. `kubectl rollout restart deployment/wearables-bff -n wearables-bff`.
 
-## 3. Kafka
+## 3. Internal CA and Kafka
+
+Kafka, Postgres and ClickHouse use certificates from a private CA, as in production. `setup-local.sh` installs cert-manager and the chart `gitops/apps/platform/internal-ca` first (function `install_internal_ca`); trust-manager then copies the CA certificate into every namespace as the ConfigMap `wearables-internal-ca`:
+
+```bash
+kubectl wait bundle/wearables-internal-ca --for=condition=Synced
+kubectl get configmap wearables-internal-ca -n db-lord
+```
 
 Kafka is managed by the Strimzi operator. The chart uses Kafka 4.1.0 and the `kafka.strimzi.io/v1` API, which only Strimzi 0.49.0 to 1.0.0 support, so the operator version is pinned:
 
@@ -126,7 +133,7 @@ Check that the broker and the topics are ready (takes about a minute):
 ```bash
 kubectl wait -n kafka kafka/kafka --for=condition=Ready --timeout=480s
 kubectl get pods -n kafka
-kubectl get kafkatopics -n kafka   # dlq, wearables-lp, wearables-raw: READY True
+kubectl get kafkatopics,kafkausers -n kafka   # all READY True
 ```
 
 Locally the chart does not create the `kafka-mosquitto-source` KafkaConnector (`sourceConnector.enabled: false`): there is no Kafka Connect cluster for it to run on, and Argo CD would report the kafka application as Degraded.
@@ -201,31 +208,47 @@ The query returns the `value` field and a `t_ingested` field that Telegraf adds.
 
 To open the InfluxDB UI: `kubectl port-forward -n influx svc/influxdb-service 8086:8086`, then http://localhost:8086.
 
-## 6. Postgres and db_lord
+## 6. Postgres, ClickHouse and db_lord
 
-Needs the Dev Secrets (step 2a) and the image from step 2 (`./gitops/local/build-local-images.sh db-lord`).
+Needs the Dev Secrets (step 2a), the internal CA and Kafka (step 3) and the images from step 2 (`./gitops/local/build-local-images.sh db-lord importservice`).
+
+These three depend on each other on an empty cluster: ClickHouse needs logins and a catalog in Postgres, the catalog needs the db_lord migration, and db_lord needs ClickHouse. So Postgres first starts without its provisioning hook, and db_lord first runs only its migration.
 
 ```bash
 helm upgrade --install prod-postgres gitops/apps/platform/prod-postgres \
   -f gitops/apps/platform/prod-postgres/values.yaml \
   -f gitops/apps/platform/prod-postgres/values-local.yaml \
-  --namespace prod-postgres --create-namespace
+  --namespace prod-postgres --create-namespace --no-hooks
 kubectl rollout status statefulset/prod-postgres -n prod-postgres
 ```
 
 Locally Postgres gets a 2 Gi volume, smaller resources and local-only passwords (`postgres` for the admin, `dblord` for the db_lord user). Both passwords are in the Dev Secret `prod-postgres-secret` (`POSTGRES_PASSWORD`, `DBLORD_PASSWORD`), not in the values files: on an empty volume the chart's init script creates each user in `databases` with the password from the key named in `passwordKey`, and skips it if the key is missing. `DBLORD_PASSWORD` must match `POSTGRES_PASSWORD` in `db-lord-secrets`. Only the `dblord` database is created; production also creates `lakefs` for the ML pipeline.
 
-> The db_lord chart needs ClickHouse's secret and certificate, and this setup does not include them. Use the
-> [ClickHouse setup](clickhouse/README.md) to run db_lord on minikube.
-
-db_lord reads the credentials of the local Postgres and its Operator Tokens from the Dev Secret `db-lord-secrets` (`CONTROL_BOOTSTRAP_ADMIN_EMAILS` is `admin@example.com`, the local admin login):
+db_lord reads the credentials of the local Postgres and its Operator Tokens from the Dev Secret `db-lord-secrets` (`CONTROL_BOOTSTRAP_ADMIN_EMAILS` is `admin@example.com`, the local admin login). Run its migration, then the Postgres hook, ClickHouse and db_lord itself:
 
 ```bash
 helm upgrade --install db-lord gitops/apps/services/db-lord \
   -f gitops/apps/services/db-lord/values.yaml \
   -f gitops/apps/services/db-lord/values-local.yaml \
+  --namespace db-lord --set replicaCount=0 --wait --timeout 5m
+
+helm upgrade prod-postgres gitops/apps/platform/prod-postgres \
+  -f gitops/apps/platform/prod-postgres/values.yaml \
+  -f gitops/apps/platform/prod-postgres/values-local.yaml \
+  --namespace prod-postgres --wait --timeout 5m
+
+helm upgrade --install clickhouse-telemetry gitops/apps/platform/clickhouse-telemetry \
+  -f gitops/apps/platform/clickhouse-telemetry/values-server.yaml \
+  -f gitops/apps/platform/clickhouse-telemetry/values-local.yaml \
+  --namespace clickhouse --wait --timeout 5m
+
+helm upgrade --install db-lord gitops/apps/services/db-lord \
+  -f gitops/apps/services/db-lord/values.yaml \
+  -f gitops/apps/services/db-lord/values-local.yaml \
   --namespace db-lord --wait --timeout 5m
 ```
+
+The telemetry adapter in the `clickhouse` namespace writes new readings to ClickHouse, and db_lord reads only from there. Telegraf still writes to InfluxDB, which the importservice and the embedded dashboards read (`telemetryBackend: influxdb`, as in production). The adapter starts at the end of `wearables-lp`: readings uploaded before its first start are only in InfluxDB.
 
 To change a value, edit `gitops/secrets/local/db-lord/db-lord-secrets.yaml` and continue as described in step 2a, then restart db_lord (`kubectl rollout restart deployment/db-lord -n db-lord`).
 
@@ -254,7 +277,7 @@ helm upgrade --install traefik-ingress gitops/network/ingress \
   --namespace ingress
 ```
 
-Both charts run with their production defaults; no `values-local.yaml` is needed. Locally everything is served over plain HTTP (`httpOnly: true`), so cert-manager and TLS certificates are not installed.
+Both charts run with their production defaults; no `values-local.yaml` is needed. Locally the browser uses plain HTTP (`httpOnly: true`), so Traefik gets no TLS certificate.
 
 Traefik's service is of type `LoadBalancer`. Make it reachable on the Mac with a tunnel, in a **second terminal** that stays open (it asks for your password once, to open ports 80 and 443):
 
@@ -303,7 +326,7 @@ python3 /tmp/generate.py --url http://wearables.localhost/import/ingest \
 
 `--secret` is the App JWT Secret of the Dev Secrets (step 2a); the generator's default `dev-secret` is the value of the Docker Compose stack.
 
-The readings then travel importservice → Kafka `wearables-raw` → mapper → Kafka `wearables-lp` → Telegraf → InfluxDB. Count them per measurement:
+The readings then travel importservice → Kafka `wearables-raw` → mapper → Kafka `wearables-lp` → Telegraf → InfluxDB, and from `wearables-lp` through the telemetry adapter to ClickHouse. Count them per measurement in InfluxDB:
 
 ```bash
 kubectl exec -n influx deployment/influxdb-deployment -- influx query \
@@ -591,7 +614,7 @@ Then open http://wearables.localhost as `admin@example.com` (step 9): the naviga
 
 ## 16. Argo CD mode (optional)
 
-Production deploys the applications with Argo CD (`gitops/setup/argocd/`): the secrets (`gitops/secrets`), Postgres, InfluxDB, Kafka, db_lord, extraction-service, cloud-connector, importservice, mapper-validator, fhir-dummy, wearables-bff, the web frontend, llm-worker, Grafana and grafana-proxy. To try the same locally:
+Production deploys the applications with Argo CD (`gitops/setup/argocd/`): the secrets (`gitops/secrets`), Postgres, InfluxDB, Kafka, ClickHouse, db_lord, extraction-service, cloud-connector, importservice, mapper-validator, fhir-dummy, wearables-bff, the web frontend, llm-worker, Grafana and grafana-proxy. To try the same locally:
 
 ```bash
 ./gitops/local/setup-local.sh --argocd --revision feat/my-branch   # default revision: main
@@ -601,6 +624,7 @@ The script then installs Argo CD (pinned to v3.5.7) and applies `gitops/local/ar
 
 Like the production setup script, the script itself only installs what the applications need beforehand, then waits until all applications are synced and healthy:
 
+- cert-manager and the internal CA,
 - the Strimzi operator and Traefik (with its CRDs),
 - the namespaces of the Dev Secrets and the ConfigMap `grafana-patient-dashboards`.
 
@@ -628,7 +652,7 @@ kubectl rollout restart deployment/importservice -n importservice
 
 ```bash
 kubectl get applications -n argocd   # all SYNCED and HEALTHY, including wearables-local-root
-helm list -A                         # only strimzi, traefik, telegraf, prometheus and db-stats-exporter: Argo CD renders the other charts itself
+helm list -A                         # only cert-manager, the internal CA, strimzi, traefik, telegraf, prometheus and db-stats-exporter: Argo CD renders the other charts itself
 ```
 
 Argo CD UI:
