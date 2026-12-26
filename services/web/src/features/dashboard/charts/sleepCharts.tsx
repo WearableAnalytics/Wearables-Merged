@@ -692,7 +692,7 @@ export function buildSleepNightlyBarOption(
           typeof val === 'number' ? `${formatNum(val, 1)} h` : '—',
       },
       legend:
-        echartsSeries.length > 1
+        echartsSeries.length >= 1
           ? {
             top: 0,
             right: 8,
@@ -701,7 +701,7 @@ export function buildSleepNightlyBarOption(
             textStyle: { color: axisColor, fontSize: 11 },
           }
           : undefined,
-      grid: { top: echartsSeries.length > 1 ? 30 : 14, right: 16, bottom: 26, left: 46 },
+      grid: { top: echartsSeries.length >= 1 ? 30 : 14, right: 16, bottom: 26, left: 46 },
       xAxis: {
         type: 'category',
         data: xLabels,

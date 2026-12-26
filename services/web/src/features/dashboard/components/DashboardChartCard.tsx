@@ -195,10 +195,6 @@ export function DashboardChartCard({
                   activeTimeWindow,
                   showWorkoutMarkers ? workoutOverlayRanges : undefined,
                 );
-    const singleSource =
-      group.series.length === 1
-        ? sourceMap.get(group.series[0].sourceId)?.label ?? group.series[0].sourceId
-        : null;
     const sleepSummary = activeSleepSeries ? computeSleepBlocks(activeSleepSeries) : null;
     const sleepNightLabel = (() => {
       if (!sleepSummary || sleepSummary.blocks.length === 0) return null;
@@ -230,6 +226,11 @@ export function DashboardChartCard({
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-semibold text-foreground">{cardTitle}</h3>
+            {!sleepSummary && !isWorkoutTimeline && group.config.unit ? (
+              <span className="rounded bg-muted/60 px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground">
+                {group.config.unit}
+              </span>
+            ) : null}
             {hasSleepDurationModes ? (
               <>
                 <div className="inline-flex items-center rounded-md border border-border bg-muted/30 p-0.5 text-[11px]">
@@ -398,16 +399,18 @@ export function DashboardChartCard({
               ))}
             </div>
           ) : (
-            <span className="text-[11px] text-muted-foreground">
-              {group.config.unit || CATEGORY_LABELS[group.config.category]}
-              {group.config.referenceBand
-                ? `, ref ${group.config.referenceBand[0]}-${group.config.referenceBand[1]}${group.config.ageAdjustedReference && patientAge !== null
-                  ? ` (age ${patientAge})`
-                  : ''
-                }`
-                : ''}
-              {singleSource ? `, ${singleSource}` : ''}
-            </span>
+            <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+              {group.config.referenceBand ? (
+                <span>
+                  Ref {group.config.referenceBand[0]}-{group.config.referenceBand[1]}
+                  {group.config.ageAdjustedReference && patientAge !== null
+                    ? ` (age ${patientAge})`
+                    : ''}
+                </span>
+              ) : !group.config.unit ? (
+                <span>{CATEGORY_LABELS[group.config.category]}</span>
+              ) : null}
+            </div>
           )}
         </div>
         {isSingleNightSleepStages && singleNightSummary ? (

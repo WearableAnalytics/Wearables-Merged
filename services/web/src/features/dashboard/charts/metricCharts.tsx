@@ -307,6 +307,9 @@ export function buildChartOption(
 
   if (config.chartKind === 'blood_pressure') {
     const primary = series[0];
+    const primarySrc = sourceMap.get(primary.sourceId);
+    const primaryLabel = primarySrc?.label ?? primary.sourceId;
+    const primaryColor = getSourceColor(primary.sourceId, primarySrc?.color);
     const sysPts = primary.points.map((pt) => [new Date(pt.ts).getTime(), pt.value]);
     const diaPts = primary.points
       .filter((pt) => typeof pt.valueSecondary === 'number')
@@ -332,7 +335,7 @@ export function buildChartOption(
       legend: {
         top: 0,
         right: 8,
-        itemWidth: 12,
+        itemWidth: 14,
         itemHeight: 8,
         textStyle: { color: axisColor, fontSize: 11 },
       },
@@ -352,21 +355,21 @@ export function buildChartOption(
       },
       series: [
         {
-          name: 'Systolic',
+          name: `${primaryLabel} (Sys)`,
           type: 'line',
           smooth: 0.2,
           symbolSize: 5,
-          itemStyle: { color: '#DC2626' },
-          lineStyle: { width: 2, color: '#DC2626' },
+          itemStyle: { color: primaryColor },
+          lineStyle: { width: 2, color: primaryColor },
           data: sysPts,
         },
         {
-          name: 'Diastolic',
+          name: `${primaryLabel} (Dia)`,
           type: 'line',
           smooth: 0.2,
           symbolSize: 5,
-          itemStyle: { color: '#0A66C2' },
-          lineStyle: { width: 2, color: '#0A66C2' },
+          itemStyle: { color: primaryColor, opacity: 0.65 },
+          lineStyle: { width: 2, type: 'dashed', color: primaryColor, opacity: 0.7 },
           data: diaPts,
         },
       ],
@@ -686,7 +689,7 @@ export function buildChartOption(
       },
     },
     legend:
-      echartsSeries.filter((s) => s.name !== '__workout_markers__').length > 1
+      echartsSeries.filter((s) => s.name !== '__workout_markers__').length >= 1
         ? {
           top: 0,
           right: 8,
@@ -699,7 +702,7 @@ export function buildChartOption(
         }
         : undefined,
     grid: {
-      top: echartsSeries.filter((s) => s.name !== '__workout_markers__').length > 1 ? 28 : 14,
+      top: echartsSeries.filter((s) => s.name !== '__workout_markers__').length >= 1 ? 28 : 14,
       right: 16,
       bottom: 26,
       left: 44,
@@ -918,7 +921,7 @@ export function buildCumulativeBarOption(
               : '—',
         },
         legend:
-          echartsSeries.length > 1
+          echartsSeries.length >= 1
             ? {
               top: 0,
               right: 8,
@@ -927,7 +930,7 @@ export function buildCumulativeBarOption(
               textStyle: { color: axisColor, fontSize: 11 },
             }
             : undefined,
-        grid: { top: echartsSeries.length > 1 ? 30 : 14, right: 16, bottom: 26, left: 48 },
+        grid: { top: echartsSeries.length >= 1 ? 30 : 14, right: 16, bottom: 26, left: 48 },
         xAxis: {
           type: 'category',
           data: xLabels,
@@ -998,7 +1001,7 @@ export function buildCumulativeBarOption(
             : '—',
       },
       legend:
-        echartsSeries.length > 1
+        echartsSeries.length >= 1
           ? {
             top: 0,
             right: 8,
@@ -1007,7 +1010,7 @@ export function buildCumulativeBarOption(
             textStyle: { color: axisColor, fontSize: 11 },
           }
           : undefined,
-      grid: { top: echartsSeries.length > 1 ? 30 : 14, right: 16, bottom: 26, left: 52 },
+      grid: { top: echartsSeries.length >= 1 ? 30 : 14, right: 16, bottom: 26, left: 52 },
       xAxis: {
         type: 'category',
         data: xLabels,
