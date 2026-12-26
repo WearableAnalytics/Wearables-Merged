@@ -36,7 +36,8 @@ NON_DOWNSAMPLED_SQL = (
     "OR startsWith(upper(measurement), 'ACTIVE_ENERGY') "
     "OR startsWith(upper(measurement), 'DISTANCE') "
     "OR startsWith(upper(measurement), 'FLOOR') "
-    "OR startsWith(upper(measurement), 'WORKOUT'))"
+    "OR startsWith(upper(measurement), 'WORKOUT') "
+    "OR startsWith(upper(measurement), 'EXERCISE'))"
 )
 
 
@@ -353,10 +354,19 @@ class ClickHouseTelemetryRepo:
         max_points: int | None = None,
     ):
         if max_points is not None and limit is None:
-            async for item in self._stream_downsampled_dense(
-                measurement, start, end, tags, fields, bucket, max_points
-            ):
-                yield item
+            yielded_dense = False
+            try:
+                async for item in self._stream_downsampled_dense(
+                    measurement, start, end, tags, fields, bucket, max_points
+                ):
+                    yielded_dense = True
+                    yield item
+            except ApiException:
+                if yielded_dense:
+                    raise
+                async for item in self._stream(False, measurement, start, end, tags, fields, limit, bucket):
+                    yield item
+                return
             async for item in self._stream(
                 False,
                 measurement,
@@ -389,13 +399,29 @@ class ClickHouseTelemetryRepo:
         # The query stopped at the end of the last timestamp, past the limit; older rows may remain.
         start, _ = TelemetryReader._requested_time_bounds(start, end)
         conditions, params = self._filters(measurement, tags, fields)
-        if only_non_downsampled:
-            conditions.append(NON_DOWNSAMPLED_SQL)
         older = await self._latest_before(
             await self.dataset(bucket), conditions, params, max(ns(start), -(2**63)), ns(page[-1]["timestamp"])
         )
         more = older is not None
         return TelemetryWindowResult(page, more, page[-1]["timestamp"] if more else None)
+
+    async def latest_timestamp(
+        self,
+        measurement=None,
+        start=None,
+        end=None,
+        tags=None,
+        bucket=None,
+    ) -> datetime | None:
+        effective_start = to_utc(start) if start is not None else EPOCH
+        effective_end = to_utc(end) if end is not None else datetime.now(UTC)
+        if effective_start >= effective_end:
+            return None
+        dataset = await self.dataset(bucket)
+        conditions, params = self._filters(measurement, tags, None)
+        lower, upper = max(ns(effective_start), -(2**63)), min(ns(effective_end), 2**63)
+        latest_ns = await self._latest_before(dataset, conditions, params, lower, upper)
+        return timestamp(latest_ns) if latest_ns is not None else None
 
     async def read_window(
         self, measurement=None, start=None, end=None, tags=None, fields=None, limit=TELEMETRY_DEFAULT_LIMIT, bucket=None

@@ -610,7 +610,7 @@ class WithingsProvider(BaseCloudProvider):
                     )
                 )
 
-            # Active time in seconds
+            # Active time in seconds (daily summary)
             active_sec = act.get("active")
             if isinstance(active_sec, (int, float)) and active_sec > 0:
                 dur.append(
@@ -621,7 +621,7 @@ class WithingsProvider(BaseCloudProvider):
                         startTime=day_start,
                         endTime=day_end,
                         durationMinutes=round(float(float(active_sec)) / 60.0, 2),
-                        metadata=meta,
+                        metadata={**meta, "granularity": "daily"},
                     )
                 )
 

@@ -8,3 +8,7 @@ deleteResources: true
 
 # Skips the productionOnly apps (argocd-image-updater; locally the images are dev builds).
 production: false
+
+# A local cluster only ever uses synthetic patients.
+hospitalFhir:
+  dummy: true

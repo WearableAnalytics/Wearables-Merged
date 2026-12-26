@@ -92,6 +92,12 @@ spec:
                   name: {{ .Values.secrets.secretName }}
                   key: {{ .Values.secrets.ouraClientSecretKey }}
                   optional: true
+            - name: OURA_WEBHOOK_VERIFICATION_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.secretName }}
+                  key: {{ .Values.secrets.ouraWebhookVerificationTokenKey }}
+                  optional: true
             - name: WHOOP_CLIENT_ID
               valueFrom:
                 secretKeyRef:

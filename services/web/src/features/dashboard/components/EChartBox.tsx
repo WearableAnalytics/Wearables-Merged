@@ -9,8 +9,43 @@ type EChartBoxProps = {
   isDark?: boolean;
   showZoomControls?: boolean;
   onZoomRangeChange?: (range: [number, number] | null) => void;
+  onSeriesClick?: (params: { seriesName?: string; value?: unknown }) => void;
   className?: string;
 };
+
+function getCrispPixelStep(): number {
+  const dpr = typeof window !== 'undefined' && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
+  // Fix against blurry text in charts (espacially for Chromium)
+  for (let step = 1; step <= 8; step += 1) {
+    if (Math.abs(step * dpr - Math.round(step * dpr)) < 0.01) {
+      return step;
+    }
+  }
+  return 1;
+}
+
+function snapTooltipPosition(
+  point: [number, number],
+  _params: unknown,
+  _dom: HTMLElement | null,
+  _rect: unknown,
+  size: { contentSize: [number, number]; viewSize: [number, number] },
+): [number, number] {
+  const [px, py] = point;
+  const [contentW, contentH] = size.contentSize;
+  const [viewW, viewH] = size.viewSize;
+  const pad = 8;
+  const offset = 14;
+  let x = px + offset;
+  if (x + contentW + pad > viewW) {
+    x = px - contentW - offset;
+  }
+  x = Math.max(pad, Math.min(x, Math.max(pad, viewW - contentW - pad)));
+  let y = py - contentH / 2;
+  y = Math.max(pad, Math.min(y, Math.max(pad, viewH - contentH - pad)));
+  const step = getCrispPixelStep();
+  return [Math.round(x / step) * step, Math.round(y / step) * step];
+}
 
 export function EChartBox({
   option,
@@ -19,6 +54,7 @@ export function EChartBox({
   isDark = false,
   showZoomControls = false,
   onZoomRangeChange,
+  onSeriesClick,
   className = '',
 }: EChartBoxProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -26,6 +62,8 @@ export function EChartBox({
   const [isZoomed, setIsZoomed] = useState(false);
   const onZoomRangeRef = useRef(onZoomRangeChange);
   onZoomRangeRef.current = onZoomRangeChange;
+  const onSeriesClickRef = useRef(onSeriesClick);
+  onSeriesClickRef.current = onSeriesClick;
   const zoomWindowRef = useRef<[number, number] | null>(null);
   const prevAxisKeyRef = useRef<string | null>(null);
   const zoomDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -97,6 +135,9 @@ export function EChartBox({
       }, 350);
     };
     instance.on('datazoom', syncZoomState);
+    instance.on('click', (params: { seriesName?: string; value?: unknown }) => {
+      onSeriesClickRef.current?.(params);
+    });
     instance.on('restore', () => {
       zoomWindowRef.current = null;
       setIsZoomed(false);
@@ -153,20 +194,33 @@ export function EChartBox({
     }
 
     const savedZoom = !axisChanged ? zoomWindowRef.current : null;
-    const patchedOption: EChartsOption =
+    const baseOption: EChartsOption =
       savedZoom && Array.isArray(option.dataZoom) && option.dataZoom.length > 0
         ? {
-            ...option,
-            dataZoom: option.dataZoom.map((dz, idx) =>
-              idx === 0 ? { ...dz, start: savedZoom[0], end: savedZoom[1] } : dz,
-            ),
-          }
+          ...option,
+          dataZoom: option.dataZoom.map((dz) => ({
+            ...dz,
+            start: savedZoom[0],
+            end: savedZoom[1],
+          })),
+        }
         : option;
+
+    const rawTooltip = baseOption.tooltip;
+    const patchedTooltip =
+      rawTooltip && !Array.isArray(rawTooltip) && typeof rawTooltip === 'object'
+        ? {
+          transitionDuration: 0,
+          position: snapTooltipPosition,
+          ...rawTooltip,
+        }
+        : rawTooltip;
 
     instance.setOption(
       {
         backgroundColor: 'transparent',
-        ...patchedOption,
+        ...baseOption,
+        ...(patchedTooltip ? { tooltip: patchedTooltip } : {}),
       },
       { notMerge: true },
     );

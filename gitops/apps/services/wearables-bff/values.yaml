@@ -25,6 +25,13 @@ env:
   PORT: "3001"
   API_PREFIX: "/api"
   USE_MOCK_DATA: "false"
+  # "Add Case" looks up hospital cases in the FHIR server. This is the dummy one with synthetic patients.
+  # To use another server, set hospitalFhir in gitops/setup/argocd/apps/values.yaml, not these values.
+  HOSPITAL_CASE_SOURCE: "fhir"
+  FHIR_BASE_URL: "http://fhir-dummy.fhir-dummy.svc.cluster.local:8080/fhir"
+  FHIR_TIMEOUT_MS: "10000"
+  FHIR_CASE_ID_SYSTEM: "https://example.org/fhir/sid/case-number"
+  FHIR_PATIENT_ID_SYSTEM: "https://example.org/fhir/sid/patient-number"
   NODE_ENV: "production"
   FRONTEND_ORIGINS: "https://wearables.charite.de"
   FRONTEND_REDIRECT_URL: "https://wearables.charite.de"
@@ -52,6 +59,8 @@ env:
   # for practitioners/admins. Leave empty to disable a route.
   CLINICAL_CHAT_API_URL: "http://chat.llm.svc.cluster.local:8000"
   CLINICAL_SCHEDULER_API_URL: "http://scheduler.llm.svc.cluster.local:8001"
+  # Cloud connector for clinician-visible OAuth connection/reauth status on the patient dashboard
+  CLOUD_CONNECTOR_URL: "http://cloud-connector.cloud-connector.svc.cluster.local:8000"
   LOG_LEVEL: "info"
   MAILER_FROM_NAME: "Wearables Platform"
   MAILER_FROM_EMAIL: "noreply@wearables.charite.de"

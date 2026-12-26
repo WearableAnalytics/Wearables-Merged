@@ -1,8 +1,10 @@
 export type MetricCategory = 'vitals' | 'sleep' | 'activity' | 'body' | 'other';
 
-export type ChartKind = 'line' | 'bar' | 'hypnogram' | 'blood_pressure';
+export type ChartKind = 'line' | 'bar' | 'hypnogram' | 'blood_pressure' | 'workout_timeline';
 
 export type SleepStage = 'awake' | 'rem' | 'light' | 'deep';
+
+export type SourceAuthStatus = 'ok' | 'reauth_required';
 
 export type SourceInfo = {
   id: string;
@@ -10,6 +12,19 @@ export type SourceInfo = {
   color?: string;
   lastSyncedAt: string;
   deviceHint?: string;
+  authStatus?: SourceAuthStatus;
+  authError?: string | null;
+  authFailedAt?: string | null;
+};
+
+export type CloudConnectionInfo = {
+  provider: string;
+  authStatus: SourceAuthStatus;
+  authError: string | null;
+  authFailedAt: string | null;
+  lastSyncedAt: string | null;
+  linkedAt: string | null;
+  expiresAt: number | null;
 };
 
 export type DataPoint = {
@@ -21,6 +36,8 @@ export type DataPoint = {
   stage?: SleepStage;
   /** Optional explicit duration in minutes for sleep stage segments */
   durationMinutes?: number;
+  /** Optional workout/activity type (e.g. RUNNING, WALKING, CYCLING) */
+  activityType?: string;
 };
 
 export type MetricSeries = {

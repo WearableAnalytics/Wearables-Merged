@@ -241,6 +241,7 @@ async def test_periodic_sync_gap_fill_and_reconcile(tmp_path, monkeypatch):
         store.save_connection(
             provider="oura",
             patient_id="p-gap-1",
+            provider_user_id="oura-gap-1",
             access_token="tok-1",
             refresh_token="ref-1",
             expires_in=7200,

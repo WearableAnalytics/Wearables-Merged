@@ -35,6 +35,6 @@ For Google Health API v4 setup, OAuth scopes, and optional webhook subscriber re
 
 Each provider defines its own `max_backfill_days` and day presets (`backfill_day_options`), exposed via `GET /providers` so the mobile app uses automatically:
 
-- **Oura, Google Health, Whoop, Withings:** Chunked REST backfill up to 90 days (pre link history supported), plus periodic background sync from `last_synced_at` with `last_data_at` gap-fill on delayed app syncs and a 12h reconciliation catch-up (up to `max_backfill_days`)
+- **Oura, Google Health, Whoop, Withings:** Chunked REST backfill up to 90 days (pre link history supported), plus periodic background sync from `last_synced_at` with intraday `last_data_at` gap-fill on delayed app syncs and a 12h reconciliation catch-up (staggered per patient, at least 48h, up to `max_backfill_days`)
 - **Polar:** Chunked REST backfill up to 28 days (Sleep window, post registration only) plus periodic background sync
 - **Garmin:** Async webhook backfill up to 90 days (requires higher Garmin tier and `HISTORICAL_DATA_EXPORT` consent)

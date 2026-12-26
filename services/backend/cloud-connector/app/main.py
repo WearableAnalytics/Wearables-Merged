@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import secrets
+import zlib
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, time, timedelta, timezone
 from typing import Any, Dict, List, Optional
@@ -147,6 +148,9 @@ async def run_periodic_sync_once(
         if not provider.supports_periodic_sync:
             skipped += 1
             continue
+        if conn.get("auth_status") == "reauth_required":
+            skipped += 1
+            continue
 
         since_raw = conn.get("last_synced_at") or conn.get("linked_at")
         if since_raw:
@@ -169,6 +173,9 @@ async def run_periodic_sync_once(
             fresh_conn = await _ensure_fresh_connection(
                 provider, active_store, provider_name, patient_id, conn
             )
+            if fresh_conn.get("auth_status") == "reauth_required":
+                failed += 1
+                continue
 
             async def _publish_one(payload) -> bool:
                 if provider_name == "polar":
@@ -186,30 +193,41 @@ async def run_periodic_sync_once(
                 publish_payload=_publish_one,
             )
 
-            if result.get("auth_failed") and fresh_conn.get("refresh_token"):
-                refreshed = await _ensure_fresh_connection(
-                    provider, active_store, provider_name, patient_id, fresh_conn, force_refresh=True
-                )
-                if refreshed.get("access_token") != fresh_conn.get("access_token"):
-                    result = await provider.request_backfill(
-                        patient_id=patient_id,
-                        access_token=refreshed["access_token"],
-                        start_time=effective_start,
-                        end_time=effective_now,
-                        chunk_days=provider.backfill_chunk_days,
-                        delay_seconds=runtime_settings.garmin_backfill_delay_seconds,
-                        max_attempts=runtime_settings.garmin_sync_max_attempts,
-                        publish_payload=_publish_one,
+            refreshed: Optional[Dict[str, Any]] = None
+            if result.get("auth_failed"):
+                if fresh_conn.get("refresh_token"):
+                    refreshed = await _ensure_fresh_connection(
+                        provider, active_store, provider_name, patient_id, fresh_conn, force_refresh=True
                     )
+                    if refreshed.get("access_token") != fresh_conn.get("access_token"):
+                        result = await provider.request_backfill(
+                            patient_id=patient_id,
+                            access_token=refreshed["access_token"],
+                            start_time=effective_start,
+                            end_time=effective_now,
+                            chunk_days=provider.backfill_chunk_days,
+                            delay_seconds=runtime_settings.garmin_backfill_delay_seconds,
+                            max_attempts=runtime_settings.garmin_sync_max_attempts,
+                            publish_payload=_publish_one,
+                        )
+                if result.get("auth_failed"):
+                    active_store.mark_auth_failed(
+                        provider_name,
+                        patient_id,
+                        "Provider rejected OAuth token (401)",
+                    )
+                    failed += 1
+                    continue
 
             if result.get("status") in ("synced", "triggered"):
                 if provider_name == "polar":
                     _check_polar_link(active_store, patient_id, conn)
+                active_store.clear_auth_failed(provider_name, patient_id)
                 active_store.update_last_synced_at(provider_name, patient_id, effective_now)
 
                 active_token = (
-                    refreshed.get("access_token")
-                    if result.get("auth_failed") is False and "refreshed" in locals() and refreshed.get("access_token")
+                    refreshed["access_token"]
+                    if refreshed is not None and refreshed.get("access_token")
                     else fresh_conn["access_token"]
                 )
                 last_data_dt = _parse_utc_iso(fresh_conn.get("last_data_at") or conn.get("last_data_at"))
@@ -231,23 +249,34 @@ async def run_periodic_sync_once(
                                 publish_payload=_publish_one,
                             )
                             gap_filled = True
-                    latest_ts = _parse_utc_iso(result.get("latest_data_at")) or effective_now
-                    active_store.update_last_data_at(provider_name, patient_id, latest_ts)
+                    latest_ts = _parse_utc_iso(result.get("latest_data_at"))
+                    if latest_ts is not None:
+                        active_store.update_last_data_at(provider_name, patient_id, latest_ts)
 
                 reconcile_hours = runtime_settings.periodic_sync_reconcile_interval_hours
                 if reconcile_hours > 0:
                     last_reconciled_dt = _parse_utc_iso(
                         fresh_conn.get("last_reconciled_at")
                         or conn.get("last_reconciled_at")
-                        or conn.get("linked_at")
                     )
+                    if last_reconciled_dt is None:
+                        linked_dt = _parse_utc_iso(conn.get("linked_at"))
+                        if linked_dt is not None:
+                            # Deterministically stagger the first reconcile across the interval per patient
+                            # so large deployments do not burst all reconciliations in the same cycle.
+                            stagger_span = max(1, int(reconcile_hours * 3600))
+                            offset_sec = zlib.crc32(f"{provider_name}:{patient_id}".encode("utf-8")) % stagger_span
+                            last_reconciled_dt = linked_dt - timedelta(seconds=offset_sec)
                     if last_reconciled_dt is None or (effective_now - last_reconciled_dt) >= timedelta(hours=reconcile_hours):
                         reconcile_cap = effective_now - timedelta(days=runtime_settings.periodic_sync_reconcile_lookback_days)
-                        reconcile_start = max(
-                            last_data_dt - overlap if last_data_dt is not None else reconcile_cap,
-                            reconcile_cap,
-                            min_allowed,
+                        # Always reconcile at least the last 48h (and further back if last_data_dt is older)
+                        min_reconcile_window = effective_now - timedelta(hours=48)
+                        candidate_start = (
+                            min(last_data_dt - overlap, min_reconcile_window)
+                            if last_data_dt is not None
+                            else reconcile_cap
                         )
+                        reconcile_start = max(candidate_start, reconcile_cap, min_allowed)
                         if not gap_filled and reconcile_start < effective_start:
                             reconcile_result = await provider.request_backfill(
                                 patient_id=patient_id,
@@ -260,8 +289,9 @@ async def run_periodic_sync_once(
                                 publish_payload=_publish_one,
                             )
                             if reconcile_result.get("records_published", 0) > 0:
-                                rec_ts = _parse_utc_iso(reconcile_result.get("latest_data_at")) or effective_start
-                                active_store.update_last_data_at(provider_name, patient_id, rec_ts)
+                                rec_ts = _parse_utc_iso(reconcile_result.get("latest_data_at"))
+                                if rec_ts is not None:
+                                    active_store.update_last_data_at(provider_name, patient_id, rec_ts)
                         active_store.update_last_reconciled_at(provider_name, patient_id, effective_now)
 
                 synced += 1
@@ -282,6 +312,7 @@ class _PeriodicSyncWorker:
     def __init__(self) -> None:
         self._task: Optional[asyncio.Task] = None
         self._stop_event: Optional[asyncio.Event] = None
+        self._last_oura_renew_at: Optional[datetime] = None
 
     def start(self) -> None:
         if not get_settings().periodic_sync_enabled:
@@ -319,6 +350,17 @@ class _PeriodicSyncWorker:
                     logger.info("Periodic REST sync cycle complete: %s", stats)
             except Exception as exc:
                 logger.warning("Periodic REST sync cycle error: %s", exc)
+
+            now_utc = datetime.now(timezone.utc)
+            if self._last_oura_renew_at is None or (now_utc - self._last_oura_renew_at) >= timedelta(hours=24):
+                try:
+                    oura_provider = get_provider("oura")
+                    renew_fn = getattr(oura_provider, "renew_expiring_webhook_subscriptions", None)
+                    if callable(renew_fn):
+                        await renew_fn()
+                    self._last_oura_renew_at = now_utc
+                except Exception as exc:
+                    logger.warning("Oura webhook auto-renewal check failed: %s", exc)
 
             interval = get_settings().periodic_sync_interval_seconds
             try:
@@ -766,6 +808,8 @@ async def refresh_connection_token(
         provider = get_provider(provider_name)
         token_data = await provider.refresh_access_token(conn["refresh_token"])
     except Exception as e:
+        if _is_permanent_auth_error(e):
+            store.mark_auth_failed(provider_name, patient_id, str(e))
         raise HTTPException(status_code=502, detail=f"Token refresh failed: {e}")
 
     updated = store.save_connection(
@@ -784,6 +828,26 @@ async def refresh_connection_token(
         "patient_id": patient_id,
         "expires_at": updated["expires_at"],
     }
+
+
+def _is_permanent_auth_error(exc: Exception) -> bool:
+    """Returns True when an OAuth token refresh failed due to revoked/expired credentials (5xx)"""
+    if isinstance(exc, httpx.HTTPStatusError) and exc.response is not None:
+        if exc.response.status_code in (400, 401, 403):
+            return True
+    msg = str(exc).lower()
+    return any(
+        needle in msg
+        for needle in (
+            "invalid_grant",
+            "invalid_token",
+            "revoked",
+            "expired",
+            "http 400",
+            "http 401",
+            "unauthorized",
+        )
+    )
 
 
 async def _ensure_fresh_connection(
@@ -813,6 +877,10 @@ async def _ensure_fresh_connection(
             )
         except Exception as exc:
             logger.warning("Auto-refresh failed for patient %s: %s", patient_id, exc)
+            if _is_permanent_auth_error(exc):
+                marked = store.mark_auth_failed(provider_name, patient_id, str(exc))
+                if marked:
+                    return marked
     return conn
 
 

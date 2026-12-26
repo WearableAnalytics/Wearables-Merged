@@ -31,10 +31,10 @@ llm:
   port: 11434
   light:
     host: ollama.bayes-llm.svc.cluster.local   # the cluster's shared Ollama
-    model: gemma4:26b-a4b
+    model: qwen2.5:3b # switch to the lightest model for post-deployment regression test
   heavy:
     host: ollama.bayes-llm.svc.cluster.local
-    model: gemma4:26b-a4b
+    model: qwen2.5:3b # switch to the lightest model for post-deployment regression test
   inCluster:                     # only for mode: in-cluster
     image:
       repository: ollama/ollama

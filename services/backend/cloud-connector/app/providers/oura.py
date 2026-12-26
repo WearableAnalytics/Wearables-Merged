@@ -2,6 +2,7 @@ import base64
 import hashlib
 import hmac
 import logging
+import re
 import secrets
 from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, Optional, List, Callable, Mapping
@@ -197,6 +198,9 @@ class OuraProvider(BaseCloudProvider):
             end_dt_str = end.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
             async with httpx.AsyncClient(timeout=15.0) as client:
+                # Track whether the access token already succeeded on any endpoint in this sync
+                any_endpoint_succeeded = False
+
                 # Sleep data (sleep periods & stages)
                 try:
                     sleep_data = await self._fetch_paginated(
@@ -206,9 +210,15 @@ class OuraProvider(BaseCloudProvider):
                         headers,
                     )
                     if sleep_data is not None:
+                        any_endpoint_succeeded = True
                         inst, dur = self._parse_sleep(sleep_data)
                         instantaneous_list.extend(inst)
                         duration_list.extend(dur)
+                except httpx.HTTPStatusError as e:
+                    status = e.response.status_code if e.response is not None else None
+                    if status == 429 or (status == 401 and not any_endpoint_succeeded):
+                        raise
+                    logger.warning("Failed to fetch Oura sleep: %s", e)
                 except Exception as e:
                     logger.warning("Failed to fetch Oura sleep: %s", e)
 
@@ -221,8 +231,14 @@ class OuraProvider(BaseCloudProvider):
                         headers,
                     )
                     if readiness_data is not None:
+                        any_endpoint_succeeded = True
                         inst = self._parse_daily_readiness(readiness_data)
                         instantaneous_list.extend(inst)
+                except httpx.HTTPStatusError as e:
+                    status = e.response.status_code if e.response is not None else None
+                    if status == 429 or (status == 401 and not any_endpoint_succeeded):
+                        raise
+                    logger.warning("Failed to fetch Oura readiness: %s", e)
                 except Exception as e:
                     logger.warning("Failed to fetch Oura readiness: %s", e)
 
@@ -235,8 +251,14 @@ class OuraProvider(BaseCloudProvider):
                         headers,
                     )
                     if hr_data is not None:
+                        any_endpoint_succeeded = True
                         inst = self._parse_heart_rate(hr_data)
                         instantaneous_list.extend(inst)
+                except httpx.HTTPStatusError as e:
+                    status = e.response.status_code if e.response is not None else None
+                    if status == 429 or (status == 401 and not any_endpoint_succeeded):
+                        raise
+                    logger.warning("Failed to fetch Oura heart rate: %s", e)
                 except Exception as e:
                     logger.warning("Failed to fetch Oura heart rate: %s", e)
 
@@ -249,9 +271,15 @@ class OuraProvider(BaseCloudProvider):
                         headers,
                     )
                     if workout_data is not None:
+                        any_endpoint_succeeded = True
                         cum, dur = self._parse_workouts(workout_data)
                         cumulative_list.extend(cum)
                         duration_list.extend(dur)
+                except httpx.HTTPStatusError as e:
+                    status = e.response.status_code if e.response is not None else None
+                    if status == 429 or (status == 401 and not any_endpoint_succeeded):
+                        raise
+                    logger.warning("Failed to fetch Oura workouts: %s", e)
                 except Exception as e:
                     logger.warning("Failed to fetch Oura workouts: %s", e)
 
@@ -264,8 +292,14 @@ class OuraProvider(BaseCloudProvider):
                         headers,
                     )
                     if spo2_data is not None:
+                        any_endpoint_succeeded = True
                         inst = self._parse_spo2(spo2_data)
                         instantaneous_list.extend(inst)
+                except httpx.HTTPStatusError as e:
+                    status = e.response.status_code if e.response is not None else None
+                    if status == 429 or (status == 401 and not any_endpoint_succeeded):
+                        raise
+                    logger.info("Skipping Oura SpO2 (HTTP %s, likely missing scope)", status)
                 except Exception as e:
                     logger.warning("Failed to fetch Oura SpO2: %s", e)
 
@@ -278,7 +312,13 @@ class OuraProvider(BaseCloudProvider):
                         headers,
                     )
                     if activity_data is not None:
+                        any_endpoint_succeeded = True
                         cumulative_list.extend(self._parse_daily_activity(activity_data))
+                except httpx.HTTPStatusError as e:
+                    status = e.response.status_code if e.response is not None else None
+                    if status == 429 or (status == 401 and not any_endpoint_succeeded):
+                        raise
+                    logger.warning("Failed to fetch Oura daily activity: %s", e)
                 except Exception as e:
                     logger.warning("Failed to fetch Oura daily activity: %s", e)
 
@@ -291,7 +331,13 @@ class OuraProvider(BaseCloudProvider):
                         headers,
                     )
                     if vo2_data is not None:
+                        any_endpoint_succeeded = True
                         instantaneous_list.extend(self._parse_vo2_max(vo2_data))
+                except httpx.HTTPStatusError as e:
+                    status = e.response.status_code if e.response is not None else None
+                    if status == 429 or (status == 401 and not any_endpoint_succeeded):
+                        raise
+                    logger.info("Skipping Oura VO2 max (HTTP %s, likely missing scope)", status)
                 except Exception as e:
                     logger.warning("Failed to fetch Oura VO2 max: %s", e)
 
@@ -300,9 +346,10 @@ class OuraProvider(BaseCloudProvider):
                     ring_url = f"{self.base_url.rstrip('/')}/usercollection/ring_configuration"
                     ring_resp = await client.get(ring_url, headers=headers)
                     if ring_resp.status_code == 200:
+                        ring_model = self._extract_ring_model(ring_resp.json())
                         attach_source_device_id(
                             (instantaneous_list, cumulative_list, duration_list),
-                            extract_device_model(ring_resp.json()),
+                            ring_model,
                         )
                 except Exception as e:
                     logger.debug("Failed to fetch Oura ring configuration: %s", e)
@@ -331,6 +378,40 @@ class OuraProvider(BaseCloudProvider):
             timestamp=now,
         )
 
+    @staticmethod
+    def _extract_ring_model(payload: Any) -> Optional[str]:
+        """Formats Oura /usercollection/ring_configuration into a readable model name"""
+        items = payload.get("data") if isinstance(payload, dict) else (payload if isinstance(payload, list) else None)
+        ring: Optional[Dict[str, Any]] = None
+        if isinstance(items, list):
+            dicts = [item for item in items if isinstance(item, dict)]
+            if dicts:
+                dicts.sort(key=lambda d: str(d.get("set_up_at") or ""))
+                ring = dicts[-1]
+        elif isinstance(payload, dict):
+            ring = payload
+
+        if ring:
+            hw = ring.get("hardware_type")
+            design = ring.get("design")
+            hw_label: Optional[str] = None
+            if isinstance(hw, str) and hw.strip():
+                cleaned_hw = hw.strip()
+                m = re.match(r"^gen\s*(\d+)$", cleaned_hw, flags=re.IGNORECASE)
+                hw_label = f"Gen {m.group(1)}" if m else cleaned_hw
+            design_label: Optional[str] = None
+            if isinstance(design, str) and design.strip():
+                cleaned_design = design.strip().replace("_", " ").replace("-", " ")
+                if cleaned_design.lower() not in ("unknown", "other", "none"):
+                    # Avoid redundant 'Gen 4 Ring4'
+                    if not (hw_label and cleaned_design.lower().replace(" ", "") in (hw_label.lower().replace(" ", ""), f"ring{hw_label[-1]}")):
+                        design_label = " ".join(w.capitalize() for w in cleaned_design.split())
+            parts = [p for p in (hw_label, design_label) if p]
+            if parts:
+                return " ".join(parts)
+
+        return extract_device_model(payload)
+
     async def _fetch_paginated(
         self,
         client: httpx.AsyncClient,
@@ -347,6 +428,8 @@ class OuraProvider(BaseCloudProvider):
             if next_token:
                 query["next_token"] = next_token
             resp = await client.get(f"{base_endpoint}?{urlencode(query)}", headers=headers)
+            if resp.status_code in (401, 429):
+                resp.raise_for_status()
             if resp.status_code != 200:
                 if not items:
                     logger.warning("Oura %s returned %s", base_endpoint, resp.status_code)
@@ -555,6 +638,7 @@ class OuraProvider(BaseCloudProvider):
             score = item.get("score")
             meta = {
                 "provider": "oura",
+                "granularity": "daily",
                 "temperature_deviation": item.get("temperature_deviation"),
                 "temperature_trend_deviation": item.get("temperature_trend_deviation"),
             }
@@ -579,7 +663,7 @@ class OuraProvider(BaseCloudProvider):
                         timestamp=ts,
                         value=float(rhr),
                         unit="count/min",
-                        metadata={"provider": "oura"},
+                        metadata={"provider": "oura", "granularity": "daily"},
                     )
                 )
 
@@ -714,7 +798,7 @@ class OuraProvider(BaseCloudProvider):
                         timestamp=ts,
                         value=float(avg_spo2),
                         unit="%",
-                        metadata={"provider": "oura"},
+                        metadata={"provider": "oura", "granularity": "daily"},
                     )
                 )
 
@@ -743,7 +827,7 @@ class OuraProvider(BaseCloudProvider):
                     periodStart=p_start,
                     periodEnd=p_end,
                     duration=86400,
-                    metadata={"provider": "oura"},
+                    metadata={"provider": "oura", "granularity": "daily"},
                 )
             )
         return cum
@@ -839,6 +923,60 @@ class OuraProvider(BaseCloudProvider):
                 )
             )
         return targets
+
+    async def renew_expiring_webhook_subscriptions(self, renew_within_days: int = 30) -> int:
+        """Renews Oura webhook subscriptions expiring within renew_within_days days"""
+        settings = get_settings()
+        client_id = settings.oura_client_id.strip()
+        client_secret = settings.oura_client_secret.strip()
+        if not client_id or not client_secret or not settings.oura_webhook_verification_token.strip():
+            return 0
+
+        headers = {
+            "x-client-id": client_id,
+            "x-client-secret": client_secret,
+            "Accept": "application/json",
+        }
+        base = self.base_url.rstrip("/")
+        now = datetime.now(timezone.utc)
+        threshold = timedelta(days=max(1, renew_within_days))
+        renewed = 0
+
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(f"{base}/webhook/subscription", headers=headers)
+            if resp.status_code != 200:
+                logger.warning("Failed to list Oura webhook subscriptions: HTTP %s", resp.status_code)
+                return 0
+            subs = resp.json()
+            if not isinstance(subs, list):
+                return 0
+            for sub in subs:
+                if not isinstance(sub, dict):
+                    continue
+                sub_id = str(sub.get("id") or "").strip()
+                exp_raw = str(sub.get("expiration_time") or "").strip()
+                if not sub_id or not exp_raw:
+                    continue
+                try:
+                    exp_dt = datetime.fromisoformat(exp_raw.replace("Z", "+00:00"))
+                    if exp_dt.tzinfo is None:
+                        exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+                except ValueError:
+                    continue
+                if (exp_dt - now) >= threshold:
+                    continue
+                r_renew = await client.put(f"{base}/webhook/subscription/renew/{sub_id}", headers=headers)
+                if r_renew.status_code == 200:
+                    renewed += 1
+                else:
+                    logger.warning(
+                        "Failed to renew Oura webhook subscription %s: HTTP %s",
+                        sub_id,
+                        r_renew.status_code,
+                    )
+        if renewed:
+            logger.info("Auto-renewed %d Oura webhook subscription(s)", renewed)
+        return renewed
 
     def parse_webhook_payload(
         self,

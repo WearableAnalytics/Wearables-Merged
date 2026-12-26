@@ -31,14 +31,21 @@ class _DataViewPageState extends State<DataViewPage> {
 
       // Use platform-specific health data types
       var types = Platform.isIOS ? iosHealthDataTypes : androidHealthDataTypes;
-      var permissions = permissionsFor(types);
+      var permissionTypes = Platform.isIOS
+          ? iosHealthDataTypes
+          : androidHealthPermissionTypes;
+      var permissions = permissionsFor(permissionTypes);
 
       // Check if permissions are already granted before requesting
       bool alreadyGranted =
-          await health.hasPermissions(types, permissions: permissions) ?? false;
+          await health.hasPermissions(
+            permissionTypes,
+            permissions: permissions,
+          ) ??
+          false;
       if (!alreadyGranted) {
         bool requested = await health.requestAuthorization(
-          types,
+          permissionTypes,
           permissions: permissions,
         );
         // iOS never reveals whether read access was granted (hasPermissions

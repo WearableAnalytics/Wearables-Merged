@@ -6,7 +6,7 @@
 
 1. Enable **Google Health API** (`health.googleapis.com`) in **APIs & Services → Library**.
 2. In **Google Auth Platform → Clients**, ensure `https://wearables.charite.de/cloud/callback` is registered as an authorized redirect URI for `GOOGLE_HEALTH_CLIENT_ID`.
-3. In **Google Auth Platform → Audience**, add test user Google accounts while the app is in **Testing** mode (up to 100 users).
+3. In **Google Auth Platform → Audience**, publish the app to **In Production** (requires app name, support email, homepage URL, and privacy policy URL under **Branding**). While the app stays in **Testing** mode, Google expires OAuth refresh tokens after **7 days**; switching to **In Production** removes the 7-day expiry (up to 100 users without formal Google verification; formal verification is only needed for public/clinical rollout without the unverified-app prompt).
 
 ## 2. OAuth Scopes (`Google Auth Platform → Data Access`)
 

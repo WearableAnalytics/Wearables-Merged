@@ -52,6 +52,28 @@ jobs:
       - name: Run unit & widget tests
         run: flutter test --no-pub
 
+      - name: Configure Android release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ] && [ -n "${ANDROID_KEYSTORE_PASSWORD:-}" ] && [ -n "${ANDROID_KEY_ALIAS:-}" ] && [ -n "${ANDROID_KEY_PASSWORD:-}" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > android/release-keystore.jks
+            chmod 600 android/release-keystore.jks
+            {
+              printf 'storeFile=release-keystore.jks\n'
+              printf 'storePassword=%s\n' "$ANDROID_KEYSTORE_PASSWORD"
+              printf 'keyAlias=%s\n' "$ANDROID_KEY_ALIAS"
+              printf 'keyPassword=%s\n' "$ANDROID_KEY_PASSWORD"
+            } > android/key.properties
+            chmod 600 android/key.properties
+            echo "Android release signing configured."
+          else
+            echo "::notice::ANDROID_KEYSTORE_* secrets not configured; falling back to ephemeral debug signing key."
+          fi
+
       - name: Build Android APK
         run: flutter build apk --release
 
@@ -183,6 +205,15 @@ jobs:
           fi
           echo "tag=$TAG" >> $GITHUB_OUTPUT
           echo "title=$TITLE" >> $GITHUB_OUTPUT
+
+      - name: Recreate rolling release when both platforms succeed
+        if: needs.build-android.result == 'success' && needs.build-ios.result == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "${{ steps.meta.outputs.tag }}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release delete "${{ steps.meta.outputs.tag }}" --repo "${{ github.repository }}" --yes --cleanup-tag
+          fi
 
       - name: Publish or Update GitHub Release
         uses: softprops/action-gh-release@v2

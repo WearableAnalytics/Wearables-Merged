@@ -1,11 +1,12 @@
 import asyncio
 import logging
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Awaitable, Dict, Any, Mapping, Optional, List, Callable
+from typing import Awaitable, Dict, Any, Iterable, Iterator, Mapping, Optional, List, Callable
 import httpx
-from ..models import IngestPayload
+from ..models import IngestPayload, SourceRecord, format_utc_offset
 
 logger = logging.getLogger(__name__)
 
@@ -34,10 +35,14 @@ def _payload_measurement_count(payload: IngestPayload) -> int:
 
 
 def payload_latest_timestamp(payload: IngestPayload) -> Optional[datetime]:
-    """Returns the latest UTC timestamp across all measurements in IngestPayload"""
+    """Returns the latest UTC timestamp across intraday/event measurements in IngestPayload
+    """
     m = payload.measurements
     latest: Optional[datetime] = None
     for item in (*m.instantaneous, *m.cumulative, *m.duration, *m.waveforms):
+        meta = getattr(item, "metadata", None)
+        if isinstance(meta, dict) and meta.get("granularity") == "daily":
+            continue
         for attr in ("timestamp", "endTime", "startTime"):
             val = getattr(item, attr, None)
             if isinstance(val, datetime):
@@ -106,6 +111,35 @@ def attach_source_device_id(collections: tuple[List[Any], ...], device_model: Op
         for m in collection:
             if getattr(m, "sourceDeviceId", None) is None:
                 m.sourceDeviceId = device_model
+
+
+def parse_utc_offset(value: Any) -> Optional[timedelta]:
+    """Reads seconds (3600), a duration ("3600s") or an offset ("+01:00")"""
+    if isinstance(value, bool) or value is None:
+        return None
+    text = str(value).strip()
+    if match := re.fullmatch(r"([+-])(\d{2}):(\d{2})", text):
+        offset = timedelta(hours=int(match[2]), minutes=int(match[3]))
+        return -offset if match[1] == "-" else offset
+    if match := re.fullmatch(r"([+-]?\d{1,6})(?:\.0+)?s?", text):
+        return timedelta(seconds=int(match[1]))
+    return None
+
+
+def keep_local_offset(
+    items: Iterable[Any], offset_of: Callable[[Any], Any], *collections: List[Any]
+) -> Iterator[Any]:
+    """Yields provider items and sets their local UTC offset on the readings built from them"""
+    for item in items:
+        before = [len(c) for c in collections]
+        yield item
+        offset = format_utc_offset(parse_utc_offset(offset_of(item))) if isinstance(item, dict) else None
+        if offset is None:
+            continue
+        for collection, start in zip(collections, before):
+            for reading in collection[start:]:
+                if isinstance(reading, SourceRecord) and reading.localUtcOffset is None:
+                    reading.localUtcOffset = offset
 
 
 class BaseCloudProvider(ABC):

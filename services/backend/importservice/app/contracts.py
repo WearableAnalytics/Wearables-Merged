@@ -29,6 +29,17 @@ def reject_constant(_value):
     raise ValueError("Non-finite JSON number")
 
 
+def sent_offset(reading):
+    """Offset spelled in the start time. "Z" and "+00:00" do not tell the local time."""
+    start = next(
+        value for name in ("timestamp", "periodStart", "startTime") if (value := getattr(reading, name, None)) is not None
+    )
+    if not start.utcoffset():
+        return None
+    spelled = start.isoformat()[-6:]
+    return spelled if re.fullmatch(r"[+-](?:0\d|1[0-4]):[0-5]\d", spelled) else None
+
+
 def parse_upload(raw, claims, request_key, settings):
     document = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object, parse_constant=reject_constant)
     payload = IngestPayload.model_validate(document)
@@ -107,7 +118,12 @@ def parse_upload(raw, claims, request_key, settings):
             value = getattr(reading, name, None)
             if value is not None and value.utcoffset() is not None:
                 point[name] = value.astimezone(UTC).isoformat().replace("+00:00", "Z")
+        # The offset describes the reading but is not part of its identity. Clients
+        # that start sending it may repeat records that were accepted without it.
+        local_offset = point.pop("localUtcOffset", None) or sent_offset(reading)
         point_hash = digest(canonical([category, point]))
+        if local_offset:
+            point["localUtcOffset"] = local_offset
         identity = (
             ["source", source_key, reading.sourceRecordId] if strict else ["upload", *scope, request_hash, ordinal]
         )

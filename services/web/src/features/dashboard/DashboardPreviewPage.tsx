@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FlaskConical } from 'lucide-react';
 import { appRuntimeConfig } from '@/config/runtimeConfig';
+import { usePageLoading } from '@/lib/pageLoading';
 import { PatientDashboard, type PatientSidebarMeta } from './PatientDashboard';
+import { WearableLoadingStatus } from './components/WearableLoadingStatus';
 import {
   loadCaseCustomRange,
   loadSessionValue,
@@ -90,6 +92,42 @@ export function DashboardPreviewPage() {
     loadSessionValue<boolean>('wearables.dashboard.fullResolution', false),
   );
   const [notesByScenario, setNotesByScenario] = useState<Partial<Record<SimulatorScenarioId, string>>>({});
+  const [simLoading, setSimLoading] = useState<{ loaded: number; total: number } | null>(null);
+  const simLoadingTimerRef = useRef<number | null>(null);
+
+  usePageLoading(
+    simLoading !== null,
+    simLoading ? simLoading.loaded / simLoading.total : null,
+  );
+
+  useEffect(() => {
+    return () => {
+      if (simLoadingTimerRef.current !== null) {
+        window.clearInterval(simLoadingTimerRef.current);
+      }
+    };
+  }, []);
+
+  const triggerSimulatedLoading = () => {
+    if (simLoadingTimerRef.current !== null) {
+      window.clearInterval(simLoadingTimerRef.current);
+    }
+    const total = 5;
+    let step = 1;
+    setSimLoading({ loaded: step, total });
+    simLoadingTimerRef.current = window.setInterval(() => {
+      step += 1;
+      if (step > total) {
+        if (simLoadingTimerRef.current !== null) {
+          window.clearInterval(simLoadingTimerRef.current);
+          simLoadingTimerRef.current = null;
+        }
+        setSimLoading(null);
+      } else {
+        setSimLoading({ loaded: step, total });
+      }
+    }, 550);
+  };
 
   useEffect(() => {
     saveSessionValue('wearables.dashboard.fullResolution', fullResolution);
@@ -150,6 +188,14 @@ export function DashboardPreviewPage() {
           {activeScenario.description}
         </p>
       ) : null}
+      <button
+        type="button"
+        onClick={triggerSimulatedLoading}
+        disabled={simLoading !== null}
+        className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs font-medium text-foreground transition hover:bg-muted/60 disabled:opacity-50"
+      >
+        {simLoading ? `Simulating (${simLoading.loaded}/${simLoading.total})...` : 'Test loading bar'}
+      </button>
     </div>
   );
 
@@ -174,25 +220,32 @@ export function DashboardPreviewPage() {
   };
 
   return (
-    <PatientDashboard
-      data={data}
-      patientMeta={activeMeta}
-      storageScope={`preview-${scenarioId}`}
-      rangeDays={rangeDays}
-      onRangeDaysChange={setRangeDays}
-      customRange={customRange}
-      onCustomRangeChange={setCustomRange}
-      onJumpToLatest={handleJumpToLatest}
-      liveMode={liveMode}
-      onLiveModeChange={setLiveMode}
-      fullResolution={fullResolution}
-      onFullResolutionChange={setFullResolution}
-      onRefresh={() => setRefreshTick((t) => t + 1)}
-      onSaveNotes={(nextNotes) =>
-        setNotesByScenario((prev) => ({ ...prev, [scenarioId]: nextNotes }))
-      }
-      grafanaUrl={grafanaUrl}
-      sidebarFooter={devSimulatorControl}
-    />
+    <>
+      <WearableLoadingStatus
+        active={simLoading !== null}
+        loadedChunks={simLoading?.loaded}
+        totalChunks={simLoading?.total}
+      />
+      <PatientDashboard
+        data={data}
+        patientMeta={activeMeta}
+        storageScope={`preview-${scenarioId}`}
+        rangeDays={rangeDays}
+        onRangeDaysChange={setRangeDays}
+        customRange={customRange}
+        onCustomRangeChange={setCustomRange}
+        onJumpToLatest={handleJumpToLatest}
+        liveMode={liveMode}
+        onLiveModeChange={setLiveMode}
+        fullResolution={fullResolution}
+        onFullResolutionChange={setFullResolution}
+        onRefresh={() => setRefreshTick((t) => t + 1)}
+        onSaveNotes={(nextNotes) =>
+          setNotesByScenario((prev) => ({ ...prev, [scenarioId]: nextNotes }))
+        }
+        grafanaUrl={grafanaUrl}
+        sidebarFooter={devSimulatorControl}
+      />
+    </>
   );
 }

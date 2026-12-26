@@ -22,6 +22,7 @@ TELEMETRY_NON_TAG_QUERY_KEYS: frozenset[str] = frozenset(
         "field",
         "fields",
         "limit",
+        "max_points",
         "tag",
     }
 )

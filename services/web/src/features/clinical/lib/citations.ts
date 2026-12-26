@@ -41,13 +41,13 @@ export function citationLabel(id: string, out: ExplainOutput): string {
   if (!e) return 'Not in the data';
   if (e.kind === 'context') {
     const c = contextEntry(e);
-    return c.standing || !c.day ? `Known ${c.kind}` : `${capital(c.kind)} · ${fmtShortDay(c.day)}`;
+    return c.standing || !c.day ? `Known ${c.kind}` : `${capital(c.kind)}, ${fmtShortDay(c.day)}`;
   }
   const key = id.split(':')[1];
   if (e.kind === 'series') {
     const excerpt = out.excerpts.find((x) => x.evidence_id === id);
-    return `${excerpt?.label ?? key} during sleep · ${fmtShortDay(e.day!)}`;
+    return `${excerpt?.label ?? key} during sleep, ${fmtShortDay(e.day!)}`;
   }
   const metric = out.metrics.find((m) => m.metric === key);
-  return `${metric?.label ?? key} · ${fmtShortDay(e.day!)}`;
+  return `${metric?.label ?? key}, ${fmtShortDay(e.day!)}`;
 }

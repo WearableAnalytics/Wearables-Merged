@@ -5,8 +5,10 @@ import type { Case, Patient } from '@/api/openapi-client';
 import { ResponseError } from '@/api/openapi-client/runtime';
 import { appRuntimeConfig } from '@/config/runtimeConfig';
 import { formatDateDayMonthYear } from '@/lib/date';
+import { usePageLoading } from '@/lib/pageLoading';
 import { useMessageToast } from '@/lib/toast';
 import { PatientDashboard, type PatientSidebarMeta } from './PatientDashboard';
+import { WearableLoadingStatus } from './components/WearableLoadingStatus';
 import {
   loadCaseCustomRange,
   loadSessionValue,
@@ -15,12 +17,16 @@ import {
 } from './dashboardSession';
 import {
   clearCaseTelemetryCache,
+  fetchCaseConnections,
   fetchCaseTelemetry,
   fetchHighResZoomSlice,
   fetchLatestCaseTelemetryTimestamp,
+  getLatestCachedTelemetryMs,
+  invalidateCaseTelemetryRange,
+  mergeCloudConnectionsIntoSources,
   type TelemetryProgressInfo,
 } from './telemetryAdapter';
-import type { DashboardPayload } from './types';
+import type { CloudConnectionInfo, DashboardPayload } from './types';
 
 const GENERAL_GRAFANA_UID = 'wearables-health-real';
 
@@ -46,6 +52,7 @@ export function CaseDashboardPage() {
   const [caseData, setCaseData] = useState<Case | null>(null);
   const [patient, setPatient] = useState<Patient | null>(null);
   const [telemetry, setTelemetry] = useState<DashboardPayload | null>(null);
+  const [cloudConnections, setCloudConnections] = useState<CloudConnectionInfo[]>([]);
   const [loadingCase, setLoadingCase] = useState(true);
   const [loadingTelemetry, setLoadingTelemetry] = useState(false);
   const [telemetryProgress, setTelemetryProgress] = useState<TelemetryProgressInfo | null>(null);
@@ -66,6 +73,8 @@ export function CaseDashboardPage() {
   const [refreshTick, setRefreshTick] = useState<number>(0);
   const [notes, setNotes] = useState<string>('');
   const zoomAbortRef = useRef<AbortController | null>(null);
+  const customRangeRef = useRef(customRange);
+  customRangeRef.current = customRange;
 
   useMessageToast('error', 'case-dashboard-error', error);
   useMessageToast('error', 'case-dashboard-telemetry-error', telemetryError);
@@ -152,6 +161,7 @@ export function CaseDashboardPage() {
         }
       },
       fullResolution,
+      liveMode || refreshTick > 0,
     )
       .then((payload) => {
         if (!controller.signal.aborted) {
@@ -160,7 +170,7 @@ export function CaseDashboardPage() {
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
-        setTelemetryError(err instanceof Error ? err.message : 'Unable to load telemetry data.');
+        setTelemetryError(err instanceof Error ? err.message : 'Unable to load wearable data.');
         setTelemetry((prev) =>
           prev ?? {
             patientId,
@@ -194,20 +204,47 @@ export function CaseDashboardPage() {
 
     const onTelemetry = (ev: MessageEvent) => {
       try {
-        const parsed = JSON.parse(String(ev.data)) as { latestTimestamp?: string };
+        const parsed = JSON.parse(String(ev.data)) as {
+          earliestTimestamp?: string;
+          latestTimestamp?: string;
+        };
+        const nowMs = Date.now();
         const latestMs = parsed.latestTimestamp
           ? new Date(parsed.latestTimestamp).getTime()
-          : Date.now();
+          : nowMs;
+        const earliestMs = parsed.earliestTimestamp
+          ? new Date(parsed.earliestTimestamp).getTime()
+          : Number.NaN;
         if (Number.isNaN(latestMs)) return;
 
-        setCustomRange((prev) => {
-          const widthMs = prev
-            ? Math.max(60_000, prev.end.getTime() - prev.start.getTime())
-            : rangeDays * 86400_000;
-          const nextEnd = new Date(Math.max(latestMs + 1000, Date.now()));
-          const nextStart = new Date(nextEnd.getTime() - widthMs);
-          return { start: nextStart, end: nextEnd };
-        });
+        const currentCustom = customRangeRef.current;
+        const visibleStartMs = currentCustom
+          ? currentCustom.start.getTime()
+          : nowMs - rangeDays * 86400_000;
+        const nextEndMs = currentCustom
+          ? Math.max(currentCustom.end.getTime(), latestMs + 1000, nowMs)
+          : Math.max(latestMs + 1000, nowMs);
+
+        const fallbackFromMs =
+          getLatestCachedTelemetryMs(activeCaseId) ?? nowMs - 15 * 60_000;
+        const rawFromMs = Number.isFinite(earliestMs)
+          ? Math.min(earliestMs, fallbackFromMs)
+          : fallbackFromMs;
+        const invalidateFromMs = Math.max(visibleStartMs, rawFromMs - 60_000);
+        invalidateCaseTelemetryRange(activeCaseId, invalidateFromMs, nextEndMs + 1000);
+
+        if (currentCustom) {
+          // Custom range: keep start fixed and extend
+          setCustomRange((prev) => {
+            if (!prev) return prev;
+            const extendedEnd = new Date(
+              Math.max(prev.end.getTime(), latestMs + 1000, Date.now()),
+            );
+            return { start: prev.start, end: extendedEnd };
+          });
+        }
+        
+        setRefreshTick((t) => t + 1);
       } catch {
         // ignore false SSE payload
       }
@@ -229,19 +266,19 @@ export function CaseDashboardPage() {
     try {
       const latestIso = await fetchLatestCaseTelemetryTimestamp(activeCaseId);
       if (!latestIso) {
-        setLatestNotice('No telemetry data found for this case.');
+        setLatestNotice('No wearable data found for this case.');
         return;
       }
       const latestMs = new Date(latestIso).getTime();
       if (Number.isNaN(latestMs)) {
-        setLatestNotice('No telemetry data found for this case.');
+        setLatestNotice('No wearable data found for this case.');
         return;
       }
       const end = new Date(latestMs + 1000);
       const start = new Date(end.getTime() - rangeDays * 86400_000);
       setCustomRange({ start, end });
     } catch (err) {
-      setTelemetryError(err instanceof Error ? err.message : 'Unable to locate latest telemetry.');
+      setTelemetryError(err instanceof Error ? err.message : 'Unable to locate latest wearable data.');
     } finally {
       setJumpingToLatest(false);
     }
@@ -293,6 +330,25 @@ export function CaseDashboardPage() {
     [caseData?.caseId, caseData?.patientId, customRange, rangeDays, telemetry?.generatedAt],
   );
 
+  useEffect(() => {
+    if (!caseData?.caseId) return;
+    const controller = new AbortController();
+    void fetchCaseConnections(caseData.caseId, controller.signal).then((conns) => {
+      if (!controller.signal.aborted) {
+        setCloudConnections(conns);
+      }
+    });
+    return () => controller.abort();
+  }, [caseData?.caseId, refreshTick]);
+
+  const hasChunkProgress = Boolean(telemetryProgress && telemetryProgress.totalChunks > 1);
+  const chunkProgressRatio =
+    hasChunkProgress && telemetryProgress
+      ? telemetryProgress.loadedChunks / telemetryProgress.totalChunks
+      : null;
+
+  usePageLoading(loadingCase || loadingTelemetry || jumpingToLatest, chunkProgressRatio);
+
   if (loadingCase) {
     return (
       <div className="surface-card p-6 text-sm text-muted-foreground">
@@ -327,23 +383,25 @@ export function CaseDashboardPage() {
     ? `${appRuntimeConfig.grafanaProxyUrl}/embed?deviceId=${encodeURIComponent(caseToken)}&dashboardUid=${GENERAL_GRAFANA_UID}`
     : undefined;
 
-  const dashboardData: DashboardPayload = telemetry ?? {
+  const baseDashboardData: DashboardPayload = telemetry ?? {
     patientId: caseData.patientId,
     rangeDays,
     generatedAt: new Date().toISOString(),
     sources: [],
     series: [],
   };
+  const dashboardData: DashboardPayload = {
+    ...baseDashboardData,
+    sources: mergeCloudConnectionsIntoSources(baseDashboardData.sources, cloudConnections),
+  };
 
   return (
     <div className="space-y-3">
-      {loadingTelemetry ? (
-        <div className="rounded-lg border border-border bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground">
-          {telemetryProgress && telemetryProgress.totalChunks > 1
-            ? `Loading older telemetry in background (${telemetryProgress.loadedChunks}/${telemetryProgress.totalChunks})...`
-            : 'Loading telemetry measurements...'}
-        </div>
-      ) : null}
+      <WearableLoadingStatus
+        active={loadingTelemetry}
+        loadedChunks={telemetryProgress?.loadedChunks}
+        totalChunks={telemetryProgress?.totalChunks}
+      />
       {telemetryError ? (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
           {telemetryError}

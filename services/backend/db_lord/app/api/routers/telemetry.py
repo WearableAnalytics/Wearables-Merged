@@ -78,6 +78,24 @@ async def record_telemetry_batch(items_in: list[TelemetryCreate], service: Telem
 
 
 @router.get(
+    "/latest",
+    summary="Find newest telemetry timestamp",
+    description="Returns the newest timestamp matching the provided filters using a single index/aggregate query "
+    "without loading measurement rows.",
+)
+async def read_latest_telemetry_timestamp(
+    service: TelemetryServiceDep,
+    measurement: MeasurementQuery = None,
+    bucket: BucketQuery = None,
+    tags: Annotated[TelemetryTags | None, Depends(get_telemetry_tags)] = None,
+    start: StartQuery = None,
+    end: EndQuery = None,
+):
+    latest = await service.latest_timestamp(measurement, start, end, tags, bucket)
+    return {"latest_timestamp": latest.isoformat() if latest is not None else None}
+
+
+@router.get(
     "/",
     response_model=TelemetryWindowResponse,
     summary="Read structured telemetry",

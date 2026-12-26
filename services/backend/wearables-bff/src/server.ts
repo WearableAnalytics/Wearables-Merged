@@ -6,6 +6,7 @@ import extractionRouter from './api/routes/extraction.js';
 import apiTokensRouter from './api/routes/apiTokens.js';
 import fhirMappingRouter from './api/routes/fhirMapping.js';
 import { clinicalRouter } from './api/routes/clinical.js';
+import hospitalCasesRouter from './api/routes/hospitalCases.js';
 import {
   auth,
   requestLogger,
@@ -14,17 +15,11 @@ import {
 } from './middleware.js';
 import { logger } from './logger.js';
 import { initializeUsers } from './services/userStore.js';
-import {
-  patientService,
-  caseService,
-  hospitalCaseService,
-} from './services/index.js';
+import { patientService, caseService } from './services/index.js';
 import { databaseApiClient, type TelemetryPoint } from './clients/databaseApi.js';
 import { liveTelemetryBus } from './services/liveTelemetryBus.js';
-import type {
-  CasesFromHospitalCasePostRequest,
-  CasesVerifyTokenPostRequest,
-} from './api/openapi-client/models/index.js';
+import { tokenService } from './services/tokenService.js';
+import type { CasesVerifyTokenPostRequest } from './api/openapi-client/models/index.js';
 
 const app = express();
 if (config.trustedProxyCidrs.length)
@@ -52,7 +47,6 @@ function sendError(
   return res.status(status).json({ message, code });
 }
 
-type CasesFromHospitalCaseBody = CasesFromHospitalCasePostRequest;
 type CasesVerifyTokenBody = CasesVerifyTokenPostRequest;
 
 app.get(route('/health'), (_req, res) => {
@@ -78,21 +72,7 @@ app.use(
   }),
 );
 
-app.get(route('/hospital/cases/:hospitalCaseId'), async (req, res) => {
-  try {
-    const hospitalCase = await hospitalCaseService.findHospitalCase(
-      req.params.hospitalCaseId,
-    );
-    if (!hospitalCase) {
-      return sendError(res, 404, 'Hospital case not found', 'NOT_FOUND');
-    }
-
-    return res.json(hospitalCase);
-  } catch (error) {
-    logger.error('Error fetching Hospital case', error as Error);
-    return sendError(res, 500, 'Internal server error');
-  }
-});
+app.use(config.apiPrefix, hospitalCasesRouter);
 
 app.get(route('/patients'), async (_req, res) => {
   try {
@@ -154,6 +134,82 @@ app.get(route('/cases/:caseId'), async (req, res) => {
   } catch (error) {
     logger.error('Error fetching case', error as Error);
     return sendError(res, 500, 'Internal server error');
+  }
+});
+
+app.get(route('/cases/:caseId/connections'), async (req, res) => {
+  try {
+    const caseRecord = await caseService.getCase(req.params.caseId);
+    if (!caseRecord) {
+      return sendError(res, 404, 'Case not found', 'NOT_FOUND');
+    }
+
+    if (!config.cloudConnectorUrl) {
+      return res.json({
+        caseId: caseRecord.caseId,
+        patientId: caseRecord.patientId,
+        connections: [],
+      });
+    }
+
+    const serviceJwt = tokenService.generateShortLivedCaseToken(
+      caseRecord.caseId,
+      caseRecord.patientId,
+      60,
+    );
+    const response = await fetch(`${config.cloudConnectorUrl}/connections`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${serviceJwt}`,
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(5000),
+    });
+
+    if (!response.ok) {
+      logger.warn('Failed to fetch cloud connections for case', {
+        caseId: caseRecord.caseId,
+        status: response.status,
+      });
+      return res.json({
+        caseId: caseRecord.caseId,
+        patientId: caseRecord.patientId,
+        connections: [],
+        unavailable: true,
+      });
+    }
+
+    const payload = (await response.json()) as {
+      connections?: Array<Record<string, unknown>>;
+    };
+    const rawList = Array.isArray(payload.connections) ? payload.connections : [];
+    const connections = rawList
+      .filter((c): c is Record<string, unknown> => Boolean(c && typeof c.provider === 'string'))
+      .map((c) => ({
+        provider: String(c.provider),
+        authStatus: c.auth_status === 'reauth_required' ? 'reauth_required' : 'ok',
+        authError: typeof c.auth_error === 'string' ? c.auth_error : null,
+        authFailedAt: typeof c.auth_failed_at === 'string' ? c.auth_failed_at : null,
+        lastSyncedAt: typeof c.last_synced_at === 'string' ? c.last_synced_at : null,
+        linkedAt: typeof c.linked_at === 'string' ? c.linked_at : null,
+        expiresAt: typeof c.expires_at === 'number' ? c.expires_at : null,
+      }));
+
+    return res.json({
+      caseId: caseRecord.caseId,
+      patientId: caseRecord.patientId,
+      connections,
+    });
+  } catch (error) {
+    logger.warn('Error fetching cloud connections for case', {
+      caseId: req.params.caseId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return res.json({
+      caseId: req.params.caseId,
+      connections: [],
+      unavailable: true,
+    });
   }
 });
 
@@ -248,7 +304,8 @@ function isNonDownsampledMetric(metricKey: string): boolean {
     metricKey.startsWith('ACTIVE_ENERGY') ||
     metricKey.startsWith('DISTANCE') ||
     metricKey.startsWith('FLOOR') ||
-    metricKey.startsWith('WORKOUT')
+    metricKey.startsWith('WORKOUT') ||
+    metricKey.startsWith('EXERCISE')
   );
 }
 
@@ -451,36 +508,6 @@ app.get(route('/cases/:caseId/telemetry'), async (req, res) => {
   }
 });
 
-app.post(
-  route('/cases/from-hospital-case'),
-  async (req: Request, res: Response) => {
-    const { hospitalCaseId } = (req.body ?? {}) as CasesFromHospitalCaseBody;
-    if (typeof hospitalCaseId !== 'string' || !hospitalCaseId) {
-      return sendError(res, 400, 'hospitalCaseId is required');
-    }
-
-    try {
-      const creationResult =
-        await caseService.createCaseFromHospital(hospitalCaseId);
-      if (!creationResult) {
-        return sendError(res, 404, 'Hospital case not found', 'NOT_FOUND');
-      }
-
-      const { created, caseRecord } = creationResult;
-      const payload = {
-        patientId: caseRecord.patientId,
-        caseId: caseRecord.caseId,
-        caseToken: caseRecord.caseToken ?? 'case-token-not-set',
-      };
-
-      return res.status(created ? 201 : 200).json(payload);
-    } catch (error) {
-      logger.error('Error creating case from Hospital', error as Error);
-      return sendError(res, 500, 'Internal server error');
-    }
-  },
-);
-
 app.post(route('/cases/verify-token'), async (req: Request, res: Response) => {
   const { caseToken } = (req.body ?? {}) as CasesVerifyTokenBody;
   if (typeof caseToken !== 'string' || !caseToken) {
@@ -494,6 +521,14 @@ app.post(route('/cases/verify-token'), async (req: Request, res: Response) => {
     }
 
     const { caseRecord, patientVerifier } = verification;
+    if (!patientVerifier) {
+      return sendError(
+        res,
+        409,
+        'The patient cannot be verified because the date of birth is unknown',
+        'BIRTH_DATE_UNKNOWN',
+      );
+    }
     return res.json({
       caseId: caseRecord.caseId,
       patientVerifier,

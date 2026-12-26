@@ -144,4 +144,27 @@ void main() {
     ];
     expect(values, [61]);
   });
+
+  test('local offset follows the zone and stays unknown for plain UTC', () {
+    tzdata.initializeTimeZones();
+    final summer = DateTime.utc(2026, 7, 3, 8);
+    final winter = DateTime.utc(2026, 12, 3, 8);
+    String? at(DateTime t, String zone) =>
+        localUtcOffset(tz.TZDateTime.from(t, tz.getLocation(zone)));
+    expect(at(summer, 'Europe/Berlin'), '+02:00');
+    expect(at(winter, 'Europe/Berlin'), '+01:00');
+    expect(at(winter, 'America/St_Johns'), '-03:30');
+    expect(at(summer, 'Asia/Kolkata'), '+05:30');
+    expect(localUtcOffset(summer), isNull);
+
+    final point = _point(
+      HealthDataType.HEART_RATE,
+      NumericHealthValue(numericValue: 60),
+    );
+    point.dateFrom = tz.TZDateTime.from(summer, tz.getLocation('Europe/Berlin'));
+    final reading =
+        (formatHealthDataByType([point])['instantaneous'] as List).single;
+    expect(reading['timestamp'], '2026-07-03T08:00:00.000Z');
+    expect(reading['localUtcOffset'], '+02:00');
+  });
 }

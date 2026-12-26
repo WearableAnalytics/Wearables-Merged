@@ -98,3 +98,9 @@ final List<HealthDataType> androidHealthDataTypes = [
   HealthDataType.LEAN_BODY_MASS,
   HealthDataType.HEART_RATE_VARIABILITY_RMSSD,
 ];
+
+/// Health Connect permissions to request on Android, includes TOTAL_CALORIES_BURNED 
+final List<HealthDataType> androidHealthPermissionTypes = [
+  ...androidHealthDataTypes,
+  HealthDataType.TOTAL_CALORIES_BURNED,
+];

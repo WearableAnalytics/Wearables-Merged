@@ -41,6 +41,32 @@ def build_flux_query(
     return "\n".join(flux_parts), params
 
 
+def build_latest_flux_query(
+    bucket: str,
+    measurement: str | None,
+    start: datetime | None,
+    end: datetime | None,
+    tags: TelemetryTags | None,
+) -> tuple[str, FluxParams]:
+    """Build a fast Flux query returning at most one row containing the newest _time across matching series"""
+    params, range_call = build_range_clause(bucket, start, end)
+    flux_parts = ["from(bucket: bucket_param)", range_call]
+    if measurement is not None:
+        params["measurement_param"] = measurement
+        flux_parts.append('|> filter(fn: (r) => r["_measurement"] == measurement_param)')
+
+    tag_filter = build_tag_filter_clause(tags, params)
+    if tag_filter is not None:
+        flux_parts.append(tag_filter)
+
+    # last() uses the per-series TSM index
+    flux_parts.append("|> last()")
+    flux_parts.append('|> keep(columns: ["_time"])')
+    flux_parts.append("|> group()")
+    flux_parts.append('|> max(column: "_time")')
+    return "\n".join(flux_parts), params
+
+
 def build_range_clause(bucket: str, start: datetime | None, end: datetime | None) -> tuple[FluxParams, str]:
     """Returns a tuple of (Flux query parameters, Flux range clause) based on the provided start and end datetimes.
     Defaults to a 24h range if start is not provided.

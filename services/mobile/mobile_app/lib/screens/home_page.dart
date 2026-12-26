@@ -489,6 +489,41 @@ class _ConnectedView extends StatelessWidget {
                         ),
                       ],
                     ),
+                    if (state.cloudProvidersNeedingReauth.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.coral.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: AppColors.coral.withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Symbols.warning_sharp,
+                              color: AppColors.coral,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                '${state.cloudProvidersNeedingReauth.map((p) => p.name).join(', ')} connection expired. Reconnect in Study to resume cloud sync.',
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: AppColors.coral,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 28),
                     if (expired || rejected)
                       FilledButton.icon(

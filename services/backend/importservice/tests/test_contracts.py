@@ -167,3 +167,36 @@ def test_existing_numeric_category_shapes_keep_their_distinct_time_fields(batch,
     assert points[0]["instantaneous"][0]["timestamp"] == "2026-10-30T10:15:00Z"
     assert points[1]["cumulative"][0]["periodEnd"] == "2026-10-30T10:30:00Z"
     assert points[2]["duration"][0]["durationMinutes"] == 30
+
+
+def _single(batch, claims, settings, **reading):
+    batch["measurements"]["instantaneous"][0].update(reading)
+    record = parse_upload(json.dumps(batch).encode(), claims, None, settings)["records"][0]
+    return record, json.loads(record["payload"])["measurements"]["instantaneous"][0]
+
+
+def test_local_offset_is_kept_but_does_not_change_the_record_fingerprint(batch, claims, settings):
+    before, plain = _single(copy.deepcopy(batch), claims, settings, timestamp="2026-07-03T08:00:00Z")
+    after, kept = _single(
+        copy.deepcopy(batch), claims, settings, timestamp="2026-07-03T08:00:00Z", localUtcOffset="+02:00"
+    )
+    assert "localUtcOffset" not in plain
+    assert kept["localUtcOffset"] == "+02:00"
+    assert kept["timestamp"] == "2026-07-03T08:00:00Z"
+    # A repeated record must not be refused as "An immutable source record changed".
+    assert after["input_sha256"] == before["input_sha256"]
+    assert after["record_key"] == before["record_key"]
+
+
+def test_offset_in_the_timestamp_is_kept_and_plain_utc_stays_unknown(batch, claims, settings):
+    _, spelled = _single(copy.deepcopy(batch), claims, settings, timestamp="2026-07-03T05:30:00-02:30")
+    assert spelled["localUtcOffset"] == "-02:30"
+    assert spelled["timestamp"] == "2026-07-03T08:00:00Z"
+    _, utc = _single(copy.deepcopy(batch), claims, settings, timestamp="2026-07-03T08:00:00+00:00")
+    assert "localUtcOffset" not in utc
+
+
+@pytest.mark.parametrize("offset", ["Europe/Berlin", "+2", "+25:00", "+02:00,x=1"])
+def test_invalid_local_offset_is_rejected(batch, claims, settings, offset):
+    with pytest.raises(ValueError):
+        _single(batch, claims, settings, localUtcOffset=offset)

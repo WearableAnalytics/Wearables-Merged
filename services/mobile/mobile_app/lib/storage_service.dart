@@ -13,6 +13,7 @@ class StorageService {
   static const polarBandConsentKey = 'polar_band_consent';
   static const String _deviceIdKey = 'device_id';
   static const String _lastDataSendKey = 'last_data_send_time';
+  static const String _hcChangesTokenKey = 'health_connect_changes_token';
   static const String _initialSyncStartKey = 'initial_sync_start';
   static const String _rejectedCodeKey = 'rejected_code';
   static const String _localHealthSyncEnabledKey = 'local_health_sync_enabled';
@@ -137,15 +138,36 @@ class StorageService {
     if (prefs.getString(_deviceIdKey) != deviceId) {
       await SharedPreferencesAsync().remove(polarBandConsentKey);
       await SharedPreferencesAsync().remove(polarBandSetupKey);
+      await prefs.remove(_hcChangesTokenKey);
     }
     await prefs.setString(_deviceIdKey, deviceId);
     await prefs.remove(_rejectedCodeKey);
   }
 
-  /// Removes the stored "last data send" timestamp so next sync acts fresh.
+  /// Removes the stored "last data send" timestamp and Health Connect changes
+  /// token so the next sync performs a fresh backfill
   static Future<void> clearLastDataSendTime() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_lastDataSendKey);
+    await prefs.remove(_hcChangesTokenKey);
+  }
+
+  static Future<String?> getHealthConnectChangesToken() async {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString(_hcChangesTokenKey);
+    return (token != null && token.isNotEmpty) ? token : null;
+  }
+
+  static Future<void> setHealthConnectChangesToken(String token) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setString(_hcChangesTokenKey, token)) {
+      throw StateError('Unable to persist Health Connect changes token');
+    }
+  }
+
+  static Future<void> clearHealthConnectChangesToken() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_hcChangesTokenKey);
   }
 
   /// Case tokens from the study QR code are JWTs; auto-generated IDs are not.

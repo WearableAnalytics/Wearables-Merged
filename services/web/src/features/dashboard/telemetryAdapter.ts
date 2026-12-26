@@ -1,5 +1,12 @@
 import { API_BASE_PATH } from '@/api/defaultApi';
-import type { DashboardPayload, DataPoint, MetricSeries, SleepStage, SourceInfo } from './types';
+import type {
+  CloudConnectionInfo,
+  DashboardPayload,
+  DataPoint,
+  MetricSeries,
+  SleepStage,
+  SourceInfo,
+} from './types';
 
 type RawMeasurementPoint = {
   timestamp: string;
@@ -44,7 +51,15 @@ const METRIC_ALIASES: Record<string, string> = {
   ACTIVE_CALORIES: 'CALORIES',
   ACTIVE_ENERGY: 'CALORIES',
   ACTIVE_ENERGY_BURNED: 'CALORIES',
+  POLAR_WORKOUT_ENERGY: 'CALORIES',
   TOTAL_CALORIES: 'CALORIES',
+  POLAR_WORKOUT_DISTANCE: 'DISTANCE_WALKING_RUNNING',
+  DISTANCE_DELTA: 'DISTANCE_WALKING_RUNNING',
+  EXERCISE_TIME: 'WORKOUT',
+  WORKOUT_ELAPSED_TIME: 'WORKOUT',
+  WORKOUT_ACTIVE_TIME: 'WORKOUT',
+  WORKOUT: 'WORKOUT',
+  EXERCISE_SESSION: 'WORKOUT',
   BODY_WEIGHT: 'BODY_WEIGHT',
   WEIGHT: 'BODY_WEIGHT',
   BODY_MASS: 'BODY_WEIGHT',
@@ -105,6 +120,69 @@ function canonicalSourceId(raw: string): string {
 
 function asNonEmptyString(val: unknown): string | undefined {
   return typeof val === 'string' && val.trim() ? val.trim() : undefined;
+}
+
+const lastKnownDeviceHintByPatient = new Map<string, Map<string, string>>();
+
+const GENERIC_FORM_FACTORS = new Set([
+  'watch',
+  'phone',
+  'ring',
+  'scale',
+  'band',
+  'fitness band',
+  'chest strap',
+  'head mounted',
+  'smart scale',
+]);
+
+function isAndroidBuildId(val: string): boolean {
+  // Android Build.ID values (CP4A) returned by health plugin as sourceDeviceId
+  return /^[A-Z]{2,3}\d[A-Z](\.\d{6}\.\d{3}(\.[A-Z0-9]+)?)?$/.test(val.trim());
+}
+
+function isPhoneHintLine(val: string): boolean {
+  const trimmed = val.trim();
+  if (trimmed.includes('\n')) return false;
+  return /^via\s+/i.test(trimmed) || /\((android|ios)\b/i.test(trimmed);
+}
+
+function isGenericDeviceHint(val?: string): boolean {
+  if (!val) return true;
+  const trimmed = val.trim();
+  if (!trimmed) return true;
+  if (GENERIC_FORM_FACTORS.has(trimmed.toLowerCase())) return true;
+  return (
+    trimmed === 'Cloud Connector' ||
+    /\b(cloud|api)\b/i.test(trimmed) ||
+    isPhoneHintLine(trimmed)
+  );
+}
+
+function formatReadableDeviceHint(raw: string, sourceId: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return trimmed;
+  if (sourceId === 'oura') {
+    const genMatch = /^gen\s*(\d+)(?:\s+(.+))?$/i.exec(trimmed);
+    if (genMatch) {
+      const rest = genMatch[2]
+        ? ' ' +
+        genMatch[2]
+          .replace(/[_-]+/g, ' ')
+          .split(/\s+/)
+          .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+          .join(' ')
+        : '';
+      return `Gen ${genMatch[1]}${rest}`;
+    }
+  }
+  if (GENERIC_FORM_FACTORS.has(trimmed.toLowerCase())) {
+    return trimmed
+      .split(/\s+/)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+      .join(' ');
+  }
+  return trimmed;
 }
 
 const GENERIC_PLATFORM_TOKENS = new Set([
@@ -215,11 +293,12 @@ function extractSource(
       asNonEmptyString(tags?.device),
       fieldDeviceId,
       tagDeviceId,
-    ].filter((v): v is string => Boolean(v && !looksLikeOpaqueId(v) && !v.toLowerCase().startsWith('cloud-connector:')));
+    ]
+      .filter((v): v is string => Boolean(v && !looksLikeOpaqueId(v) && !v.toLowerCase().startsWith('cloud-connector:')))
+      .flatMap((v) => v.split('|').map((seg) => seg.trim()).filter(Boolean))
+      .filter((v) => !isAndroidBuildId(v));
 
-    const phoneHint = rawHints.find((v) =>
-      /^via\s+/i.test(v) || /\((android|ios)/i.test(v),
-    );
+    const phoneHint = rawHints.find((v) => isPhoneHintLine(v));
 
     const wearableModel = rawHints.find(
       (v) =>
@@ -247,7 +326,7 @@ function extractSource(
       if (vendorLabel) break;
     }
 
-    let originPart = wearableModel;
+    let originPart = wearableModel ? formatReadableDeviceHint(wearableModel, id) : undefined;
     if (vendorLabel) {
       if (!originPart) {
         originPart = vendorLabel;
@@ -275,7 +354,7 @@ function extractSource(
     cloudConnectorMatch ? 'Cloud Connector' : undefined,
   ].filter((v): v is string => Boolean(v && !looksLikeOpaqueId(v)));
 
-  const deviceHint = hintCandidates[0];
+  const deviceHint = hintCandidates[0] ? formatReadableDeviceHint(hintCandidates[0], id) : undefined;
   return { id, deviceHint };
 }
 
@@ -366,6 +445,43 @@ export function clearCaseTelemetryCache(caseId?: string): void {
   } else {
     telemetryRangeCache.clear();
   }
+}
+
+/**
+ * Removes [fromMs, toMs] from a case's cached coverage so newly arrived (including backdated) measurements 
+ */
+export function invalidateCaseTelemetryRange(
+  caseId: string,
+  fromMs: number,
+  toMs: number,
+): void {
+  const entry = telemetryRangeCache.get(caseId);
+  if (!entry || !Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs >= toMs) return;
+  const trim = (intervals: Array<[number, number]>): Array<[number, number]> => {
+    const out: Array<[number, number]> = [];
+    for (const [s, e] of intervals) {
+      if (e <= fromMs || s >= toMs) {
+        out.push([s, e]);
+      } else {
+        if (s < fromMs) out.push([s, fromMs]);
+        if (e > toMs) out.push([toMs, e]);
+      }
+    }
+    return out;
+  };
+  entry.covered = trim(entry.covered);
+  entry.fullResCovered = trim(entry.fullResCovered);
+}
+
+/** Returns the newest cached measurement timestamp (ms) for a case */
+export function getLatestCachedTelemetryMs(caseId: string): number | null {
+  const entry = telemetryRangeCache.get(caseId);
+  if (!entry || entry.itemsByKey.size === 0) return null;
+  let maxMs = -Infinity;
+  for (const { tsMs } of entry.itemsByKey.values()) {
+    if (tsMs > maxMs) maxMs = tsMs;
+  }
+  return Number.isFinite(maxMs) ? maxMs : null;
 }
 
 function mergeIntervals(intervals: Array<[number, number]>): Array<[number, number]> {
@@ -471,6 +587,7 @@ export async function fetchCaseTelemetry(
   customRange?: { start: Date; end: Date } | null,
   onProgress?: (payload: DashboardPayload, progress: TelemetryProgressInfo) => void,
   forceFullRes = false,
+  bypassTailTolerance = false,
 ): Promise<DashboardPayload> {
   const base = API_BASE_PATH.replace(/\/$/, '');
   const endDate = customRange ? customRange.end : new Date();
@@ -496,10 +613,11 @@ export async function fetchCaseTelemetry(
     [reqStartMs, reqEndMs],
     requireFullRes ? entry.fullResCovered : entry.covered,
   );
-  if (!customRange && missing.length > 0) {
+  if (!customRange && !bypassTailTolerance && missing.length > 0) {
     missing = missing.filter(([s, e]) => !(e === reqEndMs && e - s <= LIVE_TAIL_TOLERANCE_MS));
   }
 
+  const stableEndIso = new Date(reqEndMs).toISOString();
   const sliceCachedPayload = (): DashboardPayload => {
     const items: RawMeasurementPoint[] = [];
     for (const { tsMs, item } of entry.itemsByKey.values()) {
@@ -507,7 +625,7 @@ export async function fetchCaseTelemetry(
         items.push(item);
       }
     }
-    return buildDashboardPayloadFromItems(patientId, rangeDays, items);
+    return buildDashboardPayloadFromItems(patientId, rangeDays, items, stableEndIso);
   };
 
   if (missing.length > 0) {
@@ -595,21 +713,36 @@ export async function fetchHighResZoomSlice(
       items.push(item);
     }
   }
-  return buildDashboardPayloadFromItems(patientId, rangeDays, items);
+  return buildDashboardPayloadFromItems(
+    patientId,
+    rangeDays,
+    items,
+    new Date(activeEndMs).toISOString(),
+  );
 }
 
 function buildDashboardPayloadFromItems(
   patientId: string,
   rangeDays: number,
   allItems: RawMeasurementPoint[],
+  generatedAtIso?: string,
 ): DashboardPayload {
   const sourcesMap = new Map<string, SourceInfo>();
   const seriesMap = new Map<string, MetricSeries>();
 
   for (const item of allItems) {
     if (!item.timestamp || !item.measurement) continue;
-    const metric = normalizeMetricKey(item.measurement);
+    const rawMeasurementKey = item.measurement
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
     const { id: sourceId, deviceHint } = extractSource(item.tags, item.fields);
+    // Apple Health EXERCISE_TIME records 1-minute Exercise ticks, not discrete workout sessions
+    const metric =
+      sourceId === 'apple_health' && rawMeasurementKey === 'EXERCISE_TIME'
+        ? 'EXERCISE_MINUTES'
+        : normalizeMetricKey(item.measurement);
 
     const existingSource = sourcesMap.get(sourceId);
     if (!existingSource) {
@@ -623,48 +756,43 @@ function buildDashboardPayloadFromItems(
       if (new Date(item.timestamp).getTime() > new Date(existingSource.lastSyncedAt).getTime()) {
         existingSource.lastSyncedAt = item.timestamp;
       }
-      const existingIsGeneric =
-        !existingSource.deviceHint ||
-        existingSource.deviceHint === 'Cloud Connector' ||
-        /\bcloud\b/i.test(existingSource.deviceHint) ||
-        /^via\s+/i.test(existingSource.deviceHint);
-      const nextIsGeneric =
-        !deviceHint ||
-        deviceHint === 'Cloud Connector' ||
-        /\bcloud\b/i.test(deviceHint);
+      const splitHint = (val?: string) => {
+        const lines = (val ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+        const phone = lines.find((l) => isPhoneHintLine(l));
+        const origins = lines
+          .filter((l) => !isPhoneHintLine(l))
+          .flatMap((l) => l.split(',').map((s) => s.trim()).filter(Boolean))
+          .filter((o) => o !== 'Cloud Connector' && !/\b(cloud|api)\b/i.test(o));
+        return { origins, phone };
+      };
+      const cur = splitHint(existingSource.deviceHint);
+      const nxt = splitHint(deviceHint);
+      const hasConcreteOrigin = (list: string[]) =>
+        list.some((o) => !GENERIC_FORM_FACTORS.has(o.toLowerCase()));
 
-      if (deviceHint && !nextIsGeneric) {
-        const splitHint = (val?: string) => {
-          const lines = (val ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
-          const phone = lines.find((l) => /^via\s+/i.test(l));
-          const origins = lines
-            .filter((l) => !/^via\s+/i.test(l))
-            .flatMap((l) => l.split(',').map((s) => s.trim()).filter(Boolean));
-          return { origins, phone };
-        };
-        const cur = splitHint(existingSource.deviceHint);
-        const nxt = splitHint(deviceHint);
-        const isHealthHub = sourceId === 'health_connect' || sourceId === 'apple_health';
-
-        if (isHealthHub) {
-          const mergedOrigins = [...cur.origins];
-          for (const o of nxt.origins) {
-            if (!mergedOrigins.some((m) => m.toLowerCase() === o.toLowerCase())) {
-              mergedOrigins.push(o);
-            }
+      if (deviceHint) {
+        const mergedOrigins = [...cur.origins];
+        for (const o of nxt.origins) {
+          const lowerO = o.toLowerCase();
+          const existingIdx = mergedOrigins.findIndex((m) => {
+            const lowerM = m.toLowerCase();
+            return lowerM === lowerO || lowerM.includes(lowerO) || lowerO.includes(lowerM);
+          });
+          if (existingIdx === -1) {
+            mergedOrigins.push(o);
+          } else if (o.length > mergedOrigins[existingIdx].length) {
+            mergedOrigins[existingIdx] = o;
           }
-          const phone = cur.phone ?? nxt.phone;
-          const parts = [mergedOrigins.join(', '), phone].filter(Boolean);
-          if (parts.length > 0) existingSource.deviceHint = parts.join('\n');
-        } else if (
-          existingIsGeneric ||
-          (deviceHint.length > existingSource.deviceHint!.length &&
-            deviceHint.includes(existingSource.deviceHint!))
-        ) {
-          const phone = nxt.phone ?? cur.phone;
-          existingSource.deviceHint =
-            !nxt.phone && phone ? `${deviceHint}\n${phone}` : deviceHint;
         }
+        const isHealthHub = sourceId === 'health_connect' || sourceId === 'apple_health';
+        // Drop generic form factors (e.g. "Watch") when concrete model is known
+        const cleanedOrigins =
+          !isHealthHub && hasConcreteOrigin(mergedOrigins)
+            ? mergedOrigins.filter((o) => !GENERIC_FORM_FACTORS.has(o.toLowerCase()))
+            : mergedOrigins;
+        const phone = nxt.phone ?? cur.phone;
+        const parts = [cleanedOrigins.join(', '), phone].filter(Boolean);
+        if (parts.length > 0) existingSource.deviceHint = parts.join('\n');
       }
     }
 
@@ -680,11 +808,36 @@ function buildDashboardPayloadFromItems(
 
     if (primaryVal === null && !sleepStage) continue;
 
+    const rawGranularity = item.fields?.granularity ?? item.tags?.granularity;
+    if (
+      metric === 'WORKOUT' &&
+      typeof rawGranularity === 'string' &&
+      rawGranularity.trim().toLowerCase() === 'daily'
+    ) {
+      continue;
+    }
+
+    const rawActivityType =
+      item.fields?.workout_sport ??
+      item.fields?.workout_activity_type ??
+      item.fields?.sport ??
+      item.fields?.activity_type ??
+      item.fields?.activityType ??
+      item.tags?.workout_sport ??
+      item.tags?.workout_activity_type ??
+      item.tags?.sport ??
+      item.tags?.activityType;
+    const activityType =
+      typeof rawActivityType === 'string' && rawActivityType.trim().length > 0
+        ? rawActivityType.trim()
+        : undefined;
+
     const point: DataPoint = {
       ts: item.timestamp,
       value: primaryVal ?? 0,
       ...(secondaryVal !== undefined ? { valueSecondary: secondaryVal } : {}),
       ...(sleepStage ? { sleepStage } : {}),
+      ...(activityType ? { activityType } : {}),
       ...(parseNumeric(item.fields?.duration_minutes ?? item.fields?.duration) !== null
         ? {
           durationMinutes:
@@ -708,9 +861,27 @@ function buildDashboardPayloadFromItems(
     series.points.push(point);
   }
 
-  // Sort points per series
+  // Sort and deduplicate exact (timestamp, value) duplicates per series (e.g. replayed webhooks)
   for (const series of seriesMap.values()) {
     series.points.sort((a, b) => new Date(a.ts).getTime() - new Date(b.ts).getTime());
+    if (series.points.length > 1) {
+      const deduped: DataPoint[] = [];
+      for (const pt of series.points) {
+        const prev = deduped[deduped.length - 1];
+        if (
+          prev &&
+          prev.ts === pt.ts &&
+          prev.value === pt.value &&
+          prev.valueSecondary === pt.valueSecondary &&
+          prev.stage === pt.stage &&
+          prev.activityType === pt.activityType
+        ) {
+          continue;
+        }
+        deduped.push(pt);
+      }
+      series.points = deduped;
+    }
   }
 
   // Synthesize a combined SLEEP_STAGE hypnogram series per source from individual stage segments
@@ -819,11 +990,89 @@ function buildDashboardPayloadFromItems(
     seriesMap.delete(key);
   }
 
+  let remembered = lastKnownDeviceHintByPatient.get(patientId);
+  if (!remembered) {
+    remembered = new Map<string, string>();
+    lastKnownDeviceHintByPatient.set(patientId, remembered);
+  }
+  const finalizedSources = Array.from(sourcesMap.values()).map((src) => {
+    if (src.deviceHint && !isGenericDeviceHint(src.deviceHint)) {
+      remembered!.set(src.id, src.deviceHint);
+      return src;
+    }
+    const cachedHint = remembered!.get(src.id);
+    if (cachedHint) {
+      return { ...src, deviceHint: cachedHint };
+    }
+    return src;
+  });
+
   return {
     patientId,
     rangeDays,
-    generatedAt: new Date().toISOString(),
-    sources: Array.from(sourcesMap.values()),
+    generatedAt: generatedAtIso ?? new Date().toISOString(),
+    sources: finalizedSources,
     series: Array.from(seriesMap.values()),
   };
+}
+
+export async function fetchCaseConnections(
+  caseId: string,
+  signal?: AbortSignal,
+): Promise<CloudConnectionInfo[]> {
+  try {
+    const response = await fetch(
+      `${API_BASE_PATH}/cases/${encodeURIComponent(caseId)}/connections`,
+      {
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+        signal,
+      },
+    );
+    if (!response.ok) return [];
+    const data = (await response.json()) as { connections?: CloudConnectionInfo[] };
+    return Array.isArray(data.connections) ? data.connections : [];
+  } catch {
+    return [];
+  }
+}
+
+export function mergeCloudConnectionsIntoSources(
+  sources: SourceInfo[],
+  connections: CloudConnectionInfo[],
+): SourceInfo[] {
+  if (!connections.length) return sources;
+
+  const byCanonical = new Map<string, CloudConnectionInfo>();
+  for (const conn of connections) {
+    byCanonical.set(canonicalSourceId(conn.provider), conn);
+  }
+
+  const matched = new Set<string>();
+  const merged = sources.map((src) => {
+    const canon = canonicalSourceId(src.id);
+    const conn = byCanonical.get(canon);
+    if (!conn) return src;
+    matched.add(canon);
+    return {
+      ...src,
+      authStatus: conn.authStatus,
+      authError: conn.authError,
+      authFailedAt: conn.authFailedAt,
+    };
+  });
+
+  for (const [canon, conn] of byCanonical.entries()) {
+    if (matched.has(canon) || conn.authStatus !== 'reauth_required') continue;
+    merged.push({
+      id: canon,
+      label: formatSourceLabel(canon),
+      lastSyncedAt: conn.lastSyncedAt ?? conn.linkedAt ?? '',
+      authStatus: conn.authStatus,
+      authError: conn.authError,
+      authFailedAt: conn.authFailedAt,
+    });
+  }
+
+  return merged;
 }
