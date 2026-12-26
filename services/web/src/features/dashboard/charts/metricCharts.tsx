@@ -380,6 +380,11 @@ export function buildChartOption(
 
   const useCompare = compareSources || series.length === 1;
   const echartsSeries: SeriesOption[] = [];
+  const lineSeriesLookup: Array<{
+    name: string;
+    color: string;
+    gappedPts: Array<[number, number | null]>;
+  }> = [];
 
   if (useCompare) {
     for (const s of series) {
@@ -398,8 +403,11 @@ export function buildChartOption(
           data: rawPts,
         });
       } else {
+        const seriesName = src?.label ?? s.sourceId;
+        const gappedPts = insertGapsForLine(rawPts);
+        lineSeriesLookup.push({ name: seriesName, color, gappedPts });
         echartsSeries.push({
-          name: src?.label ?? s.sourceId,
+          name: seriesName,
           type: 'line',
           smooth: 0.25,
           connectNulls: false,
@@ -408,7 +416,7 @@ export function buildChartOption(
           itemStyle: { color },
           lineStyle: { width: 2, color },
           areaStyle: series.length === 1 ? { color, opacity: 0.08 } : undefined,
-          data: insertGapsForLine(rawPts),
+          data: gappedPts,
           markArea:
             config.referenceBand && series.indexOf(s) === 0
               ? {
@@ -635,7 +643,7 @@ export function buildChartOption(
       textStyle: { color: tooltipText, fontSize: 12 },
       extraCssText: 'box-shadow: 0 8px 24px rgba(0,0,0,0.35);',
       formatter:
-        config.chartKind === 'line' && workoutMarkers && workoutMarkers.length > 0
+        config.chartKind === 'line'
           ? (params: unknown) => {
             const items = (Array.isArray(params) ? params : [params]) as Array<{
               seriesName?: string;
@@ -653,23 +661,80 @@ export function buildChartOption(
             const header = Number.isFinite(tsMs)
               ? new Date(tsMs).toLocaleString('sv-SE', { hour12: false }).slice(0, 19)
               : '';
-            const rows = dataItems.flatMap((it) => {
-              const rawVal = Array.isArray(it.value) ? it.value[1] : it.value;
-              if (typeof rawVal !== 'number' || !Number.isFinite(rawVal)) {
-                return [];
-              }
-              let formatted: string;
+            const formatReading = (rawVal: number): string => {
               if (config.unit === 'min' && rawVal >= 60) {
-                formatted = formatMinutes(rawVal);
-              } else {
-                const dec = config.decimals ?? 1;
-                const unit = config.unit ? ` ${config.unit}` : '';
-                formatted = `${formatNum(rawVal, dec)}${unit}`;
+                return formatMinutes(rawVal);
               }
-              return [
-                `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span>${it.marker ?? ''}${it.seriesName ?? ''}</span><strong>${formatted}</strong></div>`,
-              ];
-            });
+              const dec = config.decimals ?? 1;
+              const unit = config.unit ? ` ${config.unit}` : '';
+              return `${formatNum(rawVal, dec)}${unit}`;
+            };
+            const presentNames = new Set<string>();
+            const rows: string[] = [];
+            for (const it of dataItems) {
+              const rawVal = Array.isArray(it.value) ? it.value[1] : it.value;
+              if (typeof rawVal !== 'number' || !Number.isFinite(rawVal)) continue;
+              if (it.seriesName) presentNames.add(it.seriesName);
+              rows.push(
+                `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span>${it.marker ?? ''}${it.seriesName ?? ''}</span><strong>${formatReading(rawVal)}</strong></div>`,
+              );
+            }
+            // Include other providers whose drawn line spans the hovered timestamp 
+            if (Number.isFinite(tsMs) && lineSeriesLookup.length > 1) {
+              for (const entry of lineSeriesLookup) {
+                const pts = entry.gappedPts;
+                if (presentNames.has(entry.name) || pts.length === 0) continue;
+                if (tsMs < pts[0][0] || tsMs > pts[pts.length - 1][0]) continue;
+                let lo = 0;
+                let hi = pts.length - 1;
+                while (lo < hi) {
+                  const mid = (lo + hi) >> 1;
+                  if (pts[mid][0] < tsMs) lo = mid + 1;
+                  else hi = mid;
+                }
+                const right = pts[lo];
+                let picked: [number, number] | null = null;
+                if (right[0] === tsMs && right[1] !== null) {
+                  picked = [right[0], right[1]];
+                } else if (lo > 0) {
+                  const left = pts[lo - 1];
+                  // Only match when left and right are connected by a real line segment
+                  if (left[1] !== null && right[1] !== null) {
+                    const useLeft = Math.abs(tsMs - left[0]) <= Math.abs(right[0] - tsMs);
+                    picked = useLeft ? [left[0], left[1]] : [right[0], right[1]];
+                  }
+                }
+                if (picked) {
+                  const dot = `<span style="display:inline-block;margin-right:4px;border-radius:10px;width:10px;height:10px;background-color:${entry.color};"></span>`;
+                  let timeHint = '';
+                  if (Math.abs(picked[0] - tsMs) >= 60_000) {
+                    const pDt = new Date(picked[0]);
+                    const hDt = new Date(tsMs);
+                    const sameDay =
+                      pDt.getFullYear() === hDt.getFullYear() &&
+                      pDt.getMonth() === hDt.getMonth() &&
+                      pDt.getDate() === hDt.getDate();
+                    const hintStr = sameDay
+                      ? pDt.toLocaleTimeString('en-GB', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        hour12: false,
+                      })
+                      : pDt.toLocaleDateString('en-GB', {
+                        day: '2-digit',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        hour12: false,
+                      });
+                    timeHint = ` <span style="opacity:0.6;font-size:10px">(${hintStr})</span>`;
+                  }
+                  rows.push(
+                    `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span>${dot}${entry.name}${timeHint}</span><strong>${formatReading(picked[1])}</strong></div>`,
+                  );
+                }
+              }
+            }
             const activeWorkouts = Number.isFinite(tsMs)
               ? relevantWorkouts
                 .filter(({ marker: w }) => tsMs >= w.startMs && tsMs <= w.endMs)

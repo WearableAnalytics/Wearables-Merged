@@ -36,7 +36,13 @@ type WorkoutTimelineCardProps = {
   sourceMap: Map<string, SourceInfo>;
   isDark: boolean;
   onInspectRange?: (range: [number, number]) => void;
-  focusedWorkout?: { startMs: number; sourceId?: string; label?: string; nonce: number } | null;
+  focusedWorkout?: {
+    startMs: number;
+    endMs?: number;
+    sourceId?: string;
+    label?: string;
+    nonce: number;
+  } | null;
 };
 
 /**
