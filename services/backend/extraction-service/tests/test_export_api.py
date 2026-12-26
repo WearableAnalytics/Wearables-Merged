@@ -1,6 +1,7 @@
 import asyncio
 import json
 import textwrap
+import zlib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -399,6 +400,24 @@ async def test_fhir_export_closes_its_file_when_the_client_leaves(db_lord, monke
     with pytest.raises(ClientDisconnect):
         await app({**scope, "path": "/v1/measurements/export.fhir"}, receive, send)
     assert files[0].closed
+
+
+@pytest.mark.asyncio
+async def test_fhir_export_file_is_encrypted(db_lord, monkeypatch):
+    async def is_disconnected():
+        return False
+
+    monkeypatch.setattr(bundle, "BATCH_SIZE", 2)
+    readings = db_lord.stream_telemetry(measurement=None, start=T0 - timedelta(days=1))
+    file = await bundle.write_bundle(readings, ObservationBuilder(db_lord), is_disconnected)
+    try:
+        assert PATIENT in b"".join(bundle.read_bundle(file)).decode()
+        file._file.seek(0)
+        on_disk = file._file.read()
+        with pytest.raises(zlib.error):
+            zlib.decompressobj().decompress(on_disk)
+    finally:
+        file.close()
 
 
 def test_fhir_export_keeps_integers_above_64_bits(client, db_lord):

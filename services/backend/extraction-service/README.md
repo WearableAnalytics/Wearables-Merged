@@ -18,7 +18,7 @@ All data endpoints take `measurement`, `patient_id`, `start` and `end`, all opti
 - ClickHouse writes the CSV and Parquet files, ordered by patient, measurement and time; db_lord and this
   service only pass them on. The download starts when the file is complete. They leave out the import's own
   `ingestion_*` fields, which `/v1/measurements` returns.
-- This service builds the FHIR Bundle in a compressed temporary file and starts the download when it is complete,
+- This service builds the FHIR Bundle in a compressed and encrypted temporary file, whose key is only in memory, and starts the download when it is complete,
   so a failed export is an HTTP error and never a partial file. An export that takes longer than 270 seconds is
   stopped with a 504, because the BFF waits at most 300 seconds for a response.
 - FHIR uses the point's `mapping_id` mapping from db_lord when it has one, otherwise
