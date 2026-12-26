@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from src.app.fhir import ObservationBuilder, builtin_mapping
+from src.app.fhir import ObservationBuilder, builtin_mapping, make_parser
 from src.app.schemas import TelemetryPoint
 
 
@@ -77,6 +77,34 @@ async def test_mixed_versions_each_use_their_own_mapping(versions):
         alone = await ObservationBuilder(MissingMapping()).build(reading)
         assert await shared.build(reading) == alone
         assert ("Watch" in str(alone)) == (version == "2.0.0")
+
+
+@pytest.mark.parametrize("category", ["instantaneous", "cumulative", "duration"])
+@pytest.mark.parametrize("version", ["1.0.0", "2.0.0"])
+def test_reused_parts_match_a_full_build_with_the_real_mappings(version, category):
+    config = builtin_mapping(point(tags={"version": version}))
+    path = next(path for path in config.measurement.paths if path.path == f"measurements.{category}")
+    types = sorted({entry.key for mapping in path.mappings for entry in mapping.map})
+    shared, full = make_parser(config, path.path), make_parser(config, path.path)
+    source = {"source_name": "Watch", "source_record_id": "r1", "local_utc_offset": "+01:00", "input_value": 2}
+    variants = [
+        {"value": 1.5},
+        {"value": 2, **source},
+        {"value": 3.25, **source, "source_name": "Phone", "source_record_id": "r2"},
+        {"value": 4, "period_start": "2026-11-12T09:00:00Z", "period_end": "2026-11-12T09:01:30Z"},
+        {},
+    ]
+    results = []
+    # Every type comes back after the others, so later readings reuse what earlier ones built.
+    for number, (fields, measurement) in enumerate((f, m) for f in variants * 2 for m in types):
+        tags = {"device-id": f"p{number}", "device-id-reference": f"Patient/p{number}", "version": version}
+        timestamp = f"2026-11-12T09:00:00.{number:06}Z"
+        built = shared.build_fhir_from_telemetry(fields=fields, tags=tags, measurement=measurement, timestamp=timestamp)
+        raw = {**tags, **fields, "__measurement__": measurement, "__timestamp__": timestamp}
+        results.append((built, full._build_from_raw(raw)))
+    # Compared at the end, so that a later reading must not have changed an earlier one.
+    assert all(built == expected for built, expected in results)
+    assert 0 < len(shared._templates) < len(results)
 
 
 def test_default_mapping_resolves_to_canonical_file():
