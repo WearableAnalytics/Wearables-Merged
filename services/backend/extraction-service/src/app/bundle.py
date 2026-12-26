@@ -11,6 +11,8 @@ from typing import BinaryIO
 from uuid import NAMESPACE_URL, uuid5
 
 from starlette.requests import ClientDisconnect
+from starlette.responses import StreamingResponse
+from starlette.types import Receive, Scope, Send
 
 from src.fhir_serde.fhir_builder import FhirParser
 
@@ -36,7 +38,7 @@ async def write_bundle(
     is_disconnected: Callable[[], Awaitable[bool]],
 ) -> BinaryIO:
     """Write a gzipped Bundle with one Observation per reading that has a mapping to a temporary file."""
-    file = TemporaryFile()  # noqa: SIM115 (read_bundle closes it)
+    file = TemporaryFile()  # noqa: SIM115 (BundleResponse closes it)
     try:
         await _write_entries(file, readings, builder, is_disconnected)
     except BaseException:
@@ -78,8 +80,21 @@ async def _write_entries(
 
 
 def read_bundle(file: BinaryIO) -> Iterator[bytes]:
-    with file:
-        file.seek(0)
-        with GzipFile(fileobj=file) as bundle:
-            while data := bundle.read(CHUNK_BYTES):
-                yield data
+    file.seek(0)
+    with GzipFile(fileobj=file) as bundle:
+        while data := bundle.read(CHUNK_BYTES):
+            yield data
+
+
+class BundleResponse(StreamingResponse):
+    """Sends the Bundle and closes its file, also when the client leaves before or during the download."""
+
+    def __init__(self, file: BinaryIO, **kwargs):
+        super().__init__(read_bundle(file), media_type="application/fhir+json", **kwargs)
+        self._file = file
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._file.close()

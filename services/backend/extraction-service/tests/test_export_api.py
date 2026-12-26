@@ -374,3 +374,28 @@ def test_default_fhir_mapping_matches_the_mapper_validator():
     mapper = yaml.safe_load(CANONICAL_MAPPING.read_text())
     ours = yaml.safe_load(settings.fhir_default_mapping_path.read_text())
     assert ours == mapper
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sent_before_disconnect", [0, 1, 2])
+async def test_fhir_export_closes_its_file_when_the_client_leaves(db_lord, monkeypatch, sent_before_disconnect):
+    files, messages = [], []
+    write_bundle = main.write_bundle
+
+    async def keep_file(*args):
+        files.append(await write_bundle(*args))
+        return files[0]
+
+    async def receive():
+        await asyncio.Event().wait()
+
+    async def send(message):
+        if len(messages) == sent_before_disconnect:
+            raise OSError
+        messages.append(message)
+
+    monkeypatch.setattr(main, "write_bundle", keep_file)
+    scope = {"type": "http", "asgi": {"spec_version": "2.4"}, "method": "GET", "headers": [], "query_string": b""}
+    with pytest.raises(ClientDisconnect):
+        await app({**scope, "path": "/v1/measurements/export.fhir"}, receive, send)
+    assert files[0].closed

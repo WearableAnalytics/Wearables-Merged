@@ -15,7 +15,7 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import HTMLResponse, StreamingResponse
 from starlette.requests import ClientDisconnect
 
-from .bundle import read_bundle, write_bundle
+from .bundle import BundleResponse, write_bundle
 from .clients import create_db_lord_client
 from .db_lord_api import DbLordApi
 from .fhir import ObservationBuilder
@@ -320,8 +320,7 @@ async def export_measurements_fhir(
     except ClientDisconnect as error:
         raise HTTPException(499, "The client closed the request") from error
 
-    return StreamingResponse(
-        read_bundle(file),
-        media_type="application/fhir+json",
+    return BundleResponse(
+        file,
         headers={"Content-Disposition": 'attachment; filename="measurements.fhir.json"'},
     )
