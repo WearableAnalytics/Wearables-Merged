@@ -1,11 +1,15 @@
 import copy
 from datetime import UTC, datetime
+from functools import lru_cache
 from typing import Any
 
 from line_protocol_parser import parse_line
 
 from src.fhir_serde.dot_parser import Node
 from src.fhir_serde.model import FhirYamlConfig, FieldDef, MappingDef
+
+# A mapping can derive codes from a value that differs in every reading.
+MAX_TEMPLATES = 1000
 
 
 def tokenize_path(path: str) -> list[tuple[str, str | int]]:
@@ -63,16 +67,32 @@ def tokenize_path(path: str) -> list[tuple[str, str | int]]:
     return tokens
 
 
-def _resolve_mapping(field_name: str, key: str, mappings: list[MappingDef] | None) -> str | None:
-    """Look up a value in the mappings table for a given field and key."""
-    if not mappings:
-        return None
-    for m in mappings:
-        if m.fieldName == field_name:
-            for entry in m.map:
-                if entry.key == key:
-                    return entry.value
-    return None
+@lru_cache(maxsize=4096)
+def _path_tokens(path: str) -> tuple[tuple[str, str | int], ...]:
+    return tuple(tokenize_path(path))
+
+
+def _overlap(path: str, other: str) -> bool:
+    """Whether the paths are equal or one contains the other."""
+    return all(a == b for a, b in zip(_path_tokens(path), _path_tokens(other), strict=False))
+
+
+def _copy_containers(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {key: _copy_containers(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_copy_containers(item) for item in value]
+    return value
+
+
+def _index_mappings(mappings: list[MappingDef] | None) -> dict[str, dict[str, str]]:
+    """Index the mappings table by field name and key. The first entry for a key wins."""
+    index: dict[str, dict[str, str]] = {}
+    for mapping in mappings or []:
+        entries = index.setdefault(mapping.fieldName, {})
+        for entry in mapping.map:
+            entries.setdefault(entry.key, entry.value)
+    return index
 
 
 def _normalize_timestamp(value: str) -> str:
@@ -86,8 +106,7 @@ def _normalize_timestamp(value: str) -> str:
 def _apply_transforms(
     value: Any,
     field_def: FieldDef,
-    fhir_dict: dict,
-    mappings: list[MappingDef] | None,
+    mappings: dict[str, dict[str, str]],
 ) -> Any:
     """Apply the transform chain defined on a FieldDef."""
     if not field_def.transform:
@@ -112,7 +131,7 @@ def _apply_transforms(
         elif t.type == "prepend" and isinstance(result, str) and t.params:
             result = t.params[0] + result
         elif t.type == "map":
-            mapped = _resolve_mapping(field_def.name, str(result), mappings)
+            mapped = mappings.get(field_def.name, {}).get(str(result))
             if mapped is not None:
                 result = mapped
     return result
@@ -120,7 +139,7 @@ def _apply_transforms(
 
 def _read_fhir_path(fhir_dict: dict, path: str) -> Any:
     """Read a value from a nested dict using a dot/bracket path."""
-    tokens = tokenize_path(path)
+    tokens = _path_tokens(path)
     current: Any = fhir_dict
     for tok_type, tok_val in tokens:
         if current is None:
@@ -153,11 +172,24 @@ class FhirParser:
         self._measurement_path = yaml_basis.measurement.paths[0]
         measurement_fields = self._measurement_path.fields
         metadata_fields = yaml_basis.metadata.fields
-        self._mappings = self._measurement_path.mappings
+        self._mappings = _index_mappings(self._measurement_path.mappings)
 
         self.all_fields: list[FieldDef] = measurement_fields + metadata_fields
         self.nodes = nodes or []
         self.fhir_dict: dict = {}
+
+        raw_fields = [f for f in self.all_fields if f.value is None and f.fhirSource is None]
+        self._own_fields = [f for f in raw_fields if self._is_independent(f, raw_fields)]
+        self._shared_fields = [f for f in raw_fields if f not in self._own_fields]
+        self._templates: dict[tuple, dict] = {}
+
+    def _is_independent(self, field_def: FieldDef, raw_fields: list[FieldDef]) -> bool:
+        """Whether nothing else in the resource depends on the field's value."""
+        others = [f.fhirSource or f.target for f in self.all_fields if f not in raw_fields]
+        others += [f.target for f in self.all_fields if f.fhirSource is not None]
+        # Fields with the same target replace each other in order.
+        others += [f.target for f in raw_fields if f.target != field_def.target]
+        return not any(_overlap(field_def.target, other) for other in others)
 
     def build_fhir(self, lp_record: str) -> dict:
         lp_dict = parse_line(lp_record)
@@ -180,7 +212,7 @@ class FhirParser:
             if field_def.rawSource is not None or field_def.lineProtocol is not None:
                 raw_value = self._resolve_raw_value(field_def, all_raw)
                 if raw_value is not None:
-                    transformed = _apply_transforms(raw_value, field_def, self.fhir_dict, self._mappings)
+                    transformed = _apply_transforms(raw_value, field_def, self._mappings)
                     self.build_path(field_def.target, transformed)
 
         # 3) Set fields derived from other FHIR fields (fhirSource)
@@ -196,7 +228,38 @@ class FhirParser:
         measurement: str,
         timestamp: str,
     ) -> dict:
-        """Build a FHIR resource from a db_lord telemetry record (already parsed JSON)."""
+        """Build a FHIR resource from a db_lord telemetry record (already parsed JSON).
+
+        Readings that differ only in independent values share a template, so the rest is built once.
+        """
+        all_raw: dict[str, Any] = {**tags, **fields}
+        # Also inject measurement name and timestamp for fields that reference them
+        all_raw["__measurement__"] = measurement
+        all_raw["__timestamp__"] = timestamp
+
+        own = [(f, self._resolve_raw_value(f, all_raw)) for f in self._own_fields]
+        shared = tuple(self._resolve_raw_value(f, all_raw) for f in self._shared_fields)
+        if not all(value is None or isinstance(value, str) for value in shared):
+            return self._build_from_raw(all_raw)  # 1, 1.0 and True would be the same key
+
+        key = (shared, tuple(value is None for _, value in own))
+        template = self._templates.get(key)
+        if template is None:
+            if len(self._templates) >= MAX_TEMPLATES:
+                self._templates.clear()
+            template = self._templates[key] = self._build_from_raw(all_raw)
+
+        result = _copy_containers(template)
+        for field_def, value in own:
+            if value is not None:
+                *parents, leaf = _path_tokens(field_def.target)
+                target = result
+                for _, token in parents:
+                    target = target[token]
+                target[leaf[1]] = _apply_transforms(value, field_def, self._mappings)
+        return result
+
+    def _build_from_raw(self, all_raw: dict[str, Any]) -> dict:
         self.fhir_dict = {}
 
         # 1) Set constant-value fields
@@ -205,11 +268,6 @@ class FhirParser:
                 self.build_path(field_def.target, field_def.value)
 
         # 2) Set fields from raw data (fields + tags)
-        all_raw: dict[str, Any] = {**tags, **fields}
-        # Also inject measurement name and timestamp for fields that reference them
-        all_raw["__measurement__"] = measurement
-        all_raw["__timestamp__"] = timestamp
-
         for field_def in self.all_fields:
             if field_def.value is not None:
                 continue  # already handled
@@ -218,7 +276,7 @@ class FhirParser:
 
             raw_value = self._resolve_raw_value(field_def, all_raw)
             if raw_value is not None:
-                transformed = _apply_transforms(raw_value, field_def, self.fhir_dict, self._mappings)
+                transformed = _apply_transforms(raw_value, field_def, self._mappings)
                 self.build_path(field_def.target, transformed)
 
         # 3) Set fields derived from other FHIR fields (fhirSource)
@@ -237,7 +295,7 @@ class FhirParser:
                 if source_val is None:
                     remaining.append(field_def)
                     continue
-                transformed = _apply_transforms(source_val, field_def, self.fhir_dict, self._mappings)
+                transformed = _apply_transforms(source_val, field_def, self._mappings)
                 self.build_path(field_def.target, transformed)
             if len(remaining) == len(pending):
                 return
@@ -294,7 +352,7 @@ class FhirParser:
 
     def build_path(self, path: str, field_value: str | int | float):
 
-        tokens = tokenize_path(path)
+        tokens = _path_tokens(path)
         if not tokens:
             raise ValueError(f"No tokens were generated for path {path!r}")
 

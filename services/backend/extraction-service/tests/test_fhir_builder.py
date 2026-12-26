@@ -97,3 +97,31 @@ def test_build_fhir_from_telemetry(fhir_yaml):
     assert result["resourceType"] == "Observation"
     assert result["status"] == "final"
     assert result["valueQuantity"]["value"] == 72.0
+
+
+def test_readings_built_from_a_shared_template_match_readings_built_alone(fhir_yaml):
+    tags = {"device-id": "d1", "valueUnit": "bpm"}
+    readings = [
+        ("heart-rate", tags, {"value": 72.0}),
+        ("heart-rate", tags, {"value": 80}),
+        ("heart-rate", tags, {"value": True}),
+        ("heart-rate", tags, {}),
+        ("steps", tags, {"value": 5}),
+        ("heart-rate", {"device-id": "d2"}, {"value": 72.0}),
+        ("heart-rate", tags, {"value": 72.0}),
+    ]
+    shared = FhirParser(fhir_yaml.model_copy(deep=True), "measurements.instantaneous")
+    results = []
+    for index, (measurement, reading_tags, fields) in enumerate(readings):
+        reading = {
+            "measurement": measurement,
+            "tags": reading_tags,
+            "fields": fields,
+            "timestamp": f"2024-01-01T00:00:0{index}Z",
+        }
+        alone = FhirParser(fhir_yaml.model_copy(deep=True), "measurements.instantaneous")
+        results.append((shared.build_fhir_from_telemetry(**reading), alone.build_fhir_from_telemetry(**reading)))
+        # Changing a result must not reach the readings after it.
+        results[-1][1]["valueQuantity"]["unit"] = results[-1][0]["valueQuantity"]["unit"] = f"changed-{index}"
+    for from_template, alone in results:
+        assert json.dumps(from_template) == json.dumps(alone)
