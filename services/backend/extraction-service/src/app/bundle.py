@@ -10,6 +10,7 @@ from tempfile import TemporaryFile
 from typing import BinaryIO
 from uuid import NAMESPACE_URL, uuid5
 
+import orjson
 from starlette.requests import ClientDisconnect
 from starlette.responses import StreamingResponse
 from starlette.types import Receive, Scope, Send
@@ -24,12 +25,19 @@ BATCH_SIZE = 500
 CHUNK_BYTES = 256 * 1024
 
 
-def bundle_entry(parser: FhirParser, point: TelemetryPoint) -> str:
+def _dumps(resource: dict) -> bytes:
+    try:
+        return orjson.dumps(resource)
+    except TypeError:  # orjson has no integers above 64 bits
+        return json.dumps(resource, ensure_ascii=False).encode()
+
+
+def bundle_entry(parser: FhirParser, point: TelemetryPoint) -> bytes:
     observation = build_observation(parser, point)
     reading = json.dumps([point.timestamp.isoformat(), reading_key(point)], sort_keys=True, default=str)
     resource_id = str(uuid5(NAMESPACE_URL, reading))
     observation["id"] = resource_id
-    return json.dumps({"fullUrl": f"urn:uuid:{resource_id}", "resource": observation}, ensure_ascii=False)
+    return _dumps({"fullUrl": f"urn:uuid:{resource_id}", "resource": observation})
 
 
 async def write_bundle(
@@ -53,12 +61,12 @@ async def _write_entries(
     builder: ObservationBuilder,
     is_disconnected: Callable[[], Awaitable[bool]],
 ) -> None:
-    separator = ""
+    separator = b""
 
     def write_batch(output: GzipFile, batch: list[tuple[FhirParser, TelemetryPoint]]) -> None:
         nonlocal separator
-        output.write((separator + ",".join(bundle_entry(*item) for item in batch)).encode())
-        separator = ","
+        output.write(separator + b",".join(bundle_entry(*item) for item in batch))
+        separator = b","
 
     with GzipFile(fileobj=file, mode="wb", compresslevel=1) as output:
         output.write(b'{"resourceType":"Bundle","type":"collection","entry":[')

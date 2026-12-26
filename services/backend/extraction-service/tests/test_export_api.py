@@ -399,3 +399,9 @@ async def test_fhir_export_closes_its_file_when_the_client_leaves(db_lord, monke
     with pytest.raises(ClientDisconnect):
         await app({**scope, "path": "/v1/measurements/export.fhir"}, receive, send)
     assert files[0].closed
+
+
+def test_fhir_export_keeps_integers_above_64_bits(client, db_lord):
+    db_lord.points[:] = [point(0, value=2**70)]
+    entry = client.get("/v1/measurements/export.fhir").json()["entry"][0]
+    assert entry["resource"]["valueQuantity"]["value"] == 2**70

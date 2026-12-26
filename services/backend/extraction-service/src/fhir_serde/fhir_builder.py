@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Any
 
+import orjson
 from line_protocol_parser import parse_line
 
 from src.fhir_serde.dot_parser import Node
@@ -77,12 +78,13 @@ def _overlap(path: str, other: str) -> bool:
     return all(a == b for a, b in zip(_path_tokens(path), _path_tokens(other), strict=False))
 
 
-def _copy_containers(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {key: _copy_containers(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_copy_containers(item) for item in value]
-    return value
+def _set_leaf(resource: dict, path: str, value: Any) -> None:
+    """Set a value whose parents exist already."""
+    *parents, leaf = _path_tokens(path)
+    target = resource
+    for _, token in parents:
+        target = target[token]
+    target[leaf[1]] = value
 
 
 def _index_mappings(mappings: list[MappingDef] | None) -> dict[str, dict[str, str]]:
@@ -181,7 +183,7 @@ class FhirParser:
         raw_fields = [f for f in self.all_fields if f.value is None and f.fhirSource is None]
         self._own_fields = [f for f in raw_fields if self._is_independent(f, raw_fields)]
         self._shared_fields = [f for f in raw_fields if f not in self._own_fields]
-        self._templates: dict[tuple, dict] = {}
+        self._templates: dict[tuple, bytes] = {}
 
     def _is_independent(self, field_def: FieldDef, raw_fields: list[FieldDef]) -> bool:
         """Whether nothing else in the resource depends on the field's value."""
@@ -247,16 +249,16 @@ class FhirParser:
         if template is None:
             if len(self._templates) >= MAX_TEMPLATES:
                 self._templates.clear()
-            template = self._templates[key] = self._build_from_raw(all_raw)
+            resource = self._build_from_raw(all_raw)
+            for field_def, value in own:
+                if value is not None:
+                    _set_leaf(resource, field_def.target, None)
+            template = self._templates[key] = orjson.dumps(resource)
 
-        result = _copy_containers(template)
+        result = orjson.loads(template)  # much faster than copying the resource
         for field_def, value in own:
             if value is not None:
-                *parents, leaf = _path_tokens(field_def.target)
-                target = result
-                for _, token in parents:
-                    target = target[token]
-                target[leaf[1]] = _apply_transforms(value, field_def, self._mappings)
+                _set_leaf(result, field_def.target, _apply_transforms(value, field_def, self._mappings))
         return result
 
     def _build_from_raw(self, all_raw: dict[str, Any]) -> dict:
