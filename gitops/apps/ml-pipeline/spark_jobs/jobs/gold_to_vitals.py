@@ -1,6 +1,6 @@
 """
 Batch: Delta Gold (lake-gold, branch main) -> the vitals serving tables in PostgreSQL that the LLM worker reads
-(services/analytics/llm-worker/llm_worker/sql/20_vitals.sql, database llm_serving). This is the pipeline's only
+(services/analytics/llm-worker/llm_worker/sql/schema.sql, database llm_serving). This is the pipeline's only
 interface to the worker: it writes rows, the worker owns the tables and creates them (its migrate job).
 
 Started by the gold-nightly CronWorkflow after gold succeeded and was merged into main. Gold is a full

@@ -1,5 +1,5 @@
 """gold_to_vitals: the mapping from gold_daily rows (synthetic) to the worker's vitals tables, and the write into a
-real PostgreSQL with the worker's own schema (services/analytics/llm-worker/llm_worker/sql/20_vitals.sql).
+real PostgreSQL with the worker's own schema (services/analytics/llm-worker/llm_worker/sql/schema.sql).
 
 The mapping tests need no Spark. The database tests need Docker; they are skipped without it:
   uv run --no-project --python 3.11 --with pytest --with pyyaml --with "psycopg[binary]" \
@@ -139,7 +139,7 @@ def conn():
     except Exception as e:  # no Docker
         pytest.skip(f"no PostgreSQL container: {e}")
     with psycopg.connect(container.get_connection_url(), autocommit=True) as c:
-        c.execute((WORKER / "sql" / "20_vitals.sql").read_text())
+        c.execute((WORKER / "sql" / "schema.sql").read_text())
         yield c
     container.stop()
 
