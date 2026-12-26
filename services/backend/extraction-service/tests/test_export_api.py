@@ -9,9 +9,11 @@ import httpx
 import pytest
 import yaml
 from fastapi.testclient import TestClient
+from starlette.requests import ClientDisconnect
 
+from src.app import bundle, main
 from src.app.db_lord_api import DbLordApi
-from src.app.fhir import category_for, default_mapping
+from src.app.fhir import ObservationBuilder, category_for, default_mapping
 from src.app.main import app, get_db_lord_api
 from src.app.schemas import TelemetryPoint
 from src.app.settings import settings
@@ -249,6 +251,83 @@ def test_fhir_export_uses_default_mapping(client):
     assert heart_rate["code"]["coding"][0]["code"] == "8867-4"
     assert heart_rate["effectiveDateTime"] == "2026-10-08T11:55:00Z"
     assert len({e["fullUrl"] for e in bundle["entry"]}) == 5
+
+
+async def broken_stream(**query):
+    yield point(0)
+    raise httpx.RemoteProtocolError("peer closed connection without sending complete message body")
+
+
+async def rejected_stream(**query):
+    request = httpx.Request("GET", "http://db-lord/telemetry/stream")
+    raise httpx.HTTPStatusError("503", request=request, response=httpx.Response(503, request=request))
+    yield
+
+
+async def slow_stream(**query):
+    yield point(0)
+    await asyncio.sleep(60)
+
+
+@pytest.mark.parametrize("batch_size", [1, 500])
+@pytest.mark.parametrize(
+    ("stream", "status", "detail"),
+    [
+        (broken_stream, 503, "Telemetry export unavailable"),
+        (rejected_stream, 503, "Telemetry export unavailable"),
+        (slow_stream, 504, "The FHIR export took too long. Use a shorter time range or one patient"),
+    ],
+)
+def test_failed_fhir_export_is_an_error_and_not_a_file(
+    client, db_lord, monkeypatch, stream, status, detail, batch_size
+):
+    monkeypatch.setattr(main, "FHIR_EXPORT_SECONDS", 0.5)
+    monkeypatch.setattr(bundle, "BATCH_SIZE", batch_size)
+    db_lord.stream_telemetry = stream
+    r = client.get("/v1/measurements/export.fhir")
+    assert r.status_code == status and r.json() == {"detail": detail}
+    assert "content-disposition" not in r.headers
+
+
+def test_unavailable_mapping_fails_the_fhir_export(client, db_lord):
+    async def unavailable(mapping_id):
+        raise httpx.ConnectError("refused")
+
+    db_lord.get_fhir_mapping = unavailable
+    db_lord.points[-1].tags["mapping_id"] = "saved-mapping"
+    assert client.get("/v1/measurements/export.fhir").status_code == 503
+
+
+def test_fhir_export_is_complete_across_batches(client, monkeypatch):
+    whole = client.get("/v1/measurements/export.fhir").text
+    monkeypatch.setattr(bundle, "BATCH_SIZE", 2)
+    assert client.get("/v1/measurements/export.fhir").text == whole
+    assert len(json.loads(whole)["entry"]) == 6
+
+
+def test_empty_fhir_export_is_a_valid_bundle(client):
+    r = client.get("/v1/measurements/export.fhir", params={"measurement": "none"})
+    assert r.json() == {"resourceType": "Bundle", "type": "collection", "entry": []}
+
+
+def test_fhir_resource_ids_stay_the_same(client):
+    """Researchers match repeated exports by these IDs."""
+    entries = client.get("/v1/measurements/export.fhir", params={"measurement": "heart-rate"}).json()["entry"]
+    assert [entry["resource"]["id"] for entry in entries] == ["52453562-613c-593f-bd2f-d7b8ea385401"]
+
+
+@pytest.mark.asyncio
+async def test_fhir_export_stops_when_the_client_is_gone(db_lord, monkeypatch):
+    async def is_disconnected():
+        return True
+
+    monkeypatch.setattr(bundle, "BATCH_SIZE", 1)
+    with pytest.raises(ClientDisconnect):
+        await bundle.write_bundle(
+            db_lord.stream_telemetry(measurement=None, start=T0 - timedelta(days=1)),
+            ObservationBuilder(db_lord),
+            is_disconnected,
+        )
 
 
 def test_measurement_types(client):

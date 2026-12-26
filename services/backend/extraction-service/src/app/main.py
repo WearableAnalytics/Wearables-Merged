@@ -2,27 +2,30 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import json
 from collections.abc import AsyncIterator, Coroutine
 from contextlib import aclosing, asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
-from uuid import NAMESPACE_URL, uuid5
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import HTMLResponse, StreamingResponse
+from starlette.requests import ClientDisconnect
 
+from .bundle import read_bundle, write_bundle
 from .clients import create_db_lord_client
 from .db_lord_api import DbLordApi
 from .fhir import ObservationBuilder
-from .points import iter_readings, read_page, reading_key
+from .points import iter_readings, read_page
 from .reconciliation import Mode, bounded_readings, reconcile
 from .schemas import MeasurementPage, MeasurementType
 from .settings import settings
+
+# The BFF waits 300 seconds for a response to start.
+FHIR_EXPORT_SECONDS = 270
 
 PLATFORM_NAME = "Charité Wearables platform"
 DOCS_TITLE = f"Extraction API | {PLATFORM_NAME}"
@@ -296,35 +299,29 @@ async def export_measurements_parquet(request: Request, filters: Annotated[Readi
     "/v1/measurements/export.fhir",
     tags=["export"],
     summary="Export measurements as a FHIR Bundle",
-    description="Streams a FHIR R4 `collection` Bundle with one Observation per reading. Readings whose type has "
-    "no FHIR mapping are left out.",
+    description="A FHIR R4 `collection` Bundle with one Observation per reading, newest first. Readings whose type has "
+    "no FHIR mapping are left out. The download starts when the file is complete. An export that takes longer than "
+    f"{FHIR_EXPORT_SECONDS} seconds is stopped with a 504; request a shorter time range or one patient then.",
     response_class=StreamingResponse,
     responses={200: {"content": {"application/fhir+json": {}}, "description": "FHIR Bundle"}},
 )
 async def export_measurements_fhir(
     filters: Annotated[ReadingFilter, Depends()],
     api: DbLordDep,
+    request: Request,
 ):
-    builder = ObservationBuilder(api)
-
-    async def bundle() -> AsyncIterator[str]:
-        yield '{"resourceType":"Bundle","type":"collection","entry":['
-        first = True
-        async with aclosing(filters.readings(api)) as readings:
-            async for point in readings:
-                observation = await builder.build(point)
-                if observation is None:
-                    continue
-                reading = json.dumps([point.timestamp.isoformat(), reading_key(point)], sort_keys=True, default=str)
-                resource_id = str(uuid5(NAMESPACE_URL, reading))
-                observation["id"] = resource_id
-                entry = {"fullUrl": f"urn:uuid:{resource_id}", "resource": observation}
-                yield ("" if first else ",") + json.dumps(entry, ensure_ascii=False)
-                first = False
-        yield "]}"
+    try:
+        async with asyncio.timeout(FHIR_EXPORT_SECONDS), aclosing(filters.readings(api)) as readings:
+            file = await write_bundle(readings, ObservationBuilder(api), request.is_disconnected)
+    except TimeoutError as error:
+        raise HTTPException(504, "The FHIR export took too long. Use a shorter time range or one patient") from error
+    except httpx.HTTPError as error:
+        raise HTTPException(503, "Telemetry export unavailable") from error
+    except ClientDisconnect as error:
+        raise HTTPException(499, "The client closed the request") from error
 
     return StreamingResponse(
-        bundle(),
+        read_bundle(file),
         media_type="application/fhir+json",
         headers={"Content-Disposition": 'attachment; filename="measurements.fhir.json"'},
     )
