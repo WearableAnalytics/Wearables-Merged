@@ -18,7 +18,7 @@ Then log in as `admin@example.com`: run `./gitops/local/login-link.sh` and open 
 
 `setup-local.sh` runs the steps below in order and can be run again at any time: Helm upgrades the releases, and the secrets are applied from `gitops/secrets/local` on every run (step 2a). Use `--skip-build` to keep the current images. Every `kubectl` and `helm` call in the script is pinned to the `minikube` context. The sections below explain each step and how to check it.
 
-With `--argocd`, Argo CD deploys the applications from GitHub instead of Helm, as in production (step 16).
+With `--argocd`, Argo CD deploys the applications from GitHub instead of Helm, as in production (step 16, needs a 12 GB cluster).
 
 ## How local development works
 
@@ -56,7 +56,7 @@ Layer 2 builds on layer 1 and needs a bigger cluster (step 17).
 
 | Tool | Tested version |
 |---|---|
-| Docker Desktop (or another Docker engine) | 29.x, with at least 4 CPUs and 10 GB memory |
+| Docker Desktop (or another Docker engine) | 29.x, with at least 4 CPUs and 10 GB memory (more than 12 GB for Argo CD mode) |
 | minikube | 1.38.1 |
 | kubectl | 1.36 |
 | Helm | 4.1 |
@@ -617,8 +617,11 @@ Then open http://wearables.localhost as `admin@example.com` (step 9): the naviga
 Production deploys the applications with Argo CD (`gitops/setup/argocd/`): the secrets (`gitops/secrets`), Postgres, InfluxDB, Kafka, ClickHouse, db_lord, extraction-service, cloud-connector, importservice, mapper-validator, fhir-dummy, wearables-bff, the web frontend, llm-worker, Grafana and grafana-proxy. To try the same locally:
 
 ```bash
+minikube start --driver=docker --cpus=4 --memory=12g --disk-size=40g
 ./gitops/local/setup-local.sh --argocd --revision feat/my-branch   # default revision: main
 ```
+
+Argo CD mode needs 12 GB: with 8 GB, repeated updates ran out of memory. An existing cluster keeps its size, so delete it first to change this (`minikube delete` also deletes its data).
 
 The script then installs Argo CD (pinned to v3.5.7) and applies `gitops/local/argocd/root-app.yaml`. This root application deploys the same chart as production, `gitops/setup/argocd/apps`, with its `values-local.yaml`. The chart creates the same applications as in production, but they pass `values.yaml` plus `values-local.yaml` to the charts, and deleting one also deletes its resources. The release names are the same as in Helm mode and production (the web frontend's release is `web`).
 
