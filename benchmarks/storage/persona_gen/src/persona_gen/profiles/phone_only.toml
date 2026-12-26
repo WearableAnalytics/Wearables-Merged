@@ -1,0 +1,14 @@
+[meta]
+version = "1"
+description = "Many light users: phones only, no wearables."
+
+[recipe]
+start = 2026-01-05
+days = 28
+personas = 300
+seed = 42
+
+[params.devices.ownership]
+source = "spec: benchmark load without wearables"
+wearable_by_age = [[18, 0.0], [90, 0.0]]
+acquire_rate_per_year = 0.0

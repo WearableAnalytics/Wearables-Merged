@@ -1,0 +1,15 @@
+[meta]
+version = "1"
+description = "Many repeated records: 20 % of all records are written twice, and background syncs overlap."
+
+[recipe]
+start = 2026-01-05
+days = 28
+personas = 50
+seed = 42
+
+[params.delivery.app]
+source = "spec: benchmark load for deduplication"
+resend_probability = 0.2
+sync_style = { background = 1.0, daily_open = 0.0, occasional = 0.0 }
+background_syncs_per_day = [12.0, 0.3]

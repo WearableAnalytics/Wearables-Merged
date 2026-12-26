@@ -140,3 +140,8 @@ class LoginChallengeConsume(TunedBase):
 class AuthAttemptCreate(TunedBase):
     kind: str = Field(pattern=r"^(client|login|register|verify)$")
     key_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class HospitalCaseLookupCreate(TunedBase):
+    user_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    case_hash: str = Field(pattern=r"^[0-9a-f]{64}$")

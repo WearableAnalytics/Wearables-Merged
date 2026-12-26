@@ -71,7 +71,12 @@ No authorization required
 | Status code | Description | Response headers |
 |-------------|-------------|------------------|
 | **200** | Hospital case retrieved successfully |  -  |
+| **400** | Invalid hospital case number |  -  |
 | **404** | Hospital case not found |  -  |
+| **429** | Too many different case numbers within 60 minutes |  -  |
+| **502** | The hospital system failed or returned an unusable case |  -  |
+| **503** | The lookup limit could not be checked |  -  |
+| **504** | The hospital system did not answer in time |  -  |
 
 [[Back to top]](#) [[Back to API list]](../README.md#api-endpoints) [[Back to Model list]](../README.md#models) [[Back to README]](../README.md)
 

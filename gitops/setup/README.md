@@ -140,7 +140,7 @@ These are required to proceed past the Telegraf step.
 - BFF_FRONTEND_ORIGINS: Comma-separated CORS origins for wearables-bff. Default is http://wearables.charite.de/.
 - BFF_FRONTEND_REDIRECT_URL: Frontend redirect URL for wearables-bff links. Default is http://wearables.charite.de/.
 - BFF_ADMIN_EMAILS: Comma-separated admin emails passed to wearables-bff `ADMIN_EMAILS`. Default is the maintainers list in `gitops/setup/.env.example`.
-- BFF_USE_MOCK_DATA: Set `true` to run wearables-bff with local fake/mock data instead of the database API. Default is `false`.
+- BFF_USE_MOCK_DATA: Set `true` to run wearables-bff with local fake/mock data instead of the database API. Default is `false`. `true` does not work with the chart's `HOSPITAL_CASE_SOURCE=fhir`, and production does not start without that.
 - BFF_DATABASE_API_URL: Value passed to wearables-bff `DATABASE_API_URL`. Must be a valid absolute URL even when `BFF_USE_MOCK_DATA=true` due to strict startup validation.
 - BFF_DATABASE_API_TIMEOUT: Value passed to wearables-bff `DATABASE_API_TIMEOUT` (milliseconds). Must be a positive integer.
 - PUBLIC_API_BASE_URL: Shared public API base URL used for both wearables-bff `BACKEND_URL` and web-frontend `runtimeConfig.apiBaseUrl`. Default is http://wearables.charite.de/api.

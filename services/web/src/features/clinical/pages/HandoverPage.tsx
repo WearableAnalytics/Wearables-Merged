@@ -57,7 +57,7 @@ export function HandoverPage() {
             ))}
 
           <section aria-label="Notifications sent" className="surface-card grid grid-cols-[minmax(0,1fr)] gap-3 p-4">
-            <h2 className="text-section-title">Notifications sent <span className="text-sm font-normal text-muted-foreground">· the latest 20</span></h2>
+            <h2 className="text-section-title">Notifications sent <span className="text-sm font-normal text-muted-foreground">(the latest 20)</span></h2>
             {!sent?.length ? <p className="m-0 text-muted-foreground">None yet.</p> : (
               <div className="overflow-x-auto">
                 <table className="table-grid min-w-[40rem]">

@@ -10,7 +10,7 @@ When switching stores, wait for the importer and db-lord to finish rolling out t
 
 ## Run the presentation locally
 
-Use Python 3.11 or later and this checkout's dedicated Docker Compose project. The command uses the mock hospital case `C-000000`, the local one-use login helper, and a temporary personal export token. It revokes that token after the run. The synthetic reading remains in the demo database. The helper uses only loopback endpoints.
+Use Python 3.11 or later and this checkout's dedicated Docker Compose project. The command uses the synthetic hospital case `C-000000` from the dummy FHIR server, the local one-use login helper, and a temporary personal export token. It revokes that token after the run. The synthetic reading remains in the demo database. The helper uses only loopback endpoints.
 
 ```sh
 cd deploy/local

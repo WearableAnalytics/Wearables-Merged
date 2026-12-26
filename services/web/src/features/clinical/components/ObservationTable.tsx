@@ -17,7 +17,7 @@ function cellTitle(m: MetricRow, d: MetricDay) {
     d.baseline === null ? 'no baseline yet' : `baseline ${fmtNumber(d.baseline)}`,
     d.z === null ? '' : `${fmtSd(d.z)} from own baseline`,
     d.verdict ? VERDICTS[d.verdict].label : '',
-  ].filter(Boolean).join(' · ');
+  ].filter(Boolean).join('\n');
 }
 
 /** The value, and the distance from the baseline only where the day deviates; the rest is in the tooltip. */
