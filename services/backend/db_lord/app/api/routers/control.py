@@ -7,6 +7,7 @@ from app.api.control_auth import require_control_read, require_control_write
 from app.api.dependencies import PgSessionDep
 from app.schemas.control import (
     AuthAttemptCreate,
+    HospitalCaseLookupCreate,
     LoginChallengeConsume,
     LoginChallengeCreate,
     RevokeSessions,
@@ -20,6 +21,7 @@ from app.schemas.control import (
 )
 from app.services.auth_attempts import AuthAttempts
 from app.services.control_service import ControlService
+from app.services.hospital_case_lookups import HospitalCaseLookups
 from app.services.login_challenge import LoginChallengeService
 
 router = APIRouter()
@@ -89,3 +91,8 @@ async def consume_login_challenge(item: LoginChallengeConsume, db: PgSessionDep)
 @router.post("/auth-attempts", dependencies=write)
 async def admit_auth_attempt(item: AuthAttemptCreate, db: PgSessionDep):
     return await AuthAttempts(db).admit(item.kind, item.key_hash)
+
+
+@router.post("/hospital-case-lookups", dependencies=write)
+async def admit_hospital_case_lookup(item: HospitalCaseLookupCreate, db: PgSessionDep):
+    return await HospitalCaseLookups(db).admit(item.user_hash, item.case_hash)

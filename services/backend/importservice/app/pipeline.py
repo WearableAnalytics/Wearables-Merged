@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
 from uuid import UUID
 
-from confluent_kafka import Consumer, Producer
+from confluent_kafka import Consumer, KafkaException, Producer, TopicPartition
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
@@ -43,7 +43,7 @@ class KafkaGateway:
                 "linger.ms": 5,
                 "message.timeout.ms": settings.delivery_timeout_ms,
                 "request.timeout.ms": min(3000, settings.delivery_timeout_ms),
-                "queue.buffering.max.messages": 128,
+                "queue.buffering.max.messages": 1024,
                 "queue.buffering.max.kbytes": 8192,
             }
         )
@@ -61,29 +61,55 @@ class KafkaGateway:
         self.writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ingestion-publish")
         self.consumer.subscribe([settings.kafka_results_topic])
 
-    def _publish(self, topic, key, wire):
-        result = []
+    def _publish(self, messages):
+        positions = [None] * len(messages)
+        open_messages = set(range(len(messages)))
 
-        def delivered(error, message):
-            result.append(None if error else (message.partition(), message.offset()))
+        def report(index):
+            def delivered(error, message):
+                open_messages.discard(index)
+                if not error:
+                    positions[index] = (message.partition(), message.offset())
 
-        self.producer.produce(topic, key=str(key).encode(), value=wire, on_delivery=delivered)
+            return delivered
+
         deadline = time.monotonic() + self.settings.delivery_timeout_ms / 1000 + 0.5
-        while not result and time.monotonic() < deadline:
+        for index, (topic, key, wire) in enumerate(messages):
+            while time.monotonic() < deadline:
+                try:
+                    self.producer.produce(topic, key=str(key).encode(), value=wire, on_delivery=report(index))
+                    break
+                except BufferError:
+                    self.producer.poll(0.1)
+                except KafkaException:
+                    # For example a message that is too large. It must not fail the others.
+                    open_messages.discard(index)
+                    break
+        while open_messages and time.monotonic() < deadline:
             self.producer.poll(0.1)
-        if not result or result[0] is None:
-            raise TimeoutError("Kafka did not confirm delivery")
-        return result[0]
+        return positions
+
+    async def publish_batch(self, messages):
+        """Send (topic, key, wire) messages and return each (partition, offset), or None where delivery failed."""
+        # A copy: a callback after the deadline must not change what was reported.
+        return list(await asyncio.get_running_loop().run_in_executor(self.writer, self._publish, messages))
 
     async def publish(self, topic, key, wire):
-        return await asyncio.get_running_loop().run_in_executor(self.writer, self._publish, topic, key, wire)
+        [position] = await self.publish_batch([(topic, key, wire)])
+        if position is None:
+            raise TimeoutError("Kafka did not confirm delivery")
+        return position
 
-    async def poll(self):
-        return await asyncio.get_running_loop().run_in_executor(self.reader, self.consumer.poll, 0.1)
+    async def poll_batch(self, limit):
+        messages = await asyncio.get_running_loop().run_in_executor(self.reader, self.consumer.consume, limit, 0.1)
+        return [message for message in messages if not message.error()]
 
-    async def commit(self, message):
+    async def commit(self, messages):
+        # Messages of a partition arrive in order, so the last one has the highest offset.
+        last = {(message.topic(), message.partition()): message.offset() + 1 for message in messages}
+        offsets = [TopicPartition(topic, partition, offset) for (topic, partition), offset in last.items()]
         await asyncio.get_running_loop().run_in_executor(
-            self.reader, lambda: self.consumer.commit(message=message, asynchronous=False)
+            self.reader, lambda: self.consumer.commit(offsets=offsets, asynchronous=False)
         )
 
     async def close(self):

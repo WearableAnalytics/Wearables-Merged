@@ -644,7 +644,7 @@ export function AdminFhirMappingsPage() {
             {data?.stats?.dlqCount ?? '-'}
           </div>
           <div className="mt-1 text-xs text-muted-foreground">
-            Validation fails: {data?.stats?.validationFailedCount ?? 0} · Warnings: {data?.stats?.warningCount ?? 0}
+            Validation fails: {data?.stats?.validationFailedCount ?? 0}, warnings: {data?.stats?.warningCount ?? 0}
           </div>
         </div>
       </div>
@@ -1017,7 +1017,7 @@ export function AdminFhirMappingsPage() {
       <section className="rounded-xl border border-border bg-card p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold">
-            Recent DLQ Errors ({groupedErrors.length} groups · {recentErrors.length} total)
+            Recent DLQ Errors ({groupedErrors.length} groups, {recentErrors.length} total)
           </h2>
           {recentErrors.length > 0 ? (
             <Button size="sm" variant="ghost" onClick={() => void handleClearDiagnostics('error')}>
@@ -1129,7 +1129,7 @@ export function AdminFhirMappingsPage() {
       <section className="rounded-xl border border-border bg-card p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold">
-            Recent Warnings ({groupedWarnings.length} groups · {recentWarnings.length} total)
+            Recent Warnings ({groupedWarnings.length} groups, {recentWarnings.length} total)
           </h2>
           {recentWarnings.length > 0 ? (
             <Button size="sm" variant="ghost" onClick={() => void handleClearDiagnostics('warning')}>

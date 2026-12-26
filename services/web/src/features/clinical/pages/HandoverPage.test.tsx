@@ -20,7 +20,7 @@ const rowOf = (name: string) => screen.getAllByRole('cell', { name: new RegExp(`
 describe('the latest report of each active rule', () => {
   test('says when it was made and which nights it covers', async () => {
     await renderPage();
-    expect(screen.getByText('Report of 15 Mar, 06:30 · nights up to Sat 14 Mar')).toBeInTheDocument();
+    expect(screen.getByText('Report of 15 Mar, 06:30 for nights up to Sat 14 Mar')).toBeInTheDocument();
   });
 
   test('each reason is one line with the condition and the values', async () => {

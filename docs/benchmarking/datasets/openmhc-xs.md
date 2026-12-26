@@ -39,7 +39,7 @@ We thank the My Heart Counts participants and the OpenMHC team for making these 
    participants.
 2. For each participant it creates one patient named `OpenMHC-XS v1 <hash>` with one active case in
    db-lord. These patients are **not** linked to the portal's demo hospital case IDs: those are
-   shared, matched by name, and would mix the replay with colleagues' test data.
+   shared and would mix the replay with colleagues' test data.
 3. It computes hourly values from the minute data and sends them as `wearables-numeric/1` batches to
    the public import endpoint (`https://wearables.charite.de/import/ingest`), exactly like the
    mobile app. From there they take the normal path: Kafka, mapper, Telegraf, InfluxDB.

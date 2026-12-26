@@ -21,6 +21,8 @@ logger = logging.getLogger(__name__)
 RECEIPT_QUERY_SECONDS = 8
 RECEIPT_CLIENT_SECONDS = RECEIPT_QUERY_SECONDS + 2
 INFLUXDB_POLL_SECONDS = 5
+# Jobs or results per database transaction. Kafka's queue in pipeline.py must hold a whole batch.
+BATCH_SIZE = 200
 
 
 class Worker:
@@ -47,43 +49,52 @@ class Worker:
                 if time.monotonic() >= next_sweep:
                     await self.repo.recover_stalled()
                     next_sweep = time.monotonic() + 15
-                job = await self.repo.claim()
-                if job is None:
+                jobs = await self.repo.claim_batch(BATCH_SIZE)
+                if not jobs:
                     await asyncio.sleep(0.2)
                     continue
-                broker = None
+                brokers = [None] * len(jobs)
                 try:
-                    broker = await self.gateway.publish(job["topic"], job["record_id"], job["wire"])
+                    brokers = await self.gateway.publish_batch(
+                        [(job["topic"], job["record_id"], job["wire"]) for job in jobs]
+                    )
                 except Exception:
                     logger.warning("ingestion_broker_delivery_failed")
-                await self.repo.finish(job, broker)
+                else:
+                    if failed := brokers.count(None):
+                        logger.warning("ingestion_broker_delivery_failed: %d", failed)
+                await self.repo.finish_batch(jobs, brokers)
             except Exception:
                 logger.warning("ingestion_delivery_worker_unavailable")
                 await asyncio.sleep(1)
 
+    def trusted_result(self, message):
+        try:
+            result = ProcessingResult.model_validate(verify(message.value(), self.key, RESULT_KIND))
+        except (ValueError, KeyError, TypeError):
+            # Poison messages must not stop this consumer. Log no health payload.
+            logger.warning("ingestion_untrusted_result")
+            return None
+        return result.model_dump(mode="json", exclude_none=True)
+
     async def results(self):
-        message = None
+        messages = []
         while True:
             try:
-                if message is None:
-                    message = await self.gateway.poll()
-                if message is None or message.error():
-                    message = None
+                if not messages:
+                    messages = await self.gateway.poll_batch(BATCH_SIZE)
+                if not messages:
                     await asyncio.sleep(0.05)
                     continue
-                try:
-                    result = ProcessingResult.model_validate(verify(message.value(), self.key, RESULT_KIND))
-                except (ValueError, KeyError, TypeError):
-                    # Poison messages must not stop this consumer. Log no health payload.
-                    logger.warning("ingestion_untrusted_result")
-                else:
-                    await self.repo.apply_result(result.model_dump(mode="json", exclude_none=True))
+                results = [result for message in messages if (result := self.trusted_result(message))]
+                if results:
+                    await self.repo.apply_results(results)
                 # Commit only after the database transaction, or deliberate rejection.
                 try:
-                    await self.gateway.commit(message)
+                    await self.gateway.commit(messages)
                 finally:
                     # A failed commit after a database commit can be replayed safely.
-                    message = None
+                    messages = []
             except Exception:
                 logger.warning("ingestion_result_worker_unavailable")
                 await asyncio.sleep(1)
