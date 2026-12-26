@@ -1,0 +1,43 @@
+description = "Every operation once for a few seconds, to check that everything runs."
+
+[[data]]
+profile = "smoke"
+
+[[step]]
+name = "web"
+seconds = 3
+warmup = 1
+load = [
+    { operation = "dashboard", clients = 1 },
+    { operation = "latest", clients = 1 },
+    { operation = "cases", clients = 1 },
+]
+
+[[step]]
+name = "services"
+seconds = 3
+warmup = 1
+load = [
+    { operation = "page", clients = 1 },
+    { operation = "stream", clients = 1 },
+    { operation = "graphql", clients = 1 },
+    { operation = "extract", clients = 1 },
+    { operation = "types", clients = 1 },
+    { operation = "reconcile", clients = 1, window_days = 1 },
+    { operation = "sql", clients = 1 },
+]
+
+[[step]]
+name = "exports"
+seconds = 3
+warmup = 1
+load = [
+    { operation = "export_csv", clients = 1 },
+    { operation = "export_fhir", clients = 1 },
+]
+
+[[step]]
+name = "uploads"
+seconds = 5
+warmup = 0
+load = [{ operation = "upload", rate = 2, data = { profile = "smoke", days = 2 } }]

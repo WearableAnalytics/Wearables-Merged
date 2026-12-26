@@ -1,0 +1,26 @@
+description = "CSV and Parquet exports. Needs a platform version with the Parquet export."
+
+[[data]]
+profile = "typical"
+personas = 40
+copies = 5
+
+[[step]]
+name = "patient-month"
+load = [{ operation = "export_csv", clients = 1, window_days = 28 }]
+
+[[step]]
+name = "patient-month"
+load = [{ operation = "export_parquet", clients = 1, window_days = 28 }]
+
+[[step]]
+name = "cohort-week"
+seconds = 30
+warmup = 0
+load = [{ operation = "export_csv", clients = 1, scope = "all" }]
+
+[[step]]
+name = "cohort-week"
+seconds = 30
+warmup = 0
+load = [{ operation = "export_parquet", clients = 1, scope = "all" }]

@@ -1,0 +1,30 @@
+description = "Reads of the web app and the services on a typical cohort, with rising load."
+
+[[data]]
+profile = "typical"
+personas = 40
+copies = 5
+
+[[step]]
+name = "dashboard-week"
+load = [{ operation = "dashboard", rate = [0.2, 1, 4, 8] }]
+
+[[step]]
+name = "dashboard-month"
+load = [{ operation = "dashboard", rate = [0.2, 1], window_days = 28 }]
+
+[[step]]
+name = "latest"
+load = [{ operation = "latest", rate = [1, 5, 20] }]
+
+[[step]]
+name = "stream-week"
+load = [{ operation = "stream", rate = [2, 8], position = "random" }]
+
+[[step]]
+name = "page"
+load = [{ operation = "page", rate = [2, 8], position = "random" }]
+
+[[step]]
+name = "graphql"
+load = [{ operation = "graphql", rate = [2, 8], position = "random" }]

@@ -1,0 +1,39 @@
+description = "Researchers: exports, source comparison and analysis queries over whole cohorts."
+
+[[data]]
+profile = "typical"
+personas = 40
+copies = 5
+
+[[step]]
+name = "types"
+seconds = 10
+load = [{ operation = "types", clients = 1 }]
+
+[[step]]
+name = "export-patient-month"
+load = [{ operation = "export_csv", clients = [1, 4], window_days = 28 }]
+
+[[step]]
+name = "export-patient-fhir"
+load = [{ operation = "export_fhir", clients = 1, window_days = 7 }]
+
+[[step]]
+name = "reconcile"
+load = [{ operation = "reconcile", clients = 2, window_days = 7 }]
+
+[[step]]
+name = "export-cohort"
+seconds = 30
+warmup = 0
+load = [{ operation = "export_csv", clients = 1, scope = "all", window_days = 1 }]
+
+[[step]]
+name = "sql-patient"
+seconds = 10
+load = [{ operation = "sql", clients = 4, query = "daily_mean", window_days = 28 }]
+
+[[step]]
+name = "sql-cohort"
+seconds = 10
+load = [{ operation = "sql", clients = 2, query = "cohort_hourly_heart_rate", window_days = 28 }]

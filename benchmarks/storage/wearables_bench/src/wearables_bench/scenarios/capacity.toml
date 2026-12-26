@@ -1,0 +1,41 @@
+description = "The most requests per second that each read reaches, on a thousand patients."
+
+[[data]]
+profile = "typical"
+personas = 100
+copies = 10
+
+[[step]]
+name = "latest"
+seconds = 10
+load = [{ operation = "latest", clients = [1, 8, 32, 64] }]
+
+[[step]]
+name = "dashboard-week"
+seconds = 10
+load = [{ operation = "dashboard", clients = [1, 8, 32, 64] }]
+
+[[step]]
+name = "stream-week"
+seconds = 10
+load = [{ operation = "stream", clients = [1, 8, 32, 64], position = "random" }]
+
+[[step]]
+name = "page"
+seconds = 10
+load = [{ operation = "page", clients = [1, 8, 32, 64], position = "random" }]
+
+[[step]]
+name = "page-small"
+seconds = 10
+load = [{ operation = "page", clients = [1, 8, 32, 64], position = "random", limit = 50 }]
+
+[[step]]
+name = "graphql"
+seconds = 10
+load = [{ operation = "graphql", clients = [1, 8, 32, 64], position = "random" }]
+
+[[step]]
+name = "sql-patient"
+seconds = 10
+load = [{ operation = "sql", clients = [1, 8, 32, 64] }]
