@@ -292,7 +292,7 @@ class PolarProvider(BaseCloudProvider):
             if row.localUtcOffset is None:
                 # Offset-free Polar times were read in the zone of the device.
                 row.localUtcOffset = format_utc_offset(self._record_time(row).astimezone(self.zone).utcoffset())
-            row.sourceDeviceId = meta.get("device_id") or fallback_device
+            row.sourceDeviceId = meta.get("device") or meta.get("device_id") or fallback_device
             identity = [
                 row.type,
                 row.sourceDeviceId,

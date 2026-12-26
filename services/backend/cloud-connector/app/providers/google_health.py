@@ -189,6 +189,18 @@ def _extract_google_device_model(data_source: Any) -> Optional[str]:
             and manufacturer.strip().lower() != "unknown"
             else None
         )
+        model = device.get("model")
+        model_clean = (
+            model.strip()
+            if isinstance(model, str)
+            and model.strip()
+            and model.strip().lower() not in ("unknown", "unspecified")
+            else None
+        )
+        if model_clean:
+            if manuf_clean and manuf_clean.lower() not in model_clean.lower():
+                return f"{manuf_clean} {model_clean}"
+            return model_clean
         form_factor = _format_google_form_factor(device.get("formFactor"))
         if manuf_clean and form_factor:
             return f"{manuf_clean} {form_factor}"

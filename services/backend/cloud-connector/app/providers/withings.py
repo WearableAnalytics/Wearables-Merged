@@ -274,7 +274,7 @@ class WithingsProvider(BaseCloudProvider):
                 except Exception as e:
                     logger.warning("Failed to fetch Withings daily activity: %s", e)
 
-                # Device model lookup
+                # Device model lookup (map each measurements deviceid to its model before fallback)
                 try:
                     dev_resp = await client.post(
                         f"{self.base_url.rstrip('/')}/v2/user",
@@ -284,9 +284,24 @@ class WithingsProvider(BaseCloudProvider):
                     if dev_resp.status_code == 200:
                         dev_res = dev_resp.json()
                         if dev_res.get("status") == 0:
+                            dev_body = dev_res.get("body", {})
+                            device_map: Dict[str, str] = {}
+                            for dev in dev_body.get("devices", []) or []:
+                                if not isinstance(dev, dict):
+                                    continue
+                                dev_id = dev.get("deviceid")
+                                dev_model = extract_device_model(dev)
+                                if dev_id and dev_model:
+                                    device_map[str(dev_id)] = dev_model
+                            for col in (instantaneous_list, cumulative_list, duration_list):
+                                for m in col:
+                                    if getattr(m, "sourceDeviceId", None) is None:
+                                        m_dev_id = (m.metadata or {}).get("deviceid")
+                                        if m_dev_id and str(m_dev_id) in device_map:
+                                            m.sourceDeviceId = device_map[str(m_dev_id)]
                             attach_source_device_id(
                                 (instantaneous_list, cumulative_list, duration_list),
-                                extract_device_model(dev_res.get("body", {})),
+                                extract_device_model(dev_body),
                             )
                 except Exception as e:
                     logger.debug("Failed to fetch Withings devices: %s", e)
@@ -377,6 +392,7 @@ class WithingsProvider(BaseCloudProvider):
                 continue
             ts = datetime.fromtimestamp(epoch, tz=timezone.utc)
             grp_id = str(grp.get("grpid", ""))
+            grp_dev_id = grp.get("deviceid")
             category = grp.get("category", 1)  # 1 = real measurement, 2 = user goal
 
             if category != 1:
@@ -394,17 +410,21 @@ class WithingsProvider(BaseCloudProvider):
                 real_value = float(raw_val) * (10 ** unit_exp)
                 metric_name, unit_str = type_mapping[m_type]
 
+                meta: Dict[str, Any] = {
+                    "provider": "withings",
+                    "grpid": grp_id,
+                    "withings_type": m_type,
+                }
+                if grp_dev_id:
+                    meta["deviceid"] = str(grp_dev_id)
+
                 inst.append(
                     InstantaneousMeasurement(
                         type=metric_name,
                         timestamp=ts,
                         value=round(real_value, 2),
                         unit=unit_str,
-                        metadata={
-                            "provider": "withings",
-                            "grpid": grp_id,
-                            "withings_type": m_type,
-                        },
+                        metadata=meta,
                     )
                 )
 
@@ -436,6 +456,8 @@ class WithingsProvider(BaseCloudProvider):
                 "id": str(item.get("id", "")),
                 "model": str(item.get("model", "")),
             }
+            if item.get("deviceid"):
+                meta["deviceid"] = str(item["deviceid"])
 
             # Total sleep duration
             total_sleep_sec = data_obj.get("total_sleep_time")
@@ -564,6 +586,8 @@ class WithingsProvider(BaseCloudProvider):
                 continue
 
             meta = {"provider": "withings", "date": date_str}
+            if act.get("deviceid"):
+                meta["deviceid"] = str(act["deviceid"])
 
             # Steps
             steps = act.get("steps")

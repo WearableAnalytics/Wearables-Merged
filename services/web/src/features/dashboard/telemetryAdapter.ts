@@ -122,8 +122,6 @@ function asNonEmptyString(val: unknown): string | undefined {
   return typeof val === 'string' && val.trim() ? val.trim() : undefined;
 }
 
-const lastKnownDeviceHintByPatient = new Map<string, Map<string, string>>();
-
 const GENERIC_FORM_FACTORS = new Set([
   'watch',
   'phone',
@@ -147,23 +145,11 @@ function isPhoneHintLine(val: string): boolean {
   return /^via\s+/i.test(trimmed) || /\((android|ios)\b/i.test(trimmed);
 }
 
-function isGenericDeviceHint(val?: string): boolean {
-  if (!val) return true;
-  const trimmed = val.trim();
-  if (!trimmed) return true;
-  if (GENERIC_FORM_FACTORS.has(trimmed.toLowerCase())) return true;
-  return (
-    trimmed === 'Cloud Connector' ||
-    /\b(cloud|api)\b/i.test(trimmed) ||
-    isPhoneHintLine(trimmed)
-  );
-}
-
 function formatReadableDeviceHint(raw: string, sourceId: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return trimmed;
   if (sourceId === 'oura') {
-    const genMatch = /^gen\s*(\d+)(?:\s+(.+))?$/i.exec(trimmed);
+    const genMatch = /^(?:gen|or|ring)\s*(\d+)(?:\s+(.+))?$/i.exec(trimmed);
     if (genMatch) {
       const rest = genMatch[2]
         ? ' ' +
@@ -328,7 +314,13 @@ function extractSource(
 
     let originPart = wearableModel ? formatReadableDeviceHint(wearableModel, id) : undefined;
     if (vendorLabel) {
-      if (!originPart) {
+      // Avoid repeating the phone model on the origin line when it is already shown on the "via <Phone>" line
+      const repeatsPhone =
+        vendorLabel === 'Phone' &&
+        Boolean(originPart) &&
+        Boolean(phoneHint) &&
+        phoneHint!.toLowerCase().includes(originPart!.toLowerCase());
+      if (!originPart || repeatsPhone) {
         originPart = vendorLabel;
       } else if (!originPart.toLowerCase().includes(vendorLabel.toLowerCase()) && !isPackageName(vendorLabel)) {
         originPart = `${vendorLabel} ${originPart}`;
@@ -990,28 +982,11 @@ function buildDashboardPayloadFromItems(
     seriesMap.delete(key);
   }
 
-  let remembered = lastKnownDeviceHintByPatient.get(patientId);
-  if (!remembered) {
-    remembered = new Map<string, string>();
-    lastKnownDeviceHintByPatient.set(patientId, remembered);
-  }
-  const finalizedSources = Array.from(sourcesMap.values()).map((src) => {
-    if (src.deviceHint && !isGenericDeviceHint(src.deviceHint)) {
-      remembered!.set(src.id, src.deviceHint);
-      return src;
-    }
-    const cachedHint = remembered!.get(src.id);
-    if (cachedHint) {
-      return { ...src, deviceHint: cachedHint };
-    }
-    return src;
-  });
-
   return {
     patientId,
     rangeDays,
     generatedAt: generatedAtIso ?? new Date().toISOString(),
-    sources: finalizedSources,
+    sources: Array.from(sourcesMap.values()),
     series: Array.from(seriesMap.values()),
   };
 }

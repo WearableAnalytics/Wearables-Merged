@@ -395,16 +395,29 @@ class OuraProvider(BaseCloudProvider):
             hw = ring.get("hardware_type")
             design = ring.get("design")
             hw_label: Optional[str] = None
+            hw_num: Optional[str] = None
             if isinstance(hw, str) and hw.strip():
                 cleaned_hw = hw.strip()
-                m = re.match(r"^gen\s*(\d+)$", cleaned_hw, flags=re.IGNORECASE)
-                hw_label = f"Gen {m.group(1)}" if m else cleaned_hw
+                m = re.match(r"^(?:gen|or|ring)\s*(\d+)$", cleaned_hw, flags=re.IGNORECASE)
+                if m:
+                    hw_num = m.group(1)
+                    hw_label = f"Gen {hw_num}"
+                else:
+                    hw_label = cleaned_hw
             design_label: Optional[str] = None
             if isinstance(design, str) and design.strip():
                 cleaned_design = design.strip().replace("_", " ").replace("-", " ")
                 if cleaned_design.lower() not in ("unknown", "other", "none"):
-                    # Avoid redundant 'Gen 4 Ring4'
-                    if not (hw_label and cleaned_design.lower().replace(" ", "") in (hw_label.lower().replace(" ", ""), f"ring{hw_label[-1]}")):
+                    compact_design = cleaned_design.lower().replace(" ", "")
+                    redundant = (
+                        {f"gen{hw_num}", f"ring{hw_num}", f"or{hw_num}"}
+                        if hw_num
+                        else set()
+                    )
+                    if hw_label:
+                        redundant.add(hw_label.lower().replace(" ", ""))
+                    # Avoid redundant
+                    if compact_design not in redundant:
                         design_label = " ".join(w.capitalize() for w in cleaned_design.split())
             parts = [p for p in (hw_label, design_label) if p]
             if parts:
