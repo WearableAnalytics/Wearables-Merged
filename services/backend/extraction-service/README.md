@@ -3,7 +3,7 @@
 Researcher-facing Extraction API. Reads telemetry from `db_lord` and exports it.
 
 ## Endpoints
-- `GET /v1/measurements/types`: measurement types stored in Influx
+- `GET /v1/measurements/types`: measurement types stored in ClickHouse
 - `GET /v1/measurements`: paged JSON, newest first (follow `next_end` until `has_more` is false)
 - `GET /v1/measurements/export.csv`: streaming CSV
 - `GET /v1/measurements/export.fhir`: streaming FHIR `collection` Bundle of Observations
@@ -11,8 +11,7 @@ Researcher-facing Extraction API. Reads telemetry from `db_lord` and exports it.
 
 All data endpoints take `measurement`, `patient_id`, `start` and `end`, all optional.
 - `start` defaults to 2020-01-01. db_lord on its own only reads the last 24h.
-- `patient_id` is the db-lord patient id. Influx stores it as the `device-id` tag and as
-  `device-id-reference=Patient/<id>`. Older points have only one of the two, so both are queried.
+- `patient_id` is the db-lord patient id.
 - The same reading can be stored more than once (one copy per Telegraf pod that ingested it,
   told apart only by the `host` tag). Copies are removed from every response.
 - FHIR uses the point's `mapping_id` mapping from db_lord when it has one, otherwise

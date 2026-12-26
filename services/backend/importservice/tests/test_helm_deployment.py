@@ -328,6 +328,14 @@ def test_plugin_results_topic_matches_the_clickhouse_reader():
         assert (kind, name) in readable
 
 
+def test_clickhouse_migration_job_gets_every_migration_file():
+    documents = render_clickhouse()
+    data = resource(documents, "ConfigMap", "review-migrations")["data"]
+    files = (ROOT / "gitops/apps/platform/clickhouse-telemetry/sql/migrations").glob("*.sql")
+    assert {name for name in data if name.endswith(".sql")} == {path.name for path in files}
+    assert resource(documents, "Job", "review-migrate")
+
+
 def test_clickhouse_compose_and_helm_share_the_initial_schema():
     compose = ROOT / "deploy/local/docker-compose.yml"
     volumes = yaml.safe_load(compose.read_text())["services"]["clickhouse"]["volumes"]
@@ -430,8 +438,6 @@ def test_clickhouse_grafana_setup_reads_the_catalog_and_login_credentials():
 
 def test_postgres_telemetry_provisioning_finds_catalog_database_unless_set():
     chart = "platform/prod-postgres"
-    local = ROOT / "gitops/apps/platform/prod-postgres/values-local.yaml"
-    assert not any(d["kind"] == "Job" for d in render(chart, "-f", str(local), image=False))
     documents = render(chart, image=False)
     job = resource(documents, "Job")
     assert job["metadata"]["annotations"]["helm.sh/hook"] == "post-install,post-upgrade"
@@ -578,15 +584,41 @@ def test_kafka_telemetry_listener_uses_issued_pkcs8_certificate_and_scram_users(
     assert all(d["spec"]["authorization"]["acls"] for d in restricted if d["kind"] == "KafkaUser")
 
 
-def test_local_kafka_values_keep_the_telemetry_listener_off():
-    local = ROOT / "gitops/apps/platform/kafka/values-local.yaml"
-    documents = render("platform/kafka", "-f", str(local), image=False)
-    assert not any(d["kind"] in {"Certificate", "KafkaUser"} for d in documents)
-    assert [entry["name"] for entry in resource(documents, "Kafka")["spec"]["kafka"]["listeners"]] == [
-        "plain",
-        "tls",
-        "bench",
-    ]
+def test_local_values_keep_the_production_telemetry_route():
+    def local(name):
+        return "-f", str(ROOT / f"gitops/apps/platform/{name}/values-local.yaml")
+
+    production = render("platform/kafka", image=False)
+    kafka = render("platform/kafka", *local("kafka"), image=False)
+    for kind in ("KafkaUser", "Certificate"):
+        assert [d for d in kafka if d["kind"] == kind] == [d for d in production if d["kind"] == kind]
+    assert resource(kafka, "Kafka") == resource(production, "Kafka")
+
+    def topics(documents):
+        return {d["metadata"]["name"]: d["spec"] for d in documents if d["kind"] == "KafkaTopic"}
+
+    for name in ("wearables-telemetry-v1", "wearables-telemetry-rejected-v1", "wearables-derived-v1"):
+        assert topics(kafka)[name] == topics(production)[name] | {"replicas": 1}
+
+    postgres = render("platform/prod-postgres", *local("prod-postgres"), image=False)
+    assert resource(postgres, "Certificate") and resource(postgres, "Job")
+
+    server = ROOT / "gitops/apps/platform/clickhouse-telemetry/values-server.yaml"
+    clickhouse = render_clickhouse("-f", str(server), *local("clickhouse-telemetry"))
+    adapter = container(resource(clickhouse, "Deployment"))
+    assert (adapter["image"], adapter["imagePullPolicy"]) == ("wearables-local/importservice:dev", "Never")
+    assert not any(d["kind"] == "PersistentVolumeClaim" for d in clickhouse)
+
+
+def test_local_argocd_deploys_clickhouse_with_its_local_values():
+    chart = ROOT / "gitops/setup/argocd/apps"
+    command = [HELM, "template", "apps", str(chart), "-f", str(chart / "values-local.yaml")]
+    result = subprocess.run(command, capture_output=True, text=True, check=True)
+    documents = [d for d in yaml.safe_load_all(result.stdout) if d]
+    source = resource(documents, "Application", "clickhouse-telemetry")["spec"]["source"]
+    assert source["helm"]["valueFiles"] == ["values.yaml", "values-server.yaml", "values-local.yaml"]
+    files = [ROOT / source["path"] / name for name in source["helm"]["valueFiles"]]
+    assert all(file.is_file() for file in files)
 
 
 def test_kafka_has_only_the_telemetry_users_with_sealed_passwords_and_no_authorization():
@@ -665,8 +697,8 @@ def test_postgres_requests_a_certificate_only_with_an_issuer():
     certificate = resource(documents, "Certificate")
     assert certificate["spec"]["secretName"] == "prod-postgres-tls"
     assert "review.default.svc.cluster.local" in certificate["spec"]["dnsNames"]
-    local = ROOT / "gitops/apps/platform/prod-postgres/values-local.yaml"
-    assert not any(d["kind"] == "Certificate" for d in render("platform/prod-postgres", "-f", str(local), image=False))
+    without = render("platform/prod-postgres", "--set", "tls.certificateIssuer=", image=False)
+    assert not any(d["kind"] == "Certificate" for d in without)
 
 
 def test_postgres_readiness_checks_the_service_listener():
@@ -684,7 +716,7 @@ def test_production_postgres_serves_tls_to_the_clickhouse_clients():
     assert clickhouse["grafanaCatalog"]["secretName"] == "clickhouse-grafana-catalog"
 
 
-SWITCHED_CHARTS = ["services/importservice", "services/db-lord", "monitoring/grafana-proxy"]
+SWITCHED_CHARTS = ["services/importservice", "monitoring/grafana-proxy"]
 
 
 def render_backend(chart, backend, *arguments, success=True):
@@ -725,45 +757,26 @@ def test_importer_backend_switch_changes_only_receipt_settings(monkeypatch):
     Settings().validate()
 
 
-def test_db_lord_backend_switch_changes_only_clickhouse_settings():
-    old, new = (resource(render_backend("services/db-lord", b), "Deployment") for b in ("influxdb", "clickhouse"))
-    scope = {"TELEMETRY_SCOPE_ID": "8bec8899-facd-4a87-9f6e-35475f566afe"}
-    assert env_values(old) == {"TELEMETRY_STORAGE_BACKEND": "influxdb", **scope}
-    assert env_values(new) == {
-        "TELEMETRY_STORAGE_BACKEND": "clickhouse",
-        **scope,
+def test_db_lord_always_gets_the_clickhouse_settings():
+    deploy = resource(render("services/db-lord"), "Deployment")
+    assert env_values(deploy) == {
+        "TELEMETRY_SCOPE_ID": "8bec8899-facd-4a87-9f6e-35475f566afe",
         "CLICKHOUSE_URL": "https://clickhouse-telemetry.clickhouse.svc.cluster.local:8443",
         "CLICKHOUSE_USER": "telemetry_reader",
         "SSL_CERT_FILE": "/etc/clickhouse-ca/ca.crt",
     }
-    assert container(new)["envFrom"] == container(old)["envFrom"] + [{"secretRef": {"name": "db-lord-telemetry"}}]
-    assert new["spec"]["template"]["spec"]["volumes"] == [
+    assert {"secretRef": {"name": "db-lord-telemetry"}} in container(deploy)["envFrom"]
+    assert deploy["spec"]["template"]["spec"]["volumes"] == [
         {"name": "telemetry-clickhouse-ca", "configMap": {"name": "wearables-internal-ca"}}
     ]
 
 
-def test_db_lord_newest_values_are_off_and_add_only_a_clickhouse_connection():
+def test_db_lord_newest_values_are_off_by_default():
     off, on = (
-        resource(render_backend("services/db-lord", "influxdb", *arguments), "Deployment")
+        env_values(resource(render("services/db-lord", *arguments), "Deployment"))
         for arguments in ((), ("--set", "newestValues.enabled=true"))
     )
-    assert "volumes" not in off["spec"]["template"]["spec"]
-    assert env_values(on) == {
-        "TELEMETRY_STORAGE_BACKEND": "influxdb",
-        "NEWEST_VALUES_ENABLED": "true",
-        "TELEMETRY_SCOPE_ID": "8bec8899-facd-4a87-9f6e-35475f566afe",
-        "CLICKHOUSE_URL": "https://clickhouse-telemetry.clickhouse.svc.cluster.local:8443",
-        "CLICKHOUSE_USER": "telemetry_reader",
-        # Not SSL_CERT_FILE, which would also change the connections to PostgreSQL and InfluxDB
-        "CLICKHOUSE_CA_FILE": "/etc/clickhouse-ca/ca.crt",
-    }
-    assert container(on)["envFrom"] == container(off)["envFrom"] + [{"secretRef": {"name": "db-lord-telemetry"}}]
-    assert container(on)["volumeMounts"] == [
-        {"name": "telemetry-clickhouse-ca", "mountPath": "/etc/clickhouse-ca", "readOnly": True}
-    ]
-    assert on["spec"]["template"]["spec"]["volumes"] == [
-        {"name": "telemetry-clickhouse-ca", "configMap": {"name": "wearables-internal-ca"}}
-    ]
+    assert on == {**off, "NEWEST_VALUES_ENABLED": "true"}
 
 
 def test_grafana_proxy_backend_switch_moves_the_dashboards_and_restarts():
@@ -790,9 +803,8 @@ def test_backend_switch_rejects_unknown_values(chart):
     assert "telemetryBackend must be influxdb or clickhouse" in render_backend(chart, "postgres", success=False)
 
 
-@pytest.mark.parametrize("chart", ["services/importservice", "services/db-lord"])
-def test_backend_is_set_only_through_the_switch(chart):
-    error = render_backend(chart, "influxdb", "--set", "env.TELEMETRY_STORAGE_BACKEND=clickhouse", success=False)
+def test_backend_is_set_only_through_the_switch():
+    error = render_backend("services/importservice", "influxdb", "--set", "env.TELEMETRY_STORAGE_BACKEND=clickhouse", success=False)
     assert "Set telemetryBackend instead" in error
 
 
@@ -831,7 +843,7 @@ def test_argocd_passes_one_backend_switch_outside_the_ignored_parameters(backend
         if app["kind"] == "Application"
         and "telemetryBackend" in app["spec"]["source"].get("helm", {}).get("valuesObject", {})
     }
-    assert switched == dict.fromkeys(["db-lord", "importservice", "grafana-proxy"], {"telemetryBackend": backend})
+    assert switched == dict.fromkeys(["importservice", "grafana-proxy"], {"telemetryBackend": backend})
     root = yaml.safe_load((ROOT / "gitops/setup/argocd/root-app.yaml").read_text())
     ignored = [pointer for rule in root["spec"]["ignoreDifferences"] for pointer in rule["jsonPointers"]]
     assert ignored == ["/spec/source/helm/parameters"]
@@ -841,13 +853,18 @@ def test_argocd_rejects_an_unknown_backend():
     assert "telemetryBackend must be" in render_apps("--set", "telemetryBackend=other", success=False)
 
 
-@pytest.mark.parametrize("disabled", ["clickhouse-telemetry", "grafana-telemetry"])
-def test_argocd_refuses_cutover_without_the_production_telemetry_apps(disabled):
-    arguments = ["--set-json", production_apps_without(disabled)]
-    error = render_apps(*arguments, "--set", "telemetryBackend=clickhouse", success=False)
-    assert f"telemetryBackend=clickhouse requires the {disabled} application" in error
-    applications = render_apps(*arguments, "--set", "telemetryBackend=influxdb")
-    assert "grafana-proxy" in {app["metadata"]["name"] for app in applications}
+@pytest.mark.parametrize(
+    ("backend", "required"),
+    [("influxdb", {"clickhouse-telemetry"}), ("clickhouse", {"clickhouse-telemetry", "grafana-telemetry"})],
+)
+def test_argocd_requires_the_production_telemetry_apps(backend, required):
+    # db-lord always reads ClickHouse; the patient dashboards need their Grafana only after the switch.
+    for name in ("clickhouse-telemetry", "grafana-telemetry"):
+        arguments = ["--set-json", production_apps_without(name), "--set", f"telemetryBackend={backend}"]
+        if name in required:
+            assert f"The {name} application is required" in render_apps(*arguments, success=False)
+        else:
+            assert "grafana-proxy" in {app["metadata"]["name"] for app in render_apps(*arguments)}
 
 
 @pytest.mark.parametrize("backend", ["influxdb", "clickhouse"])

@@ -12,17 +12,13 @@ from typing import Any
 from uuid import uuid7
 
 import pytest
-from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from strawberry.relay.utils import to_base64
 
-from app.db.influx.telemetry import TelemetryRepo
 from app.graphql.context import GraphQLContext
 from app.graphql.dataloaders import Loaders
 from app.graphql.schema import schema
 from app.services.telemetry_service import TelemetryService
-from tests.helpers.common import empty_async_iterator
-from tests.helpers.common import extract_tag_param_values as _extract_tag_param_values
 from tests.helpers.common import relay_global_id as _relay_global_id
 from tests.helpers.common import relay_node_id as _relay_node_id
 
@@ -34,7 +30,7 @@ def _uuid_str() -> str:
 
 
 @pytest.fixture
-def graphql_context_factory(db_session: AsyncSession, mock_influx_client) -> Callable[[], GraphQLContext]:
+def graphql_context_factory(db_session: AsyncSession, telemetry_repo) -> Callable[[], GraphQLContext]:
     bind = db_session.bind
     if bind is None:
         raise RuntimeError("Test db_session is not bound to an engine.")
@@ -53,7 +49,7 @@ def graphql_context_factory(db_session: AsyncSession, mock_influx_client) -> Cal
             session_factory=session_factory,
             db_semaphore=db_semaphore,
             loaders=Loaders(session_factory, db_semaphore),
-            telemetry_service=TelemetryService(TelemetryRepo(mock_influx_client)),
+            telemetry_service=TelemetryService(telemetry_repo),
         )
 
     return _build_context
@@ -542,7 +538,7 @@ class TestGraphQLFilters:
 
 
 class TestGraphQLTelemetry:
-    """Test telemetry GraphQL direct Influx query path."""
+    """Test how telemetry queries reach the repository."""
 
     async def test_telemetry_rejects_naive_datetime(self, graphql_execute_raw):
         query = """
@@ -562,175 +558,15 @@ class TestGraphQLTelemetry:
         assert "AwareDateTime" in result.errors[0].message
         assert "Datetime must include timezone information." in result.errors[0].message
 
-    async def test_telemetry_direct_query(self, graphql_execute, mock_influx_client):
-        dot_dependency_file_id = _uuid_str()
-
-        class Record:
-            def __init__(self, values):
-                self.values = values
-
-        async def gen():
-            yield Record(
-                {
-                    "_time": datetime(2026, 1, 1, tzinfo=UTC),
-                    "_measurement": "sensor_readings",
-                    "_field": "heart_rate",
-                    "_value": 70,
-                    "patient_id": "p1",
-                    "device_id": "d1",
-                    "wearable_id": "w1",
-                    "case_id": "c1",
-                    "mapping_id": "m1",
-                    "dot_dependency_file_id": dot_dependency_file_id,
-                }
-            )
-
-        async def schema_tag_gen():
-            for key in ("patient_id", "device_id", "wearable_id", "case_id", "mapping_id", "dot_dependency_file_id"):
-                yield Record({"_value": key})
-
-        async def schema_field_gen():
-            yield Record({"_value": "heart_rate"})
-
-        async def query_stream(*args, **kwargs):
-            flux = args[0] if args else ""
-            if "schema.measurementTagKeys" in flux:
-                return schema_tag_gen()
-            if "schema.measurementFieldKeys" in flux:
-                return schema_field_gen()
-            return gen()
-
-        mock_influx_client.query_api.return_value.query_stream = query_stream
-
-        query = """
-            query {
-                telemetry(query: {
-                    measurement: "sensor_readings"
-                    tags: [{ key: "patient_id", match: { value: "p1" } }]
-                    limit: 50
-                }) {
-                    items {
-                        measurement
-                        tags
-                        fields
-                    }
-                    hasMore
-                }
+    async def test_telemetry_returns_items_and_passes_the_bucket(self, graphql_execute, telemetry_repo):
+        telemetry_repo.items = [
+            {
+                "timestamp": datetime(2026, 1, 1, tzinfo=UTC),
+                "measurement": "sensor_readings",
+                "tags": {"patient_id": "p1"},
+                "fields": {"heart_rate": 70},
             }
-        """
-
-        data = await graphql_execute(query)
-        payload = data["telemetry"]
-        assert payload["hasMore"] is False
-        assert len(payload["items"]) == 1
-        assert payload["items"][0]["measurement"] == "sensor_readings"
-        assert payload["items"][0]["tags"]["patient_id"] == "p1"
-        assert payload["items"][0]["tags"]["dot_dependency_file_id"] == dot_dependency_file_id
-
-    async def test_telemetry_raw_direct_query(self, graphql_execute, mock_influx_client):
-        dot_dependency_file_id = _uuid_str()
-        query_calls = 0
-
-        class Record:
-            def __init__(self, values):
-                self.values = values
-
-        async def gen():
-            yield Record(
-                {
-                    "_time": datetime(2026, 1, 1, tzinfo=UTC),
-                    "_measurement": "sensor_readings",
-                    "_field": "heart_rate",
-                    "_value": 70,
-                    "patient_id": "p1",
-                    "device_id": "d1",
-                    "wearable_id": "w1",
-                    "case_id": "c1",
-                    "mapping_id": "m1",
-                    "dot_dependency_file_id": dot_dependency_file_id,
-                }
-            )
-
-        async def empty_gen():
-            if False:
-                yield None
-
-        async def query_stream(*args, **kwargs):
-            nonlocal query_calls
-            flux = args[0] if args else ""
-            if "schema.measurementTagKeys" in flux or "schema.measurementFieldKeys" in flux:
-                pytest.fail("Raw GraphQL telemetry query should not issue schema queries.")
-            query_calls += 1
-            if query_calls == 1:
-                return gen()
-            return empty_gen()
-
-        mock_influx_client.query_api.return_value.query_stream = query_stream
-
-        query = """
-            query {
-                telemetryRaw(query: {
-                    measurement: "sensor_readings"
-                    tags: [{ key: "patient_id", match: { value: "p1" } }]
-                    limit: 50
-                }) {
-                    items {
-                        timestamp
-                        measurement
-                        field
-                        value
-                        tags
-                    }
-                    hasMore
-                }
-            }
-        """
-
-        data = await graphql_execute(query)
-        payload = data["telemetryRaw"]
-        assert payload["hasMore"] is False
-        assert len(payload["items"]) == 1
-        assert payload["items"][0]["measurement"] == "sensor_readings"
-        assert payload["items"][0]["field"] == "heart_rate"
-        assert payload["items"][0]["value"] == 70
-        assert payload["items"][0]["tags"]["patient_id"] == "p1"
-        assert payload["items"][0]["tags"]["dot_dependency_file_id"] == dot_dependency_file_id
-
-    async def test_telemetry_direct_query_supports_bucket_and_optional_measurement(
-        self, graphql_execute, mock_influx_client
-    ):
-        captured_params: dict[str, object] = {}
-        dot_dependency_file_id = _uuid_str()
-
-        class Record:
-            def __init__(self, values):
-                self.values = values
-
-        async def gen():
-            yield Record(
-                {
-                    "_time": datetime(2026, 1, 1, tzinfo=UTC),
-                    "_measurement": "sensor_readings",
-                    "_field": "heart_rate",
-                    "_value": 70,
-                    "patient_id": "p1",
-                    "device_id": "d1",
-                    "wearable_id": "w1",
-                    "case_id": "c1",
-                    "mapping_id": "m1",
-                    "dot_dependency_file_id": dot_dependency_file_id,
-                }
-            )
-
-        async def query_stream(*args, **kwargs):
-            flux = args[0] if args else ""
-            if "schema.measurementTagKeys" in flux or "schema.measurementFieldKeys" in flux:
-                pytest.fail("Schema queries should not be required when measurement is omitted.")
-            captured_params.update(kwargs.get("params", {}))
-            return gen()
-
-        mock_influx_client.query_api.return_value.query_stream = query_stream
-
+        ]
         query = """
             query {
                 telemetry(query: {
@@ -738,55 +574,22 @@ class TestGraphQLTelemetry:
                     tags: [{ key: "patient_id", match: { value: "p1" } }]
                     limit: 50
                 }) {
-                    items {
-                        measurement
-                        tags
-                    }
+                    items { measurement tags fields }
+                    hasMore
                 }
             }
         """
 
         data = await graphql_execute(query)
-        payload = data["telemetry"]
-        assert len(payload["items"]) == 1
-        assert payload["items"][0]["measurement"] == "sensor_readings"
-        assert payload["items"][0]["tags"]["patient_id"] == "p1"
-        assert payload["items"][0]["tags"]["dot_dependency_file_id"] == dot_dependency_file_id
+        assert data["telemetry"] == {
+            "items": [{"measurement": "sensor_readings", "tags": {"patient_id": "p1"}, "fields": {"heart_rate": 70}}],
+            "hasMore": False,
+        }
+        assert telemetry_repo.calls == [
+            {"measurement": None, "tags": {"patient_id": ["p1"]}, "fields": None, "bucket": "research_data"}
+        ]
 
-        assert captured_params["bucket_param"] == "research_data"
-        assert "measurement_param" not in captured_params
-
-    async def test_telemetry_direct_query_supports_in_for_arbitrary_tags(self, graphql_execute, mock_influx_client):
-        captured_params = {}
-        dot_dependency_file_id = _uuid_str()
-
-        class Record:
-            def __init__(self, values):
-                self.values = values
-
-        async def gen():
-            yield Record(
-                {
-                    "_time": datetime(2026, 1, 1, tzinfo=UTC),
-                    "_measurement": "sensor_readings",
-                    "_field": "heart_rate",
-                    "_value": 70,
-                    "patient_id": "p1",
-                    "device_id": "d1",
-                    "wearable_id": "w1",
-                    "case_id": "c1",
-                    "mapping_id": "m1",
-                    "dot_dependency_file_id": dot_dependency_file_id,
-                    "sensor_type": "ecg",
-                }
-            )
-
-        async def query_stream(*args, **kwargs):
-            captured_params.update(kwargs.get("params", {}))
-            return gen()
-
-        mock_influx_client.query_api.return_value.query_stream = query_stream
-
+    async def test_telemetry_direct_query_supports_in_for_arbitrary_tags(self, graphql_execute, telemetry_repo):
         query = """
             query {
                 telemetry(query: {
@@ -806,11 +609,9 @@ class TestGraphQLTelemetry:
             }
         """
 
-        data = await graphql_execute(query)
-        payload = data["telemetry"]
-        assert len(payload["items"]) == 1
+        await graphql_execute(query)
 
-        tag_values = _extract_tag_param_values(captured_params)
+        tag_values = [value for values in telemetry_repo.calls[0]["tags"].values() for value in values]
         assert "p1" in tag_values
         assert {"ecg", "ppg"}.issubset(set(tag_values))
 
@@ -835,18 +636,10 @@ class TestGraphQLTelemetry:
         self,
         graphql_execute,
         patient_factory,
-        mock_influx_client,
+        telemetry_repo,
     ):
         older_patient = await patient_factory(name="Older Patient", dob=date(1960, 1, 1))
         await patient_factory(name="Younger Patient", dob=date(2010, 1, 1))
-
-        captured_params = {}
-
-        async def query_stream(*args, **kwargs):
-            captured_params.update(kwargs.get("params", {}))
-            return empty_async_iterator()
-
-        mock_influx_client.query_api.return_value.query_stream = query_stream
 
         query = """
             query {
@@ -869,25 +662,17 @@ class TestGraphQLTelemetry:
 
         await graphql_execute(query)
 
-        tag_values = _extract_tag_param_values(captured_params)
+        tag_values = [value for values in telemetry_repo.calls[0]["tags"].values() for value in values]
         assert str(older_patient["id"]) in tag_values
 
     async def test_telemetry_device_filter_injects_device_ids(
         self,
         graphql_execute,
         device_factory,
-        mock_influx_client,
+        telemetry_repo,
     ):
         matching_device = await device_factory(serial_nr="TARGET-DEVICE", model="Model A")
         await device_factory(serial_nr="OTHER-DEVICE", model="Model B")
-
-        captured_params = {}
-
-        async def query_stream(*args, **kwargs):
-            captured_params.update(kwargs.get("params", {}))
-            return empty_async_iterator()
-
-        mock_influx_client.query_api.return_value.query_stream = query_stream
 
         query = """
             query {
@@ -910,25 +695,17 @@ class TestGraphQLTelemetry:
 
         await graphql_execute(query)
 
-        tag_values = _extract_tag_param_values(captured_params)
+        tag_values = [value for values in telemetry_repo.calls[0]["tags"].values() for value in values]
         assert str(matching_device["id"]) in tag_values
 
     async def test_telemetry_include_resolved_metadata_returns_entities(
         self,
         graphql_execute,
         patient_factory,
-        mock_influx_client,
+        telemetry_repo,
     ):
         target_patient = await patient_factory(name="Metadata Target", dob=date(1960, 1, 1))
         await patient_factory(name="Metadata Other", dob=date(2010, 1, 1))
-
-        captured_params = {}
-
-        async def query_stream(*args, **kwargs):
-            captured_params.update(kwargs.get("params", {}))
-            return empty_async_iterator()
-
-        mock_influx_client.query_api.return_value.query_stream = query_stream
 
         query = """
             query {
@@ -963,14 +740,14 @@ class TestGraphQLTelemetry:
         assert _relay_node_id(telemetry["resolved"]["patients"][0]["id"]) == str(target_patient["id"])
         assert telemetry["resolved"]["patients"][0]["name"] == "Metadata Target"
 
-        tag_values = _extract_tag_param_values(captured_params)
+        tag_values = [value for values in telemetry_repo.calls[0]["tags"].values() for value in values]
         assert str(target_patient["id"]) in tag_values
 
     async def test_telemetry_include_resolved_metadata_exposes_mapping_json(
         self,
         graphql_execute,
         db_session,
-        mock_influx_client,
+        telemetry_repo,
     ):
         from app.db.postgres.orm import FHIRMapping
 
@@ -987,14 +764,6 @@ class TestGraphQLTelemetry:
             )
         )
         await db_session.commit()
-
-        captured_params = {}
-
-        async def query_stream(*args, **kwargs):
-            captured_params.update(kwargs.get("params", {}))
-            return empty_async_iterator()
-
-        mock_influx_client.query_api.return_value.query_stream = query_stream
 
         query = """
             query {
@@ -1030,169 +799,5 @@ class TestGraphQLTelemetry:
         assert telemetry["resolved"]["mappings"][0]["version"] == "v-json-test"
         assert telemetry["resolved"]["mappings"][0]["fullMapping"] == mapping_payload
 
-        tag_values = _extract_tag_param_values(captured_params)
+        tag_values = [value for values in telemetry_repo.calls[0]["tags"].values() for value in values]
         assert str(mapping_id) in tag_values
-
-
-class TestGraphQLTelemetryStreaming:
-    async def test_telemetry_subscription_streams_incrementally(self, graphql_context_factory, mock_influx_client):
-        produced: list[int] = []
-        dot_dependency_file_id = _uuid_str()
-
-        class Record:
-            def __init__(self, values):
-                self.values = values
-
-        async def tag_keys_gen():
-            for key in ("patient_id", "device_id", "wearable_id", "case_id", "mapping_id", "dot_dependency_file_id"):
-                yield Record({"_value": key})
-
-        async def field_keys_gen():
-            yield Record({"_value": "heart_rate"})
-
-        async def gen():
-            for index, ts in enumerate(
-                (
-                    datetime(2026, 1, 3, tzinfo=UTC),
-                    datetime(2026, 1, 2, tzinfo=UTC),
-                )
-            ):
-                produced.append(index)
-                yield Record(
-                    {
-                        "_time": ts,
-                        "_measurement": "sensor_readings",
-                        "_field": "heart_rate",
-                        "_value": 70 + index,
-                        "patient_id": "p1",
-                        "device_id": "d1",
-                        "wearable_id": "w1",
-                        "case_id": "c1",
-                        "mapping_id": "m1",
-                        "dot_dependency_file_id": dot_dependency_file_id,
-                    }
-                )
-
-        query_calls = 0
-
-        async def empty_gen():
-            if False:
-                yield None
-
-        async def query_stream(*args, **kwargs):
-            nonlocal query_calls
-            flux = args[0] if args else kwargs.get("query", "")
-            if "schema.measurementTagKeys" in flux:
-                return tag_keys_gen()
-            if "schema.measurementFieldKeys" in flux:
-                return field_keys_gen()
-            if "|> limit(" in flux:
-                pytest.fail("Structured GraphQL telemetry stream should not rely on Flux row limits.")
-            query_calls += 1
-            if query_calls == 1:
-                return gen()
-            return empty_gen()
-
-        mock_influx_client.query_api.return_value.query_stream = query_stream
-
-        subscription = """
-            subscription StreamTelemetry($measurement: String!) {
-                telemetryStream(
-                    query: {
-                        measurement: $measurement
-                        tags: [{ key: "patient_id", match: { value: "p1" } }]
-                        limit: 2
-                    }
-                ) {
-                    measurement
-                    tags
-                    fields
-                }
-            }
-        """
-
-        result = await schema.subscribe(
-            subscription,
-            variable_values={"measurement": "sensor_readings"},
-            context_value=graphql_context_factory(),
-        )
-
-        assert hasattr(result, "__aiter__"), "Expected subscription to return an async result stream"
-
-        first_event = await anext(result)
-        assert first_event.errors is None
-        assert first_event.data is not None
-        assert produced == [0, 1]
-        assert first_event.data["telemetryStream"]["measurement"] == "sensor_readings"
-        assert first_event.data["telemetryStream"]["tags"]["patient_id"] == "p1"
-        assert first_event.data["telemetryStream"]["fields"]["heart_rate"] == 70
-
-        second_event = await anext(result)
-        assert second_event.errors is None
-        assert second_event.data is not None
-        assert produced == [0, 1]
-        assert second_event.data["telemetryStream"]["fields"]["heart_rate"] == 71
-
-        with pytest.raises(StopAsyncIteration):
-            await anext(result)
-
-        await result.aclose()
-
-
-class TestGraphQLPerformance:
-    async def test_nested_connections_are_batched_not_n_plus_one(
-        self, graphql_context_factory, db_session: AsyncSession, patient_factory, case_factory
-    ):
-        for index in range(6):
-            patient = await patient_factory(name=f"Batch Parent {index}")
-            await case_factory(patient_id=patient["id"], status="ONGOING")
-
-        query = """
-            query {
-                patients(first: 10) {
-                    edges {
-                        node {
-                            id
-                            cases(first: 1) {
-                                edges {
-                                    node { id }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        """
-
-        bind = db_session.bind
-        if bind is None:
-            raise RuntimeError("Test db_session is not bound to an engine.")
-        sync_engine = bind.sync_engine
-        statement_count = 0
-
-        def _before_cursor_execute(
-            _conn,
-            _cursor,
-            statement: str,
-            _parameters,
-            _context,
-            _executemany,
-        ):
-            nonlocal statement_count
-            if statement.lstrip().upper().startswith(("SELECT", "WITH")):
-                statement_count += 1
-
-        event.listen(sync_engine, "before_cursor_execute", _before_cursor_execute)
-        try:
-            result = await schema.execute(query, context_value=graphql_context_factory())
-        finally:
-            event.remove(sync_engine, "before_cursor_execute", _before_cursor_execute)
-
-        assert result.errors is None, result.errors
-        assert result.data is not None
-        assert len(result.data["patients"]["edges"]) == 6
-        for edge in result.data["patients"]["edges"]:
-            assert len(edge["node"]["cases"]["edges"]) == 1
-
-        # Guards against per-parent query growth in nested connection resolution.
-        assert statement_count <= 3

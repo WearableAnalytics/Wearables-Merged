@@ -1,0 +1,125 @@
+import json
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid7
+
+import pytest
+
+from app.core.exceptions import TelemetryUnavailableError
+from tests.fixtures.telemetry import DATASET_ID, SCOPE_ID
+
+pytestmark = [pytest.mark.anyio, pytest.mark.integration]
+
+START = datetime(2025, 3, 1, tzinfo=UTC)
+END = START + timedelta(hours=4)
+
+
+def reading(patient, measurement, minute, value, category="instantaneous", source="watch"):
+    return {
+        "patient_id": str(patient),
+        "measurement": measurement,
+        "timestamp": (START + timedelta(minutes=minute)).isoformat(),
+        "fields": {"value": value},
+        "other_tags": {"category": f"measurements.{category}", "source-key": source},
+    }
+
+
+async def lines(repo, **query):
+    blocks = [block async for block in repo.stream_lines(start=START, end=END, **query)]
+    return [json.loads(line) for line in b"".join(blocks).splitlines()]
+
+
+async def test_lines_keep_every_value(integration_telemetry_repo, write_telemetry):
+    patient = uuid7()
+    fields = {
+        "value": 60.5,
+        "count": 9223372036854775807,
+        "text": 'Größe "x"\r\n\t\\ / \u2028 😀',
+        "ok": True,
+        "none": None,
+    }
+    payload = {**reading(patient, "heart/rate", 1, 60.5), "fields": fields, "timestamp": "2025-03-01T00:00:00.123456Z"}
+    payload["other_tags"]["note"] = 'a "b"\r\n/ü'
+    await write_telemetry([payload])
+    [item] = await lines(integration_telemetry_repo, tags={"patient_id": [str(patient)]})
+    assert item == {
+        "measurement": "heart/rate",
+        "timestamp": "2025-03-01T00:00:00.123456Z",
+        "tags": {"patient_id": str(patient), **payload["other_tags"]},
+        "fields": fields,
+    }
+    assert list(item["fields"]) == sorted(fields)
+    page = await integration_telemetry_repo.read_window(None, START, END, {"patient_id": [str(patient)]})
+    assert page.items == [{**item, "timestamp": datetime(2025, 3, 1, 0, 0, 0, 123456, tzinfo=UTC)}]
+
+
+async def test_patient_filter_uses_the_column(integration_telemetry_repo, write_telemetry, clickhouse_client):
+    patient = uuid7()
+    row = {
+        "scope_id": str(SCOPE_ID),
+        "dataset_id": str(DATASET_ID),
+        "patient_id": str(patient),
+        "measurement": "steps",
+        "storage_time_ns": str(int(START.timestamp()) * 10**9),
+        "point_id": str(uuid7()),
+        "point_tags": {"device-id": str(patient)},
+        "fields": {"value": "5"},
+        "value": 5,
+        "typed_offset": 0,
+    }
+    response = await clickhouse_client.post(
+        "/", content="INSERT INTO analytics.telemetry_points FORMAT JSONEachRow\n" + json.dumps(row)
+    )
+    assert response.status_code == 200, response.text
+    await write_telemetry([reading(uuid7(), "steps", 1, 7)])
+    tags = {"patient_id": [str(patient)]}
+    assert [item["fields"] for item in await lines(integration_telemetry_repo, tags=tags)] == [{"value": 5}]
+    assert await integration_telemetry_repo.latest_timestamp(tags=tags, start=START, end=END) == START
+    assert await lines(integration_telemetry_repo, tags={"patient_id": ["not-a-uuid"]}) == []
+
+
+async def test_thinning_keeps_extremes_per_series_and_all_other_readings(integration_telemetry_repo, write_telemetry):
+    patient, other = uuid7(), uuid7()
+    payloads = []
+    for minute in range(240):
+        value = 60 + minute % 10
+        payloads += [
+            reading(patient, "heart-rate", minute, value, source="watch"),
+            reading(patient, "heart-rate", minute, value + 100, source="ring"),
+            reading(other, "heart-rate", minute, value + 200),
+            reading(patient, "steps", minute, 1, category="cumulative"),
+            reading(patient, "distance-delta", minute, 2),
+        ]
+    # Without a numeric `value` there is nothing to compare, so these stay.
+    payloads += [{**reading(patient, "ecg", 5, 0), "fields": {"text": "x"}}]
+    await write_telemetry(payloads)
+
+    tags = {"patient_id": [str(patient), str(other)]}
+    items = await lines(integration_telemetry_repo, tags=tags, max_points=16)
+
+    def values(measurement, owner=patient, source="watch"):
+        return [
+            item["fields"].get("value")
+            for item in items
+            if item["measurement"] == measurement
+            and UUID(item["tags"]["patient_id"]) == owner
+            and item["tags"]["source-key"] == source
+        ]
+
+    # Eight time steps of 30 minutes, each with its lowest and highest reading.
+    assert sorted(values("heart-rate")) == [60] * 8 + [69] * 8
+    assert sorted(values("heart-rate", source="ring")) == [160] * 8 + [169] * 8
+    assert sorted(values("heart-rate", owner=other)) == [260] * 8 + [269] * 8
+    assert sum(values("steps")) == 240 and sum(values("distance-delta")) == 480
+    assert values("ecg") == [None]
+
+
+async def test_error_after_the_first_rows_fails_the_read(integration_telemetry_repo):
+    sql = (
+        "SELECT concat('{\"n\":', toString(number), '}'), throwIf(number = 3000000) FROM numbers(4000000) "
+        "SETTINGS max_block_size = 10000 FORMAT TSVRaw"
+    )
+    received = 0
+    with pytest.raises(TelemetryUnavailableError):
+        async for block in integration_telemetry_repo.query_lines(sql):
+            received += len(block)
+    assert received

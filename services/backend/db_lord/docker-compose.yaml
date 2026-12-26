@@ -15,19 +15,18 @@ services:
       timeout: 3s
       retries: 30
 
-  influxdb:
-    image: influxdb:2.7
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.3.74.3
     ports:
-      - "8086:8086"
+      - "8123:8123"
     environment:
-      DOCKER_INFLUXDB_INIT_MODE: setup
-      DOCKER_INFLUXDB_INIT_USERNAME: admin
-      DOCKER_INFLUXDB_INIT_PASSWORD: password123456
-      DOCKER_INFLUXDB_INIT_ORG: my-org
-      DOCKER_INFLUXDB_INIT_BUCKET: medical_data
-      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: devtoken123
+      CLICKHOUSE_USER: telemetry_admin
+      CLICKHOUSE_PASSWORD: clickhouse
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
     volumes:
-      - influxdb_data:/var/lib/influxdb2
+      - clickhouse_data:/var/lib/clickhouse
+      - ../../../gitops/apps/platform/clickhouse-telemetry/sql/init/001_telemetry.sql:/docker-entrypoint-initdb.d/001_telemetry.sql:ro
+      - ../../../gitops/apps/platform/clickhouse-telemetry/sql/init/003_readers.sql:/docker-entrypoint-initdb.d/003_readers.sql:ro
 
   api:
     build: .
@@ -44,14 +43,14 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: wearables
-      INFLUX_URL: http://influxdb:8086
-      INFLUX_TOKEN: devtoken123
-      INFLUX_ORG: my-org
-      INFLUX_BUCKET: medical_data
+      TELEMETRY_SCOPE_ID: 8bec8899-facd-4a87-9f6e-35475f566afe
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_USER: telemetry_admin
+      CLICKHOUSE_PASSWORD: clickhouse
     depends_on:
       db:
         condition: service_healthy
-      influxdb:
+      clickhouse:
         condition: service_started
     volumes:
       - .:/app
@@ -63,5 +62,5 @@ services:
 
 volumes:
   postgres_data:
-  influxdb_data:
+  clickhouse_data:
   venv:

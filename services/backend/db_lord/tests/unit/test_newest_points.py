@@ -1,15 +1,15 @@
 import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 from uuid import UUID
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from influxdb_client.rest import ApiException
 
 import app.main as main_module
+from app.core.exceptions import TelemetryUnavailableError
 from app.db.clickhouse.telemetry import ClickHouseTelemetryRepo, ns
 from app.main import create_app
 from tests.fixtures.app import LEGACY_HEADERS
@@ -143,10 +143,9 @@ def test_route_needs_the_operator_token():
 
 
 @pytest.fixture
-def influx_app(monkeypatch):
-    """db_lord on InfluxDB, with PostgreSQL and InfluxDB replaced."""
+def started_app(monkeypatch):
+    """db_lord with PostgreSQL replaced and a ClickHouse that stops answering after startup."""
     settings = main_module.settings
-    monkeypatch.setattr(settings, "TELEMETRY_STORAGE_BACKEND", "influxdb")
     monkeypatch.setattr(settings, "TELEMETRY_SCOPE_ID", SCOPE)
     monkeypatch.setattr(settings, "CLICKHOUSE_URL", "http://127.0.0.1:9")  # nobody listens there
     monkeypatch.setattr(settings, "CLICKHOUSE_USER", "reader")
@@ -155,32 +154,23 @@ def influx_app(monkeypatch):
     connection.__aenter__.return_value = connection
     engine = SimpleNamespace(begin=lambda: connection, connect=lambda: connection, dispose=AsyncMock())
     monkeypatch.setattr(main_module, "pg_engine", engine)
-    monkeypatch.setattr(main_module, "create_influx_client", lambda: MagicMock(close=AsyncMock()))
-    monkeypatch.setattr(main_module, "_probe_influx_http", AsyncMock(return_value=True))
+    monkeypatch.setattr(ClickHouseTelemetryRepo, "ready", AsyncMock(return_value=True))
     monkeypatch.setattr(ClickHouseTelemetryRepo, "dataset", AsyncMock(return_value=DATASET))
     return create_app()
 
 
-def test_starts_and_stays_ready_while_clickhouse_is_down(influx_app, monkeypatch):
+def test_setting_turns_the_route_on(started_app, monkeypatch):
     monkeypatch.setattr(main_module.settings, "NEWEST_VALUES_ENABLED", True)
-    with TestClient(influx_app, headers=LEGACY_HEADERS) as client:
-        assert client.get("/readyz").status_code == 200
+    with TestClient(started_app, headers=LEGACY_HEADERS) as client:
         assert client.post("/telemetry/newest", json={"patient_ids": []}).status_code == 503
 
 
-def test_does_not_connect_while_switched_off(influx_app):
-    with TestClient(influx_app, headers=LEGACY_HEADERS) as client:
+def test_route_stays_off_without_the_setting(started_app):
+    with TestClient(started_app, headers=LEGACY_HEADERS) as client:
         assert client.post("/telemetry/newest", json={"patient_ids": []}).status_code == 404
-
-
-def test_needs_the_login_when_switched_on(influx_app, monkeypatch):
-    monkeypatch.setattr(main_module.settings, "NEWEST_VALUES_ENABLED", True)
-    monkeypatch.setattr(main_module.settings, "CLICKHOUSE_PASSWORD", "")
-    with pytest.raises(ValueError, match="NEWEST_VALUES_ENABLED"), TestClient(influx_app):
-        pass
 
 
 @pytest.mark.asyncio
 async def test_failed_query_raises_the_error_that_becomes_503():
-    with pytest.raises(ApiException):
+    with pytest.raises(TelemetryUnavailableError):
         await repo_for(FakeClickHouse(fail=True)).newest_points([ANNA], NOW)

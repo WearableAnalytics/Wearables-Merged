@@ -61,7 +61,7 @@ class MeasurementPoint(BaseModel):
     )
     value: Any = Field(default=None, description="The reading's `value` field.")
     fields: dict[str, Any] = Field(default_factory=dict, description="All other fields of the reading.")
-    tags: dict[str, str] = Field(default_factory=dict, description="Remaining Influx tags of the reading.")
+    tags: dict[str, str] = Field(default_factory=dict, description="Remaining tags of the reading.")
 
     @classmethod
     def from_telemetry(cls, point: TelemetryPoint) -> MeasurementPoint:

@@ -4,7 +4,6 @@ from collections.abc import AsyncGenerator
 import pytest
 from fastapi import FastAPI, Request
 from httpx import ASGITransport, AsyncClient
-from influxdb_client.client.influxdb_client_async import InfluxDBClientAsync
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.graphql.context import GraphQLContext
@@ -23,9 +22,8 @@ def legacy_capabilities(monkeypatch):
     monkeypatch.setattr(settings, "API_TOKEN_SERVICE_TOKEN", LEGACY_HEADERS["X-Api-Token-Service-Token"])
 
 
-def _configure_test_app(main_app: FastAPI, db_session: AsyncSession, influx_client: InfluxDBClientAsync) -> None:
+def _configure_test_app(main_app: FastAPI, db_session: AsyncSession, telemetry_repo) -> None:
     from app.api.dependencies import get_db, get_graphql_context
-    from app.db.influx.telemetry import TelemetryRepo
     from app.graphql.dataloaders import Loaders
     from app.services.telemetry_service import TelemetryService
 
@@ -33,7 +31,7 @@ def _configure_test_app(main_app: FastAPI, db_session: AsyncSession, influx_clie
     if bind is None:
         raise RuntimeError("Test db_session is not bound to an engine.")
 
-    telemetry_service = TelemetryService(TelemetryRepo(influx_client))
+    telemetry_service = TelemetryService(telemetry_repo)
     session_factory = async_sessionmaker(
         bind=bind,
         class_=AsyncSession,
@@ -62,17 +60,16 @@ def _configure_test_app(main_app: FastAPI, db_session: AsyncSession, influx_clie
 
     main_app.dependency_overrides[get_db] = override_get_db
     main_app.dependency_overrides[get_graphql_context] = override_graphql_context
-    main_app.state.influx_client = influx_client
     main_app.state.telemetry_service = telemetry_service
 
 
 @pytest.fixture
-async def app(db_session: AsyncSession, mock_influx_client) -> AsyncGenerator[FastAPI]:
+async def app(db_session: AsyncSession, telemetry_repo) -> AsyncGenerator[FastAPI]:
     """Create a FastAPI app with test dependencies."""
     from app.main import create_app
 
     main_app = create_app()
-    _configure_test_app(main_app, db_session, mock_influx_client)
+    _configure_test_app(main_app, db_session, telemetry_repo)
 
     yield main_app
 
@@ -88,12 +85,12 @@ async def client(app: FastAPI) -> AsyncGenerator[AsyncClient]:
 
 
 @pytest.fixture
-async def integration_app(integration_db_session: AsyncSession, integration_influx_client) -> AsyncGenerator[FastAPI]:
+async def integration_app(integration_db_session: AsyncSession, integration_telemetry_repo) -> AsyncGenerator[FastAPI]:
     """Create a FastAPI app with real database connections for integration tests."""
     from app.main import create_app
 
     main_app = create_app()
-    _configure_test_app(main_app, integration_db_session, integration_influx_client)
+    _configure_test_app(main_app, integration_db_session, integration_telemetry_repo)
 
     yield main_app
 

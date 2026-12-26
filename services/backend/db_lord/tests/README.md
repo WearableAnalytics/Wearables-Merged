@@ -5,13 +5,11 @@ GitHub Copilot was used extensively to assist in writing these tests; however, b
 ## Directory layout
 
 - `tests/unit/`
-  Fast tests using SQLite and mocked InfluxDB
+  Fast tests using SQLite and a recording telemetry repository
 - `tests/integration/`
-  Real dependency tests using testcontainers (`postgres:18` + InfluxDB)
+  Real dependency tests using testcontainers (`postgres:18` + ClickHouse with the schema from `gitops/apps/platform/clickhouse-telemetry/sql/init`)
 - `tests/smoke/`
   Minimal startup/health/lifespan style checks
-- `tests/perf/`
-  Manual telemetry read benchmarks
 - `tests/helpers/`
   Shared assertion and API helper functions
 - `tests/fixtures/`
@@ -35,8 +33,6 @@ Prerequisites:
   - `uv run pytest -m "not integration" -q`
 - integration only:
   - `uv run pytest -m integration -q`
-- manual perf benchmark:
-  - `uv run pytest tests/perf/test_telemetry_read_perf.py --run-perf -s -q`
 
 ## Markers and async style
 
@@ -52,9 +48,9 @@ Prerequisites:
   - SQLite engine/session for unit scope
   - PostgreSQL testcontainer + Alembic schema for integration scope
   - transaction/savepoint isolation
-- `tests/fixtures/influx.py`
-  - mocked Influx client/repo for unit scope
-  - real Influx testcontainer client/repo for integration scope
+- `tests/fixtures/telemetry.py`
+  - recording telemetry repository for unit scope
+  - ClickHouse testcontainer, repository and `write_telemetry` for integration scope
 - `tests/fixtures/app.py`
   - app/client fixtures with dependency overrides
   - GraphQL context/session wiring
@@ -99,22 +95,3 @@ Use helpers from `tests/helpers/api.py` instead of ad-hoc assertions:
   - first validate HTTP response with `assert_graphql_ok/assert_graphql_error`
 - flaky telemetry visibility:
   - use polling helper patterns already used in integration tests (`eventually`)
-
-## Performance tests
-
-- `tests/perf/test_telemetry_read_perf.py` is the manual sequential benchmark for telemetry read paths
-- it prints:
-  - a short human-readable timing summary
-- it covers:
-  - REST structured page reads
-  - GraphQL structured page reads
-  - REST raw page reads
-  - REST raw page reads filtered to `heart_rate`
-  - REST raw page streaming
-  - full structured/raw window scans
-  - full structured/raw streaming
-- telemetry reads now use window semantics:
-  - request `limit`
-  - response `has_more`
-  - follow-up with response `next_end` as the next request `end`
-- perf tests are skipped unless `--run-perf` is passed

@@ -17,22 +17,16 @@ service:
 # Existing secret with the connection settings and credentials. The chart never
 # creates it: it is created out of band before the install (production:
 # scripts/bootstrap-runtime-secrets.sh, locally: gitops/secrets/local).
-# Keys: POSTGRES_SERVER, POSTGRES_PORT, POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD,
-#       INFLUX_URL, INFLUX_ORG, INFLUX_BUCKET, INFLUX_TOKEN
+# Keys: POSTGRES_SERVER, POSTGRES_PORT, POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD
 secretRef: "db-lord-secrets"
 extraSecretRefs: []
 env: {}
 
-# Telemetry store for API and export reads: influxdb or clickhouse. The Argo CD apps
-# chart sets the same value for db-lord, importservice and grafana-proxy.
-telemetryBackend: influxdb
-
-# Newest vitals for the "Patient overview" (POST /telemetry/newest). Always read from
-# ClickHouse, whatever telemetryBackend says. Needs the secret below before it is turned on.
+# Newest vitals for the "Patient overview" (POST /telemetry/newest).
 newestValues:
   enabled: false
 
-# Rendered only with telemetryBackend: clickhouse or newestValues.enabled: true, except scopeId.
+# Telemetry store for API and export reads.
 clickhouse:
   url: "https://clickhouse-telemetry.clickhouse.svc.cluster.local:8443"
   user: telemetry_reader

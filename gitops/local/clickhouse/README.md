@@ -2,8 +2,9 @@
 
 `setup.sh` runs the telemetry services with ClickHouse in their own Minikube
 profile, `wearables-clickhouse-charts`, separate from the
-[regular local setup](../README.md), which does not include ClickHouse. All data
-is synthetic.
+[regular local setup](../README.md). It has no web app or BFF, checks upload
+receipts in ClickHouse and can show the patient dashboards on ClickHouse. All
+data is synthetic.
 
 ## Start
 

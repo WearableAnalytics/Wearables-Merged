@@ -102,23 +102,24 @@ services:
     restart: "no"
 
   # ---------------------------------------------------------------- ingestion
+  # Copies wearables-lp to the typed topic that ClickHouse consumes.
   telemetry-adapter:
-    profiles: [clickhouse-ingestion]
     image: ${COMPOSE_PROJECT_NAME:-wearables}-importservice:local
     build: ../../services/backend/importservice
     command: ["python", "-m", "app.telemetry_adapter"]
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      TELEMETRY_SCOPE_ID: ${TELEMETRY_SCOPE_ID:-}
-      TELEMETRY_SOURCE_GENERATION: ${TELEMETRY_SOURCE_GENERATION:-}
+      TELEMETRY_SCOPE_ID: ${TELEMETRY_SCOPE_ID:-8bec8899-facd-4a87-9f6e-35475f566afe}
+      TELEMETRY_SOURCE_GENERATION: ${TELEMETRY_SOURCE_GENERATION:-local-v1}
       TELEMETRY_ADAPTER_GROUP: ${TELEMETRY_ADAPTER_GROUP:-wearables-telemetry-adapter-v1}
-      TELEMETRY_CATALOG_DSN: ${TELEMETRY_CATALOG_DSN:-}
+      TELEMETRY_CATALOG_DSN: host=postgres dbname=db_lord user=postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Run python3 init_env.py first}
       TELEMETRY_BUCKET_ALIAS: ${INFLUX_BUCKET:-measurements}
     depends_on:
       kafka-init:
         condition: service_completed_successfully
-      postgres:
-        condition: service_healthy
+      telemetry-catalog:
+        condition: service_completed_successfully
     restart: on-failure
 
   ingestion-db-setup:
@@ -162,10 +163,10 @@ services:
       INGEST_DATABASE_URL: ${INGEST_DATABASE_URL:?Run python3 init_env.py first}
       INGEST_ARCHIVE_KEY: ${INGEST_ARCHIVE_KEY:?Run python3 init_env.py first}
       INGEST_SIGNING_KEY: ${INGEST_SIGNING_KEY:?Run python3 init_env.py first}
-      TELEMETRY_STORAGE_BACKEND: ${TELEMETRY_STORAGE_BACKEND:-influxdb}
+      TELEMETRY_STORAGE_BACKEND: ${TELEMETRY_STORAGE_BACKEND:-clickhouse}
       CLICKHOUSE_RECEIPT_URL: ${CLICKHOUSE_RECEIPT_URL:-http://clickhouse:8123}
       CLICKHOUSE_RECEIPT_USER: ${CLICKHOUSE_RECEIPT_USER:-telemetry_verifier}
-      CLICKHOUSE_RECEIPT_PASSWORD: ${CLICKHOUSE_RECEIPT_PASSWORD:-}
+      CLICKHOUSE_RECEIPT_PASSWORD: ${CLICKHOUSE_RECEIPT_PASSWORD:?Run python3 init_env.py first}
       INFLUXDB_URL: http://influxdb:8086
       INFLUXDB_ORG: ${INFLUX_ORG:-wearables-project}
       INFLUXDB_BUCKET: ${INFLUX_BUCKET:-measurements}
@@ -249,7 +250,6 @@ services:
   # ---------------------------------------------------------------- storage
   clickhouse:
     image: clickhouse/clickhouse-server:26.3.74.3
-    profiles: [clickhouse]
     environment:
       CLICKHOUSE_USER: telemetry_admin
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
@@ -272,6 +272,28 @@ services:
       interval: 3s
       timeout: 5s
       retries: 30
+
+  # Migrations for existing volumes, and the logins of db-lord and the importer. sql/init
+  # creates only their roles.
+  clickhouse-setup:
+    image: clickhouse/clickhouse-server:26.3.74.3
+    environment:
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Run python3 init_env.py first}
+      READER_PASSWORD: ${CLICKHOUSE_DB_LORD_PASSWORD:?Run python3 init_env.py first}
+      RECEIPT_PASSWORD: ${CLICKHOUSE_RECEIPT_PASSWORD:?Run python3 init_env.py first}
+    entrypoint:
+      - /bin/bash
+      - -ec
+      - >-
+        clickhouse-client --host clickhouse --user telemetry_admin --password "$$CLICKHOUSE_PASSWORD"
+        --param_reader="$$READER_PASSWORD" --param_receipt="$$RECEIPT_PASSWORD"
+        --queries-file /sql/migrations/*.sql /sql/users.sql
+    volumes:
+      - ../../gitops/apps/platform/clickhouse-telemetry/sql:/sql:ro
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    restart: "no"
 
   influxdb:
     image: influxdb:2.7
@@ -314,12 +336,11 @@ services:
   db-lord:
     build: ../../services/backend/db_lord
     environment:
-      <<: *influx-env
-      TELEMETRY_STORAGE_BACKEND: ${TELEMETRY_STORAGE_BACKEND:-influxdb}
-      TELEMETRY_SCOPE_ID: ${TELEMETRY_SCOPE_ID:-}
+      TELEMETRY_SCOPE_ID: ${TELEMETRY_SCOPE_ID:-8bec8899-facd-4a87-9f6e-35475f566afe}
+      TELEMETRY_DEFAULT_BUCKET: ${INFLUX_BUCKET:-measurements}
       CLICKHOUSE_URL: http://clickhouse:8123
       CLICKHOUSE_USER: ${CLICKHOUSE_DB_LORD_USER:-telemetry_reader}
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_DB_LORD_PASSWORD:-}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_DB_LORD_PASSWORD:?Run python3 init_env.py first}
       POSTGRES_SERVER: postgres
       POSTGRES_PORT: 5432
       POSTGRES_DB: db_lord
@@ -338,13 +359,34 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      influxdb:
-        condition: service_healthy
+      clickhouse-setup:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/livez', timeout=2)"]
       interval: 3s
       timeout: 3s
       retries: 30
+
+  # Dataset that the telemetry adapter writes and db-lord reads. The tables come from the db-lord migrations.
+  telemetry-catalog:
+    image: postgres:18
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGDATABASE: db_lord
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Run python3 init_env.py first}
+    entrypoint: ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-f", "/bootstrap/telemetry-catalog.sql"]
+    command:
+      - -v
+      - scope=${TELEMETRY_SCOPE_ID:-8bec8899-facd-4a87-9f6e-35475f566afe}
+      - -v
+      - alias=${INFLUX_BUCKET:-measurements}
+    volumes:
+      - ./postgres/telemetry-catalog.sql:/bootstrap/telemetry-catalog.sql:ro
+    depends_on:
+      db-lord:
+        condition: service_healthy
+    restart: "no"
 
   extraction-service:
     build: ../../services/backend/extraction-service

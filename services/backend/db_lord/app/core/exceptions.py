@@ -38,3 +38,11 @@ class ConflictError(Exception):
     def __init__(self, detail: str) -> None:
         self.detail = detail
         super().__init__(detail)
+
+
+class TelemetryUnavailableError(Exception):
+    """Raised when ClickHouse cannot answer a telemetry query."""
+
+    def __init__(self, detail: str) -> None:
+        self.detail = detail
+        super().__init__(detail)

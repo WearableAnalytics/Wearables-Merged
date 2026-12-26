@@ -52,6 +52,15 @@ class TestIterNdjson:
         with pytest.raises(ValidationError):
             await _collect(iter_ndjson(rows(), schema=CaseResponse))
 
+    async def test_lines_are_sent_in_large_chunks(self):
+        async def rows() -> AsyncIterator[dict[str, object]]:
+            for number in range(3):
+                yield {"number": number, "text": "x" * 40_000}
+
+        chunks = await _collect(iter_ndjson(rows()))
+        assert len(chunks) == 2
+        assert [json.loads(line)["number"] for line in b"".join(chunks).splitlines()] == [0, 1, 2]
+
 
 class TestRepoStreamAsMapping:
     async def test_stream_all_as_mapping_returns_row_mappings(

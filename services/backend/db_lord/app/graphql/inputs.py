@@ -109,14 +109,14 @@ class TelemetryTagInput:
 
 @strawberry.input
 class TelemetryQueryInput:
-    """Input for direct telemetry (InfluxDB) queries."""
+    """Input for direct telemetry queries."""
 
-    measurement: str | None = strawberry.field(default=None, description="Optional InfluxDB measurement name.")
-    bucket: str | None = strawberry.field(default=None, description="Optional InfluxDB bucket override.")
+    measurement: str | None = strawberry.field(default=None, description="Optional measurement name.")
+    bucket: str | None = strawberry.field(default=None, description="Optional dataset alias to read from.")
     start: AwareDateTime | None = strawberry.field(default=None, description="Start of time range.")
     end: AwareDateTime | None = strawberry.field(default=None, description="End of time range.")
     tags: list[TelemetryTagInput] | None = strawberry.field(
-        default=None, description="Direct Influx tag filters as key/value entries."
+        default=None, description="Direct tag filters as key/value entries."
     )
     patient_filter: FilterInput | None = strawberry.field(
         default=None, description="Optional PostgreSQL patient filter resolved to telemetry patient_id IN."

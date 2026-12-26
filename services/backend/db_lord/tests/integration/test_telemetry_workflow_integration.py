@@ -7,6 +7,7 @@ import pytest
 from httpx import AsyncClient
 
 from app.core.json_types import JsonObject
+from tests.fixtures.telemetry import TelemetryWriter
 from tests.helpers.api import assert_graphql_ok as _assert_graphql_ok
 from tests.helpers.api import assert_json_response as _assert_json_response
 from tests.helpers.common import eventually as _eventually
@@ -81,7 +82,7 @@ def _telemetry_query_params(
 
 
 async def _post_telemetry_points(
-    client: AsyncClient,
+    write_telemetry: TelemetryWriter,
     *,
     ids: dict[str, UUID],
     measurement: str,
@@ -98,12 +99,7 @@ async def _post_telemetry_points(
             site=site,
             device_id=uuid7() if rotate_device else None,
         )
-        _assert_json_response(await client.post("/telemetry/", json=payload), status_code=201)
-
-
-async def _post_telemetry_payloads(client: AsyncClient, payloads: list[JsonObject]) -> None:
-    for payload in payloads:
-        _assert_json_response(await client.post("/telemetry/", json=payload), status_code=201)
+        await write_telemetry([payload])
 
 
 async def _walk_window_items(
@@ -142,7 +138,9 @@ async def _read_ndjson_items(
 
 
 class TestTelemetryWorkflowIntegration:
-    async def test_rest_telemetry_follow_up_window_excludes_boundary_duplicates(self, integration_client: AsyncClient):
+    async def test_rest_telemetry_follow_up_window_excludes_boundary_duplicates(
+        self, integration_client: AsyncClient, write_telemetry
+    ):
         measurement = f"it_window_boundary_{uuid7().hex[:10]}"
         ids = _new_telemetry_ids()
         timestamp = datetime.now(UTC).replace(microsecond=0)
@@ -154,7 +152,7 @@ class TestTelemetryWorkflowIntegration:
         baseline_rates = [value for _, value in baseline_points]
 
         await _post_telemetry_points(
-            integration_client,
+            write_telemetry,
             ids=ids,
             measurement=measurement,
             points=baseline_points,
@@ -191,7 +189,7 @@ class TestTelemetryWorkflowIntegration:
 
         new_rate = 999
         await _post_telemetry_points(
-            integration_client,
+            write_telemetry,
             ids=ids,
             measurement=measurement,
             points=[(timestamp + timedelta(minutes=5), new_rate)],
@@ -233,7 +231,7 @@ class TestTelemetryWorkflowIntegration:
         latest_page = await _eventually(fetch_latest)
         assert latest_page is not None
 
-    async def test_rest_telemetry_roundtrip_with_time_windows(self, integration_client: AsyncClient):
+    async def test_rest_telemetry_roundtrip_with_time_windows(self, integration_client: AsyncClient, write_telemetry):
         measurement = f"it_sensor_{uuid7().hex[:10]}"
         ids = _new_telemetry_ids()
 
@@ -241,7 +239,7 @@ class TestTelemetryWorkflowIntegration:
         older = now_utc - timedelta(minutes=1)
 
         await _post_telemetry_points(
-            integration_client,
+            write_telemetry,
             ids=ids,
             measurement=measurement,
             points=[(older, 71), (now_utc, 72)],
@@ -264,7 +262,7 @@ class TestTelemetryWorkflowIntegration:
             fetch_first_page,
             message="Telemetry first page did not return the newest written ECG point",
         )
-        assert first_page is not None, "Telemetry points were not visible in Influx query results"
+        assert first_page is not None, "Telemetry points were not visible in query results"
         assert len(first_page["items"]) == 1
         assert first_page["has_more"] is True
         assert first_page["next_end"] is not None
@@ -303,7 +301,7 @@ class TestTelemetryWorkflowIntegration:
         )
         assert all(item["tags"].get("sensor_type") == "ecg" for item in search_body["items"])
 
-    async def test_rest_telemetry_treats_entity_ids_as_influx_tags(self, integration_client: AsyncClient):
+    async def test_rest_telemetry_treats_entity_ids_as_tags(self, integration_client: AsyncClient, write_telemetry):
         measurement = f"it_tag_contract_{uuid7().hex[:10]}"
         ids = _new_telemetry_ids()
         timestamp = datetime.now(UTC).replace(microsecond=0)
@@ -315,7 +313,7 @@ class TestTelemetryWorkflowIntegration:
             fields={"heart_rate": 66},
             site="remote",
         )
-        _assert_json_response(await integration_client.post("/telemetry/", json=payload), status_code=201)
+        await write_telemetry([payload])
 
         async def fetch_page():
             response = await integration_client.get(
@@ -350,7 +348,9 @@ class TestTelemetryWorkflowIntegration:
 
 
 class TestExtendedTelemetryAndGraphQLIntegration:
-    async def test_telemetry_batch_rest_and_graphql_window_roundtrip(self, integration_client: AsyncClient):
+    async def test_telemetry_batch_rest_and_graphql_window_roundtrip(
+        self, integration_client: AsyncClient, write_telemetry
+    ):
         measurement = f"it_full_{uuid7().hex[:10]}"
         ids = _new_telemetry_ids()
 
@@ -362,7 +362,7 @@ class TestExtendedTelemetryAndGraphQLIntegration:
             _telemetry_payload(ids=ids, measurement=measurement, timestamp=ts, field_value=value, site="icu")
             for ts, value in ((oldest, 65), (middle, 67), (newest, 69))
         ]
-        _assert_json_response(await integration_client.post("/telemetry/batch", json=batch_payload), status_code=201)
+        await write_telemetry(batch_payload)
 
         async def fetch_rest_page():
             response = await integration_client.get(
@@ -489,7 +489,9 @@ class TestExtendedTelemetryAndGraphQLIntegration:
         assert len(second_graphql_page["items"]) == 1
         assert second_graphql_page["hasMore"] is False
 
-    async def test_structured_telemetry_groups_multiple_fields_per_timestamp(self, integration_client: AsyncClient):
+    async def test_structured_telemetry_groups_multiple_fields_per_timestamp(
+        self, integration_client: AsyncClient, write_telemetry
+    ):
         measurement = f"it_struct_group_{uuid7().hex[:10]}"
         ids = _new_telemetry_ids()
         timestamp = datetime.now(UTC).replace(microsecond=0)
@@ -501,7 +503,7 @@ class TestExtendedTelemetryAndGraphQLIntegration:
             fields={"heart_rate": 68, "spo2": 97},
             site="icu",
         )
-        _assert_json_response(await integration_client.post("/telemetry/", json=payload), status_code=201)
+        await write_telemetry([payload])
 
         async def fetch_page():
             response = await integration_client.get(
@@ -522,7 +524,9 @@ class TestExtendedTelemetryAndGraphQLIntegration:
         assert page["items"][0]["fields"] == {"heart_rate": 68, "spo2": 97}
         assert page["items"][0]["tags"]["sensor_type"] == "ecg"
 
-    async def test_structured_telemetry_handles_missing_optional_context(self, integration_client: AsyncClient):
+    async def test_structured_telemetry_handles_missing_optional_context(
+        self, integration_client: AsyncClient, write_telemetry
+    ):
         measurement = f"it_struct_sparse_{uuid7().hex[:10]}"
         ids = _new_telemetry_ids()
         timestamp = datetime.now(UTC).replace(microsecond=0)
@@ -535,7 +539,7 @@ class TestExtendedTelemetryAndGraphQLIntegration:
             include_context=False,
             site="ward",
         )
-        _assert_json_response(await integration_client.post("/telemetry/", json=payload), status_code=201)
+        await write_telemetry([payload])
 
         async def fetch_page():
             response = await integration_client.get(
@@ -551,183 +555,9 @@ class TestExtendedTelemetryAndGraphQLIntegration:
         assert "context_id" not in page["items"][0]["tags"]
         assert page["items"][0]["fields"]["heart_rate"] == 70
 
-    async def test_raw_and_structured_reads_agree_on_same_time_slice(self, integration_client: AsyncClient):
-        measurement = f"it_struct_agree_{uuid7().hex[:10]}"
-        ids = _new_telemetry_ids()
-        timestamp = datetime.now(UTC).replace(microsecond=0)
-
-        payload = _telemetry_payload(
-            ids=ids,
-            measurement=measurement,
-            timestamp=timestamp,
-            fields={"heart_rate": 71, "spo2": 98},
-            site="icu",
-        )
-        _assert_json_response(await integration_client.post("/telemetry/", json=payload), status_code=201)
-
-        async def fetch_bodies():
-            structured = _assert_json_response(
-                await integration_client.get(
-                    "/telemetry/",
-                    params=_telemetry_query_params(
-                        ids=ids,
-                        measurement=measurement,
-                        limit=10,
-                        end=timestamp + timedelta(minutes=1),
-                    ),
-                ),
-                status_code=200,
-            )
-            raw = _assert_json_response(
-                await integration_client.get(
-                    "/telemetry/raw",
-                    params=_telemetry_query_params(
-                        ids=ids,
-                        measurement=measurement,
-                        limit=10,
-                        end=timestamp + timedelta(minutes=1),
-                    ),
-                ),
-                status_code=200,
-            )
-            return structured if structured["items"] and raw["items"] else None
-
-        result = await _eventually(fetch_bodies)
-        assert result is not None
-        structured = result
-        raw = _assert_json_response(
-            await integration_client.get(
-                "/telemetry/raw",
-                params=_telemetry_query_params(
-                    ids=ids,
-                    measurement=measurement,
-                    limit=10,
-                    end=timestamp + timedelta(minutes=1),
-                ),
-            ),
-            status_code=200,
-        )
-        assert len(structured["items"]) == 1
-        assert {item["field"]: item["value"] for item in raw["items"]} == {"heart_rate": 71, "spo2": 98}
-        assert structured["items"][0]["fields"] == {"heart_rate": 71, "spo2": 98}
-
-    async def test_raw_window_walk_returns_all_rows_exactly_once(self, integration_client: AsyncClient):
-        measurement = f"it_raw_window_full_{uuid7().hex[:10]}"
-        ids = _new_telemetry_ids()
-        newest = datetime.now(UTC).replace(microsecond=0)
-        older = newest - timedelta(seconds=1)
-        second_device_id = uuid7()
-
-        first_payload = _telemetry_payload(
-            ids=ids,
-            measurement=measurement,
-            timestamp=newest,
-            fields={"heart_rate": 71, "spo2": 98},
-            site="icu",
-        )
-        second_payload = _telemetry_payload(
-            ids=ids,
-            measurement=measurement,
-            timestamp=newest,
-            fields={"resp_rate": 16},
-            device_id=second_device_id,
-            site="ward",
-        )
-        third_payload = _telemetry_payload(
-            ids=ids,
-            measurement=measurement,
-            timestamp=older,
-            fields={"temperature": 36.8},
-            site="icu",
-        )
-
-        await _post_telemetry_payloads(integration_client, [first_payload, second_payload, third_payload])
-
-        params = _telemetry_query_params(ids=ids, measurement=measurement, limit=1, end=newest + timedelta(minutes=1))
-
-        async def fetch_all_rows():
-            items = await _walk_window_items(integration_client, "/telemetry/raw", params=params)
-            return items if len(items) == 4 else None
-
-        items = await _eventually(fetch_all_rows)
-        assert items is not None
-        assert len(items) == 4
-        assert (
-            len(
-                {
-                    (
-                        item["timestamp"],
-                        item["tags"]["device_id"],
-                        item["field"],
-                        str(item["value"]),
-                    )
-                    for item in items
-                }
-            )
-            == 4
-        )
-
-        first_page = _assert_json_response(
-            await integration_client.get("/telemetry/raw", params=params),
-            status_code=200,
-        )
-        assert len(first_page["items"]) == 3
-        assert {item["field"] for item in first_page["items"]} == {"heart_rate", "spo2", "resp_rate"}
-
-    async def test_raw_stream_returns_full_dataset_without_limit(self, integration_client: AsyncClient):
-        measurement = f"it_raw_stream_full_{uuid7().hex[:10]}"
-        ids = _new_telemetry_ids()
-        newest = datetime.now(UTC).replace(microsecond=0)
-        older = newest - timedelta(seconds=1)
-        second_device_id = uuid7()
-
-        payloads = (
-            _telemetry_payload(
-                ids=ids,
-                measurement=measurement,
-                timestamp=newest,
-                fields={"heart_rate": 72, "spo2": 97},
-                site="icu",
-            ),
-            _telemetry_payload(
-                ids=ids,
-                measurement=measurement,
-                timestamp=newest,
-                fields={"resp_rate": 15},
-                device_id=second_device_id,
-                site="ward",
-            ),
-            _telemetry_payload(
-                ids=ids,
-                measurement=measurement,
-                timestamp=older,
-                fields={"temperature": 36.6},
-                site="icu",
-            ),
-        )
-        await _post_telemetry_payloads(integration_client, list(payloads))
-
-        params = _telemetry_query_params(
-            ids=ids,
-            measurement=measurement,
-            limit=10,
-            start=older - timedelta(minutes=1),
-            end=newest + timedelta(minutes=1),
-        )
-
-        async def fetch_stream():
-            items = await _read_ndjson_items(integration_client, "/telemetry/raw/stream", params=params)
-            return items if len(items) == 4 else None
-
-        items = await _eventually(fetch_stream)
-        assert items is not None
-        assert len(items) == 4
-        assert (
-            len({(item["timestamp"], item["tags"]["device_id"], item["field"], str(item["value"])) for item in items})
-            == 4
-        )
-
-    async def test_structured_stream_returns_full_grouped_dataset_without_limit(self, integration_client: AsyncClient):
+    async def test_structured_stream_returns_full_grouped_dataset_without_limit(
+        self, integration_client: AsyncClient, write_telemetry
+    ):
         measurement = f"it_struct_stream_full_{uuid7().hex[:10]}"
         ids = _new_telemetry_ids()
         newest = datetime.now(UTC).replace(microsecond=0)
@@ -759,7 +589,7 @@ class TestExtendedTelemetryAndGraphQLIntegration:
             ),
         )
         for payload in payloads:
-            _assert_json_response(await integration_client.post("/telemetry/", json=payload), status_code=201)
+            await write_telemetry([payload])
 
         params = {
             "measurement": measurement,

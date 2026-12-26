@@ -187,7 +187,7 @@ async def list_measurement_types(api: DbLordDep):
     return [
         MeasurementType(
             measurement=m["measurement"],
-            field_keys=[f for f in m.get("fieldKeys", []) if f != "t_ingested"],
+            field_keys=[f for f in m["field_keys"] if f != "t_ingested"],
         )
         for m in measurements
     ]

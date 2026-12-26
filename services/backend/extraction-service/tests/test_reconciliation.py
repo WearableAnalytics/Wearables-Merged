@@ -35,11 +35,14 @@ class FakeApi:
     def __init__(self, points):
         self.points = points
 
-    async def stream_telemetry(self, *, measurement, start, end, tags=None):
+    async def stream_telemetry(self, *, measurement, start, end, patient_id):
         for point in sorted(self.points, key=lambda p: p.timestamp, reverse=True):
-            if (point.measurement == measurement and start <= point.timestamp < end
-                    and all(point.tags.get(key) == value for key, value in (tags or {}).items())):
+            if (measurement in (None, point.measurement) and start <= point.timestamp < end
+                    and point.tags["device-id"] == patient_id):
                 yield point
+
+    async def latest_timestamp(self, **query):
+        return max([point.timestamp async for point in self.stream_telemetry(**query)], default=None)
 
 
 @pytest.fixture
