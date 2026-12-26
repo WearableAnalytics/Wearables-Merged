@@ -138,28 +138,21 @@ def test_readyz_returns_503_when_postgres_connect_raises_oserror(monkeypatch) ->
         }
 
 
-def test_readyz_returns_503_when_clickhouse_probe_fails(monkeypatch) -> None:
+def test_starts_and_stays_ready_without_clickhouse(monkeypatch) -> None:
     main_app = main_module.create_app()
-    pg_engine_stub = _PgEngineStub()
-    clickhouse_probe = AsyncMock(side_effect=[True, False])
-
-    monkeypatch.setattr(main_module, "pg_engine", pg_engine_stub)
-    monkeypatch.setattr(main_module.ClickHouseTelemetryRepo, "ready", clickhouse_probe)
+    monkeypatch.setattr(main_module, "pg_engine", _PgEngineStub())
+    monkeypatch.setattr(main_module.ClickHouseTelemetryRepo, "ready", AsyncMock(return_value=False))
 
     with TestClient(main_app) as test_client:
         response = test_client.get("/readyz")
-        assert response.status_code == 503, response.text
-        assert response.json() == {
-            "status": "unhealthy",
-            "postgres": True,
-            "clickhouse": False,
-        }
+        assert response.status_code == 200, response.text
+        assert response.json() == {"status": "degraded", "postgres": True, "clickhouse": False}
 
 
 def test_readyz_returns_503_when_both_backends_are_unavailable(monkeypatch) -> None:
     main_app = main_module.create_app()
     pg_engine_stub = _PgEngineStub(fail_connect=True, connect_failure=OSError("connection refused"))
-    clickhouse_probe = AsyncMock(side_effect=[True, False])
+    clickhouse_probe = AsyncMock(return_value=False)
 
     monkeypatch.setattr(main_module, "pg_engine", pg_engine_stub)
     monkeypatch.setattr(main_module.ClickHouseTelemetryRepo, "ready", clickhouse_probe)

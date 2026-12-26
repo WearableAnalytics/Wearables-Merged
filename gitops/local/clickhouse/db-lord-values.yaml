@@ -12,5 +12,3 @@ extraVolumeMounts: &postgresMounts
 migration:
   extraVolumes: *postgresVolumes
   extraVolumeMounts: *postgresMounts
-env:
-  CLICKHOUSE_STARTUP_WAIT_SECONDS: "60"

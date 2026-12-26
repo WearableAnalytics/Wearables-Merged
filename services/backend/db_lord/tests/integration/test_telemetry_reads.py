@@ -113,7 +113,7 @@ async def test_thinning_keeps_extremes_per_series_and_all_other_readings(integra
     assert values("ecg") == [None]
 
 
-async def test_error_after_the_first_rows_fails_the_read(integration_telemetry_repo):
+async def test_error_after_the_first_rows_fails_the_read(integration_telemetry_repo, caplog):
     sql = (
         "SELECT concat('{\"n\":', toString(number), '}'), throwIf(number = 3000000) FROM numbers(4000000) "
         "SETTINGS max_block_size = 10000 FORMAT TSVRaw"
@@ -123,3 +123,4 @@ async def test_error_after_the_first_rows_fails_the_read(integration_telemetry_r
         async for block in integration_telemetry_repo.query_lines(sql):
             received += len(block)
     assert received
+    assert "code 395, FUNCTION_THROW_IF_VALUE_IS_NON_ZERO" in caplog.text
