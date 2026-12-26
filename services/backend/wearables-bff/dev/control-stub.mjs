@@ -49,7 +49,10 @@ createServer(async (req, res) => {
     const { email } = await readJson(req);
     return send(res, 200, remember(user(email, true)));
   }
-  if (req.method === 'POST' && url.pathname === '/control/auth-attempts') {
+  if (
+    req.method === 'POST' &&
+    ['/control/auth-attempts', '/control/hospital-case-lookups'].includes(url.pathname)
+  ) {
     return send(res, 200, { allowed: true, retry_after: 0 });
   }
   send(res, 404, { detail: `${req.method} ${url.pathname} is not in the stub` });

@@ -38,12 +38,36 @@ export interface HospitalCase {
      */
     lastName: string;
     /**
-     * Patient date of birth
+     * Patient date of birth. Missing when unknown or only partly known
      * @type {Date}
      * @memberof HospitalCase
      */
-    birthDate: Date;
+    birthDate?: Date;
+    /**
+     * Patient number used by the hospital
+     * @type {string}
+     * @memberof HospitalCase
+     */
+    patientNumber: string;
+    /**
+     * Patient sex. Missing when unknown
+     * @type {string}
+     * @memberof HospitalCase
+     */
+    sex?: HospitalCaseSexEnum;
 }
+
+
+/**
+ * @export
+ */
+export const HospitalCaseSexEnum = {
+    female: 'female',
+    male: 'male',
+    other: 'other'
+} as const;
+export type HospitalCaseSexEnum = typeof HospitalCaseSexEnum[keyof typeof HospitalCaseSexEnum];
+
 
 /**
  * Check if a given object implements the HospitalCase interface.
@@ -52,7 +76,7 @@ export function instanceOfHospitalCase(value: object): value is HospitalCase {
     if (!('hospitalCaseId' in value) || value['hospitalCaseId'] === undefined) return false;
     if (!('firstName' in value) || value['firstName'] === undefined) return false;
     if (!('lastName' in value) || value['lastName'] === undefined) return false;
-    if (!('birthDate' in value) || value['birthDate'] === undefined) return false;
+    if (!('patientNumber' in value) || value['patientNumber'] === undefined) return false;
     return true;
 }
 
@@ -69,7 +93,9 @@ export function HospitalCaseFromJSONTyped(json: any, ignoreDiscriminator: boolea
         'hospitalCaseId': json['hospitalCaseId'],
         'firstName': json['firstName'],
         'lastName': json['lastName'],
-        'birthDate': (new Date(json['birthDate'])),
+        'birthDate': json['birthDate'] == null ? undefined : (new Date(json['birthDate'])),
+        'patientNumber': json['patientNumber'],
+        'sex': json['sex'] == null ? undefined : json['sex'],
     };
 }
 
@@ -87,7 +113,9 @@ export function HospitalCaseToJSONTyped(value?: HospitalCase | null, ignoreDiscr
         'hospitalCaseId': value['hospitalCaseId'],
         'firstName': value['firstName'],
         'lastName': value['lastName'],
-        'birthDate': ((value['birthDate']).toISOString().substring(0,10)),
+        'birthDate': value['birthDate'] == null ? undefined : ((value['birthDate']).toISOString().substring(0,10)),
+        'patientNumber': value['patientNumber'],
+        'sex': value['sex'],
     };
 }
 

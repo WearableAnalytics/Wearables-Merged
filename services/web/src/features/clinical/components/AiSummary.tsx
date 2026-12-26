@@ -9,7 +9,7 @@ export function AiSummary({ out, onCite }: { out: ExplainOutput; onCite: (id: st
   return (
     <section aria-label="AI summary" className="rounded-xl border border-border border-l-4 border-l-[hsl(var(--slate-500))] bg-muted/40 px-4 py-3">
       <p className="m-0 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        AI summary · {s.fallback ? 'the model gave no usable answer; these are the values that differ' : 'check it against the measured values'}
+        AI summary: {s.fallback ? 'the model gave no usable answer; these are the values that differ' : 'check it against the measured values'}
       </p>
       <p className="m-0 mt-2 max-w-[75ch] leading-relaxed">
         {parts.map((p, i) => {
@@ -31,7 +31,7 @@ export function AiSummary({ out, onCite }: { out: ExplainOutput; onCite: (id: st
       </p>
       <p className="m-0 mt-2 text-xs text-muted-foreground">
         {s.model ? `Model ${s.model}` : 'Model unknown'}
-        {invalid ? ` · ${invalid} reference${invalid > 1 ? 's' : ''} not in the data, struck through` : ''}
+        {invalid ? `; ${invalid} reference${invalid > 1 ? 's' : ''} not in the data, struck through` : ''}
       </p>
     </section>
   );

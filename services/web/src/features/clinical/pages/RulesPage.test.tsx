@@ -32,9 +32,9 @@ describe('a rule', () => {
     const changes = await screen.findByRole('list', { name: 'Changes' });
     const lines = within(changes).getAllByRole('listitem').map((li) => li.textContent);
     expect(lines).toEqual([
-      expect.stringMatching(/Ran a report by hand · dr\.weber@example\.test · 15 Mar, 09:12/),
-      expect.stringMatching(/Muted until 15 Mar, 02:30 · dr\.okafor@example\.test · 14 Mar, 18:30/),
-      expect.stringMatching(/Activated · dr\.weber@example\.test · 12 Mar, 06:30/),
+      expect.stringMatching(/Ran a report by hand \(dr\.weber@example\.test, 15 Mar, 09:12\)/),
+      expect.stringMatching(/Muted until 15 Mar, 02:30 \(dr\.okafor@example\.test, 14 Mar, 18:30\)/),
+      expect.stringMatching(/Activated \(dr\.weber@example\.test, 12 Mar, 06:30\)/),
     ]);
   });
 

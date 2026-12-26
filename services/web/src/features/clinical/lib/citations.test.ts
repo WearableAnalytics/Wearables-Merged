@@ -7,11 +7,11 @@ const out = flu.output as ExplainOutput;
 
 describe('citations read as measurement and date, never as internal ids', () => {
   test('a daily value', () => {
-    expect(citationLabel('d3:rhr', out)).toBe('Resting heart rate · 11 Mar');
+    expect(citationLabel('d3:rhr', out)).toBe('Resting heart rate, 11 Mar');
   });
 
   test('a 5-minute series', () => {
-    expect(citationLabel('s0:hr', out)).toBe('Heart rate during sleep · 14 Mar');
+    expect(citationLabel('s0:hr', out)).toBe('Heart rate during sleep, 14 Mar');
   });
 
   test('a documented context entry', () => {

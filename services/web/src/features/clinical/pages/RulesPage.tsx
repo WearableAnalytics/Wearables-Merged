@@ -37,7 +37,7 @@ const EVENT_WORD: Record<RuleEvent['action'], string> = {
 
 function eventLine(e: RuleEvent, tz?: string): string {
   const what = e.action === 'mute' && e.detail.until ? `Muted until ${fmtDateTime(e.detail.until, tz)}` : EVENT_WORD[e.action] ?? e.action;
-  return `${what} · ${e.actor} · ${fmtDateTime(e.at, tz)}`;
+  return `${what} (${e.actor}, ${fmtDateTime(e.at, tz)})`;
 }
 
 export function RulesPage() {
@@ -174,7 +174,7 @@ export function RulesPage() {
                   <button type="button" aria-current={String(r.rule_id) === selected ? 'true' : undefined} onClick={() => setParams({ rule: String(r.rule_id) })}
                     className="grid w-full gap-0.5 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted aria-[current=true]:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                     <span className="font-medium">{r.name}</span>
-                    <span className="text-xs text-muted-foreground">{STATUS_WORD[r.status]} · version {r.current_version}</span>
+                    <span className="text-xs text-muted-foreground">{STATUS_WORD[r.status]}, version {r.current_version}</span>
                   </button>
                 </li>
               ))}
@@ -251,9 +251,9 @@ export function RulesPage() {
                         <button type="button" aria-current={shown?.task_id === r.task_id ? 'true' : undefined} onClick={() => setShown(r)}
                           className={cn('grid w-full gap-0.5 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted aria-[current=true]:bg-muted',
                             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring')}>
-                          <span className="tabular-nums">{fmtDateTime(r.params.slot_at, tz)}{r.trigger === 'chat' ? ' · run by hand' : ''}</span>
+                          <span className="tabular-nums">{fmtDateTime(r.params.slot_at, tz)}{r.trigger === 'chat' ? ' (run by hand)' : ''}</span>
                           <span className="text-xs text-muted-foreground">
-                            {r.output ? VERDICT_ORDER.map((v) => `${r.output!.counts[v]} ${VERDICTS[v].label.toLowerCase()}`).join(' · ') : r.status}
+                            {r.output ? VERDICT_ORDER.map((v) => `${r.output!.counts[v]} ${VERDICTS[v].label.toLowerCase()}`).join(', ') : r.status}
                           </span>
                         </button>
                       </li>
