@@ -68,6 +68,17 @@ def test_legacy_points_keep_legacy_mapping():
     assert builtin_mapping(point()).version.startswith("2.")
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("versions", [("1.0.0", "2.0.0"), ("2.0.0", "1.0.0")])
+async def test_mixed_versions_each_use_their_own_mapping(versions):
+    shared = ObservationBuilder(MissingMapping())
+    for version in versions:
+        reading = point(tags={"version": version}, fields={"source_name": "Watch"})
+        alone = await ObservationBuilder(MissingMapping()).build(reading)
+        assert await shared.build(reading) == alone
+        assert ("Watch" in str(alone)) == (version == "2.0.0")
+
+
 def test_default_mapping_resolves_to_canonical_file():
     from src.app.settings import settings
 

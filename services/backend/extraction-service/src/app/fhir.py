@@ -107,7 +107,7 @@ class ObservationBuilder:
         self._api = api
         self._mappings: dict[str, FhirYamlConfig | None] = {}
         self._graphs: dict[str, dict[str, Graph]] = {}
-        self._parsers: dict[tuple[str | None, str | None, str], FhirParser] = {}
+        self._parsers: dict[tuple[int, str | None, str], FhirParser] = {}
         self._categories: dict[tuple[int, str, str | None], str | None] = {}
 
     async def parser_for(self, point: TelemetryPoint) -> FhirParser | None:
@@ -120,7 +120,7 @@ class ObservationBuilder:
         category = self._categories[category_key]
         if category is None:
             return None
-        key = (point.mapping_id, point.dot_dependency_file_id, category)
+        key = (id(config), point.dot_dependency_file_id, category)
         if key not in self._parsers:
             self._parsers[key] = make_parser(config, category, await self._graphs_for(point))
         return self._parsers[key]
