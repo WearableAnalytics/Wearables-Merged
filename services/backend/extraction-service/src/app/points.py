@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import aclosing
 from datetime import UTC, datetime, timedelta
@@ -12,27 +11,10 @@ from typing import TypeVar
 import httpx
 
 from .db_lord_api import DbLordApi
-from .schemas import INGESTION_FIELDS, MeasurementPage, MeasurementPoint, TelemetryPoint
+from .schemas import MeasurementPage, MeasurementPoint, TelemetryPoint
 from .settings import settings
 
 T = TypeVar("T")
-
-
-def reading_key(point: TelemetryPoint) -> tuple:
-    """Identity of a reading, ignoring how it was ingested.
-
-    The same reading re-sent by the app is stored once per Telegraf pod that ingested it
-    (different `host` tag and `t_ingested`), so those are left out of the key.
-    """
-    fields = {k: v for k, v in point.fields.items() if k not in INGESTION_FIELDS}
-    record = fields.get("source_record_id")
-    source = point.tags.get("source-key", "legacy")
-    if record and source != "legacy":
-        identity = json.dumps([source, record, point.fields.get("value"), point.tags.get("valueUnit"),
-                               point.fields.get("period_start"), point.fields.get("period_end")], default=str)
-        return (point.measurement, point.patient_id, identity)
-    source = (source, fields.get("source_platform"), fields.get("source_id"), fields.get("source_device_id"))
-    return (point.measurement, point.patient_id, source, json.dumps(fields, sort_keys=True, default=str))
 
 
 async def dedupe(points: AsyncIterator[TelemetryPoint]) -> AsyncIterator[TelemetryPoint]:
@@ -43,7 +25,7 @@ async def dedupe(points: AsyncIterator[TelemetryPoint]) -> AsyncIterator[Telemet
         if point.timestamp != current_ts:
             current_ts = point.timestamp
             seen = set()
-        key = reading_key(point)
+        key = point.reading_key
         if key in seen:
             continue
         seen.add(key)

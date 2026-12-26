@@ -18,7 +18,6 @@ from starlette.types import Receive, Scope, Send
 from src.fhir_serde.fhir_builder import FhirParser
 
 from .fhir import ObservationBuilder, build_observation
-from .points import reading_key
 from .schemas import TelemetryPoint
 
 BATCH_SIZE = 500
@@ -63,7 +62,7 @@ def _dumps(resource: dict) -> bytes:
 
 def bundle_entry(parser: FhirParser, point: TelemetryPoint) -> bytes:
     observation = build_observation(parser, point)
-    reading = json.dumps([point.timestamp.isoformat(), reading_key(point)], sort_keys=True, default=str)
+    reading = json.dumps([point.timestamp.isoformat(), point.reading_key], sort_keys=True, default=str)
     resource_id = str(uuid5(NAMESPACE_URL, reading))
     observation["id"] = resource_id
     return _dumps({"fullUrl": f"urn:uuid:{resource_id}", "resource": observation})

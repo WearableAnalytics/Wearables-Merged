@@ -1,7 +1,7 @@
 import copy
 from datetime import UTC, datetime
 from functools import lru_cache
-from typing import Any
+from typing import Any, NamedTuple
 
 import orjson
 from line_protocol_parser import parse_line
@@ -78,13 +78,43 @@ def _overlap(path: str, other: str) -> bool:
     return all(a == b for a, b in zip(_path_tokens(path), _path_tokens(other), strict=False))
 
 
-def _set_leaf(resource: dict, path: str, value: Any) -> None:
-    """Set a value whose parents exist already."""
-    *parents, leaf = _path_tokens(path)
-    target = resource
-    for _, token in parents:
-        target = target[token]
-    target[leaf[1]] = value
+def _raw_keys(field_def: FieldDef) -> tuple[str, ...]:
+    """The keys of the input data that can hold the field's value, in the order to try them."""
+    line_protocol = field_def.lineProtocol
+    if line_protocol:
+        if line_protocol.type == "measurement":
+            return ("__measurement__",)
+        if line_protocol.type == "timestamp":
+            return ("__timestamp__",)
+        if line_protocol.name:
+            return (line_protocol.name, field_def.name)
+    return (field_def.name,)
+
+
+class _OwnField(NamedTuple):
+    """A field whose value is set in a copy of a template, with everything that is the same for each reading."""
+
+    definition: FieldDef
+    raw_keys: tuple[str, ...]
+    parents: tuple[str | int, ...]
+    leaf: str | int
+
+    @classmethod
+    def of(cls, field_def: FieldDef) -> "_OwnField":
+        *parents, leaf = (token for _, token in _path_tokens(field_def.target))
+        return cls(field_def, _raw_keys(field_def), tuple(parents), leaf)
+
+    def raw_value(self, all_raw: dict[str, Any]) -> Any:
+        for key in self.raw_keys:
+            if key in all_raw:
+                return all_raw[key]
+        return None
+
+    def set(self, resource: dict, value: Any) -> None:
+        target = resource
+        for token in self.parents:
+            target = target[token]
+        target[self.leaf] = value
 
 
 def _index_mappings(mappings: list[MappingDef] | None) -> dict[str, dict[str, str]]:
@@ -181,8 +211,9 @@ class FhirParser:
         self.fhir_dict: dict = {}
 
         raw_fields = [f for f in self.all_fields if f.value is None and f.fhirSource is None]
-        self._own_fields = [f for f in raw_fields if self._is_independent(f, raw_fields)]
-        self._shared_fields = [f for f in raw_fields if f not in self._own_fields]
+        own_fields = [f for f in raw_fields if self._is_independent(f, raw_fields)]
+        self._own_fields = [_OwnField.of(f) for f in own_fields]
+        self._shared_fields = [f for f in raw_fields if f not in own_fields]
         self._templates: dict[tuple, bytes] = {}
 
     def _is_independent(self, field_def: FieldDef, raw_fields: list[FieldDef]) -> bool:
@@ -239,7 +270,7 @@ class FhirParser:
         all_raw["__measurement__"] = measurement
         all_raw["__timestamp__"] = timestamp
 
-        own = [(f, self._resolve_raw_value(f, all_raw)) for f in self._own_fields]
+        own = [(field, field.raw_value(all_raw)) for field in self._own_fields]
         shared = tuple(self._resolve_raw_value(f, all_raw) for f in self._shared_fields)
         if not all(value is None or isinstance(value, str) for value in shared):
             return self._build_from_raw(all_raw)  # 1, 1.0 and True would be the same key
@@ -250,15 +281,15 @@ class FhirParser:
             if len(self._templates) >= MAX_TEMPLATES:
                 self._templates.clear()
             resource = self._build_from_raw(all_raw)
-            for field_def, value in own:
+            for field, value in own:
                 if value is not None:
-                    _set_leaf(resource, field_def.target, None)
+                    field.set(resource, None)
             template = self._templates[key] = orjson.dumps(resource)
 
         result = orjson.loads(template)  # much faster than copying the resource
-        for field_def, value in own:
+        for field, value in own:
             if value is not None:
-                _set_leaf(result, field_def.target, _apply_transforms(value, field_def, self._mappings))
+                field.set(result, _apply_transforms(value, field.definition, self._mappings))
         return result
 
     def _build_from_raw(self, all_raw: dict[str, Any]) -> dict:
@@ -306,21 +337,7 @@ class FhirParser:
     @staticmethod
     def _resolve_raw_value(field_def: FieldDef, all_raw: dict[str, Any]) -> Any:
         """Resolve the raw value for a field from the input data."""
-        # Line protocol type hints which source key to use
-        if field_def.lineProtocol:
-            lp = field_def.lineProtocol
-            if lp.type == "measurement":
-                return all_raw.get("__measurement__")
-            if lp.type == "timestamp":
-                return all_raw.get("__timestamp__")
-            if lp.name and lp.name in all_raw:
-                return all_raw[lp.name]
-
-        # Fall back to matching by field name
-        if field_def.name in all_raw:
-            return all_raw[field_def.name]
-
-        return None
+        return next((all_raw[key] for key in _raw_keys(field_def) if key in all_raw), None)
 
     def find_node_by_field_name(self, field_name: str) -> Node | None:
 
