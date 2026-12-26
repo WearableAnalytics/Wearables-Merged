@@ -21,6 +21,7 @@ dev = [
   "pytest-asyncio>=0.23",
   "pyyaml>=6.0",
   "ruff>=0.6",
+  "ty>=1.5.0",
 ]
 
 [tool.ruff]
@@ -29,6 +30,59 @@ line-length = 120
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM"]
 fixable = ["ALL"]
+
+# Existing findings, so that CI checks everything else. Remove an entry once its file is cleaned up.
+[tool.ruff.lint.per-file-ignores]
+"src/app/settings.py" = ["E501"]
+"src/environment/settings.py" = ["F401", "I001", "UP015"]
+"src/fhir_serde/dot_parser.py" = ["E501"]
+"src/fhir_serde/fhir_builder.py" = ["E501", "F841"]
+"tests/test_export_api.py" = ["F401"]
+"tests/test_fhir_builder.py" = ["F401", "I001"]
+"tests/test_measurement_contract.py" = ["F401"]
+"tests/test_timestamp_contract.py" = ["F401"]
+
+# Existing files that were never formatted.
+[tool.ruff.format]
+exclude = [
+  "src/app/fhir.py",
+  "src/app/main.py",
+  "src/app/schemas.py",
+  "src/environment/__init__.py",
+  "src/environment/settings.py",
+  "src/fhir_serde/__init__.py",
+  "src/fhir_serde/dot_parser.py",
+  "src/fhir_serde/fhir_builder.py",
+  "tests/test_export_api.py",
+  "tests/test_fhir_builder.py",
+  "tests/test_readiness.py",
+  "tests/test_reconciliation.py",
+]
+
+[tool.ty.terminal]
+error-on-warning = false
+
+# Files with existing findings: ty still shows them, but only as warnings.
+[[tool.ty.overrides]]
+include = [
+  "src/app/db_lord_api.py",
+  "src/app/fhir.py",
+  "src/app/points.py",
+  "src/app/reconciliation.py",
+  "src/environment/settings.py",
+  "src/fhir_serde/fhir_builder.py",
+  "tests/test_fhir_builder.py",
+  "tests/test_measurement_contract.py",
+]
+
+[tool.ty.overrides.rules]
+invalid-argument-type = "warn"
+invalid-assignment = "warn"
+invalid-explicit-return = "warn"
+not-iterable = "warn"
+not-subscriptable = "warn"
+missing-attribute = "warn"
+unsupported-operator = "warn"
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

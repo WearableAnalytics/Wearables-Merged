@@ -41,3 +41,8 @@ Environment variables:
 `uv run uvicorn src.app.main:app --reload --port 8010`
 
 `uv run pytest`
+
+`uv run ruff check`, `uv run ruff format --check` and `uv run ty check` also run in CI. Older files with findings are
+listed in `pyproject.toml`; remove a file from the lists when you clean it up.
+
+The image installs the versions from `uv.lock`, so commit the lock file with every dependency change.

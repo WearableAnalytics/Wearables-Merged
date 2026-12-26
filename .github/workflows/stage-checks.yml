@@ -198,9 +198,14 @@ jobs:
           npm test
       - name: Check extraction and source policies
         working-directory: services/backend/extraction-service
+        env:
+          UV_PYTHON: "3.11" # as in the image
         run: |
-          uv sync --frozen --group dev
-          uv run --frozen --group dev pytest -q
+          uv sync --locked --group dev
+          uv run --frozen pytest -q
+          uv run --frozen ruff check .
+          uv run --frozen ruff format --check .
+          uv run --frozen ty check
       - name: Check provider contracts
         working-directory: services/backend/cloud-connector
         run: |
