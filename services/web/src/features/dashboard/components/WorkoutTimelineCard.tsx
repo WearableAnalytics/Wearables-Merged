@@ -657,10 +657,15 @@ export function WorkoutTimelineCard({
         if (dur <= 0) continue;
         const startMs = new Date(pt.ts).getTime();
         if (!Number.isFinite(startMs)) continue;
+        const startDt = new Date(startMs);
+        const isLocalMidnight =
+          startDt.getHours() === 0 &&
+          startDt.getMinutes() === 0 &&
+          startDt.getSeconds() === 0;
         const isUntypedMidnightSummary =
           s.sourceId === 'garmin' &&
           !pt.activityType &&
-          startMs % 86_400_000 === 0;
+          (startMs % 86_400_000 === 0 || isLocalMidnight);
         if (isUntypedMidnightSummary) continue;
 
         const activityLabel = formatWorkoutType(pt.activityType);
@@ -735,22 +740,38 @@ export function WorkoutTimelineCard({
 
   useEffect(() => {
     if (!focusedWorkout || sessions.length === 0) return;
-    const { startMs } = focusedWorkout;
-    const overlapping = sessions.filter(
-      (s) => Math.abs(s.startMs - startMs) <= 5 * 60_000 || (startMs >= s.startMs && startMs <= s.endMs),
-    );
-    if (overlapping.length === 0) return;
+    const { startMs, endMs, label } = focusedWorkout;
+    const overlapping = sessions.filter((s) => {
+      const labelsCompatible =
+        !label ||
+        s.activityLabel === label ||
+        s.activityLabel === 'Workout' ||
+        label === 'Workout';
+      if (!labelsCompatible) return false;
+      if (typeof endMs === 'number' && endMs > startMs) {
+        const overlapMs = Math.min(s.endMs, endMs) - Math.max(s.startMs, startMs);
+        if (overlapMs <= 0) return false;
+        const unionMs = Math.max(s.endMs, endMs) - Math.min(s.startMs, startMs);
+        return unionMs > 0 && overlapMs / unionMs >= 0.7;
+      }
+      return Math.abs(s.startMs - startMs) <= 2 * 60_000;
+    });
+    const matched =
+      overlapping.length > 0
+        ? overlapping
+        : sessions.filter((s) => Math.abs(s.startMs - startMs) <= 2 * 60_000);
+    if (matched.length === 0) return;
     setSelectedSport(null);
-    const maxIdx = Math.max(...overlapping.map((s) => sessions.indexOf(s)));
+    const maxIdx = Math.max(...matched.map((s) => sessions.indexOf(s)));
     if (maxIdx >= INITIAL_VISIBLE_SESSIONS) {
       setShowAllSessions(true);
     }
-    const targetKeys = new Set(overlapping.map((s) => s.key));
+    const targetKeys = new Set(matched.map((s) => s.key));
     setExpandedKeys(targetKeys);
     setHighlightedKeys(targetKeys);
-    const first = overlapping[0];
-    const minStart = Math.min(...overlapping.map((s) => s.startMs));
-    const maxEnd = Math.max(...overlapping.map((s) => s.endMs));
+    const first = matched[0];
+    const minStart = Math.min(...matched.map((s) => s.startMs));
+    const maxEnd = Math.max(...matched.map((s) => s.endMs));
     if (onInspectRange) {
       onInspectRange([minStart - 5 * 60_000, maxEnd + 5 * 60_000]);
     }

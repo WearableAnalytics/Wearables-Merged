@@ -34,6 +34,7 @@ import {
 
 export type FocusedWorkoutRef = {
   startMs: number;
+  endMs?: number;
   sourceId?: string;
   label?: string;
   nonce: number;
@@ -548,8 +549,10 @@ export function DashboardChartCard({
                       ? workoutOverlayRanges[markerIdx]
                       : undefined;
                     if (Number.isFinite(startMs)) {
+                      const rawEndMs = Number(params.value[1]);
                       onFocusWorkout((prev) => ({
                         startMs,
+                        endMs: marker?.endMs ?? (Number.isFinite(rawEndMs) ? rawEndMs : undefined),
                         sourceId: marker?.preferredSourceId,
                         label: marker?.label,
                         nonce: (prev?.nonce ?? 0) + 1,

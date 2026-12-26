@@ -262,7 +262,18 @@ export function PatientDashboard({
         if (dur <= 0) continue;
         const startMs = new Date(pt.ts).getTime();
         if (!Number.isFinite(startMs)) continue;
-        if (s.sourceId === 'garmin' && !pt.activityType && startMs % 86_400_000 === 0) continue;
+        const startDt = new Date(startMs);
+        const isLocalMidnight =
+          startDt.getHours() === 0 &&
+          startDt.getMinutes() === 0 &&
+          startDt.getSeconds() === 0;
+        if (
+          s.sourceId === 'garmin' &&
+          !pt.activityType &&
+          (startMs % 86_400_000 === 0 || isLocalMidnight)
+        ) {
+          continue;
+        }
         const cleaned = (pt.activityType ?? '')
           .trim()
           .replace(/^WORKOUT_ACTIVITY_TYPE_/i, '')
@@ -289,22 +300,32 @@ export function PatientDashboard({
     }
     if (raw.length === 0) return [];
     raw.sort((a, b) => a.startMs - b.startMs);
-    const merged: WorkoutMarkerRange[] = [{ ...raw[0], sources: [...raw[0].sources] }];
-    for (let i = 1; i < raw.length; i += 1) {
-      const cur = raw[i];
-      const last = merged[merged.length - 1];
-      const overlapMs = Math.min(last.endMs, cur.endMs) - Math.max(last.startMs, cur.startMs);
-      const minDurMs = Math.max(1, Math.min(last.endMs - last.startMs, cur.endMs - cur.startMs));
-      // Only merge into a single marker when two providers recorded the same workout (>= 50% overlap of the shorter session); keep back-to-back workouts separate
-      if (overlapMs >= minDurMs * 0.5) {
-        last.endMs = Math.max(last.endMs, cur.endMs);
-        if (last.label === 'Workout' && cur.label !== 'Workout') {
-          last.label = cur.label;
-          last.preferredSourceId = cur.preferredSourceId;
+    const merged: WorkoutMarkerRange[] = [];
+    for (const cur of raw) {
+      // Only merge into a single marker when: compatible activity types AND high time overlap (>= 70%)
+      const match = merged.find((existing) => {
+        const labelsCompatible =
+          existing.label === cur.label ||
+          existing.label === 'Workout' ||
+          cur.label === 'Workout';
+        if (!labelsCompatible) return false;
+        const overlapMs =
+          Math.min(existing.endMs, cur.endMs) - Math.max(existing.startMs, cur.startMs);
+        if (overlapMs <= 0) return false;
+        const unionMs =
+          Math.max(existing.endMs, cur.endMs) - Math.min(existing.startMs, cur.startMs);
+        return unionMs > 0 && overlapMs / unionMs >= 0.7;
+      });
+      if (match) {
+        match.startMs = Math.min(match.startMs, cur.startMs);
+        match.endMs = Math.max(match.endMs, cur.endMs);
+        if (match.label === 'Workout' && cur.label !== 'Workout') {
+          match.label = cur.label;
+          match.preferredSourceId = cur.preferredSourceId;
         }
         for (const srcName of cur.sources) {
-          if (!last.sources.includes(srcName)) {
-            last.sources.push(srcName);
+          if (!match.sources.includes(srcName)) {
+            match.sources.push(srcName);
           }
         }
       } else {

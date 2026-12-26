@@ -475,7 +475,7 @@ export function buildChartOption(
     const markerData = relevantWorkouts.map(({ marker, origIdx }) => [marker.startMs, marker.endMs, origIdx]);
     const labels = workoutMarkers!.map((w) => w.label);
     const glyphs = workoutMarkers!.map((w) => getWorkoutGlyph(w.label));
-    let lastGlyphX = -Infinity;
+    const badgeLanes: Array<Array<[number, number]>> = [];
 
     echartsSeries.push({
       name: '__workout_markers__',
@@ -488,7 +488,7 @@ export function buildChartOption(
       clip: false,
       encode: { x: [0, 1], y: -1 },
       renderItem: (params, api) => {
-        if (params.dataIndex === 0) lastGlyphX = -Infinity;
+        if (params.dataIndex === 0) badgeLanes.length = 0;
         const startMs = api.value(0) as number;
         const endMs = api.value(1) as number;
         const idx = api.value(2) as number;
@@ -535,17 +535,32 @@ export function buildChartOption(
         const glyph = glyphs[idx] ?? '⚡';
         const label = labels[idx] ?? 'Workout';
 
-        // Draw sport symbol badge along the x-axis
-        if (centerX - lastGlyphX >= 18) {
-          lastGlyphX = centerX;
-          if (width >= 60) {
-            const pillW = Math.min(width, 96);
+        // Draw sport symbol badge along the x-axis; stack overlapping parallel workouts into up to 3 lanes
+        const usePill = width >= 60;
+        const pillW = usePill ? Math.min(width, 96) : 16;
+        const badgeHalfW = pillW / 2;
+        const bLeft = centerX - badgeHalfW - 2;
+        const bRight = centerX + badgeHalfW + 2;
+        let lane = -1;
+        for (let l = 0; l < 3; l += 1) {
+          const occupied = badgeLanes[l] ?? [];
+          const collides = occupied.some(([oL, oR]) => bLeft < oR && bRight > oL);
+          if (!collides) {
+            lane = l;
+            if (!badgeLanes[l]) badgeLanes[l] = [];
+            badgeLanes[l].push([bLeft, bRight]);
+            break;
+          }
+        }
+        if (lane >= 0) {
+          const yOffset = lane * 19;
+          if (usePill) {
             children.push(
               {
                 type: 'rect',
                 shape: {
                   x: centerX - pillW / 2,
-                  y: bottomY - 21,
+                  y: bottomY - 21 - yOffset,
                   width: pillW,
                   height: 15,
                   r: 7,
@@ -557,7 +572,7 @@ export function buildChartOption(
                 style: {
                   text: `${glyph} ${label}`,
                   x: centerX,
-                  y: bottomY - 13.5,
+                  y: bottomY - 13.5 - yOffset,
                   fill: labelColor,
                   font: '500 10px sans-serif',
                   textAlign: 'center',
@@ -573,7 +588,7 @@ export function buildChartOption(
                 type: 'circle',
                 shape: {
                   cx: centerX,
-                  cy: bottomY - 13,
+                  cy: bottomY - 13 - yOffset,
                   r: 8,
                 },
                 style: { fill: badgeBg, stroke: badgeBorder, lineWidth: 1 },
@@ -583,7 +598,7 @@ export function buildChartOption(
                 style: {
                   text: glyph,
                   x: centerX,
-                  y: bottomY - 12.5,
+                  y: bottomY - 12.5 - yOffset,
                   font: '10px sans-serif',
                   textAlign: 'center',
                   textVerticalAlign: 'middle',
@@ -655,10 +670,12 @@ export function buildChartOption(
                 `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span>${it.marker ?? ''}${it.seriesName ?? ''}</span><strong>${formatted}</strong></div>`,
               ];
             });
-            const activeWorkout = Number.isFinite(tsMs)
-              ? relevantWorkouts.find(({ marker: w }) => tsMs >= w.startMs && tsMs <= w.endMs)?.marker
-              : undefined;
-            const workoutFooter = activeWorkout
+            const activeWorkouts = Number.isFinite(tsMs)
+              ? relevantWorkouts
+                .filter(({ marker: w }) => tsMs >= w.startMs && tsMs <= w.endMs)
+                .map(({ marker: w }) => w)
+              : [];
+            const workoutFooter = activeWorkouts.length > 0
               ? (() => {
                 const fmtT = (ms: number) =>
                   new Date(ms).toLocaleTimeString('en-GB', {
@@ -666,12 +683,15 @@ export function buildChartOption(
                     minute: '2-digit',
                     hour12: false,
                   });
-                const durMins = Math.max(1, (activeWorkout.endMs - activeWorkout.startMs) / 60_000);
-                const srcText =
-                  activeWorkout.sources.length > 0
-                    ? `<div style="opacity:0.75">${activeWorkout.sources.join(', ')}</div>`
-                    : '';
-                return `<div style="margin-top:6px;padding-top:5px;border-top:1px solid ${tooltipBorder};color:${isDark ? '#38bdf8' : '#0284c7'};font-size:11px">${getWorkoutGlyph(activeWorkout.label)} <strong>${activeWorkout.label}</strong>, ${fmtT(activeWorkout.startMs)}-${fmtT(activeWorkout.endMs)} (${formatMinutes(durMins)})${srcText}<div style="opacity:0.75;font-size:10px">Click marker to open in Activity</div></div>`;
+                const entries = activeWorkouts.map((w) => {
+                  const durMins = Math.max(1, (w.endMs - w.startMs) / 60_000);
+                  const srcText =
+                    w.sources.length > 0
+                      ? `<div style="opacity:0.75">${w.sources.join(', ')}</div>`
+                      : '';
+                  return `<div style="margin-bottom:3px">${getWorkoutGlyph(w.label)} <strong>${w.label}</strong>, ${fmtT(w.startMs)}-${fmtT(w.endMs)} (${formatMinutes(durMins)})${srcText}</div>`;
+                });
+                return `<div style="margin-top:6px;padding-top:5px;border-top:1px solid ${tooltipBorder};color:${isDark ? '#38bdf8' : '#0284c7'};font-size:11px">${entries.join('')}<div style="opacity:0.75;font-size:10px">Click marker to open in Activity</div></div>`;
               })()
               : '';
             if (rows.length === 0 && !workoutFooter) {
