@@ -111,6 +111,6 @@ def telemetry_row(payload: JsonObject) -> JsonObject:
         "point_id": str(uuid4()),
         "point_tags": {**entity_ids, **payload.get("other_tags", {})},
         "fields": {name: json.dumps(value) for name, value in fields.items()},
-        "value": fields.get("value", "nan"),
+        "value": value if isinstance(value := fields.get("value"), int | float) else "nan",
         "typed_offset": 0,
     }

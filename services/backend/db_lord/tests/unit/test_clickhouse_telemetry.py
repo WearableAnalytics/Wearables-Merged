@@ -120,7 +120,7 @@ async def test_patient_id_filters_the_patient_column_only(repo_for):
     assert json.loads(params["param_patients_0"]) == [str(SCOPE)]
 
 
-@pytest.mark.parametrize("tag", ["patient-id", "source-key"])
+@pytest.mark.parametrize("tag", ["patient-id", "source-device-id"])
 async def test_other_tags_keep_the_exact_tag_condition(repo_for, tag):
     server = FakeClickHouse()
     await repo_for(server).read_window("heart-rate", END - timedelta(days=1), END, {tag: ["value"]})

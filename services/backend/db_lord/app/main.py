@@ -19,6 +19,7 @@ from app.api.errors import (
     postgres_integrity_error_handler,
     postgres_unavailable_handler,
     sqlalchemy_invalid_request_handler,
+    telemetry_busy_handler,
     telemetry_unavailable_handler,
 )
 from app.api.legacy_boundary import LegacyBoundary
@@ -40,6 +41,7 @@ from app.core.exceptions import (
     ConflictError,
     DuplicateEntityError,
     EntityNotFoundError,
+    TelemetryBusyError,
     TelemetryUnavailableError,
 )
 from app.core.json_types import JsonObject
@@ -155,6 +157,7 @@ def create_app() -> FastAPI:
         (OperationalError, postgres_unavailable_handler),
         (InvalidRequestError, sqlalchemy_invalid_request_handler),
         (TelemetryUnavailableError, telemetry_unavailable_handler),
+        (TelemetryBusyError, telemetry_busy_handler),
     )
 
     # exception handler: Pylance complains, but afaik FastAPI guarantees these are called with matching exception types.

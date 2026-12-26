@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import base64
-import csv
-import io
 import json
 from collections.abc import AsyncIterator
 from contextlib import aclosing, asynccontextmanager
@@ -11,6 +9,7 @@ from pathlib import Path
 from typing import Annotated
 from uuid import NAMESPACE_URL, uuid5
 
+import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.openapi.utils import get_openapi
@@ -21,7 +20,7 @@ from .db_lord_api import DbLordApi
 from .fhir import ObservationBuilder
 from .points import iter_readings, read_page, reading_key
 from .reconciliation import Mode, bounded_readings, reconcile
-from .schemas import MeasurementPage, MeasurementPoint, MeasurementType
+from .schemas import MeasurementPage, MeasurementType
 from .settings import settings
 
 PLATFORM_NAME = "Charité Wearables platform"
@@ -210,49 +209,62 @@ async def get_measurements(
         return await read_page(readings, limit)
 
 
-CSV_COLUMNS = ["timestamp", "measurement", "patient_id", "category", "value", "fields"]
+async def export_file(filters: ReadingFilter, api: DbLordApi, file_format: str) -> StreamingResponse:
+    """Pass on a file that ClickHouse writes, without reading it here."""
+    try:
+        file = await api.open_export(
+            file_format, measurement=filters.measurement, start=filters.start, end=filters.end,
+            patient_id=filters.patient_id, source_key=filters.source_key,
+        )
+    except httpx.HTTPError as error:
+        raise HTTPException(503, "Telemetry export unavailable") from error
+    if not file.is_success:
+        await file.aread()
+        await file.aclose()
+        busy = file.status_code == 503 and file.json().get("code") == "telemetry_busy"
+        raise HTTPException(503, file.json()["detail"] if busy else "Telemetry export unavailable")
+
+    async def content() -> AsyncIterator[bytes]:
+        async with aclosing(file):
+            async for data in file.aiter_bytes():
+                yield data
+
+    return StreamingResponse(
+        content(),
+        media_type=file.headers["content-type"],
+        headers={"Content-Disposition": f'attachment; filename="measurements.{file_format}"'},
+    )
 
 
-def csv_line(values: list) -> str:
-    buffer = io.StringIO()
-    csv.writer(buffer, lineterminator="\n").writerow(values)
-    return buffer.getvalue()
+EXPORT_DESCRIPTION = (
+    "All matching readings, ordered by patient, measurement and time. The download starts when the file is complete. "
+    "One export runs at a time; if another one takes too long, the answer is 503 and you can try again later. "
+)
 
 
 @app.get(
     "/v1/measurements/export.csv",
     tags=["export"],
     summary="Export measurements as CSV",
-    description="Streams all matching readings, newest first. `fields` holds any extra fields as JSON.",
+    description=EXPORT_DESCRIPTION + "`fields` holds any extra fields as JSON.",
     response_class=StreamingResponse,
     responses={200: {"content": {"text/csv": {}}, "description": "CSV file"}},
 )
-async def export_measurements_csv(
-    filters: Annotated[ReadingFilter, Depends()],
-    api: DbLordDep,
-):
+async def export_measurements_csv(filters: Annotated[ReadingFilter, Depends()], api: DbLordDep):
+    return await export_file(filters, api, "csv")
 
-    async def rows() -> AsyncIterator[str]:
-        yield csv_line(CSV_COLUMNS)
-        async with aclosing(filters.readings(api)) as readings:
-            async for point in readings:
-                row = MeasurementPoint.from_telemetry(point)
-                yield csv_line(
-                    [
-                        row.timestamp.isoformat(),
-                        row.measurement,
-                        row.patient_id or "",
-                        row.category or "",
-                        "" if row.value is None else row.value,
-                        json.dumps(row.fields, ensure_ascii=False) if row.fields else "",
-                    ]
-                )
 
-    return StreamingResponse(
-        rows(),
-        media_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="measurements.csv"'},
-    )
+@app.get(
+    "/v1/measurements/export.parquet",
+    tags=["export"],
+    summary="Export measurements as Parquet",
+    description=EXPORT_DESCRIPTION + "Smaller than CSV and quicker to load in Python or R. `value` is a number; a "
+    "value that is not a number is in `fields`, which holds any extra fields as JSON.",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"application/vnd.apache.parquet": {}}, "description": "Parquet file"}},
+)
+async def export_measurements_parquet(filters: Annotated[ReadingFilter, Depends()], api: DbLordDep):
+    return await export_file(filters, api, "parquet")
 
 
 @app.get(

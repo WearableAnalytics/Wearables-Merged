@@ -74,3 +74,8 @@ async def test_clickhouse_failure_returns_503(client: AsyncClient, telemetry_rep
 @pytest.mark.parametrize("path", ["/telemetry/", "/telemetry/batch"])
 async def test_telemetry_cannot_be_written(client: AsyncClient, path):
     assert (await client.post(path, json=[])).status_code in {404, 405}
+
+
+async def test_export_accepts_only_known_formats(client):
+    response = await client.get("/telemetry/export.xlsx")
+    assert response.status_code == 422
