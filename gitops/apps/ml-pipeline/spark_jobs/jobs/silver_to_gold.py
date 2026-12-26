@@ -7,14 +7,27 @@ the gold-nightly CronWorkflow (gold-nightly-workflow.yaml) once this job succeed
 
 Every gold row has patient_id (silver device_id), source_platform (the platforms its data came from, sorted and
 comma separated, null if unknown) and gold_run_at (start of the job run, UTC). All clock times are local times in the
-time zone GOLD_TIMEZONE (default UTC: silver holds UTC and OpenMHC times carry no zone). All windows are based on each
-patient's own dates, never on today's date.
+time zone GOLD_TIMEZONE (default Europe/Berlin, where the patients are; silver holds UTC). All windows are based on
+each patient's own dates, never on today's date.
+
+Complete days only: gold has no day D on or after the local date of gold_run_at. At the 02:00 run, day D is 2 hours
+old and its night (sleep day D, which ends at noon) is still going on: such a row would show far too few steps and
+far too little sleep. Day D is computed in the next night's run.
+
+One device per measure: a patient may wear several devices at once. Summing them would count a walk or a night twice,
+so per patient and day one device delivers each of these (the source_device_id, missing ids form one device):
+  steps   the non-phone device with the most steps on calendar day D (see steps below)
+  asleep  the device with the most asleep minutes in sleep day D
+  in bed  the device with the most in-bed minutes in sleep day D (may differ from asleep: a phone often records in
+          bed, a watch asleep)
+Heart rate is averaged, not summed, so readings of all devices count.
 
 Silver rows used (measurement names from fhir-mapper-validator mapping.yaml):
   steps          cumulative step count; counted in the clock hour its period starts (v1 expects periods of at most 1 h).
                  gold_daily and gold_weekly use watch steps only: a phone carried on the same walk would count it twice.
                  A reading is from the phone when its source_device_id contains "phone" (any case), otherwise from the
-                 watch (also when the id is missing). gold_hourly keeps both, in separate channels
+                 watch (also when the id is missing). Of several watches (e.g. a watch and a ring), only the one with the
+                 most steps that day counts. gold_hourly keeps phone and watch, in separate channels
   heart-rate     instantaneous, bpm; averaged per clock hour
   asleep         duration, one of ASLEEP below; an interval from period_start to period_end
   in bed         duration, sleep-in-bed
@@ -24,7 +37,8 @@ before silver had period_start / period_end use event_time as the start and, for
 as the end. Overlapping sleep intervals are merged first, so no minute is counted twice.
 
 Hours and days
-  hour h of day D   the clock hour [h:00, h+1:00) of calendar day D; steps(h) = sum of watch steps, hr(h) = mean heart rate
+  hour h of day D   the clock hour [h:00, h+1:00) of calendar day D; steps(h) = sum of watch steps (one device),
+                    hr(h) = mean heart rate
   worn hour         steps(h) > 0 or hr(h) present. A missing steps(h) cannot be told from "no steps" (sources send no
                     zero-step hours), so on a valid day an hour without steps counts as 0 steps
   valid day         wear_hours >= MIN_WEAR_HOURS (10); the activity features are null on other days
@@ -51,7 +65,10 @@ gold_daily (one row per patient and day D; activity features use calendar day D,
                         22:30 the evening before, 7.25 is 07:15. Episode: asleep intervals with gaps of at most
                         EPISODE_GAP_MINUTES (60) joined; the main one is the longest (start to end)
   sleep_midpoint        (bedtime + wake_time) / 2, same unit
-  resting_hr            lowest hr(h) over the asleep hours of sleep day D. Bpm. Null if none has heart rate
+  resting_hr            10th percentile of the heart-rate readings inside the main sleep episode of sleep day D (the
+                        worker catalog's rhr). Bpm. Null if the episode has no reading
+  resting_hr_coverage   share of the clock hours the main sleep episode touches that have a heart-rate reading inside
+                        the episode, 0-1. How complete resting_hr is (the worker's coverage). Null without an episode
 
 gold_weekly (one row per patient and day D with a gold_daily row; the window is the 7 days D-6..D)
   valid_days            valid days in the window. is_steps, l5, m10 and ra need >= MIN_WEEK_DAYS (4)
@@ -67,10 +84,13 @@ gold_weekly (one row per patient and day D with a gold_daily row; the window is 
 gold_baseline (one row per patient and day D with a gold_daily row; the baseline is the 28 days D-28..D-1)
   <feature>_diff        feature(D) - mean of the feature over the baseline days. Needs >= MIN_BASELINE_DAYS (14)
                         values in the baseline and a value on D
-  <feature>_z           <feature>_diff / sample standard deviation over the baseline days. Same minimum; null if the
-                        deviation is 0
-  for every feature in BASELINE_FEATURES (all gold_daily features except the quality flag wear_hours). acrophase_hour
-  is treated as a plain number (a change from 23.5 to 0.5 counts as -23).
+  <feature>_z           <feature>_diff / max(sample standard deviation over the baseline days, MIN_SCALE[feature]).
+                        Same minimum. The floor keeps z small when a patient's values barely vary: 10 more steps after
+                        28 identical days is no deviation
+  for every feature in BASELINE_FEATURES (all gold_daily features except the quality flags). acrophase_hour is a clock
+  time, so it uses circular statistics: the mean is the angle of the mean of the unit vectors (hour * 2pi / 24), the
+  diff the shortest way around the clock in [-12, 12) (23.5 -> 0.5 is +1, not -23) and the spread the circular standard
+  deviation sqrt(-2 ln R) * 24 / 2pi (R = length of the mean vector).
 
 gold_hourly (one row per patient and calendar day D with any observed cell; stored exactly like OpenMHC's
 daily_hourly_hf: same shape, channel order, units, mask and fill, so OpenMHC models and their normalization stats
@@ -123,11 +143,17 @@ MIN_RHR_PAIRS = 3
 BASELINE_DAYS = 28
 MIN_BASELINE_DAYS = 14
 
-BASELINE_FEATURES = [
-    "steps_total", "active_hours", "sedentary_wake_hours", "night_steps", "acrophase_hour", "iv_steps",
-    "sleep_minutes", "inbed_minutes", "sleep_efficiency", "bedtime", "wake_time", "sleep_midpoint", "resting_hr",
-]
-DAILY_COLUMNS = ["patient_id", "day", "source_platform", "gold_run_at", "wear_hours", *BASELINE_FEATURES]
+# The smallest spread a z divides by, per feature, in its unit: roughly the day-to-day noise a clinician would not
+# call a change. steps_total and resting_hr as the worker's catalog (min_scale of steps and rhr).
+MIN_SCALE = {
+    "steps_total": 1500.0, "active_hours": 1.0, "sedentary_wake_hours": 1.0, "night_steps": 200.0,
+    "acrophase_hour": 1.0, "iv_steps": 0.1, "sleep_minutes": 30.0, "inbed_minutes": 30.0, "sleep_efficiency": 0.03,
+    "bedtime": 0.5, "wake_time": 0.5, "sleep_midpoint": 0.5, "resting_hr": 2.0,
+}
+BASELINE_FEATURES = list(MIN_SCALE)
+CIRCULAR_FEATURES = {"acrophase_hour"}  # clock hours in [0, 24)
+DAILY_COLUMNS = ["patient_id", "day", "source_platform", "gold_run_at", "wear_hours", *BASELINE_FEATURES,
+                 "resting_hr_coverage"]
 HOURLY_COLUMNS = ["patient_id", "day", "source_platform", "gold_run_at", "wear_hours", "values", "mask"]
 OPENMHC_HOURS, OPENMHC_CHANNELS, HR_CHANNEL = 24, 19, 5
 WEEKLY_COLUMNS = ["patient_id", "day", "source_platform", "gold_run_at", "valid_days",
@@ -154,6 +180,18 @@ def _noon(day: Column) -> Column:
 
 def _is_phone() -> Column:
     return F.lower(F.coalesce("source_device_id", F.lit(""))).contains("phone")
+
+
+def _device() -> Column:
+    return F.coalesce("source_device_id", F.lit(""))
+
+
+def _top_device(rows: DataFrame, keys: list, amount: str) -> DataFrame:
+    """rows restricted to the device with the largest sum of amount per key (ties: the smaller device id)."""
+    totals = rows.groupBy(*keys, "_device").agg(F.sum(amount).alias("_total"))
+    best = Window.partitionBy(*keys).orderBy(F.col("_total").desc(), "_device")
+    chosen = totals.withColumn("_rn", F.row_number().over(best)).filter("_rn = 1").select(*keys, "_device")
+    return rows.join(chosen, [*keys, "_device"]).drop("_device")
 
 
 def _platforms(c: Column) -> Column:
@@ -216,9 +254,19 @@ def events(silver: DataFrame) -> DataFrame:
 
 
 def sleep_intervals(ev: DataFrame, measurements) -> DataFrame:
-    """Merged intervals of the given measurements, split by sleep day."""
-    rows = ev.filter(F.col("measurement").isin(*measurements) & (F.col("end") > F.col("start")))
-    return _split_by_sleep_day(_merge(rows.select("patient_id", "start", "end"), ["patient_id"]))
+    """Merged intervals of the given measurements, split by sleep day, from one device per patient and sleep day: the
+    one with the most minutes."""
+    rows = (ev.filter(F.col("measurement").isin(*measurements) & (F.col("end") > F.col("start")))
+            .select("patient_id", _device().alias("_device"), "start", "end"))
+    per_device = _split_by_sleep_day(_merge(rows, ["patient_id", "_device"]))
+    return _top_device(per_device, ["patient_id", "sleep_day"], "minutes")
+
+
+def bed_or_asleep_intervals(asleep: DataFrame, in_bed: DataFrame) -> DataFrame:
+    """The union of the chosen asleep and in-bed intervals (asleep also counts as in bed), per sleep day."""
+    keys = ["patient_id", "sleep_day"]
+    both = asleep.select(*keys, "start", "end").unionByName(in_bed.select(*keys, "start", "end"))
+    return _merge(both, keys).withColumn("minutes", _minutes(F.col("start"), F.col("end")))
 
 
 def hourly_grid(ev: DataFrame, asleep: DataFrame) -> DataFrame:
@@ -227,7 +275,10 @@ def hourly_grid(ev: DataFrame, asleep: DataFrame) -> DataFrame:
         return (rows.filter(F.col("measurement") == name)
                 .groupBy("patient_id", F.to_date("start").alias("day"), F.hour("start").alias("hod")).agg(agg))
 
-    steps = per_hour(STEPS, F.sum("value").alias("steps"), ev.filter(~_is_phone()))  # watch only: no double count
+    watch_steps = (ev.filter((F.col("measurement") == STEPS) & ~_is_phone())  # watch only: no double count
+                   .withColumn("_device", _device()).withColumn("_day", F.to_date("start")))
+    watch_steps = _top_device(watch_steps, ["patient_id", "_day"], "value")  # one watch (a watch and a ring: once)
+    steps = per_hour(STEPS, F.sum("value").alias("steps"), watch_steps)
     hr = per_hour(HEART_RATE, F.avg("value").alias("hr"))
     hours = _hours_touched(F.col("start"), F.col("end"))
     asleep_h = (
@@ -275,19 +326,29 @@ def activity_daily(grid: DataFrame) -> DataFrame:
     )
 
 
-def sleep_daily(asleep: DataFrame, in_bed: DataFrame, bed_or_asleep: DataFrame, grid: DataFrame) -> DataFrame:
+def sleep_daily(asleep: DataFrame, in_bed: DataFrame, bed_or_asleep: DataFrame, ev: DataFrame) -> DataFrame:
     keys = ["patient_id", "sleep_day"]
     minutes = asleep.groupBy(*keys).agg(F.sum("minutes").alias("sleep_minutes"))
     inbed = (bed_or_asleep.groupBy(*keys).agg(F.sum("minutes").alias("inbed_minutes"))
              .join(in_bed.select(*keys).distinct(), keys))
     episodes = _merge(asleep.select(*keys, "start", "end", "minutes"), keys, EPISODE_GAP_MINUTES, "minutes")
     longest = Window.partitionBy(*keys).orderBy(_minutes(F.col("start"), F.col("end")).desc(), "start")
-    main = (episodes.withColumn("_rn", F.row_number().over(longest)).filter("_rn = 1")
-            .select(*keys, _hours_from_midnight(F.col("start"), F.col("sleep_day")).alias("bedtime"),
-                    _hours_from_midnight(F.col("end"), F.col("sleep_day")).alias("wake_time")))
-    rhr = (grid.filter((F.col("asleep_min") >= ASLEEP_HOUR_MINUTES) & F.col("hr").isNotNull())
-           .withColumn("sleep_day", F.when(F.col("hod") >= 12, F.date_add("day", 1)).otherwise(F.col("day")))
-           .groupBy(*keys).agg(F.min("hr").alias("resting_hr")))
+    main_episode = episodes.withColumn("_rn", F.row_number().over(longest)).filter("_rn = 1").select(*keys, "start", "end")
+    main = main_episode.select(*keys, _hours_from_midnight(F.col("start"), F.col("sleep_day")).alias("bedtime"),
+                               _hours_from_midnight(F.col("end"), F.col("sleep_day")).alias("wake_time"))
+    # a reading can only be in the main sleep of its own sleep day: matching on it keeps the join small
+    readings = ev.filter(F.col("measurement") == HEART_RATE).select(
+        F.col("patient_id").alias("_pid"), _sleep_day(F.col("start")).alias("_sleep_day"), F.col("start").alias("_t"),
+        F.col("value").alias("_bpm"))
+    in_episode = ((F.col("patient_id") == F.col("_pid")) & (F.col("sleep_day") == F.col("_sleep_day"))
+                  & (F.col("_t") >= F.col("start")) & (F.col("_t") < F.col("end")))
+    rhr = (main_episode.join(readings, in_episode, "left")
+           .groupBy(*keys, "start", "end").agg(
+               F.expr("percentile(_bpm, 0.1)").alias("resting_hr"),
+               F.count_distinct(F.date_trunc("hour", "_t")).alias("_hr_hours"))
+           .select(*keys, "resting_hr",
+                   (F.col("_hr_hours") / F.size(_hours_touched(F.col("start"), F.col("end"))))
+                   .alias("resting_hr_coverage")))
     return (
         minutes.join(inbed, keys, "full").join(main, keys, "full").join(rhr, keys, "full")
         .withColumn("sleep_efficiency", F.col("sleep_minutes") / F.col("inbed_minutes"))
@@ -303,18 +364,23 @@ def daily_platforms(ev: DataFrame) -> DataFrame:
             .groupBy("patient_id", day.alias("day")).agg(F.collect_set("source_platform").alias("_p")))
 
 
+def _complete(df: DataFrame, run_at: datetime) -> DataFrame:
+    """Only the days before the local date of the run: the run's own day (and its night) is not over yet."""
+    return df.filter(F.col("day") < F.to_date(F.lit(run_at).cast("timestamp")))
+
+
 def gold_daily(ev: DataFrame, run_at: datetime) -> tuple[DataFrame, DataFrame]:
     """(gold_daily, hourly grid)."""
-    asleep = sleep_intervals(ev, ASLEEP)
+    asleep, in_bed = sleep_intervals(ev, ASLEEP), sleep_intervals(ev, IN_BED)
     grid = hourly_grid(ev, asleep)
-    sleep = sleep_daily(asleep, sleep_intervals(ev, IN_BED), sleep_intervals(ev, ASLEEP + IN_BED), grid)
+    sleep = sleep_daily(asleep, in_bed, bed_or_asleep_intervals(asleep, in_bed), ev)
     daily = (
         activity_daily(grid).join(sleep, ["patient_id", "day"], "full")
         .join(daily_platforms(ev), ["patient_id", "day"], "left")
         .withColumn("source_platform", _platforms(F.col("_p")))
         .withColumn("gold_run_at", F.lit(run_at).cast("timestamp"))
     )
-    return daily.select(*DAILY_COLUMNS), grid
+    return _complete(daily, run_at).select(*DAILY_COLUMNS), grid
 
 
 def _day_number(day: Column) -> Column:
@@ -365,15 +431,27 @@ def gold_weekly(daily: DataFrame, grid: DataFrame) -> DataFrame:
     )
 
 
+def _circular_diff_and_sd(f: str, base: Window) -> tuple[Column, Column]:
+    """For clock hours: (shortest diff to the circular mean in [-12, 12), circular standard deviation), in hours."""
+    to_rad, to_hours = 2 * math.pi / 24, 24 / (2 * math.pi)
+    c, s = F.avg(F.cos(F.col(f) * to_rad)).over(base), F.avg(F.sin(F.col(f) * to_rad)).over(base)
+    mean = F.atan2(s, c) * to_hours
+    r = F.sqrt(c * c + s * s)
+    sd = F.when(r > 1e-9, F.sqrt(-2 * F.log(F.least(r, F.lit(1.0)))) * to_hours)  # null: spread all around the clock
+    return F.pmod(F.col(f) - mean + 12, F.lit(24.0)) - 12, sd
+
+
 def gold_baseline(daily: DataFrame) -> DataFrame:
     base = Window.partitionBy("patient_id").orderBy(_day_number(F.col("day"))).rangeBetween(-BASELINE_DAYS, -1)
     out = daily
     for f in BASELINE_FEATURES:
         enough = (F.count(f).over(base) >= MIN_BASELINE_DAYS) & F.col(f).isNotNull()
-        diff = F.col(f) - F.avg(f).over(base)
-        sd = F.stddev_samp(f).over(base)
+        if f in CIRCULAR_FEATURES:
+            diff, sd = _circular_diff_and_sd(f, base)
+        else:
+            diff, sd = F.col(f) - F.avg(f).over(base), F.stddev_samp(f).over(base)
         out = (out.withColumn(f"{f}_diff", F.when(enough, diff))
-               .withColumn(f"{f}_z", F.when(enough & (sd > 0), diff / sd)))
+               .withColumn(f"{f}_z", F.when(enough & sd.isNotNull(), diff / F.greatest(sd, F.lit(MIN_SCALE[f])))))
     return out.select("patient_id", "day", "source_platform", "gold_run_at",
                       *[c for f in BASELINE_FEATURES for c in (f"{f}_diff", f"{f}_z")])
 
@@ -418,7 +496,7 @@ def gold_hourly(ev: DataFrame, run_at: datetime) -> DataFrame:
             F.sequence(F.lit(0), F.lit(OPENMHC_HOURS - 1)),
             lambda h: cell(F.try_element_at(F.col("_m"), h * OPENMHC_CHANNELS + c))))
 
-    return (by_day
+    return (_complete(by_day, run_at)
             .withColumn("values", matrix(lambda v: F.coalesce(v, F.lit(0.0))))
             .withColumn("mask", matrix(lambda v: v.isNull().cast("tinyint")))
             .withColumn("gold_run_at", F.lit(run_at).cast("timestamp"))
@@ -444,7 +522,7 @@ def main() -> None:
     silver_branch = os.environ.get("SILVER_READ_BRANCH", "main")
     gold_repo = os.environ.get("GOLD_LAKEFS_REPO", "lake-gold")
     gold_branch = os.environ.get("GOLD_LAKEFS_BRANCH", "processed")
-    time_zone = os.environ.get("GOLD_TIMEZONE", "UTC")
+    time_zone = os.environ.get("GOLD_TIMEZONE", "Europe/Berlin")
     silver_path = f"s3a://{silver_repo}/{silver_branch}/silver_datalake"
 
     # --- Spark Session ---

@@ -19,9 +19,9 @@ START = date(2026, 1, 1)
 P1, P2 = (str(uuid5(NAMESPACE_URL, name)) for name in ("p1", "p2"))  # db_lord patient ids are UUIDs
 
 
-def gold_row(pid, day, steps=None, rhr=None, bed=None, wake=None, platform="apple_health"):
-    return {"patient_id": pid, "day": day, "source_platform": platform, "steps_total": steps, "resting_hr": rhr,
-            "bedtime": bed, "wake_time": wake}
+def gold_row(pid, day, steps=None, rhr=None, bed=None, wake=None, platform="apple_health", wear=18.0, rhr_cov=1.0):
+    return {"patient_id": pid, "day": day, "source_platform": platform, "wear_hours": wear, "steps_total": steps,
+            "resting_hr": rhr, "resting_hr_coverage": rhr_cov, "bedtime": bed, "wake_time": wake}
 
 
 def history(pid=P1, days=30, **last):
@@ -39,7 +39,7 @@ def table(rows, name):
 def test_catalog_matches_the_worker():
     catalog = yaml.safe_load((WORKER / "vitals" / "catalog.yaml").read_text())
     assert g.CATALOG_VERSION == catalog["version"]
-    for metric, (_, series, min_scale) in g.METRICS.items():
+    for metric, (_, series, min_scale, _) in g.METRICS.items():
         assert catalog["metrics"][metric]["min_scale"] == min_scale
         assert catalog["metrics"][metric]["source_series"] == series
         assert series in catalog["series"]
@@ -48,7 +48,7 @@ def test_catalog_matches_the_worker():
 def test_patient_source_and_offers():
     rows = g.vitals_rows(history(), "UTC")
     assert table(rows, "vitals.patients") == [
-        {"patient_id": P1, "timezone": "UTC", "last_complete_night": START + timedelta(days=28),
+        {"patient_id": P1, "timezone": "UTC", "last_complete_night": START + timedelta(days=29),  # the latest day
          "last_data_at": None}]
     (source,) = table(rows, "vitals.sources")
     assert (source["platform"], source["device_class"], source["first_seen"]) == ("apple_health", "watch", START)
@@ -82,7 +82,7 @@ def test_scale_is_floored_by_min_scale():
 def test_missing_value_is_a_row_without_value():
     rows = g.vitals_rows(history(steps=float("nan")), "UTC")  # pandas-style null
     last = [d for d in table(rows, "vitals.daily_values") if d["metric"] == "steps"][-1]
-    assert (last["value"], last["coverage"], last["z"]) == (None, 0.0, None)
+    assert (last["value"], last["coverage"], last["z"]) == (None, 0.75, None)  # worn 18 h, but no steps value
     assert last["baseline_median"] == 8000  # the baseline is still known
 
 
@@ -93,7 +93,16 @@ def test_sleep_episode_in_local_time():
     assert ep["start_at"] == datetime(2026, 6, 30, 20, 30, tzinfo=timezone.utc)
     assert ep["end_at"] == datetime(2026, 7, 1, 5, 15, tzinfo=timezone.utc)
     assert (ep["kind"], ep["inferred"]) == ("sleep", True)
-    assert table(rows, "vitals.patients")[0]["last_complete_night"] is None  # a single day is still filling
+    assert table(rows, "vitals.patients")[0]["last_complete_night"] == date(2026, 7, 1)  # gold days are complete
+
+
+def test_coverage_steps_from_worn_hours_rhr_from_gold():
+    rows = g.vitals_rows([gold_row(P1, START, steps=6000, rhr=55.0, wear=12.0, rhr_cov=0.5),
+                          gold_row(P1, START + timedelta(days=1), wear=6.0, rhr_cov=None)], "UTC")
+    cov = {(d["metric"], d["day"]): d["coverage"] for d in table(rows, "vitals.daily_values")}
+    assert cov[("steps", START)] == 0.5 and cov[("rhr", START)] == 0.5
+    assert cov[("steps", START + timedelta(days=1))] == 0.25  # too little wear for a value: still the worn share
+    assert cov[("rhr", START + timedelta(days=1))] == 0.0      # no main sleep
 
 
 def test_patient_ids_that_are_not_uuids_are_skipped():

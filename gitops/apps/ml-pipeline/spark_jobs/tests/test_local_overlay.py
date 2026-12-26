@@ -62,7 +62,8 @@ def test_local_overlay_uses_the_image_built_into_minikube_and_small_pods():
         spec = doc["spec"].get("template", doc["spec"])  # a ScheduledSparkApplication has its pod spec under template
         assert spec["image"] == "ghcr.io/wearableanalytics/wearables-streaming-ml-pipeline:latest", name
         assert spec["imagePullPolicy"] == "IfNotPresent", name     # Always would pull the published image
-        assert spec["driver"]["memory"] == "768m", name           # 512m: OOM-killed at the first Delta commit
+        # streaming 768m (512m: OOM-killed at the first Delta commit); the batch jobs 1g, as in production (768m: OOM-killed)
+        assert spec["driver"]["memory"] == ("1g" if kind == "ScheduledSparkApplication" else "768m"), name
         assert spec["executor"]["memory"] == "512m", name
         # the packages stay as in production: the image's own hadoop-aws 3.4.2 / AWS SDK 2.29 signs requests the lakeFS
         # gateway rejects ("MissingFields"); the operator's /tmp gets more room in spark-operator/values.yaml instead

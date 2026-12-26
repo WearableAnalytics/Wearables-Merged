@@ -13,19 +13,21 @@ on a metric it does not know. The psychiatry features stay in gold until the cat
 
 gold_daily -> vitals (all with source_key "watch": gold_daily uses watch steps only)
   patients       one row per patient_id (the db_lord patient id; importservice puts it in silver's device_id). Rows
-                 whose patient_id is not a UUID are skipped: the worker addresses patients by UUID only. timezone = GOLD_TIMEZONE (the zone gold's local days use).
-                 last_complete_night = the day before the patient's latest gold day (that day may still be filling)
+                 whose patient_id is not a UUID are skipped: the worker addresses patients by UUID only. timezone =
+                 GOLD_TIMEZONE (the zone gold's local days use, default Europe/Berlin). last_complete_night = the
+                 patient's latest gold day: gold holds complete days only (silver_to_gold.py)
   sources        one watch per patient; platform = the most frequent source_platform, else "unknown"
   source_offers  steps (series, context any) if the patient ever has steps_total; hr (series, context any) if the
                  patient ever has resting_hr. A metric with no offer is "not evaluable" for the worker
   episodes       sleep: the main sleep episode, bedtime..wake_time (hours from local midnight of the day), inferred
-  daily_values   steps = steps_total, rhr = resting_hr, kind series, one row per gold day of an offered metric
-                 (value NULL = offered but missing that day). coverage = 1 with a value, else 0 (gold already
-                 nulls days with too little wear). Baseline: the values of the 28 days D-28..D-1, at least
-                 MIN_BASELINE_DAYS of them: median, scale = max(1.4826 * MAD, the catalog's min_scale), z
+  daily_values   steps = steps_total, rhr = resting_hr (the catalog's rhr: 10th percentile of the heart rate in the
+                 main sleep), kind series, one row per gold day of an offered metric (value NULL = offered but
+                 missing that day). coverage, 0-1, also on days without a value: steps = wear_hours / 24 (the worker
+                 treats a value below 0.6, under ~14.5 worn hours, as missing), rhr = resting_hr_coverage (share of
+                 the main sleep's hours with heart rate; 0 without one). Baseline: the values of the 28 days
+                 D-28..D-1, at least MIN_BASELINE_DAYS of them: median, scale = max(1.4826 * MAD, the catalog's
+                 min_scale), z
   series_5min    not sent: gold has no 5-minute buckets
-Known difference: rhr in the catalog is the 10th percentile of night heart rate; gold's resting_hr is the lowest
-hourly mean heart rate over the asleep hours.
 """
 import json
 import math
@@ -40,10 +42,11 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 CATALOG_VERSION = 1
-# metric -> (gold_daily column, series it is computed from, min_scale); min_scale as in the worker's catalog.yaml
+# metric -> (gold_daily column, series it is computed from, min_scale, coverage(gold row));
+# min_scale as in the worker's catalog.yaml
 METRICS = {
-    "steps": ("steps_total", "steps", 1500.0),
-    "rhr": ("resting_hr", "hr", 2.0),
+    "steps": ("steps_total", "steps", 1500.0, lambda r: min((_number(r.get("wear_hours")) or 0.0) / 24, 1.0)),
+    "rhr": ("resting_hr", "hr", 2.0, lambda r: _number(r.get("resting_hr_coverage")) or 0.0),
 }
 SOURCE_KEY = "watch"
 BASELINE_DAYS = 28
@@ -54,7 +57,8 @@ MAD_SCALE = 1.4826
 # "no data for this patient yet", which looks like a quiet patient, not a broken pipeline. Patients leaving a study one
 # by one stay far below it. For an intended large drop (a study ends) set VITALS_ALLOW_PATIENT_DROP=true for one run.
 MAX_MISSING_SHARE = 0.8
-GOLD_COLUMNS = ["patient_id", "day", "source_platform", "steps_total", "resting_hr", "bedtime", "wake_time"]
+GOLD_COLUMNS = ["patient_id", "day", "source_platform", "wear_hours", "steps_total", "resting_hr", "resting_hr_coverage",
+                "bedtime", "wake_time"]
 
 # Children first: the order rows are deleted in. Inserted in the reverse order.
 TABLES = {
@@ -109,7 +113,7 @@ def _is_uuid(value) -> bool:
         return False
 
 
-def vitals_rows(gold: list[dict], time_zone: str = "UTC") -> VitalsRows:
+def vitals_rows(gold: list[dict], time_zone: str = "Europe/Berlin") -> VitalsRows:
     """gold_daily rows (dicts with GOLD_COLUMNS) -> the vitals rows. Pure: no Spark, no database."""
     zone = ZoneInfo(time_zone)
     out = VitalsRows()
@@ -128,22 +132,21 @@ def vitals_rows(gold: list[dict], time_zone: str = "UTC") -> VitalsRows:
     for pid in sorted(by_patient):
         rows = sorted(by_patient[pid], key=lambda r: r["day"])
         first, last = rows[0]["day"], rows[-1]["day"]
-        night = last - timedelta(days=1)
-        t["vitals.patients"].append((pid, time_zone, night if night >= first else None, None))
+        t["vitals.patients"].append((pid, time_zone, last, None))  # gold has complete days only
 
         platforms = Counter(r["source_platform"] for r in rows if r.get("source_platform"))
         platform = platforms.most_common(1)[0][0] if platforms else "unknown"
         t["vitals.sources"].append((pid, SOURCE_KEY, platform, "watch", "Watch", first, last))
 
-        for metric, (column, series, min_scale) in METRICS.items():
+        for metric, (column, series, min_scale, coverage) in METRICS.items():
             history = [(r["day"], _number(r.get(column))) for r in rows]
             if all(v is None for _, v in history):
                 continue  # never delivered: not offered, so not evaluable
             t["vitals.source_offers"].append((pid, SOURCE_KEY, series, "series", "any", None))
-            for day, value in history:
+            for r, (day, value) in zip(rows, history):
                 mid, scale, n = _baseline(history, day, min_scale)
                 z = None if value is None or mid is None else (value - mid) / scale
-                t["vitals.daily_values"].append((pid, metric, day, value, None, 1.0 if value is not None else 0.0,
+                t["vitals.daily_values"].append((pid, metric, day, value, None, coverage(r),
                                                  "series", SOURCE_KEY, mid, scale, n, z))
 
         for r in rows:
@@ -210,7 +213,7 @@ def main() -> None:
     lakefs_secret_key = os.environ["LAKEFS_SECRET_KEY"]
     gold_repo = os.environ.get("GOLD_LAKEFS_REPO", "lake-gold")
     gold_branch = os.environ.get("VITALS_READ_BRANCH", "main")
-    time_zone = os.environ.get("GOLD_TIMEZONE", "UTC")
+    time_zone = os.environ.get("GOLD_TIMEZONE", "Europe/Berlin")
     dsn = os.environ["VITALS_DSN"]  # without the password, which is the Shared Value in VITALS_DB_PASSWORD
     password = os.environ["VITALS_DB_PASSWORD"]
     allow_patient_drop = os.environ.get("VITALS_ALLOW_PATIENT_DROP", "").lower() == "true"
