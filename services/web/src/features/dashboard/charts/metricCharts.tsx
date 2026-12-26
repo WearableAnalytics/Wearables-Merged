@@ -94,6 +94,7 @@ export function renderSingleReadingView(
                   style={{ backgroundColor: row.color }}
                 />
                 <span className="truncate text-xs font-medium text-foreground">{row.label}</span>
+                <span className="h-2.5 w-px bg-border" />
                 <span className="text-[11px] text-muted-foreground">{row.tsLabel}</span>
               </div>
               <div className="text-right">
@@ -124,6 +125,7 @@ export function renderSingleReadingView(
                     <span>
                       Ref {refBand[0]}-{refBand[1]} {config.unit}
                     </span>
+                    <span className="h-2.5 w-px bg-border" />
                     <span
                       className={`font-medium ${inRef ? 'text-emerald-500' : 'text-amber-500'
                         }`}

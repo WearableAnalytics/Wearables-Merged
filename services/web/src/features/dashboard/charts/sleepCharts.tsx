@@ -226,9 +226,9 @@ export function buildSleepStagesStackedOption(
             </div>`;
           })
           .join('');
-        return `<div style="min-width:170px">
-          <div style="font-weight:600;margin-bottom:2px">${night.label}, ${fmt(night.startMs)}-${fmt(night.endMs)}</div>
-          <div style="font-size:11px;opacity:0.75;margin-bottom:6px">Asleep: ${formatMinutes(night.asleepMins)}, in bed: ${formatMinutes(night.totalBedMins)}</div>
+        return `<div style="min-width:190px">
+          <div style="display:flex;justify-content:space-between;gap:12px;font-weight:600;margin-bottom:2px"><span>${night.label}</span><span>${fmt(night.startMs)}-${fmt(night.endMs)}</span></div>
+          <div style="display:flex;justify-content:space-between;gap:12px;font-size:11px;opacity:0.75;margin-bottom:6px"><span>Asleep ${formatMinutes(night.asleepMins)}</span><span>In bed ${formatMinutes(night.totalBedMins)}</span></div>
           ${rows}
         </div>`;
       },
@@ -249,8 +249,6 @@ export function buildSleepStagesStackedOption(
     },
     yAxis: {
       type: 'value',
-      name: 'h',
-      nameTextStyle: { color: axisColor, fontSize: 10 },
       axisLabel: { color: axisColor, fontSize: 11 },
       splitLine: { lineStyle: { color: splitLineColor } },
     },
@@ -710,8 +708,6 @@ export function buildSleepNightlyBarOption(
       },
       yAxis: {
         type: 'value',
-        name: 'h',
-        nameTextStyle: { color: axisColor, fontSize: 11 },
         axisLabel: { color: axisColor, fontSize: 11 },
         splitLine: { lineStyle: { color: splitLineColor } },
       },

@@ -2,7 +2,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { EChartBox } from './EChartBox';
 import { WorkoutTimelineCard } from './WorkoutTimelineCard';
-import { CATEGORY_LABELS } from '../metricRegistry';
+import { CATEGORY_LABELS, getSourceColor } from '../metricRegistry';
 import type { MetricSeries, SleepStage, SourceInfo } from '../types';
 import {
   SLEEP_STAGE_META,
@@ -196,7 +196,7 @@ export function DashboardChartCard({
                   showWorkoutMarkers ? workoutOverlayRanges : undefined,
                 );
     const sleepSummary = activeSleepSeries ? computeSleepBlocks(activeSleepSeries) : null;
-    const sleepNightLabel = (() => {
+    const sleepNightMeta = (() => {
       if (!sleepSummary || sleepSummary.blocks.length === 0) return null;
       const startDt = new Date(sleepSummary.blocks[0].startMs);
       const endDt = new Date(sleepSummary.blocks[sleepSummary.blocks.length - 1].endMs);
@@ -211,10 +211,16 @@ export function DashboardChartCard({
       const rangeStr = sameDay
         ? `${fmtDate(startDt)} ${fmtTime(startDt)}-${fmtTime(endDt)}`
         : `${fmtDate(startDt)} ${fmtTime(startDt)} - ${fmtDate(endDt)} ${fmtTime(endDt)}`;
-      const srcLabel = activeSleepSeries
-        ? sourceMap.get(activeSleepSeries.sourceId)?.label ?? activeSleepSeries.sourceId
+      const srcInfo = activeSleepSeries
+        ? {
+          label: sourceMap.get(activeSleepSeries.sourceId)?.label ?? activeSleepSeries.sourceId,
+          color: getSourceColor(
+            activeSleepSeries.sourceId,
+            sourceMap.get(activeSleepSeries.sourceId)?.color,
+          ),
+        }
         : null;
-      return srcLabel ? `${rangeStr}, ${srcLabel}` : rangeStr;
+      return { rangeStr, source: srcInfo };
     })();
     const cardTitle =
       isHypnogram && sleepSessions.length > 1 ? 'Sleep Stages' : group.config.label;
@@ -359,8 +365,20 @@ export function DashboardChartCard({
                 >
                   <ChevronLeft className="h-3 w-3" />
                 </button>
-                <span className="px-1 font-medium text-foreground">
-                  {sleepNightLabel}
+                <span className="inline-flex items-center gap-1.5 px-1 font-medium text-foreground">
+                  <span>{sleepNightMeta?.rangeStr}</span>
+                  {sleepNightMeta?.source ? (
+                    <>
+                      <span className="h-2.5 w-px bg-border" />
+                      <span className="inline-flex items-center gap-1 font-normal text-muted-foreground">
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: sleepNightMeta.source.color }}
+                        />
+                        <span>{sleepNightMeta.source.label}</span>
+                      </span>
+                    </>
+                  ) : null}
                 </span>
                 <span className="text-[10px] opacity-70">
                   ({activeSleepIdx + 1}/{sleepSessions.length})
@@ -379,9 +397,21 @@ export function DashboardChartCard({
                   <ChevronRight className="h-3 w-3" />
                 </button>
               </div>
-            ) : sleepNightLabel ? (
-              <span className="text-xs font-normal text-muted-foreground">
-                {sleepNightLabel}
+            ) : sleepNightMeta ? (
+              <span className="inline-flex items-center gap-2 text-xs font-normal text-muted-foreground">
+                <span>{sleepNightMeta.rangeStr}</span>
+                {sleepNightMeta.source ? (
+                  <>
+                    <span className="h-2.5 w-px bg-border" />
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: sleepNightMeta.source.color }}
+                      />
+                      <span>{sleepNightMeta.source.label}</span>
+                    </span>
+                  </>
+                ) : null}
               </span>
             ) : null}
           </div>
