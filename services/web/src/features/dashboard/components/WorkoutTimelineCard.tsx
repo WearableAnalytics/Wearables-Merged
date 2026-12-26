@@ -591,12 +591,22 @@ function WorkoutDetailPanel({
                   {activeChart.unit ? ` (${activeChart.unit})` : ''}
                 </span>
               )}
-              <span>{activeChart.sourceLabel}</span>
+              <span className="inline-flex items-center gap-1.5">
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: activeChart.color }}
+                />
+                <span>{activeChart.sourceLabel}</span>
+              </span>
             </div>
             {activeChart.min !== null && activeChart.max !== null ? (
-              <span className="tabular-nums">
-                Min {Math.round(activeChart.min)}, max {Math.round(activeChart.max)}
-                {activeChart.unit ? ` ${activeChart.unit}` : ''}
+              <span className="inline-flex items-center gap-2 tabular-nums">
+                <span>Min {Math.round(activeChart.min)}</span>
+                <span className="h-2.5 w-px bg-border" />
+                <span>
+                  Max {Math.round(activeChart.max)}
+                  {activeChart.unit ? ` ${activeChart.unit}` : ''}
+                </span>
               </span>
             ) : null}
           </div>
@@ -759,14 +769,22 @@ export function WorkoutTimelineCard({
   return (
     <div className="space-y-3 pt-1">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-        <span>
-          <strong className="text-foreground">{filteredSessions.length}</strong>{' '}
-          {filteredSessions.length === 1 ? 'session' : 'sessions'},{' '}
-          <strong className="text-foreground">{formatMinutes(totalMins)}</strong> total
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span>
+            <strong className="text-foreground">{filteredSessions.length}</strong>{' '}
+            {filteredSessions.length === 1 ? 'session' : 'sessions'}
+          </span>
+          <span className="h-3 w-px bg-border" />
+          <span>
+            <strong className="text-foreground">{formatMinutes(totalMins)}</strong> total
+          </span>
           {filteredSessions.length > 0 ? (
-            <span className="ml-2 text-[11px] opacity-75">Click a session for details</span>
+            <>
+              <span className="h-3 w-px bg-border" />
+              <span className="text-[11px] opacity-75">Click a session for details</span>
+            </>
           ) : null}
-        </span>
+        </div>
         {bySport.length > 0 ? (
           <div className="flex flex-wrap items-center gap-1.5">
             {activeSport ? (
@@ -840,8 +858,12 @@ export function WorkoutTimelineCard({
                   )}
                   <div className="min-w-0">
                     <div className="truncate font-medium text-foreground">{s.activityLabel}</div>
-                    <div className="text-[11px] text-muted-foreground">
-                      {fmtDate(s.startMs)}, {fmtTime(s.startMs)} - {fmtTime(s.endMs)}
+                    <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                      <span>{fmtDate(s.startMs)}</span>
+                      <span className="h-2.5 w-px bg-border" />
+                      <span className="tabular-nums">
+                        {fmtTime(s.startMs)} - {fmtTime(s.endMs)}
+                      </span>
                     </div>
                   </div>
                 </div>
