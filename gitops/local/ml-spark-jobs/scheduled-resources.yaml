@@ -1,12 +1,14 @@
-# The same local settings as streaming-resources.yaml, for the scheduled silver-to-gold job (its pod spec is under template).
+# The same local settings as streaming-resources.yaml, for the scheduled jobs silver-to-gold and gold-to-vitals (their
+# pod spec is under template).
 # IfNotPresent: the image is built into minikube under the published name; Always would pull the published one.
 - op: replace
   path: /spec/template/imagePullPolicy
   value: IfNotPresent
-# 512m: the driver was OOM-killed at the first Delta commit
+# 1g, as in production: both batch drivers were OOM-killed with 768m (gold while writing, gold-to-vitals while reading
+# Delta). They run one after the other in gold-nightly, so only one of them needs the memory at a time.
 - op: replace
   path: /spec/template/driver/memory
-  value: 768m
+  value: 1g
 - op: replace
   path: /spec/template/executor/memory
   value: 512m

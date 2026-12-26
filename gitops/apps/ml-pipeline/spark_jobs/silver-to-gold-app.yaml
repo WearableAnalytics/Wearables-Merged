@@ -4,9 +4,11 @@ metadata:
   name: silver-to-gold-daily
   namespace: ml-pipeline-spark-jobs
 spec:
-  # Daily batch; SCRIPTS/lakefs_workflows/gold_commit_and_merge_cron.yaml commits lake-gold at 03:30.
+  # The definition of the gold job. It never starts on its own (suspend): the CronWorkflow gold-nightly
+  # (gold-nightly-workflow.yaml) starts it at 02:00 UTC and commits lake-gold only after it succeeded.
   schedule: "0 2 * * *"
   timeZone: "UTC"
+  suspend: true
   concurrencyPolicy: Forbid
   successfulRunHistoryLimit: 3
   failedRunHistoryLimit: 3

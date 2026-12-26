@@ -111,7 +111,7 @@ A Shared Value is one secret value that must be identical in several Runtime Sec
 | `LEGACY_OPERATOR_TOKEN` | db-lord `LEGACY_OPERATOR_TOKEN`, wearables-bff `DATABASE_OPERATOR_TOKEN`, extraction-service `DB_LORD_OPERATOR_TOKEN` |
 | `INGEST_SIGNING_KEY` | importservice and kafka `ingestion-signing` |
 | `DBLORD_DB_PASSWORD` | prod-postgres `DBLORD_PASSWORD`, db-lord `POSTGRES_PASSWORD` |
-| `LLM_SERVING_DB_PASSWORD` | prod-postgres `LLM_SERVING_PASSWORD`, llm-worker `WORKER_DB_PASSWORD` (URL-safe: the chart puts it into `WORKER_DSN`) |
+| `LLM_SERVING_DB_PASSWORD` | prod-postgres `LLM_SERVING_PASSWORD`, llm-worker `WORKER_DB_PASSWORD` (URL-safe: the chart puts it into `WORKER_DSN`), ml-pipeline `spark-pipeline-secrets` `VITALS_DB_PASSWORD` (gold_to_vitals; passed apart from `VITALS_DSN`) |
 
 Always change them with `seal.sh shared <NAME>`: it seals the value into every target at once. `seal.sh set` refuses a key that belongs to a Shared Value, because changing one target alone breaks the services that compare them. `seal.sh check` reports a target that is missing in `prod/` or `local/`.
 
@@ -152,7 +152,7 @@ Changing a value always takes the same steps. **Rotating** a secret means replac
 | `LEGACY_OPERATOR_TOKEN` (Shared) | `openssl rand -base64 48` | – | db-lord, wearables-bff, extraction-service together | as above |
 | `INGEST_SIGNING_KEY` (Shared) | `openssl rand -base64 48` | – | importservice and mapper-validator together | there is no list of old keys: batches signed with the old key and not yet validated are rejected. Rotate at a quiet time. |
 | `DBLORD_DB_PASSWORD` (Shared) | `openssl rand -hex 24` | `ALTER USER dblord` in prod-postgres (below) | db-lord, db-stats-exporter | new database connections of db-lord fail between `ALTER USER` and the restart |
-| `LLM_SERVING_DB_PASSWORD` (Shared) | `openssl rand -hex 24` | `ALTER USER llm` in prod-postgres (below) | the three llm-worker deployments | new database connections of the llm-worker fail between `ALTER USER` and the restart |
+| `LLM_SERVING_DB_PASSWORD` (Shared) | `openssl rand -hex 24` | `ALTER USER llm` in prod-postgres (below) | the three llm-worker deployments (gold_to_vitals needs none: each nightly run is a new pod) | new database connections of the llm-worker fail between `ALTER USER` and the restart; a gold_to_vitals run in that window fails and the next night's run picks up the new value |
 | `prod-postgres-secret` `POSTGRES_PASSWORD` | `openssl rand -hex 24` | `ALTER USER postgres` in prod-postgres (below) | none | the Secret is only read on an empty volume |
 | `INFLUX_TOKEN` | a new token in InfluxDB (UI: *Load Data → API Tokens*, read/write on the bucket) | delete the old token in InfluxDB after the restart | db-lord, db-stats-exporter | – |
 | `BREVO_API_KEY` | a new key in the Brevo dashboard | delete the old key in Brevo after the restart | wearables-bff | – |

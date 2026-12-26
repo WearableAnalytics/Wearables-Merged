@@ -25,15 +25,25 @@ STREAMING_JOBS = {
     ("SparkApplication", "raw-to-bronze-stream"),
     ("SparkApplication", "bronze-to-silver-stream"),
     ("ScheduledSparkApplication", "silver-to-gold-daily"),
+    ("ScheduledSparkApplication", "gold-to-vitals-daily"),
 }
 
 
+SPARK_KINDS = {"SparkApplication", "ScheduledSparkApplication"}
+
+
+def spark_jobs(rendered: dict[tuple[str, str], dict]) -> set[tuple[str, str]]:
+    # the gold-nightly CronWorkflow and its RBAC are in the same kustomization (test_gold_nightly.py)
+    return {key for key in rendered if key[0] in SPARK_KINDS}
+
+
 def test_production_deploys_only_the_streaming_jobs():
-    assert set(render(".")) == STREAMING_JOBS
+    assert spark_jobs(render(".")) == STREAMING_JOBS
 
 
 def test_local_overlay_runs_the_same_jobs():
-    assert set(render(LOCAL_OVERLAY)) == STREAMING_JOBS
+    assert spark_jobs(render(LOCAL_OVERLAY)) == STREAMING_JOBS
+    assert set(render(LOCAL_OVERLAY)) == set(render("."))
 
 
 def test_local_overlay_only_patches_resources():
@@ -46,11 +56,14 @@ def test_local_overlay_only_patches_resources():
 
 
 def test_local_overlay_uses_the_image_built_into_minikube_and_small_pods():
-    for (_, name), doc in render(LOCAL_OVERLAY).items():
+    for (kind, name), doc in render(LOCAL_OVERLAY).items():
+        if kind not in SPARK_KINDS:
+            continue
         spec = doc["spec"].get("template", doc["spec"])  # a ScheduledSparkApplication has its pod spec under template
         assert spec["image"] == "ghcr.io/wearableanalytics/wearables-streaming-ml-pipeline:latest", name
         assert spec["imagePullPolicy"] == "IfNotPresent", name     # Always would pull the published image
-        assert spec["driver"]["memory"] == "768m", name           # 512m: OOM-killed at the first Delta commit
+        # streaming 768m (512m: OOM-killed at the first Delta commit); the batch jobs 1g, as in production (768m: OOM-killed)
+        assert spec["driver"]["memory"] == ("1g" if kind == "ScheduledSparkApplication" else "768m"), name
         assert spec["executor"]["memory"] == "512m", name
         # the packages stay as in production: the image's own hadoop-aws 3.4.2 / AWS SDK 2.29 signs requests the lakeFS
         # gateway rejects ("MissingFields"); the operator's /tmp gets more room in spark-operator/values.yaml instead

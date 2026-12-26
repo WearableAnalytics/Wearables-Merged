@@ -41,12 +41,14 @@ class Silver:
     def sleep(self, start, end, measurement="sleep-asleep", **kw):
         return self.add(measurement, start, end, (end - start).total_seconds() / 60, **kw)
 
-    def gold(self, spark):
+    def gold(self, spark, run_at=RUN_AT):
         df = spark.createDataFrame(self.rows, (
             "device_id string, measurement string, value double, event_time timestamp, tags struct<category:string>, "
             "ingestion_timestamp timestamp, period_start timestamp, period_end timestamp, source_platform string, "
             "source_device_id string"))
-        return {name: {(r.patient_id, r.day): r for r in t.collect()} for name, t in g.build_gold(df, RUN_AT).items()}
+        tables = {name: {(r.patient_id, r.day): r for r in t.collect()} for name, t in g.build_gold(df, run_at).items()}
+        spark.catalog.clearCache()  # build_gold caches its shared tables; freed here, or the suite runs out of memory
+        return tables
 
 
 def worn_all_day(s, d, **kw):
@@ -82,11 +84,30 @@ def test_overlaps_count_once_and_main_episode_ignores_the_nap(spark):
     assert r.inbed_minutes is None and r.sleep_efficiency is None  # no in-bed record
 
 
-def test_resting_hr_is_the_lowest_hourly_hr_while_asleep(spark):
-    s = (Silver().sleep(at(1, 23), at(2, 6))
-         .hr(2, {1: 60, 2: 52, 3: 54, 20: 45})   # 20:00 is not asleep
-         .add("heart-rate", at(2, 2.75), None, 50, period=False))  # hour 2 mean = 51
-    assert s.gold(spark)["gold_daily"][("p1", day(2))].resting_hr == 51
+def test_resting_hr_is_the_10th_percentile_of_heart_rate_in_the_main_sleep(spark):
+    s = Silver().sleep(at(1, 23), at(2, 6)).sleep(at(1, 14), at(1, 15))  # the night and a nap, same sleep day
+    for i, bpm in enumerate(range(50, 61)):  # 11 readings 50..60 between 01:00 and 04:00: p10 = 51
+        s.add("heart-rate", at(2, 1 + i * 0.25), None, bpm, period=False)
+    s.add("heart-rate", at(1, 14.5), None, 40, period=False)  # in the nap: not the main sleep
+    s.add("heart-rate", at(2, 20), None, 40, period=False)    # awake
+    r = s.gold(spark)["gold_daily"][("p1", day(2))]
+    assert r.resting_hr == pytest.approx(51)
+    assert r.resting_hr_coverage == pytest.approx(3 / 7)  # readings in 3 of the 7 hours 23:00-06:00 touches
+
+
+def test_main_sleep_without_heart_rate_has_coverage_0(spark):
+    r = Silver().sleep(at(1, 23), at(2, 6)).gold(spark)["gold_daily"][("p1", day(2))]
+    assert r.resting_hr is None and r.resting_hr_coverage == 0
+
+
+def test_sleep_from_one_device(spark):
+    # a watch and a ring on the same night: the watch has more asleep minutes, so only its night counts
+    s = (Silver().sleep(at(1, 23), at(2, 7), device="apple-watch").sleep(at(1, 22), at(2, 5), device="oura-ring")
+         .sleep(at(1, 22.5), at(2, 7.5), "sleep-in-bed", device="iPhone 15"))  # in bed from the phone
+    r = s.gold(spark)["gold_daily"][("p1", day(2))]
+    assert r.sleep_minutes == 480  # not the union 22:00-07:00 (540)
+    assert (r.bedtime, r.wake_time) == (-1, 7)
+    assert r.inbed_minutes == 540 and r.sleep_efficiency == pytest.approx(480 / 540)
 
 
 def test_old_silver_rows_without_period_use_value_minutes(spark):
@@ -153,8 +174,8 @@ def test_weekly_sleep_midpoint_sd_and_resting_hr_rmssd(spark):
 # --- gold_baseline ---------------------------------------------------------------------------------------------------
 def test_baseline_uses_the_previous_28_days_of_the_patient(spark):
     s = Silver()
-    for d in range(1, 30):  # 28 nights alternating 400 / 440 min, then 500 min on day 29
-        minutes = 500 if d == 29 else (400 if d % 2 else 440)
+    for d in range(1, 30):  # 28 nights alternating 360 / 480 min, then 500 min on day 29
+        minutes = 500 if d == 29 else (360 if d % 2 else 480)
         s.sleep(at(d, 0), at(d, 0) + timedelta(minutes=minutes))
     for d in range(1, 14):  # p2 has only 13 earlier nights
         s.sleep(at(d, 0), at(d, 7), patient="p2")
@@ -162,16 +183,59 @@ def test_baseline_uses_the_previous_28_days_of_the_patient(spark):
     baseline = s.gold(spark)["gold_baseline"]
     r = baseline[("p1", day(29))]
     assert r.sleep_minutes_diff == pytest.approx(80)
-    assert r.sleep_minutes_z == pytest.approx(80 / math.sqrt(28 * 20 ** 2 / 27))
+    assert r.sleep_minutes_z == pytest.approx(80 / math.sqrt(28 * 60 ** 2 / 27))
     assert baseline[("p1", day(14))].sleep_minutes_diff is None  # 13 earlier nights
     assert baseline[("p1", day(15))].sleep_minutes_diff is not None  # 14 earlier nights
     assert baseline[("p2", day(13))].sleep_minutes_diff is None
     assert baseline[("p1", day(60))].sleep_minutes_diff is None
 
 
+def test_z_is_floored_when_the_baseline_barely_varies(spark):
+    s = Silver()
+    for d in range(1, 30):  # 28 nights of exactly 420 min, then 430: sd 0, so z divides by MIN_SCALE (30 min)
+        s.sleep(at(d, 0), at(d, 0) + timedelta(minutes=430 if d == 29 else 420))
+    r = s.gold(spark)["gold_baseline"][("p1", day(29))]
+    assert r.sleep_minutes_diff == pytest.approx(10)
+    assert r.sleep_minutes_z == pytest.approx(10 / 30)
+
+
+def test_acrophase_baseline_goes_around_the_clock(spark):
+    s = Silver()
+    for d in range(1, 30):  # peaks alternate 23:30 / 00:30 (mean: midnight), then 01:30 on day 29
+        worn_all_day(s, d).steps(d, {1 if d == 29 else (23 if d % 2 else 0): 500})
+    r = s.gold(spark)["gold_baseline"][("p1", day(29))]
+    assert r.acrophase_hour_diff == pytest.approx(1.5)  # not 1.5 - 12 (the plain mean of 23.5 and 0.5)
+    assert r.acrophase_hour_z == pytest.approx(1.5)     # circular sd ~0.5 h, floored to 1 h
+
+
+def test_only_complete_days(spark):
+    # the run at 02:00 on day 3: day 3 and its night (ends at noon) are still going on
+    s = worn_all_day(Silver(), 2).hr(3, {0: 60, 1: 60}).steps(3, {0: 100}).sleep(at(2, 23), at(3, 2))
+    gold = s.gold(spark, run_at=at(3, 2).replace(tzinfo=timezone.utc))
+    assert {k[1] for k in gold["gold_daily"]} == {day(2)}
+    assert {k[1] for k in gold["gold_hourly"]} == {day(2)}
+    assert {k[1] for k in gold["gold_weekly"]} == {day(2)} and {k[1] for k in gold["gold_baseline"]} == {day(2)}
+
+
 def test_duplicates_count_once(spark):
     s = Silver().sleep(at(1, 23), at(2, 7)).sleep(at(1, 23), at(2, 7))
     assert s.gold(spark)["gold_daily"][("p1", day(2))].sleep_minutes == 480
+
+
+def test_daily_steps_use_the_watch_only(spark):
+    # one walk, recorded by the phone and the watch: counted once, from the watch
+    s = (worn_all_day(Silver(), 1).steps(1, {9: 1000}, device="iPhone 15").steps(1, {9: 1000}, device="apple-watch")
+         .steps(1, {14: 500}, device="iPhone 15"))  # phone only: not counted
+    r = s.gold(spark)["gold_daily"][("p1", day(1))]
+    assert r.steps_total == 1000
+    assert r.active_hours == 1
+
+
+def test_daily_steps_from_one_watch(spark):
+    # a watch and a ring on the same walk: only the device with more steps that day counts (the ring, 1100)
+    s = (worn_all_day(Silver(), 1).steps(1, {9: 1000}, device="apple-watch")
+         .steps(1, {9: 800, 15: 300}, device="oura-ring"))
+    assert s.gold(spark)["gold_daily"][("p1", day(1))].steps_total == 1100
 
 
 # --- gold_hourly ---------------------------------------------------------------------------------------------------

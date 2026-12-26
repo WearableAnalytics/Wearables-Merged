@@ -57,7 +57,9 @@ Remove the `ml-*` entries from `gitops/setup/argocd/apps/values.yaml`. Productio
 
 ## Gold layer (v1)
 
-`spark_jobs/jobs/silver_to_gold.py` is a batch job. It reads silver (lakeFS `lake-silver`, branch `main`) and recomputes four Delta tables in lakeFS `lake-gold`, branch `processed`: `gold_daily`, `gold_weekly`, `gold_baseline` and `gold_hourly`. The cron `SCRIPTS/lakefs_workflows/gold_commit_and_merge_cron.yaml` commits `processed` and merges it into `main`. Every row has `patient_id`, `source_platform` (the platforms its data came from, sorted and comma separated) and `gold_run_at` (the start of the run, UTC). Clock times are local to `GOLD_TIMEZONE` (default UTC). Windows use each patient's own dates, never today's date.
+`spark_jobs/jobs/silver_to_gold.py` is a batch job. It reads silver (lakeFS `lake-silver`, branch `main`) and recomputes four Delta tables in lakeFS `lake-gold`, branch `processed`: `gold_daily`, `gold_weekly`, `gold_baseline` and `gold_hourly`. The CronWorkflow `gold-nightly` (`spark_jobs/gold-nightly-workflow.yaml`) runs the job at 02:00 UTC, then commits `processed` and merges it into `main`, then runs gold-to-vitals. Each step starts only when the one before it succeeded: a failed or late gold run leaves `main` and the worker's tables as they were, and the workflow ends `Failed` in the Argo Workflows UI (namespace `ml-pipeline-spark-jobs`). The two jobs are defined in `silver-to-gold-app.yaml` and `gold-to-vitals-app.yaml`, suspended so they never start on their own; to run the chain now: `argo submit -n ml-pipeline-spark-jobs --from cronwf/gold-nightly`. If the commit succeeded but the merge failed, merge by hand (`lakectl merge lakefs://lake-gold/processed lakefs://lake-gold/main`): a retried commit step finds nothing to commit and fails. Every row has `patient_id`, `source_platform` (the platforms its data came from, sorted and comma separated) and `gold_run_at` (the start of the run, UTC). Clock times are local to `GOLD_TIMEZONE` (default `Europe/Berlin`, where the patients are). Windows use each patient's own dates, never today's date. Gold holds **complete days only**: no day on or after the local date of the run, because at the nightly run that day is 2 hours old and its night is still going on (its steps and sleep would look far too low); the next night's run adds it.
+
+`spark_jobs/jobs/gold_to_vitals.py` (the last step of `gold-nightly`, skipped while its parameter `send-to-vitals` is `"false"`, the default until prod has the `llm_serving` database and `VITALS_DSN`/`VITALS_DB_PASSWORD`) sends gold to the LLM worker: it reads `gold_daily` at the current lakeFS commit of `lake-gold/main` and replaces the rows of the worker's `vitals` tables (database `llm_serving`, connection `VITALS_DSN` without the password, plus `VITALS_DB_PASSWORD`, the Shared Value `LLM_SERVING_DB_PASSWORD`, both in `spark-pipeline-secrets`) in one transaction. This is the pipeline's only interface to the worker. It refuses a batch that would remove 80% or more of the patients now in the tables (a broken gold would otherwise make them disappear from the worker without an error), and keeps the old rows; for an intended large drop, such as the end of a study, run it once with `VITALS_ALLOW_PATIENT_DROP=true`. v1 sends only what the worker's catalog already knows: patients, one watch per patient, sleep episodes, and daily `steps` and `rhr` with a 28-day median/MAD baseline. `last_complete_night` is the patient's latest gold day. Each value has a coverage (0–1, also on days without a value): `steps` = `wear_hours` / 24, `rhr` = `resting_hr_coverage`. The worker counts a value with coverage below 0.6 as missing, so a step count from fewer than ~14.5 worn hours shows there as no data. The psychiatry features stay in gold until the catalog has them.
 
 **Inputs.** The job reads these silver rows:
 - `steps` (cumulative): counted in the clock hour its period starts.
@@ -66,6 +68,8 @@ Remove the `ml-*` entries from `gitops/setup/argocd/apps/values.yaml`. Productio
 - In-bed intervals: `sleep-in-bed`.
 
 Duplicates count once. Overlapping intervals are merged. Old silver rows without `period_end` use start + value minutes as the end.
+
+**One device per measure.** A patient may wear several devices at once (a watch and a ring, a phone in the pocket). Summing them would count a walk or a night twice, so per patient and day one device (`source_device_id`) delivers each measure: steps from the non-phone device with the most steps that calendar day (phone steps never count in gold_daily); asleep intervals from the device with the most asleep minutes in the sleep day; in-bed intervals from the device with the most in-bed minutes (often the phone, while the watch records asleep). Heart rate is averaged, so all devices count.
 
 **Terms.**
 - **Worn hour:** an hour with steps > 0 or a heart rate.
@@ -89,7 +93,8 @@ Duplicates count once. Overlapping intervals are merged. Old silver rows without
 | `sleep_efficiency` | sleep_minutes / inbed_minutes | 0–1 | both present |
 | `bedtime`, `wake_time` | start and end of the main sleep episode (asleep intervals joined across gaps ≤ 60 min; the longest), as hours from 00:00 of D: −1.5 = 22:30 the evening before | h | any asleep record |
 | `sleep_midpoint` | (bedtime + wake_time) / 2 | h from 00:00 of D | any asleep record |
-| `resting_hr` | lowest hourly mean HR over the asleep hours of sleep day D | bpm | an asleep hour with HR |
+| `resting_hr` | 10th percentile of the HR readings inside the main sleep episode (the worker catalog's `rhr`) | bpm | an HR reading in the main sleep |
+| `resting_hr_coverage` | share of the clock hours the main sleep episode touches that have an HR reading inside it (quality flag) | 0–1 | a main sleep episode |
 
 ### gold_weekly (patient × day D, window D−6..D)
 
@@ -104,11 +109,11 @@ Duplicates count once. Overlapping intervals are merged. Old silver rows without
 
 ### gold_baseline (patient × day D, baseline D−28..D−1)
 
-For every gold_daily feature except `wear_hours`, the table has:
+For every gold_daily feature except the quality flags `wear_hours` and `resting_hr_coverage`, the table has:
 - `<feature>_diff`: feature(D) − baseline mean.
-- `<feature>_z`: `_diff` / baseline sample standard deviation. Null when the standard deviation is 0.
+- `<feature>_z`: `_diff` / max(baseline sample standard deviation, the feature's floor `MIN_SCALE` in `silver_to_gold.py`). The floor keeps z small when a patient's values barely vary (10 more steps after 28 identical days is no deviation); `steps_total` and `resting_hr` use the worker catalog's `min_scale`.
 
-Both need a value on D and at least 14 values in the baseline. `acrophase_hour` is treated as a plain number.
+Both need a value on D and at least 14 values in the baseline. `acrophase_hour` is a clock time and uses circular statistics: the mean of the angles, the shortest way around the clock as `_diff` (23:30 → 00:30 is +1 h, not −23 h) and the circular standard deviation.
 
 ### gold_hourly (patient × calendar day D, OpenMHC layout)
 
