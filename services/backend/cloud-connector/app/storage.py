@@ -231,6 +231,9 @@ class ConnectionStore:
                 "last_synced_at": existing.get("last_synced_at", existing.get("linked_at", now.isoformat())),
                 "last_data_at": existing.get("last_data_at"),
                 "last_reconciled_at": existing.get("last_reconciled_at"),
+                "last_gap_probed_at": existing.get("last_gap_probed_at"),
+                "pending_catchup_from": existing.get("pending_catchup_from"),
+                "pending_catchup_not_before": existing.get("pending_catchup_not_before"),
                 "auth_status": "ok",
                 "auth_error": None,
                 "auth_failed_at": None,
@@ -389,6 +392,86 @@ class ConnectionStore:
             if not conn:
                 return None
             conn["last_reconciled_at"] = reconciled_at.isoformat()
+            conn["updated_at"] = datetime.now(timezone.utc).isoformat()
+            self._persist()
+            return conn
+
+    def update_last_gap_probed_at(
+        self, provider: str, patient_id: str, probed_at: datetime
+    ) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            conn = self._connections.get(self._key(provider, patient_id))
+            if not conn:
+                return None
+            conn["last_gap_probed_at"] = probed_at.isoformat()
+            conn["updated_at"] = datetime.now(timezone.utc).isoformat()
+            self._persist()
+            return conn
+
+    def set_pending_catchup_from(
+        self,
+        provider: str,
+        patient_id: str,
+        catchup_from: Optional[datetime],
+        *,
+        not_before: Optional[datetime] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Schedules (or clears) a one-shot follow-up catch-up window for delayed BLE/cloud indexing"""
+        with self._lock:
+            conn = self._connections.get(self._key(provider, patient_id))
+            if not conn:
+                return None
+            if catchup_from is None:
+                if (
+                    conn.get("pending_catchup_from") is None
+                    and conn.get("pending_catchup_not_before") is None
+                ):
+                    return conn
+                conn["pending_catchup_from"] = None
+                conn["pending_catchup_not_before"] = None
+            else:
+                target = (
+                    catchup_from
+                    if catchup_from.tzinfo is not None
+                    else catchup_from.replace(tzinfo=timezone.utc)
+                )
+                changed = False
+                existing_raw = conn.get("pending_catchup_from")
+                keep_existing_from = False
+                if existing_raw:
+                    try:
+                        existing_dt = datetime.fromisoformat(existing_raw)
+                        if existing_dt.tzinfo is None:
+                            existing_dt = existing_dt.replace(tzinfo=timezone.utc)
+                        if existing_dt <= target:
+                            keep_existing_from = True
+                    except ValueError:
+                        pass
+                if not keep_existing_from:
+                    conn["pending_catchup_from"] = target.isoformat()
+                    changed = True
+                if not_before is not None:
+                    nb_target = (
+                        not_before
+                        if not_before.tzinfo is not None
+                        else not_before.replace(tzinfo=timezone.utc)
+                    )
+                    keep_existing_nb = False
+                    existing_nb_raw = conn.get("pending_catchup_not_before")
+                    if existing_nb_raw:
+                        try:
+                            existing_nb_dt = datetime.fromisoformat(existing_nb_raw)
+                            if existing_nb_dt.tzinfo is None:
+                                existing_nb_dt = existing_nb_dt.replace(tzinfo=timezone.utc)
+                            if existing_nb_dt >= nb_target:
+                                keep_existing_nb = True
+                        except ValueError:
+                            pass
+                    if not keep_existing_nb:
+                        conn["pending_catchup_not_before"] = nb_target.isoformat()
+                        changed = True
+                if not changed:
+                    return conn
             conn["updated_at"] = datetime.now(timezone.utc).isoformat()
             self._persist()
             return conn

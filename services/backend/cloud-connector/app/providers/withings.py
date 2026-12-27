@@ -212,6 +212,8 @@ class WithingsProvider(BaseCloudProvider):
             headers = {"Authorization": f"Bearer {token}"}
             start_epoch = int(start.timestamp())
             end_epoch = int(end.timestamp())
+            start_ymd = (start.date() - timedelta(days=1)).isoformat()
+            end_ymd = (end.date() + timedelta(days=1)).isoformat()
 
             async with httpx.AsyncClient(timeout=15.0) as client:
                 # Body Measurements (/measure?action=getmeas)
@@ -239,8 +241,8 @@ class WithingsProvider(BaseCloudProvider):
                         f"{self.base_url.rstrip('/')}/v2/sleep",
                         data={
                             "action": "getsummary",
-                            "startdateymd": start.strftime("%Y-%m-%d"),
-                            "enddateymd": end.strftime("%Y-%m-%d"),
+                            "startdateymd": start_ymd,
+                            "enddateymd": end_ymd,
                         },
                         headers=headers,
                     )
@@ -259,8 +261,8 @@ class WithingsProvider(BaseCloudProvider):
                         f"{self.base_url.rstrip('/')}/v2/measure",
                         data={
                             "action": "getactivity",
-                            "startdateymd": start.strftime("%Y-%m-%d"),
-                            "enddateymd": end.strftime("%Y-%m-%d"),
+                            "startdateymd": start_ymd,
+                            "enddateymd": end_ymd,
                         },
                         headers=headers,
                     )

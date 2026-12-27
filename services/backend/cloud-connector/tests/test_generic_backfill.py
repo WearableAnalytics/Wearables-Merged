@@ -314,3 +314,112 @@ async def test_periodic_sync_gap_fill_and_reconcile(tmp_path, monkeypatch):
         assert len(calls) == 2
     finally:
         get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_periodic_sync_pending_catchup_and_hourly_gap_probe(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLOUD_CONNECTOR_PERIODIC_SYNC_OVERLAP_MINUTES", "15")
+    monkeypatch.setenv("CLOUD_CONNECTOR_PERIODIC_SYNC_GAP_FILL_THRESHOLD_MINUTES", "30")
+    monkeypatch.setenv("CLOUD_CONNECTOR_PERIODIC_SYNC_GAP_PROBE_INTERVAL_MINUTES", "60")
+    monkeypatch.setenv("CLOUD_CONNECTOR_PERIODIC_SYNC_RECONCILE_INTERVAL_HOURS", "12")
+    get_settings.cache_clear()
+
+    try:
+        store = ConnectionStore(str(tmp_path / "conn.json"))
+        now = datetime(2026, 12, 26, 16, 15, tzinfo=timezone.utc)
+        catchup_from = datetime(2026, 12, 24, 15, 0, tzinfo=timezone.utc)
+        store.save_connection(
+            provider="oura",
+            patient_id="p-catchup-1",
+            provider_user_id="oura-catchup-1",
+            access_token="tok-1",
+            refresh_token="ref-1",
+            expires_in=7200,
+        )
+        store.update_last_synced_at("oura", "p-catchup-1", now - timedelta(minutes=15))
+        store.update_last_data_at("oura", "p-catchup-1", now - timedelta(minutes=15))
+        store.update_last_reconciled_at("oura", "p-catchup-1", now - timedelta(hours=1))
+        store.set_pending_catchup_from(
+            "oura",
+            "p-catchup-1",
+            catchup_from,
+            not_before=now + timedelta(minutes=10),
+        )
+
+        calls = []
+
+        class CatchupProvider:
+            supports_periodic_sync = True
+            max_backfill_days = 90
+            backfill_chunk_days = 7
+
+            async def request_backfill(self, **kwargs):
+                calls.append((kwargs["start_time"], kwargs["end_time"]))
+                return {
+                    "status": "synced",
+                    "records_published": 40,
+                    "latest_data_at": kwargs["end_time"].isoformat(),
+                }
+
+        monkeypatch.setattr("app.main.get_provider", lambda _name: CatchupProvider())
+        # Before not_before cooldown elapses: catch-up stays pending and only tight window runs
+        early = now + timedelta(minutes=2)
+        stats_early = await run_periodic_sync_once(
+            store=store, publisher=MagicMock(), outbox=MagicMock(), now=early
+        )
+        assert stats_early["synced"] == 1
+        assert calls == [(now - timedelta(minutes=30), early)]
+        assert store.get_connection("oura", "p-catchup-1")["pending_catchup_from"] == catchup_from.isoformat()
+
+        # Once cooldown elapses: one-shot catch-up runs and clears pending_catchup_from
+        calls.clear()
+        ready = now + timedelta(minutes=15)
+        stats = await run_periodic_sync_once(
+            store=store, publisher=MagicMock(), outbox=MagicMock(), now=ready
+        )
+        assert stats["synced"] == 1
+        assert calls == [(catchup_from, ready)]
+        assert store.get_connection("oura", "p-catchup-1")["pending_catchup_from"] is None
+        assert store.get_connection("oura", "p-catchup-1")["pending_catchup_not_before"] is None
+
+        # Next cycle 15m later returns to tight 30m window
+        calls.clear()
+        later = ready + timedelta(minutes=15)
+        await run_periodic_sync_once(
+            store=store, publisher=MagicMock(), outbox=MagicMock(), now=later
+        )
+        assert calls == [(ready - timedelta(minutes=15), later)]
+
+        # 3h later with 0 records in recent 30m window: hourly gap-only probe checks and schedules follow-up catch-up
+        calls.clear()
+        t_stale = later + timedelta(hours=3)
+        store.update_last_synced_at("oura", "p-catchup-1", t_stale - timedelta(minutes=15))
+        store.update_last_data_at("oura", "p-catchup-1", later)
+
+        class EmptyFastThenGapProvider:
+            supports_periodic_sync = True
+            max_backfill_days = 90
+            backfill_chunk_days = 7
+
+            async def request_backfill(self, **kwargs):
+                calls.append((kwargs["start_time"], kwargs["end_time"]))
+                if len(calls) == 1:
+                    return {"status": "synced", "records_published": 0, "latest_data_at": None}
+                return {
+                    "status": "synced",
+                    "records_published": 12,
+                    "latest_data_at": (later + timedelta(hours=1)).isoformat(),
+                }
+
+        monkeypatch.setattr("app.main.get_provider", lambda _name: EmptyFastThenGapProvider())
+        await run_periodic_sync_once(
+            store=store, publisher=MagicMock(), outbox=MagicMock(), now=t_stale
+        )
+        assert len(calls) == 2
+        assert calls[0] == (t_stale - timedelta(minutes=30), t_stale)
+        assert calls[1] == (later - timedelta(minutes=15), t_stale - timedelta(minutes=30))
+        conn_after_probe = store.get_connection("oura", "p-catchup-1")
+        assert conn_after_probe["pending_catchup_from"] == (later - timedelta(minutes=15)).isoformat()
+        assert conn_after_probe["pending_catchup_not_before"] == (t_stale + timedelta(minutes=10)).isoformat()
+    finally:
+        get_settings.cache_clear()
