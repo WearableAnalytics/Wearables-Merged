@@ -384,14 +384,25 @@ export function buildChartOption(
     name: string;
     color: string;
     gappedPts: Array<[number, number | null]>;
+    deviceByTs: Map<number, string>;
+    showDeviceInTooltip: boolean;
   }> = [];
 
   if (useCompare) {
     for (const s of series) {
       const src = sourceMap.get(s.sourceId);
       const color = getSourceColor(s.sourceId, src?.color);
+      const deviceByTs = new Map<number, string>();
+      const distinctDevices = new Set<string>();
       const rawPts: Array<[number, number]> = s.points
-        .map((pt): [number, number] => [new Date(pt.ts).getTime(), pt.value])
+        .map((pt): [number, number] => {
+          const ms = new Date(pt.ts).getTime();
+          if (pt.deviceHint && Number.isFinite(ms)) {
+            deviceByTs.set(ms, pt.deviceHint);
+            distinctDevices.add(pt.deviceHint);
+          }
+          return [ms, pt.value];
+        })
         .sort((a, b) => a[0] - b[0]);
 
       if (config.chartKind === 'bar') {
@@ -405,7 +416,19 @@ export function buildChartOption(
       } else {
         const seriesName = src?.label ?? s.sourceId;
         const gappedPts = insertGapsForLine(rawPts);
-        lineSeriesLookup.push({ name: seriesName, color, gappedPts });
+        const sourceOrigins = (src?.deviceHint ?? '')
+          .split('\n')
+          .map((l) => l.trim())
+          .filter((l) => Boolean(l) && !/^via\s+/i.test(l))
+          .flatMap((l) => l.split(',').map((part) => part.trim()).filter(Boolean));
+        const showDeviceInTooltip = distinctDevices.size > 1 || sourceOrigins.length > 1;
+        lineSeriesLookup.push({
+          name: seriesName,
+          color,
+          gappedPts,
+          deviceByTs,
+          showDeviceInTooltip,
+        });
         echartsSeries.push({
           name: seriesName,
           type: 'line',
@@ -669,14 +692,26 @@ export function buildChartOption(
               const unit = config.unit ? ` ${config.unit}` : '';
               return `${formatNum(rawVal, dec)}${unit}`;
             };
+            const seriesByName = new Map(lineSeriesLookup.map((e) => [e.name, e]));
+            const formatMetaSuffix = (deviceLabel?: string, timeLabel?: string): string => {
+              const parts = [deviceLabel, timeLabel].filter(Boolean);
+              if (parts.length === 0) return '';
+              return ` <span style="opacity:0.6;font-size:10px">(${parts.join(', ')})</span>`;
+            };
             const presentNames = new Set<string>();
             const rows: string[] = [];
             for (const it of dataItems) {
               const rawVal = Array.isArray(it.value) ? it.value[1] : it.value;
               if (typeof rawVal !== 'number' || !Number.isFinite(rawVal)) continue;
               if (it.seriesName) presentNames.add(it.seriesName);
+              const pointTs = Array.isArray(it.value) ? it.value[0] : tsMs;
+              const lookupEntry = it.seriesName ? seriesByName.get(it.seriesName) : undefined;
+              const devLabel =
+                lookupEntry?.showDeviceInTooltip && Number.isFinite(pointTs)
+                  ? lookupEntry.deviceByTs.get(pointTs)
+                  : undefined;
               rows.push(
-                `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span>${it.marker ?? ''}${it.seriesName ?? ''}</span><strong>${formatReading(rawVal)}</strong></div>`,
+                `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span>${it.marker ?? ''}${it.seriesName ?? ''}${formatMetaSuffix(devLabel)}</span><strong>${formatReading(rawVal)}</strong></div>`,
               );
             }
             // Include other providers whose drawn line spans the hovered timestamp 
@@ -706,7 +741,7 @@ export function buildChartOption(
                 }
                 if (picked) {
                   const dot = `<span style="display:inline-block;margin-right:4px;border-radius:10px;width:10px;height:10px;background-color:${entry.color};"></span>`;
-                  let timeHint = '';
+                  let timeHint: string | undefined;
                   if (Math.abs(picked[0] - tsMs) >= 60_000) {
                     const pDt = new Date(picked[0]);
                     const hDt = new Date(tsMs);
@@ -714,7 +749,7 @@ export function buildChartOption(
                       pDt.getFullYear() === hDt.getFullYear() &&
                       pDt.getMonth() === hDt.getMonth() &&
                       pDt.getDate() === hDt.getDate();
-                    const hintStr = sameDay
+                    timeHint = sameDay
                       ? pDt.toLocaleTimeString('en-GB', {
                         hour: '2-digit',
                         minute: '2-digit',
@@ -727,10 +762,12 @@ export function buildChartOption(
                         minute: '2-digit',
                         hour12: false,
                       });
-                    timeHint = ` <span style="opacity:0.6;font-size:10px">(${hintStr})</span>`;
                   }
+                  const devLabel = entry.showDeviceInTooltip
+                    ? entry.deviceByTs.get(picked[0])
+                    : undefined;
                   rows.push(
-                    `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span>${dot}${entry.name}${timeHint}</span><strong>${formatReading(picked[1])}</strong></div>`,
+                    `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span>${dot}${entry.name}${formatMetaSuffix(devLabel, timeHint)}</span><strong>${formatReading(picked[1])}</strong></div>`,
                   );
                 }
               }

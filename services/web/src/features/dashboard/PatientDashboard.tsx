@@ -457,11 +457,24 @@ export function PatientDashboard({
     />
   );
 
+  const summaryRangeLabel = useMemo(() => {
+    if (customRangeOpen) return 'Custom';
+    if (rangeDays <= 0) return '0h';
+    if (rangeDays === 1) return '24h';
+    const totalHours = rangeDays * 24;
+    if (rangeDays < 1 || !Number.isInteger(rangeDays)) {
+      if (totalHours < 1) return `${Math.max(1, Math.round(totalHours * 60))}m`;
+      const roundedHours = Math.round(totalHours * 10) / 10;
+      return `${roundedHours}h`;
+    }
+    return `${rangeDays}d`;
+  }, [customRangeOpen, rangeDays]);
+
   const renderSummaryTable = (groups: MetricGroup[], compact = false) => (
     <DashboardSummaryTable
       groups={groups}
       compact={compact}
-      rangeLabel={customRangeOpen ? 'Custom' : `${rangeDays}d`}
+      rangeLabel={summaryRangeLabel}
       sourceMap={sourceMap}
       onSelectTab={setActiveTab}
     />

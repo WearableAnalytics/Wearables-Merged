@@ -38,6 +38,8 @@ export type DataPoint = {
   durationMinutes?: number;
   /** Optional workout/activity type (e.g. RUNNING, WALKING, CYCLING) */
   activityType?: string;
+  /** Optional concise recording device/model name for this point (e.g. Gen 5, Garmin Forerunner 970) */
+  deviceHint?: string;
 };
 
 export type MetricSeries = {

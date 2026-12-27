@@ -824,12 +824,24 @@ function buildDashboardPayloadFromItems(
         ? rawActivityType.trim()
         : undefined;
 
+    const pointDeviceHint = (() => {
+      if (!deviceHint) return undefined;
+      const origins = deviceHint
+        .split('\n')
+        .map((l) => l.trim())
+        .filter((l) => Boolean(l) && !isPhoneHintLine(l))
+        .flatMap((l) => l.split(',').map((s) => s.trim()).filter(Boolean))
+        .filter((o) => o !== 'Cloud Connector' && !/\b(cloud|api)\b/i.test(o));
+      return origins.length > 0 ? origins.join(', ') : undefined;
+    })();
+
     const point: DataPoint = {
       ts: item.timestamp,
       value: primaryVal ?? 0,
       ...(secondaryVal !== undefined ? { valueSecondary: secondaryVal } : {}),
       ...(sleepStage ? { sleepStage } : {}),
       ...(activityType ? { activityType } : {}),
+      ...(pointDeviceHint ? { deviceHint: pointDeviceHint } : {}),
       ...(parseNumeric(item.fields?.duration_minutes ?? item.fields?.duration) !== null
         ? {
           durationMinutes:
