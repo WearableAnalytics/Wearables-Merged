@@ -159,6 +159,20 @@ argocd_root_exists() {
   k get applications.argoproj.io wearables-local-root -n argocd >/dev/null 2>&1
 }
 
+# Strimzi's topic operator runs in the entity operator of the Kafka cluster and
+# removes the finalizer of a deleted KafkaTopic. When the topics are deleted
+# together with the cluster, the topic operator is gone first, and the topics,
+# and with them `helm uninstall --wait` or the Argo CD application, wait
+# forever. The topics go with the cluster anyway, so their finalizers are dropped.
+release_kafka_topics() {
+  local topic
+  for topic in $(k get kafkatopics.kafka.strimzi.io -n kafka \
+      -o jsonpath='{range .items[?(@.metadata.deletionTimestamp)]}{.metadata.name}{" "}{end}' 2>/dev/null); do
+    k patch kafkatopics.kafka.strimzi.io "$topic" -n kafka --type merge \
+      -p '{"metadata":{"finalizers":null}}' >/dev/null 2>&1 || true
+  done
+}
+
 # After a mode switch removed the Kafka cluster: delete its data as well.
 # Strimzi keeps the broker volumes (deleteClaim: false), and neither Helm nor
 # Argo CD owns them, so they would survive the switch. The next Kafka gets a
@@ -183,9 +197,19 @@ remove_argocd_apps() {
   argocd_root_exists || return 0
   step "Removing the Argo CD applications (switching to Helm mode)"
   k delete applications.argoproj.io wearables-local-root -n argocd --timeout="$TIMEOUT"
-  local entry
+  local entry app i
   for entry in "${ARGOCD_APPS[@]}"; do
-    k wait applications.argoproj.io/"${entry%%:*}" -n argocd --for=delete --timeout="$TIMEOUT" >/dev/null 2>&1 || true
+    app="${entry%%:*}"
+    if [[ "$app" == "kafka" ]]; then
+      # Argo CD deletes the topics and the cluster at the same time.
+      for ((i = 0; i < 120; i++)); do
+        k get applications.argoproj.io kafka -n argocd >/dev/null 2>&1 || break
+        release_kafka_topics
+        sleep 5
+      done
+    else
+      k wait applications.argoproj.io/"$app" -n argocd --for=delete --timeout="$TIMEOUT" >/dev/null 2>&1 || true
+    fi
   done
   reset_kafka
 }
@@ -200,6 +224,11 @@ remove_helm_releases() {
     namespace="${rest#*:}"
     if h status "$release" --namespace "$namespace" >/dev/null 2>&1; then
       echo "uninstalling Helm release ${release} (${namespace})"
+      if [[ "$release" == "kafka" ]]; then
+        # The topics first, while the topic operator still runs (see release_kafka_topics).
+        k delete kafkatopics.kafka.strimzi.io --all -n kafka --timeout=2m >/dev/null 2>&1 || true
+        release_kafka_topics
+      fi
       h uninstall "$release" --namespace "$namespace" --wait --timeout "$TIMEOUT"
       if [[ "$release" == "kafka" ]]; then
         kafka_removed=true
