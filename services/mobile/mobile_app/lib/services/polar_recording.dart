@@ -64,7 +64,7 @@ enum PolarMetric {
   ),
   workoutEnergy(
     'Workout energy',
-    'POLAR_WORKOUT_ENERGY',
+    'ACTIVE_ENERGY_BURNED',
     'kcal',
     'kcal',
     'cumulative',
@@ -76,7 +76,7 @@ enum PolarMetric {
   sleepAwake('Awake during sleep', 'SLEEP_AWAKE', 'min', 'min', 'duration'),
   nightlyHrv(
     'Nightly mean HRV (RMSSD)',
-    'POLAR_NIGHTLY_MEAN_RMSSD',
+    'HEART_RATE_VARIABILITY_RMSSD',
     'ms',
     'ms',
   ),

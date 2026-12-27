@@ -89,7 +89,7 @@ async def test_polar_provider_parses_sleep_and_scores():
     assert awake_durations[0].durationMinutes == pytest.approx(44.38, abs=0.01)
 
     # Verify sleep score
-    sleep_scores = [m for m in payload.measurements.instantaneous if m.type == "POLAR_SLEEP_SCORE"]
+    sleep_scores = [m for m in payload.measurements.instantaneous if m.type == "SLEEP_SCORE"]
     assert len(sleep_scores) == 1
     assert sleep_scores[0].value == 79.0
     assert sleep_scores[0].unit == "1"
@@ -153,13 +153,13 @@ async def test_polar_provider_parses_continuous_hr_and_exercises():
     assert exercise_durations[0].metadata.get("device") == "Polar Pacer Pro"
 
     # Exercise distance
-    distances = [m for m in payload.measurements.cumulative if m.type == "POLAR_WORKOUT_DISTANCE"]
+    distances = [m for m in payload.measurements.cumulative if m.type == "DISTANCE_WALKING_RUNNING"]
     assert len(distances) == 1
     assert distances[0].value == 5420.8
     assert distances[0].unit == "m"
 
     # Exercise calories
-    calories = [m for m in payload.measurements.cumulative if m.type == "POLAR_WORKOUT_ENERGY"]
+    calories = [m for m in payload.measurements.cumulative if m.type == "ACTIVE_ENERGY_BURNED"]
     assert len(calories) == 1
     assert calories[0].value == 387.0
     assert calories[0].unit == "kcal"

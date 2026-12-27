@@ -332,7 +332,7 @@ def test_import_selected_day_and_metrics(setup, monkeypatch, flow_day):
     metrics = {row["type"]: row for row in rows}
     assert metrics["POLAR_WORKOUT_MAX_HR"]["timestamp"] == day + "T08:10:00Z"
     assert metrics["RESPIRATORY_RATE"]["timestamp"] == "2026-11-26T22:30:00Z"
-    assert metrics["POLAR_WORKOUT_ENERGY"]["sourceDeviceId"] == "unit"
+    assert any(row["type"] == "ACTIVE_ENERGY_BURNED" and row.get("sourceDeviceId") == "unit" for row in rows)
     pub.available = False
     assert client.post("/sync/polar", json={"polar_date": day, "patient_id": "case-a"}).status_code == 503
 
