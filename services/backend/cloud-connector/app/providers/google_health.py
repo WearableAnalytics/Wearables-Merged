@@ -884,7 +884,7 @@ class GoogleHealthProvider(BaseCloudProvider):
                 meta, dev = self._point_meta(pt)
                 cum.append(
                     CumulativeMeasurement(
-                        type="FLOORS_CLIMBED",
+                        type="FLIGHTS_CLIMBED",
                         value=count,
                         unit="count",
                         periodStart=start_dt,
