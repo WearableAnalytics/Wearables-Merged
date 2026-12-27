@@ -7,7 +7,7 @@ Researcher-facing Extraction API. Reads telemetry from `db_lord` and exports it.
 - `GET /v1/measurements`: paged JSON, newest first (follow `next_end` until `has_more` is false)
 - `GET /v1/measurements/export.csv`: CSV file
 - `GET /v1/measurements/export.parquet`: Parquet file, smaller and quicker to load for analysis
-- `GET /v1/measurements/export.fhir`: FHIR `collection` Bundle of Observations, newest first
+- `GET /v1/measurements/export.fhir`: FHIR `collection` Bundle of Observations, newest first. Each process runs one at a time, because all db_lord queries share 4 GB of ClickHouse memory
 - `GET /docs`: Swagger UI, `GET /openapi.json`: OpenAPI document
 
 All data endpoints take `measurement`, `patient_id`, `start` and `end`, all optional.

@@ -290,6 +290,45 @@ def test_failed_fhir_export_is_an_error_and_not_a_file(
     assert "content-disposition" not in r.headers
 
 
+@pytest.mark.asyncio
+async def test_one_fhir_export_runs_at_a_time(db_lord, monkeypatch):
+    monkeypatch.setattr(main, "fhir_export_slot", asyncio.Semaphore(1))
+    real, running, most = db_lord.stream_telemetry, 0, 0
+
+    async def counted(**query):
+        nonlocal running, most
+        running += 1
+        most = max(most, running)
+        try:
+            await asyncio.sleep(0.01)
+            async for p in real(**query):
+                yield p
+        finally:
+            running -= 1
+
+    db_lord.stream_telemetry = counted
+    url = "/v1/measurements/export.fhir"
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://test") as client:
+        answers = await asyncio.gather(*(client.get(url) for _ in range(3)))
+        assert [r.status_code for r in answers] == [200] * 3
+        assert most == 1
+
+        monkeypatch.setattr(main, "FHIR_QUEUE_SECONDS", 0.05)
+        async with main.fhir_export_slot:
+            busy = await client.get(url)
+            assert (await client.get("/v1/measurements/types")).status_code == 200
+        assert busy.status_code == 503
+        assert busy.json() == {"detail": "Another export is still running. Try again in a few minutes."}
+        assert (await client.get(url)).status_code == 200
+
+
+def test_failed_fhir_export_frees_the_slot(client, db_lord):
+    real, db_lord.stream_telemetry = db_lord.stream_telemetry, rejected_stream
+    assert client.get("/v1/measurements/export.fhir").status_code == 503
+    db_lord.stream_telemetry = real
+    assert client.get("/v1/measurements/export.fhir").status_code == 200
+
+
 def test_unavailable_mapping_fails_the_fhir_export(client, db_lord):
     async def unavailable(mapping_id):
         raise httpx.ConnectError("refused")

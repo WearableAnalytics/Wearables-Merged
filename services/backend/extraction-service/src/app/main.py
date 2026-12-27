@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from collections.abc import AsyncIterator, Coroutine
+from collections.abc import AsyncGenerator, AsyncIterator, Coroutine
 from contextlib import aclosing, asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,6 +26,10 @@ from .settings import settings
 
 # The BFF waits 300 seconds for a response to start.
 FHIR_EXPORT_SECONDS = 270
+# Part of the time above.
+FHIR_QUEUE_SECONDS = 120
+# Several large exports at once need more memory than ClickHouse gives db_lord.
+fhir_export_slot = asyncio.Semaphore(1)
 
 PLATFORM_NAME = "Charité Wearables platform"
 DOCS_TITLE = f"Extraction API | {PLATFORM_NAME}"
@@ -295,13 +299,28 @@ async def export_measurements_parquet(request: Request, filters: Annotated[Readi
     return await cancel_when_client_leaves(request, export_file(filters, api, "parquet"))
 
 
+@asynccontextmanager
+async def only_fhir_export() -> AsyncGenerator[None]:
+    try:
+        async with asyncio.timeout(FHIR_QUEUE_SECONDS):
+            await fhir_export_slot.acquire()
+    except TimeoutError as error:
+        raise HTTPException(503, "Another export is still running. Try again in a few minutes.") from error
+    try:
+        yield
+    finally:
+        fhir_export_slot.release()
+
+
 @app.get(
     "/v1/measurements/export.fhir",
     tags=["export"],
     summary="Export measurements as a FHIR Bundle",
     description="A FHIR R4 `collection` Bundle with one Observation per reading, newest first. Readings whose type has "
-    "no FHIR mapping are left out. The download starts when the file is complete. An export that takes longer than "
-    f"{FHIR_EXPORT_SECONDS} seconds is stopped with a 504; request a shorter time range or one patient then.",
+    "no FHIR mapping are left out. The download starts when the file is complete. One FHIR export runs at a time; "
+    f"after {FHIR_QUEUE_SECONDS} seconds of waiting for another one, the answer is 503 and you can try again later. An "
+    f"export that takes longer than {FHIR_EXPORT_SECONDS} seconds, including the wait, is stopped with a 504; request "
+    "a shorter time range or one patient then.",
     response_class=StreamingResponse,
     responses={200: {"content": {"application/fhir+json": {}}, "description": "FHIR Bundle"}},
 )
@@ -311,7 +330,11 @@ async def export_measurements_fhir(
     request: Request,
 ):
     try:
-        async with asyncio.timeout(FHIR_EXPORT_SECONDS), aclosing(filters.readings(api)) as readings:
+        async with (
+            asyncio.timeout(FHIR_EXPORT_SECONDS),
+            only_fhir_export(),
+            aclosing(filters.readings(api)) as readings,
+        ):
             file = await write_bundle(readings, ObservationBuilder(api), request.is_disconnected)
     except TimeoutError as error:
         raise HTTPException(504, "The FHIR export took too long. Use a shorter time range or one patient") from error
