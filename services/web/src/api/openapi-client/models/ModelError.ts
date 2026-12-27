@@ -32,6 +32,12 @@ export interface ModelError {
      * @memberof ModelError
      */
     code?: string;
+    /**
+     * Waiting time in seconds, sent with status 429
+     * @type {number}
+     * @memberof ModelError
+     */
+    retryAfterSeconds?: number;
 }
 
 /**
@@ -54,6 +60,7 @@ export function ModelErrorFromJSONTyped(json: any, ignoreDiscriminator: boolean)
         
         'message': json['message'],
         'code': json['code'] == null ? undefined : json['code'],
+        'retryAfterSeconds': json['retryAfterSeconds'] == null ? undefined : json['retryAfterSeconds'],
     };
 }
 
@@ -70,6 +77,7 @@ export function ModelErrorToJSONTyped(value?: ModelError | null, ignoreDiscrimin
         
         'message': value['message'],
         'code': value['code'],
+        'retryAfterSeconds': value['retryAfterSeconds'],
     };
 }
 

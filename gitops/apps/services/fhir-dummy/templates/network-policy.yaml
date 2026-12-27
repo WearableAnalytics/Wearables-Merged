@@ -1,0 +1,28 @@
+{{- if .Values.networkPolicy.enabled }}
+# Blaze has no login here: only the BFF and the seed Job reach it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    app: {{ .Release.Name }}
+spec:
+  podSelector:
+    matchLabels:
+      app: {{ .Release.Name }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.from.namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicy.from.podLabels | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              app: {{ .Release.Name }}-seed
+      ports:
+        - protocol: TCP
+          port: 8080
+{{- end }}

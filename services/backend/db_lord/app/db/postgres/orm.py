@@ -32,6 +32,7 @@ from app.model_constants import (
     HARDWARE_MODEL_MAX_LEN,
     HARDWARE_OS_VERSION_MAX_LEN,
     HARDWARE_SERIAL_MAX_LEN,
+    HOSPITAL_CASE_ID_MAX_LEN,
     PATIENT_HEIGHT_PRECISION,
     PATIENT_HEIGHT_SCALE,
     PATIENT_NAME_MAX_LEN,
@@ -238,6 +239,7 @@ class Case(Base):
 
     status: Mapped[CaseStatus] = mapped_column(case_status_db, default=CaseStatus.PLANNED, index=True)
     patient_id: Mapped[UUID] = mapped_column(ForeignKey("patients.id", ondelete="CASCADE"), nullable=False)
+    hospital_case_id: Mapped[str | None] = mapped_column(String(HOSPITAL_CASE_ID_MAX_LEN), nullable=True)
 
     # Relationships
     patient: Mapped[Patient] = relationship(back_populates="cases", lazy="raise")
@@ -450,3 +452,11 @@ class AuthAttempt(Base):
         CheckConstraint("kind IN ('client','login','register','verify')", name="auth_attempts_kind"),
         Index("ix_auth_attempts_window_start", "window_start"),
     )
+
+
+class HospitalCaseLookup(Base):
+    __tablename__ = "hospital_case_lookups"
+    user_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    case_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    looked_up_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    __table_args__ = (Index("ix_hospital_case_lookups_looked_up_at", "looked_up_at"),)

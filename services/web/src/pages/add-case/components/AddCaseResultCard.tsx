@@ -10,6 +10,8 @@ type AddCaseResultCardProps = {
   onCreate: () => void;
 };
 
+const sexLabels = { female: 'Female', male: 'Male', other: 'Other' };
+
 export function AddCaseResultCard({
   caseData,
   creating,
@@ -33,7 +35,9 @@ export function AddCaseResultCard({
       <dl className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <InfoItem label="First name" value={caseData.firstName} />
         <InfoItem label="Last name" value={caseData.lastName} />
-        <InfoItem label="Date of birth" value={formatDateDayMonthYear(caseData.birthDate)} />
+        <InfoItem label="Date of birth" value={caseData.birthDate ? formatDateDayMonthYear(caseData.birthDate) : 'Unknown'} />
+        <InfoItem label="Sex" value={caseData.sex ? sexLabels[caseData.sex] : 'Unknown'} />
+        <InfoItem label="Patient number" value={<span className="break-all">{caseData.patientNumber}</span>} />
         <InfoItem label="Hospital case ID" value={caseData.hospitalCaseId} />
       </dl>
 

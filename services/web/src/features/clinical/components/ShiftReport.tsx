@@ -131,7 +131,7 @@ export function ShiftReport({ report, rule, directory }: { report: Report; rule?
       <header className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <h2 className="text-section-title">{title}</h2>
         <span className="text-sm tabular-nums text-muted-foreground">
-          Report of {fmtDateTime(out.slot_at, out.timezone)} · nights up to {fmtDay(out.as_of)}
+          Report of {fmtDateTime(out.slot_at, out.timezone)} for nights up to {fmtDay(out.as_of)}
         </span>
         {report.trigger === 'chat' ? <span className="rounded-full border border-border px-2 text-xs">Run by hand</span> : null}
         {muted ? <span className="rounded-full border border-dashed border-border px-2 text-xs">Muted until {fmtDateTime(muted, out.timezone)}</span> : null}

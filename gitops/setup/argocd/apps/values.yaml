@@ -18,6 +18,15 @@ production: true
 # because the root app ignores helm.parameters (written by the image updater).
 telemetryBackend: influxdb
 
+# FHIR server for "Add Case" (docs/services/wearables-bff/hospital-fhir.md).
+# dummy: true deploys fhir-dummy (synthetic patients) and uses it. With false it is not
+# deployed, and the values below are required. The login goes into wearables-bff-secrets.
+hospitalFhir:
+  dummy: true
+  baseUrl: ""            # https://<host>/fhir
+  caseIdSystem: ""       # identifier system of the case number
+  patientIdSystem: ""    # identifier system of the patient number
+
 apps:
   # Argo CD tooling
   - name: argocd-image-updater
@@ -90,9 +99,15 @@ apps:
   - name: mapper-validator
     path: gitops/apps/services/mapper-validator
     namespace: kafka
+  # Dummy hospital FHIR server, only with hospitalFhir.dummy (prune: false protects its volume)
+  - name: fhir-dummy
+    path: gitops/apps/services/fhir-dummy
+    namespace: fhir-dummy
+    prune: false
   - name: wearables-bff
     path: gitops/apps/services/wearables-bff
     namespace: wearables-bff
+    hospitalFhir: true
   - name: web-frontend
     path: gitops/apps/web-frontend
     namespace: web

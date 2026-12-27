@@ -3,6 +3,8 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, Field
 
+from app.model_constants import HOSPITAL_CASE_ID_MAX_LEN
+
 from .common import TunedBase, TunedUpdateBase
 from .context import ContextResponse
 from .device import DeviceResponse
@@ -41,6 +43,18 @@ class CaseUpdate(TunedUpdateBase):
 
 class CaseResponse(CaseBase):
     id: UUID
+    hospital_case_id: str | None = Field(default=None, description="Hospital case number the case was created from.")
+
+
+class ActiveCaseRequest(TunedBase):
+    hospital_case_id: str = Field(
+        min_length=1, max_length=HOSPITAL_CASE_ID_MAX_LEN, description="Stored if a new case is created."
+    )
+
+
+class ActiveCaseResponse(TunedBase):
+    created: bool = Field(description="False if the patient already had an active case.")
+    case: CaseResponse
 
 
 # Expanded response shape

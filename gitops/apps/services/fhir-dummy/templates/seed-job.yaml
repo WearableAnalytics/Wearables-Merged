@@ -1,0 +1,58 @@
+# Hook, because a plain Job cannot be changed by an upgrade. Argo CD runs it after each sync.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-seed
+  labels:
+    app: {{ .Release.Name }}-seed
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 2
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}-seed
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: seed
+          image: "{{ .Values.seed.image.repository }}:{{ .Values.seed.image.tag }}"
+          imagePullPolicy: {{ .Values.seed.image.pullPolicy }}
+          args:
+            - -sS
+            - --fail-with-body
+            - -o
+            - /dev/null
+            - -w
+            - 'seed http=%{http_code}\n'
+            - --retry
+            - "60"
+            - --retry-delay
+            - "2"
+            - --retry-all-errors
+            - -H
+            - "Content-Type: application/fhir+json"
+            - -d
+            - "@/seed/seed.json"
+            - "http://{{ .Release.Name }}:{{ .Values.service.port }}/fhir"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: seed
+              mountPath: /seed
+      volumes:
+        - name: seed
+          configMap:
+            name: {{ .Release.Name }}-seed

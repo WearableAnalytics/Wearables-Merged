@@ -1,0 +1,3 @@
+# Local minikube: only the differences to values.yaml.
+storage:
+  size: 1Gi

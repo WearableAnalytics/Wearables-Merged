@@ -152,7 +152,7 @@ export function CaseMonitoringPanel<ViewId extends string = string>({
                 </label>
               </div>
             </div>
-            {live && <p className="mt-2 text-sm">Last 30 minutes · updates every minute</p>}
+            {live && <p className="mt-2 text-sm">Last 30 minutes, updates every minute</p>}
             {!live && timeRangeError ? (
               <div className="rounded-lg border border-[hsl(var(--warning)/0.35)] bg-[hsl(var(--warning)/0.16)] px-3 py-2 text-sm font-semibold text-foreground">
                 {timeRangeError}

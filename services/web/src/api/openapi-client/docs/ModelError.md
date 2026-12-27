@@ -8,6 +8,7 @@ Name | Type
 ------------ | -------------
 `message` | string
 `code` | string
+`retryAfterSeconds` | number
 
 ## Example
 
@@ -18,6 +19,7 @@ import type { ModelError } from ''
 const example = {
   "message": Resource not found,
   "code": NOT_FOUND,
+  "retryAfterSeconds": null,
 } satisfies ModelError
 
 console.log(example)

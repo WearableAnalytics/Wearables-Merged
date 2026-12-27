@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-seed
+  labels:
+    app: {{ .Release.Name }}
+data:
+  seed.json: {{ .Files.Get "files/seed.json" | fromJson | toJson | quote }}

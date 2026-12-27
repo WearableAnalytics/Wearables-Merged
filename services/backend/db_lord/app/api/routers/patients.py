@@ -5,7 +5,7 @@ from fastapi_pagination.cursor import CursorPage
 
 from app.api.dependencies import PatientFiltersDep, PatientServiceDep, PatientSortingDep
 from app.api.streaming import STREAM_BATCH_SIZE_DEFAULT, StreamBatchSizeParam, stream_as_ndjson
-from app.schemas.case import CaseResponse
+from app.schemas.case import ActiveCaseRequest, ActiveCaseResponse, CaseResponse
 from app.schemas.patient import PatientCreate, PatientResponse, PatientUpdate
 
 router = APIRouter()
@@ -40,6 +40,17 @@ async def get_patient(id: UUID, service: PatientServiceDep):
 )
 async def get_patient_cases(id: UUID, service: PatientServiceDep):
     return await service.get_cases(id)
+
+
+@router.post(
+    "/{id:uuid}/active-case",
+    response_model=ActiveCaseResponse,
+    summary="Get or create the active case",
+    description="Return the patient's active case unchanged, or create one. Parallel calls create only one case.",
+)
+async def get_or_create_active_case(id: UUID, item_in: ActiveCaseRequest, service: PatientServiceDep):
+    case, created = await service.get_or_create_active_case(id, item_in.hospital_case_id)
+    return {"created": created, "case": case}
 
 
 @router.get("/", response_model=CursorPage[PatientResponse])

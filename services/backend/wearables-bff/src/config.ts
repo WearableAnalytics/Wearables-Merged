@@ -318,6 +318,38 @@ if (
     'TRUSTED_PROXY_CIDRS must contain only explicit IP addresses/CIDRs.',
   );
 
+// Where "Add Case" looks up hospital cases: the static list in mockData.ts, or a FHIR server.
+const hospitalCaseSource = optionalEnv('HOSPITAL_CASE_SOURCE') ?? 'mock';
+if (hospitalCaseSource !== 'mock' && hospitalCaseSource !== 'fhir')
+  throw new Error('Invalid configuration: HOSPITAL_CASE_SOURCE must be one of: mock, fhir.');
+if (isProduction && hospitalCaseSource === 'mock')
+  throw new Error('Production requires HOSPITAL_CASE_SOURCE=fhir.');
+if (useMockData && hospitalCaseSource === 'fhir')
+  throw new Error('HOSPITAL_CASE_SOURCE=fhir requires USE_MOCK_DATA=false.');
+
+const readFhirConfig = () => {
+  const baseUrl = requireUrlEnv('FHIR_BASE_URL').replace(/\/+$/, '');
+  const url = new URL(baseUrl);
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash)
+    throw new Error('FHIR_BASE_URL must be a plain HTTP(S) URL without credentials, query or fragment.');
+  const username = optionalEnv('FHIR_USERNAME');
+  const password = optionalEnv('FHIR_PASSWORD');
+  if (Boolean(username) !== Boolean(password))
+    throw new Error('FHIR_USERNAME and FHIR_PASSWORD must be set together.');
+  if (username?.includes(':'))
+    throw new Error('FHIR_USERNAME must not contain a colon.');
+  if (password && url.protocol !== 'https:')
+    throw new Error('FHIR_USERNAME and FHIR_PASSWORD require an HTTPS FHIR_BASE_URL.');
+  return {
+    baseUrl,
+    timeoutMs: optionalEnv('FHIR_TIMEOUT_MS') === undefined ? 10_000 : requirePositiveIntEnv('FHIR_TIMEOUT_MS'),
+    caseIdSystem: requireEnv('FHIR_CASE_ID_SYSTEM'),
+    patientIdSystem: requireEnv('FHIR_PATIENT_ID_SYSTEM'),
+    credentials: username && password ? { username, password } : undefined,
+  };
+};
+const fhir = hospitalCaseSource === 'fhir' ? readFhirConfig() : undefined;
+
 if (requestedMagicLinkExpirySeconds > 3600)
   throw new Error('Email links must expire within 3600 seconds.');
 if (
@@ -379,6 +411,8 @@ export const config = {
     liveTopic: optionalEnv('KAFKA_LIVE_TOPIC') ?? 'wearables-lp',
   },
   useMockData,
+  // Set only when hospital cases come from FHIR; undefined means the mock list.
+  fhir,
 } as const;
 
 export default config;

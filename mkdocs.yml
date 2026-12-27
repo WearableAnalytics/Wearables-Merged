@@ -69,6 +69,8 @@ nav:
           - Active Mappings: services/fhir-mapper-validator/mappings.md
       - Wearables BFF:
           - services/wearables-bff/index.md
+          - Hospital FHIR Server: services/wearables-bff/hospital-fhir.md
+          - Demo Patients: services/wearables-bff/demo-patients.md
       - Web Frontend:
           - services/web/index.md
   - Benchmarking:

@@ -35,6 +35,7 @@ ARGOCD_APPS=(
   "cloud-connector:cloud-connector:cloud-connector"
   "importservice:importservice:importservice"
   "mapper-validator:mapper-validator:kafka"
+  "fhir-dummy:fhir-dummy:fhir-dummy"
   "wearables-bff:wearables-bff:wearables-bff"
   "web-frontend:web:web"
   "llm-worker:llm-worker:llm"
@@ -303,6 +304,9 @@ else
 
   step "importservice"
   install_chart importservice "${APPS}/services/importservice" importservice
+
+  step "fhir-dummy (dummy hospital FHIR server)"
+  install_chart fhir-dummy "${APPS}/services/fhir-dummy" fhir-dummy
 
   step "wearables-bff and web frontend"
   install_chart wearables-bff "${APPS}/services/wearables-bff" wearables-bff

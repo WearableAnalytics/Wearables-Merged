@@ -70,6 +70,7 @@ Provider delivery failure is logged with a fixed message; this is not a durable 
 Database-backed limits use HMAC subject keys, not raw email/IP strings: 100 client attempts,
 10 login attempts per email, five registrations per email, and 30 verification attempts per client per 15-minute window.
 Counters are shared across instances, bounded and expired entries are removed in small batches.
+Hospital case lookups are limited to 10 different case numbers per user within 60 minutes (`hospital_case_lookups`, HMAC digests only).
 `TRUSTED_PROXY_CIDRS` is optional; set only the actual trusted ingress IPs/CIDRs. Untrusted forwarded IP headers are ignored.
 Generic response bodies reduce account enumeration; external email-delivery timing is not made constant-time.
 

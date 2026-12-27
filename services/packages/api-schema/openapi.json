@@ -55,15 +55,29 @@
           "birthDate": {
             "type": "string",
             "format": "date",
-            "description": "Patient date of birth",
+            "description": "Patient date of birth. Missing when unknown or only partly known",
             "example": "1980-01-01"
+          },
+          "patientNumber": {
+            "type": "string",
+            "description": "Patient number used by the hospital",
+            "example": "900001"
+          },
+          "sex": {
+            "type": "string",
+            "enum": [
+              "female",
+              "male",
+              "other"
+            ],
+            "description": "Patient sex. Missing when unknown"
           }
         },
         "required": [
           "hospitalCaseId",
           "firstName",
           "lastName",
-          "birthDate"
+          "patientNumber"
         ],
         "additionalProperties": false
       },
@@ -314,6 +328,10 @@
             "type": "string",
             "description": "Error code",
             "example": "NOT_FOUND"
+          },
+          "retryAfterSeconds": {
+            "type": "integer",
+            "description": "Waiting time in seconds, sent with status 429"
           }
         },
         "required": [
@@ -356,8 +374,58 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid hospital case number",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Hospital case not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many different case numbers within 60 minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The hospital system failed or returned an unusable case",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The lookup limit could not be checked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The hospital system did not answer in time",
             "content": {
               "application/json": {
                 "schema": {
@@ -613,6 +681,46 @@
           },
           "404": {
             "description": "Hospital case not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many different case numbers within 60 minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The hospital system failed or returned an unusable case",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The lookup limit could not be checked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The hospital system did not answer in time",
             "content": {
               "application/json": {
                 "schema": {

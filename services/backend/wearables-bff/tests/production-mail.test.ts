@@ -17,6 +17,9 @@ const productionEnv = {
   DATABASE_OPERATOR_TOKEN: 'synthetic-production-database-operator-32',
   ALLOW_DEV_AUTH_BYPASS: 'false', COOKIE_SECURE: 'true',
   BREVO_API_KEY: 'disabled', MAILER_FROM_NAME: '', MAILER_FROM_EMAIL: '',
+  HOSPITAL_CASE_SOURCE: 'fhir', FHIR_BASE_URL: 'https://fhir.example.test/fhir',
+  FHIR_CASE_ID_SYSTEM: 'https://example.org/fhir/sid/case-number',
+  FHIR_PATIENT_ID_SYSTEM: 'https://example.org/fhir/sid/patient-number',
   BFF_TEST_MODE: 'true',
 };
 Object.assign(process.env, productionEnv);
