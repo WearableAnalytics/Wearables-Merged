@@ -27,7 +27,8 @@ def default_mapping() -> FhirYamlConfig:
 
 
 def builtin_mapping(point: TelemetryPoint) -> FhirYamlConfig:
-    if point.tags.get("version", "1.0.0").startswith("2."):
+    version = point.tags.get("version", "1.0.0")
+    if version.startswith("2.") or version.startswith("sha256:"):
         return default_mapping()
     return load_mapping(Path(__file__).with_name("legacy_fhir_mapping.yaml"))
 

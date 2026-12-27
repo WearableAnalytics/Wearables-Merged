@@ -91,7 +91,7 @@ class FhirYamlConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    version: str
+    version: str | None = None
     numericContract: str | None = None
     metadata: Metadata
     measurement: Measurement

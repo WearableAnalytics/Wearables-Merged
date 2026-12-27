@@ -656,8 +656,10 @@ export function AdminFhirMappingsPage() {
           <div className="mt-1 text-2xl font-semibold tabular-nums text-rose-500">
             {data?.stats?.dlqCount ?? '-'}
           </div>
-          <div className="mt-1 text-xs text-muted-foreground">
-            Validation fails: {data?.stats?.validationFailedCount ?? 0}, warnings: {data?.stats?.warningCount ?? 0}
+          <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+            <span>Validation fails: {data?.stats?.validationFailedCount ?? 0}</span>
+            <span className="h-3 w-px bg-border" aria-hidden="true" />
+            <span>Warnings: {data?.stats?.warningCount ?? 0}</span>
           </div>
         </div>
       </div>
