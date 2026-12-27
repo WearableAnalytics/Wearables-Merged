@@ -330,7 +330,7 @@ def test_import_selected_day_and_metrics(setup, monkeypatch, flow_day):
     assert len(rows) == 18
     assert all(row["sourceRecordId"] for row in rows)
     metrics = {row["type"]: row for row in rows}
-    assert metrics["POLAR_WORKOUT_MAX_HR"]["timestamp"] == day + "T08:10:00Z"
+    assert metrics["WORKOUT_MAX_HR"]["timestamp"] == day + "T08:10:00Z"
     assert metrics["RESPIRATORY_RATE"]["timestamp"] == "2026-11-26T22:30:00Z"
     assert any(row["type"] == "ACTIVE_ENERGY_BURNED" and row.get("sourceDeviceId") == "unit" for row in rows)
     pub.available = False

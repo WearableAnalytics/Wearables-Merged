@@ -167,14 +167,14 @@ async def test_polar_provider_parses_continuous_hr_and_exercises():
     # Exercise average & max HR
     avg_hrs = [
         m for m in payload.measurements.instantaneous
-        if m.type == "POLAR_WORKOUT_MEAN_HR"
+        if m.type == "WORKOUT_MEAN_HR"
     ]
     assert len(avg_hrs) == 1
     assert avg_hrs[0].value == 151.0
 
     max_hrs = [
         m for m in payload.measurements.instantaneous
-        if m.type == "POLAR_WORKOUT_MAX_HR"
+        if m.type == "WORKOUT_MAX_HR"
     ]
     assert len(max_hrs) == 1
     assert max_hrs[0].value == 178.0

@@ -1851,7 +1851,7 @@
             "uid": "${DS_INFLUXDB}"
           },
           "rawQuery": true,
-          "query": "SELECT mean(\"value\") FROM \"polar-activity-met\" WHERE $timeFilter AND \"device-id\" =~ /^$deviceId$/ AND \"source-key\" =~ /^$sourceKey$/ GROUP BY \"source-key\", time($__interval) fill(null)",
+          "query": "SELECT mean(\"value\") FROM \"activity-met\" WHERE $timeFilter AND \"device-id\" =~ /^$deviceId$/ AND \"source-key\" =~ /^$sourceKey$/ GROUP BY \"source-key\", time($__interval) fill(null)",
           "refId": "A",
           "resultFormat": "time_series"
         }

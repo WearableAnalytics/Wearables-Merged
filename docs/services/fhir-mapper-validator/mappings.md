@@ -12,12 +12,12 @@ Total active measurement mappings: **53**
 
 | Raw Type | Key | Code | Canonical Unit | Display | System |
 |---|---|---|---|---|---|
-| `POLAR_SKIN_CONTACT` | `polar-skin-contact` | `polar-skin-contact` | `1` | Polar skin contact detected | `https://wearableanalytics.github.io/fhir/CodeSystem/measurement` |
-| `POLAR_PPI_ERROR_ESTIMATE` | `polar-ppi-error-estimate` | `polar-ppi-error-estimate` | `ms` | Polar PPI error estimate | `https://wearableanalytics.github.io/fhir/CodeSystem/measurement` |
+| `SKIN_CONTACT` | `skin-contact` | `skin-contact` | `1` | Skin contact detected | `https://wearableanalytics.github.io/fhir/CodeSystem/measurement` |
+| `PPI_ERROR_ESTIMATE` | `ppi-error-estimate` | `ppi-error-estimate` | `ms` | PPI error estimate | `https://wearableanalytics.github.io/fhir/CodeSystem/measurement` |
 | `PULSE_TO_PULSE_INTERVAL` | `pulse-to-pulse-interval` | `pulse-to-pulse-interval` | `ms` | Optical pulse-to-pulse interval | `https://wearableanalytics.github.io/fhir/CodeSystem/measurement` |
 | `SKIN_TEMPERATURE` | `skin-temperature` | `skin-temperature` | `Cel` | Skin temperature | `https://wearableanalytics.github.io/fhir/CodeSystem/measurement` |
-| `POLAR_WORKOUT_MEAN_HR` | `polar-workout-mean-hr` | `polar-workout-mean-hr` | `/min` | Polar workout mean heart rate | `https://wearableanalytics.github.io/fhir/CodeSystem/measurement` |
-| `POLAR_WORKOUT_MAX_HR` | `polar-workout-max-hr` | `polar-workout-max-hr` | `/min` | Polar workout maximum heart rate | `https://wearableanalytics.github.io/fhir/CodeSystem/measurement` |
+| `WORKOUT_MEAN_HR` | `workout-mean-hr` | `workout-mean-hr` | `/min` | Workout mean heart rate | `https://wearableanalytics.github.io/fhir/CodeSystem/measurement` |
+| `WORKOUT_MAX_HR` | `workout-max-hr` | `workout-max-hr` | `/min` | Workout maximum heart rate | `https://wearableanalytics.github.io/fhir/CodeSystem/measurement` |
 | `HEART_RATE_VARIABILITY_SDNN` | `heart-rate-variability-sdnn` | `80404-7` | `ms` | Heart Rate Variability Standard Deviation | `http://loinc.org/` |
 | `HEART_RATE` | `heart-rate` | `8867-4` | `/min` | Heart Rate (bpm) | `http://loinc.org/` |
 | `RESTING_HEART_RATE` | `resting-heart-rate` | `40443-4` | `/min` | Resting heart rate (bpm) | `http://loinc.org/` |
@@ -47,7 +47,7 @@ Total active measurement mappings: **53**
 
 | Raw Type | Key | Code | Canonical Unit | Display | System |
 |---|---|---|---|---|---|
-| `POLAR_ACTIVITY_MET` | `polar-activity-met` | `polar-activity-met` | `1` | Polar activity metabolic equivalent | `https://wearableanalytics.github.io/fhir/CodeSystem/measurement` |
+| `ACTIVITY_MET` | `activity-met` | `activity-met` | `1` | Activity metabolic equivalent | `https://wearableanalytics.github.io/fhir/CodeSystem/measurement` |
 | `DISTANCE_DELTA` | `distance-delta` | `distance-delta` | `m` | Distance covered | `https://wearableanalytics.github.io/fhir/CodeSystem/measurement` |
 | `STEPS` | `steps` | `55423-8` | `1` | Number of steps taken pedometer | `http://loinc.org/` |
 | `FLIGHTS_CLIMBED` | `flights-climbed` | `100304-5` | `1` | Flights climbed | `http://loinc.org/` |

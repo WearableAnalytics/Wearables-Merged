@@ -661,7 +661,7 @@ class PolarProvider(BaseCloudProvider):
                 if isinstance(avg_hr, (int, float)):
                     inst.append(
                         InstantaneousMeasurement(
-                            type="POLAR_WORKOUT_MEAN_HR",
+                            type="WORKOUT_MEAN_HR",
                             timestamp=end_dt,
                             value=float(avg_hr),
                             unit="/min",
@@ -671,7 +671,7 @@ class PolarProvider(BaseCloudProvider):
                 if isinstance(max_hr, (int, float)):
                     inst.append(
                         InstantaneousMeasurement(
-                            type="POLAR_WORKOUT_MAX_HR",
+                            type="WORKOUT_MAX_HR",
                             timestamp=end_dt,
                             value=float(max_hr),
                             unit="/min",

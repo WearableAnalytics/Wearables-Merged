@@ -50,7 +50,7 @@ enum PolarMetric {
   ),
   activityMet(
     'Activity intensity (MET)',
-    'POLAR_ACTIVITY_MET',
+    'ACTIVITY_MET',
     '1',
     'MET',
     'cumulative',

@@ -1350,7 +1350,7 @@
           "editorType": "sql",
           "pluginVersion": "4.24.0",
           "format": 0,
-          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, source_key AS source, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('polar-activity-met')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, source"
+          "rawSql": "SELECT $__timeInterval_ms(event_time) AS time, source_key AS source, avg(value_number) AS value\nFROM analytics.grafana_telemetry(patient = ${deviceId:sqlstring})\nWHERE storage_time_ns >= toUnixTimestamp64Nano($__fromTime_ms) AND storage_time_ns < toUnixTimestamp64Nano($__toTime_ms) AND ('' IN (${sourceKey:sqlstring}) OR source_key IN (${sourceKey:sqlstring})) AND measurement IN ('activity-met')\n    AND isFinite(value_number)\nGROUP BY source_key, time\nORDER BY time, source"
         }
       ],
       "title": "Activity Intensity",
