@@ -212,9 +212,13 @@ function formatAppOrVendorLabel(raw: string): string | undefined {
   if (!trimmed || looksLikeOpaqueId(trimmed)) return undefined;
   if (GENERIC_PLATFORM_TOKENS.has(lower.replace(/[^a-z0-9]+/g, '_'))) return undefined;
   if (lower.startsWith('cloud-connector:')) return undefined;
-  // Built in OS health store 
+  // Built in OS health store
   if (lower.startsWith('com.android.healthconnect') || lower === 'com.apple.health' || lower.startsWith('com.apple.health.')) {
     return 'Phone';
+  }
+  // Google Health Android app kept the legacy Fitbit package ID after rebranding
+  if (lower === 'com.fitbit.fitbitmobile' || lower.startsWith('com.fitbit.fitbitmobile.')) {
+    return 'Google Health';
   }
 
   if (lower.includes('garmin')) return 'Garmin';
@@ -316,13 +320,17 @@ function extractSource(
     if (vendorLabel) {
       // Avoid repeating the phone model on the origin line when it is already shown on the "via <Phone>" line
       const repeatsPhone =
-        vendorLabel === 'Phone' &&
+        (vendorLabel === 'Phone' || vendorLabel === 'Google Health') &&
         Boolean(originPart) &&
         Boolean(phoneHint) &&
         phoneHint!.toLowerCase().includes(originPart!.toLowerCase());
       if (!originPart || repeatsPhone) {
         originPart = vendorLabel;
-      } else if (!originPart.toLowerCase().includes(vendorLabel.toLowerCase()) && !isPackageName(vendorLabel)) {
+      } else if (
+        vendorLabel !== 'Google Health' &&
+        !originPart.toLowerCase().includes(vendorLabel.toLowerCase()) &&
+        !isPackageName(vendorLabel)
+      ) {
         originPart = `${vendorLabel} ${originPart}`;
       }
     }

@@ -148,6 +148,9 @@ def _extract_google_app_label(data_source: Mapping[str, Any]) -> Optional[str]:
     pkg = app.get("packageName") or app.get("id")
     if isinstance(pkg, str) and pkg.strip():
         lower = pkg.strip().lower()
+        # Google Health Android app kept the legacy Fitbit package ID after rebranding
+        if lower in ("com.fitbit.fitbitmobile", "com.android.healthconnect.controller"):
+            return None
         for token, label in (
             ("garmin", "Garmin"),
             ("ouraring", "Oura"),
