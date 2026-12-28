@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC
 from functools import lru_cache
+import hashlib
 from pathlib import Path
 
 import yaml
@@ -19,7 +20,11 @@ from .settings import settings
 
 @lru_cache(maxsize=4)
 def load_mapping(path: Path) -> FhirYamlConfig:
-    return FhirYamlConfig.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    raw = path.read_bytes()
+    config = FhirYamlConfig.model_validate(yaml.safe_load(raw.decode("utf-8")))
+    if not config.version:
+        config.version = f"sha256:{hashlib.sha256(raw).hexdigest()}"
+    return config
 
 
 def default_mapping() -> FhirYamlConfig:

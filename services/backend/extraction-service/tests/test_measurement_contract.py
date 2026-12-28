@@ -65,7 +65,9 @@ async def test_mapping_outage_cannot_reinterpret_versioned_record():
 def test_legacy_points_keep_legacy_mapping():
     old = point(tags={"version": "1.0.0"})
     assert builtin_mapping(old).version == "1.0.0"
-    assert builtin_mapping(point()).version.startswith("2.")
+    assert builtin_mapping(point()).version.startswith("sha256:")
+    hashed = point(tags={"version": "sha256:" + "a" * 64})
+    assert builtin_mapping(hashed).version.startswith("sha256:")
 
 
 def test_default_mapping_resolves_to_canonical_file():
