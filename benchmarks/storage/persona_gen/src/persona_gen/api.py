@@ -29,7 +29,7 @@ from .simulate import SimulationContext, simulate_persona
 from .timeutil import utc_seconds
 
 GENERATOR = "wearable-personas"
-GENERATOR_VERSION = "2.2.0"
+GENERATOR_VERSION = "2.3.0"
 TABLES = (
     "personas",
     "devices",

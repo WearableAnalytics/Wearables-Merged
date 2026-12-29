@@ -68,8 +68,8 @@ READING_SCHEMA = pa.schema(
         ("type", _DICT),
         ("value", pa.float64()),
         ("unit", _DICT),
-        ("start", pa.timestamp("s", tz="UTC")),
-        ("end", pa.timestamp("s", tz="UTC")),  # equals start for instantaneous readings
+        ("start", pa.timestamp("ms", tz="UTC")),
+        ("end", pa.timestamp("ms", tz="UTC")),  # equals start for instantaneous readings
         ("offset_min", pa.int16()),
         ("activity", _DICT),  # workouts only
         ("source_platform", _DICT),
@@ -127,9 +127,14 @@ def schedule(
     return record, first[record] + position
 
 
+def millis(column: pa.ChunkedArray) -> np.ndarray:
+    """UTC milliseconds as integers."""
+    return column.cast(pa.timestamp("ms", tz="UTC")).cast(pa.int64()).to_numpy()
+
+
 def epoch(column: pa.ChunkedArray) -> np.ndarray:
-    """Whole UTC seconds. Parquet has no second resolution, so stored times read back as milliseconds."""
-    return column.cast(pa.timestamp("s", tz="UTC")).cast(pa.int64()).to_numpy()
+    """UTC seconds."""
+    return millis(column) / 1000
 
 
 def _objects(column: pa.ChunkedArray) -> np.ndarray:
@@ -210,8 +215,8 @@ def persona_readings(
         "type": kind[row],
         "value": value[row],
         "unit": unit[row],
-        "start": start[row].astype(np.int64),
-        "end": end[row].astype(np.int64),
+        "start": np.rint(start[row] * 1000).astype(np.int64),
+        "end": np.rint(end[row] * 1000).astype(np.int64),
         "offset_min": offset[row],
         "activity": activity[row],
         "source_platform": np.asarray([PLATFORMS[p] for p in text["platform"]], dtype=object)[row],

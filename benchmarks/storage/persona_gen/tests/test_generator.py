@@ -423,9 +423,9 @@ class DailyObservationTests(TestCase):
                             "value": steps,
                         }
                         for device, start, steps in (
-                            ("android", 10, 400.0),
-                            ("watch", 10, 700.0),
-                            ("android", 86500, 500.0),
+                            ("android", 10_000, 400.0),
+                            ("watch", 10_000, 700.0),
+                            ("android", 86_500_000, 500.0),
                         )
                     ],
                 ),

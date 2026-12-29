@@ -13,14 +13,13 @@ import numpy as np
 import orjson
 import pyarrow as pa
 
-from .readings import CUMULATIVE, INSTANTANEOUS, UploadPolicy, epoch
+from .readings import CUMULATIVE, INSTANTANEOUS, UploadPolicy, millis
 
 CONTRACT = "wearables-numeric/1"
 
 
-def _iso(seconds: np.ndarray) -> list[str]:
-    stamps = np.datetime_as_string(seconds.astype("datetime64[s]").astype("datetime64[ms]"))
-    return [f"{stamp}Z" for stamp in stamps]
+def _iso(times: np.ndarray) -> list[str]:
+    return [f"{stamp}Z" for stamp in np.datetime_as_string(times.astype("datetime64[ms]"))]
 
 
 def _offset(minutes: int) -> str:
@@ -30,9 +29,9 @@ def _offset(minutes: int) -> str:
 
 def _encode(readings: pa.Table) -> tuple[list[orjson.Fragment], list[str], list[str]]:
     """Encode every reading once; records that several syncs send share the encoded bytes."""
-    starts, ends = epoch(readings["start"]), epoch(readings["end"])
+    starts, ends = millis(readings["start"]), millis(readings["end"])
     start_text, end_text = _iso(starts), _iso(ends)
-    seconds = (ends - starts).tolist()
+    seconds = ((ends - starts) // 1000).tolist()  # whole seconds, like the app
     text = {name: readings[name].to_pylist() for name in ("type", "unit", "category", "activity", "source_device_id")}
     values, offsets = readings["value"].to_pylist(), readings["offset_min"].to_pylist()
     done: dict[str, orjson.Fragment] = {}
@@ -62,7 +61,7 @@ def upload_bodies(readings: pa.Table, policy: UploadPolicy) -> Iterator[dict[str
     """Yield the upload requests of one persona in sending order. ``readings`` comes from ``persona_readings``."""
     if not readings.num_rows:
         return
-    sync = epoch(readings["sync_time"])
+    sync = millis(readings["sync_time"])
     source = readings["source_id"].combine_chunks().indices.to_numpy()
     encoded, starts, ends = _encode(readings)
     categories = readings["category"].to_pylist()
@@ -112,7 +111,7 @@ def upload_bodies(readings: pa.Table, policy: UploadPolicy) -> Iterator[dict[str
                 continue
             yield {
                 "patient_id": head["patient_id"],
-                "sync_time": at,
+                "sync_time": at // 1000,
                 "sequence": sequence,
                 "upload_key": key,
                 "readings": b - a,

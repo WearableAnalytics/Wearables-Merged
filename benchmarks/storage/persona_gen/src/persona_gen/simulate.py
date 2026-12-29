@@ -423,8 +423,7 @@ def _observations(
         b = batch.select(mask)
         n = len(b)
         archetype = "manual" if source_override is not None else "phone" if dc.is_phone else dc.period.archetype
-        start = np.floor(b.start)
-        end = np.maximum(start, np.floor(b.end))
+        start, end = b.start, np.maximum(b.start, b.end)
         made = created_at(
             b.lag_class,
             archetype,
@@ -440,7 +439,7 @@ def _observations(
         k = len(meta["metric"])
         numeric["start"].append(start)
         numeric["end"].append(end)
-        numeric["created_at"].append(np.maximum(np.floor(made), end))
+        numeric["created_at"].append(np.maximum(made, end))
         numeric["value"].append(b.value.astype(np.float64))
         numeric["truth_seq"].append(b.truth_seq.astype(np.int64) if b.truth_seq is not None else np.full(n, -1))
         numeric["batch"].append(np.full(n, k, dtype=np.int32))
@@ -519,7 +518,7 @@ def _workouts(
         for item in items:
             if not window[0] <= item["start"] < window[1]:
                 continue
-            start, end = float(np.floor(item["start"])), float(np.floor(item["end"]))
+            start, end = float(item["start"]), float(item["end"])
             made = created_at(
                 "default",
                 dc.period.archetype,
@@ -537,7 +536,7 @@ def _workouts(
                     **item,
                     "start": start,
                     "end": end,
-                    "created_at": float(max(np.floor(made), end)),
+                    "created_at": float(max(made, end)),
                     "patient_id": persona.patient_id,
                     "device_id": dc.period.device_id,
                     "wearable_id": dc.period.wearable_id,

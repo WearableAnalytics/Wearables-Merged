@@ -154,8 +154,6 @@ Open items are also marked `TODO` / `TODO(realism)` in the code.
   `dynamics_workout_day_share` fails.
 - Routes are a random walk near home (not even following streets / real routes). osmnx would give real streets.
 - Validation uses one seed and 28-90 day windows.
-- Times are whole seconds, so a watch sometimes has two heart-rate samples in the same second (0.4 % in `typical`-like
-  data). The platform keeps one reading per type, source and time and reports the other as a conflict.
 - Real exports are re-parsed from the archives on every run (an export XML can exceed 2 GB), which also slows the
   explorer notebook.
 

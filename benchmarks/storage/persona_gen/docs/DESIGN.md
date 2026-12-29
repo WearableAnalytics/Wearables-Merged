@@ -57,7 +57,7 @@ Each table carries `patient_id`. Observations also carry `device_id`, which is t
 
 | Table | Content |
 | --- | --- |
-| `observations` | One row per platform record. `metric`, `unit`, `value` or `category`, `start`/`end` (UTC, whole seconds as in the exports), `start_offset_min`/`end_offset_min`, `created_at` (HealthKit creationDate), `source_name`, `device_model`, `platform`, `truth_kind` + `truth_seq` (trace to ground truth), `readable` (Health Connect history rule), `duplicate_of` (re-sends). |
+| `observations` | One row per platform record. `metric`, `unit`, `value` or `category`, `start`/`end` (UTC, milliseconds), `start_offset_min`/`end_offset_min`, `created_at` (HealthKit creationDate), `source_name`, `device_model`, `platform`, `truth_kind` + `truth_seq` (trace to ground truth), `readable` (Health Connect history rule), `duplicate_of` (re-sends). |
 | `workouts` | Observed workout records: activity, recorded window, energy, distance, effort, auto-detected flag, link to the truth workout. |
 | `truth_intervals` | The behavior timeline: state, activity, MET, cadence, speed, HR target and start value, outdoors, upright. |
 | `truth_days`, `truth_nights`, `truth_workouts`, `truth_hrv`, `truth_wear` | Latent daily state, sleep sessions, intended workouts, true RR-window HRV, off-wrist spans and their reasons. |
