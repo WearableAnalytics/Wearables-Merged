@@ -1,9 +1,6 @@
 """Access to the running local platform: credentials, patients and ClickHouse."""
 
 import asyncio
-import base64
-import hashlib
-import hmac
 import time
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -11,6 +8,7 @@ from urllib.parse import urlencode
 from uuid import NAMESPACE_URL, uuid5
 
 import aiohttp
+import jwt
 import orjson
 
 from .operations import Access
@@ -20,16 +18,11 @@ ISSUER = "wearables-bff"
 SESSION_SECONDS = 6 * 3600
 
 
-def _b64(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
-
-
 def sign(claims: Mapping[str, Any], secret: str) -> str:
     """HS256 token as the web backend issues them (tokenService.ts, auth.ts)."""
     now = int(time.time())
     body = {**claims, "iss": ISSUER, "iat": now, "exp": now + SESSION_SECONDS}
-    text = f"{_b64(orjson.dumps({'alg': 'HS256', 'typ': 'JWT'}))}.{_b64(orjson.dumps(body))}"
-    return f"{text}.{_b64(hmac.new(secret.encode(), text.encode(), hashlib.sha256).digest())}"
+    return jwt.encode(body, secret, algorithm="HS256")
 
 
 class Platform:

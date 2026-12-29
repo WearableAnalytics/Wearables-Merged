@@ -14,6 +14,8 @@ import sys
 from pathlib import Path
 from uuid import uuid4
 
+from dotenv import dotenv_values
+
 PROJECT = "wearables-bench"
 PROFILES = ("clickhouse", "clickhouse-ingestion")
 SERVICES = (
@@ -48,11 +50,8 @@ TELEMETRY_TABLES = ("telemetry_events", "telemetry_points", "receipt_index", "te
 
 
 def read_env(path: Path) -> dict[str, str]:
-    values = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if match := re.fullmatch(r"\s*([A-Z][A-Z0-9_]*)=(.*)", line):
-            values[match[1]] = match[2].strip().strip("'\"")
-    return values
+    values = dotenv_values(path, interpolate=False, encoding="utf-8")
+    return {key: value for key, value in values.items() if value is not None}
 
 
 def raise_memory(sql: str, gigabytes: float) -> str:

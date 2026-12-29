@@ -10,6 +10,8 @@ dependencies = [
     "orjson>=3.13.0",
     "persona-gen",
     "pyarrow>=26.0.1",
+    "pyjwt>=2.15.1",
+    "python-dotenv>=1.2.5",
 ]
 
 [project.scripts]

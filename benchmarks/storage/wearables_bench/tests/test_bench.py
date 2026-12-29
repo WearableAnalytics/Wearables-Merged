@@ -7,6 +7,7 @@ from typing import cast
 from urllib.parse import parse_qs, urlsplit
 
 import aiohttp
+import jwt
 import orjson
 import pytest
 from aiohttp import web
@@ -16,7 +17,7 @@ from wearables_bench.data import _template_upload, batches
 from wearables_bench.engine import CUT_OFF, Sample, arrivals, run_clients, run_schedule
 from wearables_bench.measure import parse_size
 from wearables_bench.operations import OPERATIONS, SQL, UPLOAD, Access, Patient, Request, window
-from wearables_bench.platform import sign
+from wearables_bench.platform import ISSUER, SESSION_SECONDS, sign
 from wearables_bench.run import Runner, problems, summarize
 from wearables_bench.scenario import Load, Scenario, ScenarioError, Step, load_scenario, scenario_files, trial
 from wearables_bench.stack import USERS_SQL, Stack, raise_memory
@@ -109,8 +110,10 @@ def test_cohort_exports_leave_the_patient_out() -> None:
 
 
 def test_tokens_are_signed() -> None:
-    head, body, signature = sign({"sub": "x"}, "secret").split(".")
-    assert head and body and len(signature) == 43
+    secret = "s" * 32
+    claims = jwt.decode(sign({"sub": "x"}, secret), secret, algorithms=["HS256"], issuer=ISSUER)
+    assert claims["sub"] == "x"
+    assert claims["exp"] - claims["iat"] == SESSION_SECONDS
 
 
 def test_template_upload_has_every_type_once() -> None:
