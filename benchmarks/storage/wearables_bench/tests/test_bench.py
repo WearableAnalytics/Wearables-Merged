@@ -254,7 +254,7 @@ def test_report_and_comparison() -> None:
 
 
 def test_batches_keep_every_item() -> None:
-    assert list(batches("abcde", [3, 3, 9, 1, 1], limit=5)) == [["a", "b"], ["c"], ["d", "e"]]
+    assert list(batches("abcde", [3, 3, 9, 1, 1], limit=5)) == [["a"], ["b"], ["c"], ["d", "e"]]
 
 
 def test_memory_limit_of_the_platform_can_be_replaced() -> None:

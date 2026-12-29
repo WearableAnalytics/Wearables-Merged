@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import math
 import time
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
@@ -16,7 +17,15 @@ import orjson
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from persona_gen import UploadExport, export_uploads, generate_dataset, load_params, load_profile, open_export
+from persona_gen import (
+    GENERATOR_VERSION,
+    UploadExport,
+    export_uploads,
+    generate_dataset,
+    load_params,
+    load_profile,
+    open_export,
+)
 from persona_gen.uploads.readings import CUMULATIVE, INSTANTANEOUS, METRICS, SLEEP, WORKOUT
 
 from .operations import Patient, Request
@@ -30,13 +39,14 @@ CREATE OR REPLACE TABLE wearables_bench.templates (
     tags Map(String, String), strings Map(String, String)
 ) ENGINE = Memory;
 CREATE OR REPLACE TABLE wearables_bench.patients (
-    persona String, patient String, shift Int64, batch UInt32
+    persona String, patient String, shift Int64, part UInt32, parts UInt32, batch UInt32
 ) ENGINE = Memory;
 CREATE OR REPLACE TABLE wearables_bench.readings (
     patient_id LowCardinality(String), sync_time DateTime('UTC'), record_id String, type LowCardinality(String),
-    value Float64, start DateTime('UTC'), end DateTime('UTC'), offset_min Int32, activity LowCardinality(String),
-    source_platform LowCardinality(String), source_id LowCardinality(String), source_name LowCardinality(String),
-    source_device_id LowCardinality(String), collector_id LowCardinality(String), number UInt64
+    value Float64, start DateTime64(3, 'UTC'), end DateTime64(3, 'UTC'), offset_min Int32,
+    activity LowCardinality(String), source_platform LowCardinality(String), source_id LowCardinality(String),
+    source_name LowCardinality(String), source_device_id LowCardinality(String), collector_id LowCardinality(String),
+    number UInt64
 ) ENGINE = MergeTree ORDER BY (patient_id, type, start)
 """
 STAGED = (
@@ -59,7 +69,7 @@ def export(spec: DataSpec, kind: str, cache: Path, workers: int) -> UploadExport
     profile = load_profile(spec.profile)
     recipe = profile.recipe(personas=spec.personas, days=spec.days, seed=spec.seed)
     params = load_params(overlays=profile.overlays)
-    key = hashlib.sha256(repr((recipe, params.digest)).encode()).hexdigest()[:12]
+    key = hashlib.sha256(repr((GENERATOR_VERSION, recipe, params.digest)).encode()).hexdigest()[:12]
     dataset = cache / f"{profile.name}-{recipe.personas}x{recipe.days}-{key}"
     if not dataset.exists():
         shard = max(1, recipe.personas // (workers * 2))
@@ -120,7 +130,7 @@ async def _make_templates(platform: Platform) -> None:
 async def bulk_load(platform: Platform, specs: tuple[DataSpec, ...], cache: Path, workers: int) -> list[Patient]:
     """Fill the empty store with ``specs`` and return the stored patients.
 
-    The rows skip the import service, so uploads have no receipts and same-second duplicates are not
+    The rows skip the import service, so uploads have no receipts and same-time duplicates are not
     reported as conflicts. Everything that readers see is built like the rows of real uploads.
     """
     for statement in STAGING.split(";\n"):
@@ -143,11 +153,14 @@ async def bulk_load(platform: Platform, specs: tuple[DataSpec, ...], cache: Path
         copies = [(persona, copy) for persona in sorted(readings) for copy in range(spec.copies)]
         created = await platform.create_patients([f"stored/{number}/{persona}/{copy}" for persona, copy in copies])
         cases |= dict(created)
-        rows = [
-            {"persona": persona, "patient": patient, "shift": copy * COPY_SHIFT}
-            for (persona, copy), (patient, _) in zip(copies, created, strict=True)
-        ]
-        grouped = list(batches(rows, [readings[persona] for persona, _ in copies]))
+        rows, sizes = [], []
+        for (persona, copy), (patient, _) in zip(copies, created, strict=True):
+            # A persona with more readings than fit into one insert is split.
+            parts = math.ceil(readings[persona] / BATCH_ROWS)
+            row = {"persona": persona, "patient": patient, "shift": copy * COPY_SHIFT, "parts": parts}
+            rows += [row | {"part": part} for part in range(parts)]
+            sizes += [math.ceil(readings[persona] / parts)] * parts
+        grouped = list(batches(rows, sizes))
         data = b"\n".join(orjson.dumps(row | {"batch": k}) for k, batch in enumerate(grouped) for row in batch)
         await platform.store.raw_insert("wearables_bench.patients", insert_block=data, fmt="JSONEachRow")
         limit = asyncio.Semaphore(BATCHES_AT_ONCE)
@@ -167,15 +180,15 @@ async def bulk_load(platform: Platform, specs: tuple[DataSpec, ...], cache: Path
 
 
 def batches[T](items: Sequence[T], sizes: Sequence[int], limit: int = BATCH_ROWS) -> Iterator[list[T]]:
-    """Group consecutive items until a group holds ``limit`` rows."""
+    """Group consecutive items into groups of at most ``limit`` rows. A larger item gets its own group."""
     batch: list[T] = []
     total = 0
     for item, count in zip(items, sizes, strict=True):
-        batch.append(item)
-        total += count
-        if total >= limit:
+        if batch and total + count > limit:
             yield batch
             batch, total = [], 0
+        batch.append(item)
+        total += count
     if batch:
         yield batch
 

@@ -8,12 +8,17 @@ INSERT INTO analytics.telemetry_events (
     typed_partition, typed_offset
 )
 WITH
+    -- Like the mapper, which leaves out a zero fraction.
+    ms -> concat(
+        formatDateTime(fromUnixTimestamp64Milli(ms, 'UTC'), '%Y-%m-%dT%H:%i:%S'),
+        if(ms % 1000 = 0, '', concat('.', leftPad(toString(ms % 1000), 3, '0'))), 'Z'
+    ) AS iso,
     lower(hex(SHA256(concat(patient, r.source_id)))) AS source_key,
     lower(hex(SHA256(concat(patient, r.source_id, r.record_id)))) AS record_sha,
     toUUID(UUIDNumToString(sipHash128(patient, r.record_id))) AS observation,
-    toUnixTimestamp(r.start) + shift AS start_s,
-    toUnixTimestamp(r.end) + shift AS end_s,
-    end_s > start_s AS lasting,
+    toUnixTimestamp64Milli(r.start) + shift * 1000 AS start_ms,
+    toUnixTimestamp64Milli(r.end) + shift * 1000 AS end_ms,
+    end_ms > start_ms AS lasting,
     intDiv(abs(r.offset_min), 60) AS offset_hours,
     concat(
         if(r.offset_min < 0, '-', '+'), leftPad(toString(offset_hours), 2, '0'), ':',
@@ -23,14 +28,14 @@ SELECT
     1,
     toUUID(UUIDNumToString(sipHash128('delivery', patient, r.record_id))),
     observation,
-    toUUID(UUIDNumToString(sipHash128(patient, t.measurement, source_key, start_s))),
+    toUUID(UUIDNumToString(sipHash128(patient, t.measurement, source_key, start_ms))),
     t.scope_id,
     t.dataset_id,
     toUUID(patient),
-    if(lasting, end_s, start_s) * 1000000000,
-    start_s * 1000000000,
-    if(lasting, start_s * 1000000000, NULL),
-    if(lasting, end_s * 1000000000, NULL),
+    if(lasting, end_ms, start_ms) * 1000000,
+    start_ms * 1000000,
+    if(lasting, start_ms * 1000000, NULL),
+    if(lasting, end_ms * 1000000, NULL),
     'ns',
     t.measurement,
     mapUpdate(t.tags, map(
@@ -46,8 +51,8 @@ SELECT
         'source_name', r.source_name,
         'collector_id', r.collector_id,
         'local_utc_offset', utc_offset,
-        'period_start', if(lasting, formatDateTime(toDateTime(start_s, 'UTC'), '%Y-%m-%dT%H:%i:%SZ'), ''),
-        'period_end', if(lasting, formatDateTime(toDateTime(end_s, 'UTC'), '%Y-%m-%dT%H:%i:%SZ'), ''),
+        'period_start', if(lasting, iso(start_ms), ''),
+        'period_end', if(lasting, iso(end_ms), ''),
         'workout_activity_type', upper(r.activity),
         'ingestion_record_id', toString(observation),
         'ingestion_upload_id', UUIDNumToString(sipHash128(patient, r.source_id, r.sync_time)),
@@ -71,3 +76,4 @@ FROM wearables_bench.readings AS r
 INNER JOIN wearables_bench.patients AS p ON p.persona = r.patient_id AND p.batch = {batch:UInt32}
 INNER JOIN wearables_bench.templates AS t ON t.type = r.type
 WHERE r.patient_id IN (SELECT persona FROM wearables_bench.patients WHERE batch = {batch:UInt32})
+    AND r.number % p.parts = p.part
