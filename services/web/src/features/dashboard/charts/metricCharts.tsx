@@ -237,11 +237,21 @@ export function buildChartOption(
       series: [
         {
           type: 'custom',
-          renderItem: (_params, api) => {
+          clip: true,
+          renderItem: (params, api) => {
+            const coordSys = params.coordSys as unknown as {
+              x: number;
+              y: number;
+              width: number;
+              height: number;
+            };
             const rowIndex = api.value(0) as number;
             const nextRowIndex = api.value(4) as number;
             const start = api.coord([api.value(1), rowIndex]);
             const end = api.coord([api.value(2), rowIndex]);
+            if (end[0] < coordSys.x || start[0] > coordSys.x + coordSys.width) {
+              return null;
+            }
             const bandHeight = ((api.size?.([0, 1]) as number[] | undefined)?.[1] ?? 28) * 0.56;
             const rectWidth = Math.max(3, end[0] - start[0]);
             const rectNode = {
@@ -1033,6 +1043,21 @@ export function buildCumulativeBarOption(
       hasAnyIntraday: true,
       dailyOnlyBadges,
       option: {
+        ...(xLabels.length > 1
+          ? {
+            dataZoom: [
+              {
+                type: 'inside' as const,
+                xAxisIndex: 0,
+                filterMode: 'none' as const,
+                zoomOnMouseWheel: 'ctrl',
+                moveOnMouseMove: true,
+                moveOnMouseWheel: false,
+                minValueSpan: 1,
+              },
+            ],
+          }
+          : {}),
         tooltip: {
           trigger: 'axis',
           axisPointer: { type: 'shadow' },
@@ -1113,6 +1138,21 @@ export function buildCumulativeBarOption(
     hasAnyIntraday,
     dailyOnlyBadges: [],
     option: {
+      ...(xLabels.length > 1
+        ? {
+          dataZoom: [
+            {
+              type: 'inside' as const,
+              xAxisIndex: 0,
+              filterMode: 'none' as const,
+              zoomOnMouseWheel: 'ctrl',
+              moveOnMouseMove: true,
+              moveOnMouseWheel: false,
+              minValueSpan: 1,
+            },
+          ],
+        }
+        : {}),
       tooltip: {
         trigger: 'axis',
         axisPointer: { type: 'shadow' },

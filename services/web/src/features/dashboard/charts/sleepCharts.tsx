@@ -197,6 +197,21 @@ export function buildSleepStagesStackedOption(
   const stageOrder: SleepStage[] = ['deep', 'light', 'rem', 'awake'];
 
   return {
+    ...(nights.length > 1
+      ? {
+        dataZoom: [
+          {
+            type: 'inside' as const,
+            xAxisIndex: 0,
+            filterMode: 'none' as const,
+            zoomOnMouseWheel: 'ctrl',
+            moveOnMouseMove: true,
+            moveOnMouseWheel: false,
+            minValueSpan: 1,
+          },
+        ],
+      }
+      : {}),
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
@@ -451,6 +466,21 @@ export function buildSleepScheduleOption(
   const multi = entries.length > 1;
 
   return {
+    ...(labels.length > 1
+      ? {
+        dataZoom: [
+          {
+            type: 'inside' as const,
+            xAxisIndex: 0,
+            filterMode: 'none' as const,
+            zoomOnMouseWheel: 'ctrl',
+            moveOnMouseMove: true,
+            moveOnMouseWheel: false,
+            minValueSpan: 1,
+          },
+        ],
+      }
+      : {}),
     tooltip: {
       trigger: 'item',
       backgroundColor: tooltipBg,
@@ -512,6 +542,7 @@ export function buildSleepScheduleOption(
       return {
         name: entry.label,
         type: 'custom' as const,
+        clip: true,
         itemStyle: { color },
         renderItem: (_params, api) => {
           const catIndex = api.value(0) as number;
@@ -680,6 +711,21 @@ export function buildSleepNightlyBarOption(
   return {
     hasRawSegments,
     option: {
+      ...(xLabels.length > 1
+        ? {
+          dataZoom: [
+            {
+              type: 'inside' as const,
+              xAxisIndex: 0,
+              filterMode: 'none' as const,
+              zoomOnMouseWheel: 'ctrl',
+              moveOnMouseMove: true,
+              moveOnMouseWheel: false,
+              minValueSpan: 1,
+            },
+          ],
+        }
+        : {}),
       tooltip: {
         trigger: 'axis',
         axisPointer: { type: 'shadow' },
