@@ -3,12 +3,12 @@ from typing import Annotated
 from uuid import UUID
 
 import orjson
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import AwareDatetime
 
 from app.api.dependencies import NewestValuesRepoDep, TelemetryServiceDep
-from app.api.streaming import NDJSON_MEDIA_TYPE
+from app.api.streaming import NDJSON_MEDIA_TYPE, cancel_when_client_leaves
 from app.api.telemetry_params import get_telemetry_tags
 from app.db.clickhouse.export import ExportFormat
 from app.schemas.telemetry import (
@@ -152,6 +152,7 @@ async def read_telemetry(
     "complete. One export runs at a time; others wait briefly and then get a 503.",
 )
 async def export_telemetry(
+    request: Request,
     service: TelemetryServiceDep,
     file_format: ExportFormat,
     measurement: MeasurementQuery = None,
@@ -160,7 +161,9 @@ async def export_telemetry(
     start: StartQuery = None,
     end: EndQuery = None,
 ):
-    content = await service.export(file_format, measurement, start, end, tags, bucket)
+    content = await cancel_when_client_leaves(
+        request, service.export(file_format, measurement, start, end, tags, bucket)
+    )
     return StreamingResponse(content, media_type=EXPORT_MEDIA_TYPES[file_format])
 
 

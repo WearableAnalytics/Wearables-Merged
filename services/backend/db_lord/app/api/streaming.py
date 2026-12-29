@@ -1,9 +1,10 @@
-from collections.abc import AsyncIterator
+import asyncio
+from collections.abc import AsyncIterator, Coroutine
 from functools import lru_cache
 from typing import Annotated, Any
 
 import orjson
-from fastapi import Query
+from fastapi import HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, TypeAdapter
 
@@ -36,6 +37,27 @@ async def iter_ndjson(items: AsyncIterator[Any], schema: type[BaseModel] | None 
             chunk.clear()
     if chunk:
         yield bytes(chunk)
+
+
+async def cancel_when_client_leaves[T](request: Request, work: Coroutine[Any, Any, T]) -> T:
+    """Stop the work when the client disconnects. FastAPI itself only notices that once a response has started."""
+    task = asyncio.create_task(work)
+
+    async def watch() -> None:
+        while not await request.is_disconnected():
+            await asyncio.sleep(1)
+        task.cancel()
+
+    watcher = asyncio.create_task(watch())
+    try:
+        return await task
+    except asyncio.CancelledError as error:
+        current = asyncio.current_task()
+        if current and current.cancelling():
+            raise
+        raise HTTPException(499, "The client closed the request") from error
+    finally:
+        watcher.cancel()
 
 
 def stream_as_ndjson(items: AsyncIterator[Any], schema: type[BaseModel] | None = None) -> StreamingResponse:

@@ -51,6 +51,10 @@ def export_settings(memory_bytes: int) -> dict[str, str]:
         # Finish the file on ClickHouse's disk first: a failed query is then a clean HTTP error and a slow
         # download does not keep the query running.
         "wait_end_of_query": "1",
+        # Stop when db_lord closes the connection. ClickHouse does this only for read-only queries; 2 still allows
+        # the settings here.
+        "cancel_http_readonly_queries_on_client_close": "1",
+        "readonly": "2",
         "max_memory_usage": str(memory_bytes),
         "max_threads": str(MAX_THREADS),
         # Sort on disk, so that the memory hardly depends on the size of the export. Every thread collects this much

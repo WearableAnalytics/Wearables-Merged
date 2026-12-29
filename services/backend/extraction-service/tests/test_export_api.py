@@ -1,3 +1,4 @@
+import asyncio
 import json
 import textwrap
 from datetime import UTC, datetime, timedelta
@@ -199,6 +200,31 @@ def test_failed_export_is_an_error_and_not_a_file(export_upstream, answer, detai
     export_upstream.answer = answer
     r = TestClient(app).get("/v1/measurements/export.csv")
     assert r.status_code == 503 and r.json() == {"detail": detail}
+
+
+def test_export_stops_when_the_client_leaves(export_upstream):
+    stopped, sent = [], []
+
+    async def slow_file():
+        try:
+            await asyncio.sleep(60)
+        finally:
+            stopped.append(True)
+
+    async def receive():
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        sent.append(message)
+
+    async def request():
+        export_upstream.answer = slow_file()
+        path = "/v1/measurements/export.csv"
+        scope = {"type": "http", "method": "GET", "path": path, "query_string": b"", "headers": []}
+        await app(scope, receive, send)
+
+    asyncio.run(request())
+    assert stopped and sent[0]["status"] == 499
 
 
 def test_fhir_category_falls_back_to_the_mapping_that_knows_the_measurement():

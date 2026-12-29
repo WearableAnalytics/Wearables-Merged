@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Coroutine
 from contextlib import aclosing, asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import NAMESPACE_URL, uuid5
 
 import httpx
@@ -209,6 +210,29 @@ async def get_measurements(
         return await read_page(readings, limit)
 
 
+async def cancel_when_client_leaves(
+    request: Request, work: Coroutine[Any, Any, StreamingResponse]
+) -> StreamingResponse:
+    """Stop the work when the client disconnects. FastAPI itself only notices that once a response has started."""
+    task = asyncio.create_task(work)
+
+    async def watch() -> None:
+        while not await request.is_disconnected():
+            await asyncio.sleep(1)
+        task.cancel()
+
+    watcher = asyncio.create_task(watch())
+    try:
+        return await task
+    except asyncio.CancelledError as error:
+        current = asyncio.current_task()
+        if current and current.cancelling():
+            raise
+        raise HTTPException(499, "The client closed the request") from error
+    finally:
+        watcher.cancel()
+
+
 async def export_file(filters: ReadingFilter, api: DbLordApi, file_format: str) -> StreamingResponse:
     """Pass on a file that ClickHouse writes, without reading it here."""
     try:
@@ -250,8 +274,8 @@ EXPORT_DESCRIPTION = (
     response_class=StreamingResponse,
     responses={200: {"content": {"text/csv": {}}, "description": "CSV file"}},
 )
-async def export_measurements_csv(filters: Annotated[ReadingFilter, Depends()], api: DbLordDep):
-    return await export_file(filters, api, "csv")
+async def export_measurements_csv(request: Request, filters: Annotated[ReadingFilter, Depends()], api: DbLordDep):
+    return await cancel_when_client_leaves(request, export_file(filters, api, "csv"))
 
 
 @app.get(
@@ -263,8 +287,8 @@ async def export_measurements_csv(filters: Annotated[ReadingFilter, Depends()], 
     response_class=StreamingResponse,
     responses={200: {"content": {"application/vnd.apache.parquet": {}}, "description": "Parquet file"}},
 )
-async def export_measurements_parquet(filters: Annotated[ReadingFilter, Depends()], api: DbLordDep):
-    return await export_file(filters, api, "parquet")
+async def export_measurements_parquet(request: Request, filters: Annotated[ReadingFilter, Depends()], api: DbLordDep):
+    return await cancel_when_client_leaves(request, export_file(filters, api, "parquet"))
 
 
 @app.get(

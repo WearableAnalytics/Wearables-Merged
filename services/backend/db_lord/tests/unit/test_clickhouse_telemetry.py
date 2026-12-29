@@ -1,11 +1,15 @@
+import asyncio
 import json
 import traceback
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+import httpx
 import pytest
 from clickhouse_connect.driver.exceptions import DatabaseError, OperationalError
+from fastapi import HTTPException, Request
 
+from app.api.streaming import cancel_when_client_leaves
 from app.core.exceptions import TelemetryUnavailableError
 from app.db.clickhouse import telemetry
 from app.db.clickhouse.telemetry import CHUNK_MAX_NS, ClickHouseTelemetryRepo, ns, timestamp
@@ -66,8 +70,8 @@ def reading_line(row):
 
 @pytest.fixture
 def repo_for():
-    def build(server):
-        repo = ClickHouseTelemetryRepo(server, None, SCOPE)
+    def build(server, export_client=None):
+        repo = ClickHouseTelemetryRepo(server, export_client, SCOPE)
 
         async def dataset(bucket):
             return DATASET
@@ -253,3 +257,40 @@ async def test_unreachable_clickhouse_is_logged(repo_for, caplog):
     server.rows = refuse
     assert not await repo_for(server).ready()
     assert "ClickHouse connection failed: ConnectionRefusedError" in caplog.text
+
+
+@pytest.mark.parametrize("queued", [False, True])
+@pytest.mark.parametrize("reason", ["client left", "handler cancelled"])
+async def test_abandoned_export_stops_and_frees_its_slot(repo_for, queued, reason):
+    started, stopped = asyncio.Event(), asyncio.Event()
+
+    async def slow_query(request):
+        started.set()
+        try:
+            await asyncio.sleep(60)
+        finally:
+            stopped.set()
+
+    async def receive():
+        if reason == "handler cancelled":
+            await asyncio.sleep(60)
+        return {"type": "http.disconnect"}
+
+    export_client = httpx.AsyncClient(transport=httpx.MockTransport(slow_query), base_url="http://clickhouse")
+    repo = repo_for(FakeClickHouse(), export_client)
+    if queued:
+        await repo._export_slot.acquire()
+    export = asyncio.create_task(cancel_when_client_leaves(Request({"type": "http"}, receive), repo.export("csv")))
+    if reason == "handler cancelled":
+        await asyncio.sleep(0.05)
+        export.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await export
+    else:
+        with pytest.raises(HTTPException) as error:
+            await export
+        assert error.value.status_code == 499
+    assert stopped.is_set() == started.is_set() == (not queued)
+    if queued:
+        repo._export_slot.release()
+    assert not repo._export_slot.locked()
