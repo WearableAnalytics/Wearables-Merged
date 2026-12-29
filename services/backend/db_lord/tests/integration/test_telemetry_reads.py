@@ -9,6 +9,7 @@ import pytest
 
 from app.core.exceptions import TelemetryBusyError, TelemetryUnavailableError
 from app.db.clickhouse import telemetry
+from app.db.clickhouse.export import export_settings, export_sql
 from tests.fixtures.telemetry import DATASET_ID, SCOPE_ID
 
 pytestmark = [pytest.mark.anyio, pytest.mark.integration]
@@ -317,6 +318,17 @@ async def test_large_export_is_sorted_on_disk(integration_telemetry_repo, clickh
         "WHERE type = 'QueryFinish' AND query LIKE '%fields_text%'",
     )
     assert int(response.text) > 0
+
+
+async def test_export_does_not_open_all_parts_of_the_table_at_once(write_telemetry, clickhouse_client):
+    await write_telemetry([reading(uuid7(), "steps", 1, 7)])
+    response = await clickhouse_client.post(
+        "/",
+        params={**export_settings(10**9), "param_scope": str(SCOPE_ID), "param_dataset": str(DATASET_ID)},
+        content="EXPLAIN PLAN actions = 1 "
+        + export_sql("csv", ["scope_id = {scope:UUID}", "dataset_id = {dataset:UUID}"]),
+    )
+    assert "ReadType: Default" in response.text, response.text
 
 
 async def test_failed_export_raises_before_the_download(

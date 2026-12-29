@@ -57,6 +57,8 @@ def export_settings(memory_bytes: int) -> dict[str, str]:
         # before it writes to disk. A ratio above 0 would make ClickHouse wait until that share of all memory is used.
         "max_bytes_before_external_sort": str(memory_bytes // (3 * MAX_THREADS)),
         "max_bytes_ratio_before_external_sort": "0",
+        # Reading in the order of the table would open all its parts at once, which takes more memory than allowed.
+        "optimize_read_in_order": "0",
         # All sorted files are read at the same time, so read them in small pieces.
         "max_block_size": "1024",
         "prefer_external_sort_block_bytes": "1000000",
