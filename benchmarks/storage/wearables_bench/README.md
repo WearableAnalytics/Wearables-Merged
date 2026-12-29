@@ -79,6 +79,7 @@ Generated datasets stay in `.local/data`, so both versions get the same data.
 | `many_patients` | Do a thousand patients slow down reads of one patient, the case list and cohort queries? |
 | `research` | How long do exports, source comparison and analysis queries take? |
 | `export_files` | CSV against Parquet. Needs a version with the Parquet export |
+| `large_exports` | How long do exports of 600,000 to nine million readings take, with many unmerged parts? |
 | `ingest` | How many uploads per second does the platform keep up with, and what is its limit? |
 | `ingest_shapes` | How do cohorts with different sync behavior load the upload path? |
 | `mixed` | Do uploads and exports slow down the web app? |
@@ -87,6 +88,8 @@ Scenarios are TOML files in `src/wearables_bench/scenarios/`; `run` also takes t
 
 ```toml
 description = "Dashboards while uploads arrive."
+
+merged = true             # false: ClickHouse does not merge the stored data
 
 [[data]]                  # stored before the first step
 profile = "typical"       # a persona generator profile
@@ -103,6 +106,10 @@ load = [                  # these run at the same time
 ]
 ```
 
+`measurement` in a load is one type, `all` or `random`. Exports and `stream` read all types unless a scenario says
+otherwise. `page`, `graphql`, `extract` and `reconcile` ask for a random type of the patient, and types with many readings
+are picked more often. The report lists the stored readings per type.
+
 Each load has one arrival model. A list of values runs the step once per value.
 
 - `rate`: requests per second that arrive at random, whether or not earlier ones are answered. Use it for latency.
@@ -118,8 +125,9 @@ Each load has one arrival model. A list of values runs the step once per value.
 - **Stored data** skips the importer, which would take hours. One reading of every type goes through the real pipeline
   first, and ClickHouse builds the bulk rows from those stored rows (`bulk_load.sql`), so a change of the mapping needs no
   change here. Bulk rows have no upload receipts.
-- **Fully merged start**: reads get slower with every file (part) that ClickHouse has not merged yet. Each run starts from
-  merged partitions, so runs are comparable. A store that receives uploads all day has more parts and reads more slowly.
+- **Fully merged start**: reads get slower with every file (part) that ClickHouse has not merged yet. Most
+  scenarios start from merged partitions, so runs are comparable. A store that receives uploads all day has more parts
+  and reads more slowly. `merged = false` shows that: ClickHouse then leaves the stored data as it was inserted.
 - **Containers and queries**: `docker stats` during the step, and the most expensive queries from `system.query_log`.
 - **Notes** in the report point out failed requests, a platform that is slower than the load, and a load generator that
   sent its requests late. In the last case the numbers say more about this computer than about the platform.

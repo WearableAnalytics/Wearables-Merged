@@ -16,15 +16,15 @@ from wearables_bench import report
 from wearables_bench.data import _template_upload, batches
 from wearables_bench.engine import CUT_OFF, Sample, arrivals, run_clients, run_schedule
 from wearables_bench.measure import parse_size
-from wearables_bench.operations import OPERATIONS, SQL, UPLOAD, Access, Patient, Request, window
+from wearables_bench.operations import OPERATIONS, SQL, UPLOAD, Access, Patient, Request, measurement, window
 from wearables_bench.platform import ISSUER, SESSION_SECONDS, sign
-from wearables_bench.run import Runner, problems, summarize
+from wearables_bench.run import Runner, count_types, problems, summarize
 from wearables_bench.scenario import Load, Scenario, ScenarioError, Step, load_scenario, scenario_files, trial
 from wearables_bench.stack import USERS_SQL, Stack, raise_memory
 
 type Handler = Callable[[web.Request], Awaitable[web.Response]]
 DAY = 86_400
-PATIENT = Patient("p-1", "c-1", 1_000 * DAY, 1_030 * DAY, frozenset({"heart-rate"}))
+PATIENT = Patient("p-1", "c-1", 1_000 * DAY, 1_030 * DAY, {"heart-rate": 90, "blood-oxygen": 10})
 ACCESS = Access("http://web", "http://lord", "http://store/", {"Cookie": "jwt=x"}, {"X-Op": "y"}, {"X-User": "z"})
 
 
@@ -53,7 +53,7 @@ def test_sweeps_expand_to_one_step_per_amount(tmp_path: Path) -> None:
         ["2/s", "3 clients"],
     ]
     assert scenario.steps[0].loads[0].params["limit"] == 5
-    assert scenario.steps[0].loads[0].params["measurement"] == "heart-rate"
+    assert scenario.steps[0].loads[0].params["measurement"] == "random"
 
 
 @pytest.mark.parametrize(
@@ -100,6 +100,14 @@ def test_operations_build_authorized_requests(name: str) -> None:
         assert query["patient_id"] == ["p-1"]
     if name == "sql":
         assert request.body == SQL["daily_mean"].encode()
+
+
+def test_random_types_follow_the_number_of_readings() -> None:
+    rng = Random(1)
+    picked = [measurement(PATIENT, rng, {"measurement": "random"}) for _ in range(1000)]
+    assert picked.count("heart-rate") == pytest.approx(900, abs=50) and {*picked} == {*PATIENT.measurements}
+    assert measurement(PATIENT, rng, {"measurement": "all"}) is None
+    assert measurement(PATIENT, rng, {"measurement": "steps"}) == "steps"
 
 
 def test_cohort_exports_leave_the_patient_out() -> None:
@@ -248,6 +256,10 @@ def test_report_and_comparison() -> None:
     text = report.render(_result(0.1))
     assert "| pages | page | 2/s |" in text and "slower than the load" not in text
     assert "slower than the load" in report.render(_result(9.0))
+    stored = _result(0.1)
+    stored["data"]["measurements"] = count_types([PATIENT, PATIENT])
+    assert "200 readings of 2 types" in report.render(stored)
+    assert "| blood-oxygen | 20 | 10.0% | 2 |" in report.render(stored)
     text = report.compare(_result(0.1), _result(0.05))
     assert "100 → 50 (-50%)" in text
     assert "Fewer than three rounds" in text

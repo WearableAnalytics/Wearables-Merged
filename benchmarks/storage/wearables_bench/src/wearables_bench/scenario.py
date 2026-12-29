@@ -66,6 +66,7 @@ class Scenario:
     description: str
     data: tuple[DataSpec, ...]
     steps: tuple[Step, ...]
+    merged: bool = True  # whether ClickHouse merges the stored data completely before the first step, or not at all
     source: str = field(repr=False, default="")
 
 
@@ -134,7 +135,7 @@ def load_scenario(name: str | Path) -> Scenario:
         raise ScenarioError(f"Unknown scenario {str(name)!r}; bundled: {', '.join(p.stem for p in scenario_files())}")
     text = path.read_text(encoding="utf-8")
     raw = tomllib.loads(text)
-    if unknown := {*raw} - {"description", "data", "step"}:
+    if unknown := {*raw} - {"description", "merged", "data", "step"}:
         raise ScenarioError(f"{path.name}: unknown tables {', '.join(sorted(unknown))}")
     data = tuple(_data(item, f"data {k + 1}") for k, item in enumerate(raw.get("data", [])))
     steps = tuple(step for item in raw.get("step", []) for step in _steps(item))
@@ -143,7 +144,7 @@ def load_scenario(name: str | Path) -> Scenario:
     reads = any(OPERATIONS[load.operation].needs_patient for step in steps for load in step.loads)
     if reads and not data:
         raise ScenarioError(f"{path.name}: reads need stored data; add a [[data]] table")
-    return Scenario(path.stem, raw.get("description", ""), data, steps, text)
+    return Scenario(path.stem, raw.get("description", ""), data, steps, raw.get("merged", True), text)
 
 
 def _small(spec: DataSpec) -> DataSpec:

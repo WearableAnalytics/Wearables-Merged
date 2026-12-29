@@ -4,6 +4,8 @@ Every operation builds one HTTP request for a random patient. ``params`` lists i
 
 - ``window_days``: length of the requested time range
 - ``position``: ``latest`` ends the range at the patient's last reading, ``random`` puts it anywhere
+- ``measurement``: one type, ``all`` types together, or ``random`` for a new type in every request; types with many
+  readings are picked more often
 """
 
 from collections.abc import Callable, Mapping
@@ -17,6 +19,7 @@ import orjson
 
 UPLOAD = "upload"
 DAY = 86_400
+ALL_TYPES, RANDOM_TYPE = "all", "random"
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,7 +28,7 @@ class Patient:
     case_id: str
     first: int  # UTC seconds of the first and last stored reading
     last: int
-    measurements: frozenset[str]
+    measurements: Mapping[str, int]  # number of stored readings per type
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +59,14 @@ class Operation:
     build: Callable[[Access, Patient, Random, Mapping[str, Any]], Request] | None
     params: Mapping[str, Any] = field(default_factory=dict)
     needs_patient: bool = True
+
+
+def measurement(patient: Patient, rng: Random, params: Mapping[str, Any]) -> str | None:
+    """The type to ask for, or None for all of them."""
+    if params["measurement"] == RANDOM_TYPE:
+        [picked] = rng.choices([*patient.measurements], [*patient.measurements.values()])
+        return picked
+    return None if params["measurement"] == ALL_TYPES else params["measurement"]
 
 
 def _iso(seconds: float) -> str:
@@ -99,7 +110,7 @@ def _db_lord(path: str) -> Callable[[Access, Patient, Random, Mapping[str, Any]]
         values = {
             **_range(patient, rng, params),
             "device-id": patient.patient_id,
-            "measurement": params["measurement"],
+            "measurement": measurement(patient, rng, params),
             "limit": params.get("limit"),
         }
         return Request(_query(f"{access.db_lord}/telemetry/{path}", values), headers=access.operator)
@@ -118,8 +129,8 @@ def _graphql(access: Access, patient: Patient, rng: Random, params: Mapping[str,
         "tags": [{"key": "device-id", "match": {"value": patient.patient_id}}],
         "limit": params["limit"],
     }
-    if params["measurement"]:
-        query["measurement"] = params["measurement"]
+    if picked := measurement(patient, rng, params):
+        query["measurement"] = picked
     headers = {**access.operator, "Content-Type": "application/json"}
     body = orjson.dumps({"query": GRAPHQL, "variables": {"query": query}})
     return Request(f"{access.db_lord}/graphql", "POST", headers, body, keep_body=True)
@@ -130,7 +141,7 @@ def _extraction(path: str) -> Callable[[Access, Patient, Random, Mapping[str, An
         values = {
             **_range(patient, rng, params),
             "patient_id": patient.patient_id if params.get("scope", "patient") == "patient" else None,
-            "measurement": params["measurement"],
+            "measurement": measurement(patient, rng, params),
             "limit": params.get("limit"),
         }
         return Request(_query(f"{access.gateway}/api/extraction/v1/{path}", values), headers=access.session)
@@ -175,18 +186,19 @@ def _sql(access: Access, patient: Patient, rng: Random, params: Mapping[str, Any
 
 
 _WINDOW = {"window_days": 7, "position": "latest"}
-_READ = {**_WINDOW, "measurement": "heart-rate"}
+_READ = {**_WINDOW, "measurement": ALL_TYPES}
+_READ_TYPE = {**_WINDOW, "measurement": RANDOM_TYPE}
 OPERATIONS: dict[str, Operation] = {
     UPLOAD: Operation("App upload through the import service", None, needs_patient=False),
     "dashboard": Operation("Patient charts in the web app", _dashboard, {**_WINDOW, "max_points": 1000}),
     "latest": Operation("Time of a patient's newest reading, for the web app", _latest),
     "cases": Operation("Case list in the web app", _cases),
-    "page": Operation("One page of readings from db_lord", _db_lord(""), {**_READ, "limit": 1000}),
+    "page": Operation("One page of readings from db_lord", _db_lord(""), {**_READ_TYPE, "limit": 1000}),
     "stream": Operation("All readings of a range from db_lord as NDJSON", _db_lord("stream"), _READ),
-    "graphql": Operation("One page of readings through GraphQL", _graphql, {**_READ, "limit": 1000}),
+    "graphql": Operation("One page of readings through GraphQL", _graphql, {**_READ_TYPE, "limit": 1000}),
     "types": Operation("List of measurement types, extraction API", _types),
-    "extract": Operation("One page, extraction API", _extraction("measurements"), {**_READ, "limit": 1000}),
-    "reconcile": Operation("Source comparison, extraction API", _extraction("measurements/reconciled"), _READ),
+    "extract": Operation("One page, extraction API", _extraction("measurements"), {**_READ_TYPE, "limit": 1000}),
+    "reconcile": Operation("Source comparison, extraction API", _extraction("measurements/reconciled"), _READ_TYPE),
     "export_csv": Operation(
         "CSV export, extraction API; scope is patient or all", _extraction("measurements/export.csv"),
         {**_READ, "scope": "patient"},

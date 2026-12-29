@@ -8,6 +8,7 @@ from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from importlib.resources import files
+from itertools import groupby
 from pathlib import Path
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
@@ -127,7 +128,9 @@ async def _make_templates(platform: Platform) -> None:
     await platform.store.command(TEMPLATES, {"patient": patient})
 
 
-async def bulk_load(platform: Platform, specs: tuple[DataSpec, ...], cache: Path, workers: int) -> list[Patient]:
+async def bulk_load(
+    platform: Platform, specs: tuple[DataSpec, ...], merged: bool, cache: Path, workers: int
+) -> list[Patient]:
     """Fill the empty store with ``specs`` and return the stored patients.
 
     The rows skip the import service, so uploads have no receipts and same-time duplicates are not
@@ -138,6 +141,9 @@ async def bulk_load(platform: Platform, specs: tuple[DataSpec, ...], cache: Path
     await _make_templates(platform)
     for name in ("telemetry_events", "telemetry_points", "receipt_index"):
         await platform.store.command(f"TRUNCATE TABLE analytics.{name}")
+    if not merged:
+        # Until the next reset of the store.
+        await platform.store.command("SYSTEM STOP MERGES analytics.telemetry_points")
     cases: dict[str, str] = {}
     sql = files(__package__).joinpath("bulk_load.sql").read_text(encoding="utf-8")
     for number, spec in enumerate(specs):
@@ -166,17 +172,21 @@ async def bulk_load(platform: Platform, specs: tuple[DataSpec, ...], cache: Path
         limit = asyncio.Semaphore(BATCHES_AT_ONCE)
         await asyncio.gather(*(_store(platform, sql, batch, limit) for batch in range(len(grouped))))
     await platform.store.command("DROP DATABASE wearables_bench")
-    # Reads get slower with every unmerged part, so each run starts from fully merged partitions.
-    for name in ("telemetry_events", "telemetry_points"):
+    # Reads get slower with every unmerged part, so most scenarios start from fully merged partitions.
+    for name in ("telemetry_events", "telemetry_points") if merged else ():
         await platform.store.command(f"OPTIMIZE TABLE analytics.{name} FINAL")
-    spans = await platform.rows(
-        "SELECT toString(patient_id) AS id, intDiv(min(storage_time_ns), 1000000000) AS first, "
-        "intDiv(max(storage_time_ns), 1000000000) AS last, "
-        "groupUniqArray(measurement) AS measurements FROM analytics.telemetry_points GROUP BY id ORDER BY id"
+    rows = await platform.rows(
+        "SELECT toString(patient_id) AS id, measurement, count() AS readings, "
+        "intDiv(min(storage_time_ns), 1000000000) AS first, intDiv(max(storage_time_ns), 1000000000) AS last "
+        "FROM analytics.telemetry_points GROUP BY id, measurement ORDER BY id, measurement"
     )
-    return [
-        Patient(row["id"], cases[row["id"]], row["first"], row["last"], frozenset(row["measurements"])) for row in spans
-    ]
+    patients = []
+    for patient_id, group in groupby(rows, key=lambda row: row["id"]):
+        types = list(group)
+        first, last = min(row["first"] for row in types), max(row["last"] for row in types)
+        counts = {row["measurement"]: row["readings"] for row in types}
+        patients.append(Patient(patient_id, cases[patient_id], first, last, counts))
+    return patients
 
 
 def batches[T](items: Sequence[T], sizes: Sequence[int], limit: int = BATCH_ROWS) -> Iterator[list[T]]:

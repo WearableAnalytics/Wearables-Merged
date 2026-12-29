@@ -122,6 +122,16 @@ def render(result: dict[str, Any]) -> str:
             f"## Stored data\n\n{data['patients']} patients, loaded in {data['load_seconds']} s.",
             table(("Table", "Rows", "On disk", "Uncompressed", "Parts", "Partitions"), rows),
         ]
+    if types := data.get("measurements"):
+        total = sum(entry["readings"] for entry in types)
+        rows = [
+            (entry["measurement"], number(entry["readings"]), f"{entry['readings'] / total:.1%}", entry["patients"])
+            for entry in types
+        ]
+        parts += [
+            f"{number(total)} readings of {len(types)} types:",
+            table(("Type", "Readings", "Share", "Patients"), rows),
+        ]
     found = points(result)
     rows = [
         (

@@ -22,7 +22,7 @@ import pyarrow.parquet as pq
 from .data import Sent, Uploads, bulk_load, prepare_uploads
 from .engine import CUT_OFF, Sample, arrivals, run_clients, run_schedule
 from .measure import ContainerSampler, clock_offset, landed, queries, query_memory, quiet, storage
-from .operations import OPERATIONS, UPLOAD, Access, Patient, Request
+from .operations import ALL_TYPES, OPERATIONS, RANDOM_TYPE, UPLOAD, Access, Patient, Request
 from .platform import Platform, connect_store
 from .scenario import Load, Scenario, Step
 from .stack import Stack, read_env
@@ -180,7 +180,7 @@ class Runner:
             loading = time.perf_counter()
             if scenario.data:
                 self.log("Loading data")
-                patients = await bulk_load(target, scenario.data, self.cache, self.workers)
+                patients = await bulk_load(target, scenario.data, scenario.merged, self.cache, self.workers)
             loading = time.perf_counter() - loading
             await quiet(target)
             result |= {
@@ -195,6 +195,7 @@ class Runner:
                     "patients": len(patients),
                     "load_seconds": round(loading, 1),
                     "tables": await storage(target),
+                    "measurements": count_types(patients),
                 },
                 "steps": [],
             }
@@ -297,12 +298,24 @@ class Runner:
     def _requests(self, access: Access, patients: list[Patient], load: Load, rng: Random) -> Iterator[Request]:
         build = OPERATIONS[load.operation].build
         assert build is not None and load.operation != UPLOAD
-        if measurement := load.params.get("measurement"):
+        if (measurement := load.params.get("measurement", ALL_TYPES)) not in (ALL_TYPES, RANDOM_TYPE):
             patients = [patient for patient in patients if measurement in patient.measurements]
             if not patients:
                 raise ValueError(f"{load.operation}: no stored patient has {measurement!r}")
         while True:
             yield build(access, rng.choice(patients), rng, load.params)
+
+
+def count_types(patients: list[Patient]) -> list[dict[str, Any]]:
+    """Stored readings and patients per measurement type, the most frequent type first."""
+    readings: Counter[str] = Counter()
+    owners: Counter[str] = Counter()
+    for patient in patients:
+        readings.update(patient.measurements)
+        owners.update(patient.measurements.keys())
+    return [
+        {"measurement": name, "readings": count, "patients": owners[name]} for name, count in readings.most_common()
+    ]
 
 
 def describe_loads(step: Step) -> str:

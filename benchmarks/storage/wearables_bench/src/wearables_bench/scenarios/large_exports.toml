@@ -1,0 +1,57 @@
+description = "Exports of up to nine million readings of all types, while ClickHouse has not merged the data yet."
+merged = false
+
+[[data]]
+profile = "dense_watch"
+personas = 4
+days = 140
+
+[[step]]
+name = "patient-600k"
+seconds = 5
+warmup = 0
+load = [{ operation = "export_csv", clients = 1, window_days = 37 }]
+
+[[step]]
+name = "patient-600k"
+seconds = 5
+warmup = 0
+load = [{ operation = "export_parquet", clients = 1, window_days = 37 }]
+
+[[step]]
+name = "patient-2m"
+seconds = 5
+warmup = 0
+load = [{ operation = "export_csv", clients = 1, window_days = 140 }]
+
+[[step]]
+name = "patient-2m"
+seconds = 5
+warmup = 0
+load = [{ operation = "export_parquet", clients = 1, window_days = 140 }]
+
+[[step]]
+name = "cohort-600k"
+seconds = 5
+warmup = 0
+load = [{ operation = "export_csv", clients = 1, window_days = 9, scope = "all" }]
+
+[[step]]
+name = "cohort-600k"
+seconds = 5
+warmup = 0
+load = [{ operation = "export_parquet", clients = 1, window_days = 9, scope = "all" }]
+
+[[step]]
+name = "cohort-9m"
+seconds = 5
+warmup = 0
+time_limit = 300
+load = [{ operation = "export_csv", clients = 1, window_days = 140, scope = "all" }]
+
+[[step]]
+name = "cohort-9m"
+seconds = 5
+warmup = 0
+time_limit = 300
+load = [{ operation = "export_parquet", clients = 1, window_days = 140, scope = "all" }]

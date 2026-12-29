@@ -150,7 +150,9 @@ class Stack:
     def reset(self) -> None:
         """Empty the telemetry store, the patients and the upload archive of this project's stack."""
         self.stop_queries()
-        self._clickhouse("".join(f"TRUNCATE TABLE analytics.{name};\n" for name in TELEMETRY_TABLES))
+        self._clickhouse("".join(
+                f"SYSTEM START MERGES analytics.{name}; TRUNCATE TABLE analytics.{name};\n" for name in TELEMETRY_TABLES
+            ))
         self._postgres("db_lord", "TRUNCATE public.patients CASCADE;")
         self.reset_uploads()
 
