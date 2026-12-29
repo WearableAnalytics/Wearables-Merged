@@ -163,7 +163,7 @@ class ClickHouseTelemetryRepo:
         query_id = str(uuid4())
         with clickhouse_errors(query_id):
             client = await self.client.get()
-            stream = await client.raw_stream(sql, params, LINE_SETTINGS, transport_settings={"query_id": query_id})
+            stream = await client.raw_stream(sql, params, LINE_SETTINGS | {"query_id": query_id})
             async with stream as received:
                 received = cast(AsyncIterator[bytes], received)
                 rest = b""
@@ -191,7 +191,7 @@ class ClickHouseTelemetryRepo:
         query_id = str(uuid4())
         with clickhouse_errors(query_id):
             client = await self.client.get()
-            result = await client.query(sql, params, transport_settings={"query_id": query_id})
+            result = await client.query(sql, params, {"query_id": query_id})
             return list(result.named_results())
 
     async def select(self, projection, bucket, where=(), suffix="", dataset=None, **params) -> list[dict]:

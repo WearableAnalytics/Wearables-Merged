@@ -15,10 +15,10 @@ class FakeClickHouseClient:
     def lines(self, sql, params):
         return []
 
-    async def query(self, sql, params, transport_settings):
+    async def query(self, sql, params, settings):
         return FakeResult(self.rows(sql, params))
 
-    async def raw_stream(self, sql, params, settings, transport_settings):
+    async def raw_stream(self, sql, params, settings):
         return streamed(self.lines(sql, params))
 
 

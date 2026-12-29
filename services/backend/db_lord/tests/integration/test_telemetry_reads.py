@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid7
 
@@ -136,3 +137,14 @@ async def test_error_after_the_first_rows_fails_the_read(integration_telemetry_r
             received += len(block)
     assert received
     assert "code 395, FUNCTION_THROW_IF_VALUE_IS_NON_ZERO" in caplog.text
+
+
+async def test_logged_query_ids_find_the_queries_in_clickhouse(integration_telemetry_repo, clickhouse_client, caplog):
+    with pytest.raises(TelemetryUnavailableError):
+        await integration_telemetry_repo.query("SELECT throwIf(1)")
+    with pytest.raises(TelemetryUnavailableError):
+        [block async for block in integration_telemetry_repo.query_lines("SELECT throwIf(1) FORMAT TSVRaw")]
+    logged = re.findall(r"query ID (\S+)", caplog.text)
+    await clickhouse_client.post("/", content="SYSTEM FLUSH LOGS query_log")
+    found = await clickhouse_client.post("/", content="SELECT DISTINCT query_id FROM system.query_log")
+    assert len(logged) == 2 and set(logged) <= set(found.text.split())
