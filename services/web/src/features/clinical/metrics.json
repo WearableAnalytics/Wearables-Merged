@@ -5,5 +5,17 @@
   { "metric": "resp_rate", "label": "Breathing rate", "unit": "breaths/min" },
   { "metric": "spo2", "label": "SpO2", "unit": "%" },
   { "metric": "skin_temp_delta", "label": "Skin temperature change", "unit": "°C" },
-  { "metric": "steps", "label": "Steps", "unit": "steps" }
+  { "metric": "steps", "label": "Steps", "unit": "steps" },
+  { "metric": "active_hours", "label": "Active hours", "unit": "h" },
+  { "metric": "sedentary_wake_hours", "label": "Sedentary waking hours", "unit": "h" },
+  { "metric": "night_steps", "label": "Night steps", "unit": "steps" },
+  { "metric": "acrophase_hour", "label": "Activity peak time", "unit": "h" },
+  { "metric": "iv_steps", "label": "Activity fragmentation", "unit": "ratio" },
+  { "metric": "awake_hr", "label": "Awake heart rate", "unit": "bpm" },
+  { "metric": "sleep_minutes", "label": "Sleep duration", "unit": "min" },
+  { "metric": "inbed_minutes", "label": "Time in bed", "unit": "min" },
+  { "metric": "sleep_efficiency", "label": "Sleep efficiency", "unit": "ratio" },
+  { "metric": "bedtime", "label": "Bedtime", "unit": "h" },
+  { "metric": "wake_time", "label": "Wake time", "unit": "h" },
+  { "metric": "sleep_midpoint", "label": "Sleep midpoint", "unit": "h" }
 ]

@@ -4,11 +4,9 @@
 - op: replace
   path: /spec/template/imagePullPolicy
   value: IfNotPresent
-# 1g, as in production: both batch drivers were OOM-killed with 768m (gold while writing, gold-to-vitals while reading
-# Delta). They run one after the other in gold-nightly, so only one of them needs the memory at a time.
-- op: replace
-  path: /spec/template/driver/memory
-  value: 1g
+# The drivers keep production's memory (silver-to-gold 2g, gold-to-vitals 1g): smaller, both were OOM-killed (gold at
+# 1g, gold-to-vitals at 768m while reading Delta). They run one after the other in gold-nightly, so only one of them
+# needs the memory at a time.
 - op: replace
   path: /spec/template/executor/memory
   value: 512m

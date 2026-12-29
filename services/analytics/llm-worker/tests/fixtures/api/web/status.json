@@ -39,6 +39,66 @@
       "signal": "steps",
       "label": "Steps",
       "unit": "steps"
+    },
+    {
+      "signal": "active_hours",
+      "label": "Active hours",
+      "unit": "h"
+    },
+    {
+      "signal": "sedentary_wake_hours",
+      "label": "Sedentary waking hours",
+      "unit": "h"
+    },
+    {
+      "signal": "night_steps",
+      "label": "Night steps",
+      "unit": "steps"
+    },
+    {
+      "signal": "acrophase_hour",
+      "label": "Activity peak time",
+      "unit": "h"
+    },
+    {
+      "signal": "iv_steps",
+      "label": "Activity fragmentation",
+      "unit": "ratio"
+    },
+    {
+      "signal": "awake_hr",
+      "label": "Awake heart rate",
+      "unit": "bpm"
+    },
+    {
+      "signal": "sleep_minutes",
+      "label": "Sleep duration",
+      "unit": "min"
+    },
+    {
+      "signal": "inbed_minutes",
+      "label": "Time in bed",
+      "unit": "min"
+    },
+    {
+      "signal": "sleep_efficiency",
+      "label": "Sleep efficiency",
+      "unit": "ratio"
+    },
+    {
+      "signal": "bedtime",
+      "label": "Bedtime",
+      "unit": "h"
+    },
+    {
+      "signal": "wake_time",
+      "label": "Wake time",
+      "unit": "h"
+    },
+    {
+      "signal": "sleep_midpoint",
+      "label": "Sleep midpoint",
+      "unit": "h"
     }
   ]
 }

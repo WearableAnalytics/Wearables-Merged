@@ -46,7 +46,8 @@ class Silver:
             "device_id string, measurement string, value double, event_time timestamp, tags struct<category:string>, "
             "ingestion_timestamp timestamp, period_start timestamp, period_end timestamp, source_platform string, "
             "source_device_id string"))
-        tables = {name: {(r.patient_id, r.day): r for r in t.collect()} for name, t in g.build_gold(df, run_at).items()}
+        key = lambda r: (r.patient_id, r.day, r.feature) if "feature" in r.__fields__ else (r.patient_id, r.day)  # noqa: E731
+        tables = {name: {key(r): r for r in t.collect()} for name, t in g.build_gold(df, run_at).items()}
         spark.catalog.clearCache()  # build_gold caches its shared tables; freed here, or the suite runs out of memory
         return tables
 
@@ -108,6 +109,31 @@ def test_sleep_from_one_device(spark):
     assert r.sleep_minutes == 480  # not the union 22:00-07:00 (540)
     assert (r.bedtime, r.wake_time) == (-1, 7)
     assert r.inbed_minutes == 540 and r.sleep_efficiency == pytest.approx(480 / 540)
+
+
+def test_night_signals_are_averaged_over_the_main_sleep(spark):
+    s = Silver().sleep(at(1, 23), at(2, 6)).sleep(at(2, 23), at(3, 6))
+    spot = lambda m, h, v: s.add(m, at(2, h), None, v, period=False)  # noqa: E731
+    spot("blood-oxygen", 1, 0.96)         # Apple: a fraction, so 96 %
+    spot("oxygen-saturation", 3, 98)      # other vendors: percent
+    spot("oxygen-saturation", 4, 50)      # implausible: dropped
+    spot("oxygen-saturation", 12, 90)     # awake: not the main sleep
+    spot("respiratory-rate", 2, 14).add("respiratory-rate", at(2, 4), None, 16, period=False)
+    spot("heart-rate-variability-sdnn", 6, 40)  # stamped at the end of the sleep: counts
+    spot("heart-rate-variability", 5, 30)       # Oura / WHOOP / Google Health: RMSSD
+    daily = s.gold(spark)["gold_daily"]
+    r = daily[("p1", day(2))]
+    assert (r.spo2, r.spo2_n) == (pytest.approx(97), 2)
+    assert (r.resp_rate, r.resp_rate_n) == (pytest.approx(15), 2)
+    assert (r.hrv_sdnn, r.hrv_sdnn_n) == (40, 1)
+    assert (r.hrv_rmssd, r.hrv_rmssd_n) == (30, 1)
+    quiet = daily[("p1", day(3))]  # a main sleep without readings: 0 readings, no value
+    assert (quiet.spo2, quiet.spo2_n, quiet.hrv_rmssd_n) == (None, 0, 0)
+
+
+def test_awake_hr_leaves_out_the_asleep_hours(spark):
+    s = Silver().hr(1, {h: 50 if h < 6 else 80 for h in range(24)}).sleep(at(0, 23), at(1, 6))
+    assert s.gold(spark)["gold_daily"][("p1", day(1))].awake_hr == pytest.approx(80)
 
 
 def test_old_silver_rows_without_period_use_value_minutes(spark):
@@ -206,6 +232,49 @@ def test_acrophase_baseline_goes_around_the_clock(spark):
     r = s.gold(spark)["gold_baseline"][("p1", day(29))]
     assert r.acrophase_hour_diff == pytest.approx(1.5)  # not 1.5 - 12 (the plain mean of 23.5 and 0.5)
     assert r.acrophase_hour_z == pytest.approx(1.5)     # circular sd ~0.5 h, floored to 1 h
+
+
+# --- gold_features ---------------------------------------------------------------------------------------------------
+def test_features_one_row_per_feature_with_coverage_and_n(spark):
+    s = worn_all_day(Silver(), 2).steps(2, {9: 300}).sleep(at(1, 23), at(2, 6))
+    s.add("oxygen-saturation", at(2, 3), None, 95, period=False)
+    features = s.gold(spark)["gold_features"]
+    assert {f for (_, d, f) in features if d == day(2)} == set(g.BASELINE_FEATURES)
+    steps = features[("p1", day(2), "steps_total")]
+    assert (steps.value, steps.n, steps.coverage) == (300, None, 1.0)  # 24 worn hours
+    spo2 = features[("p1", day(2), "spo2")]
+    assert (spo2.value, spo2.n, spo2.coverage) == (95, 1, 1.0)
+    rhr = features[("p1", day(2), "resting_hr")]
+    assert rhr.value == 70 and rhr.coverage == pytest.approx(6 / 7)  # no reading in 23:00-24:00 of day 1
+    resp = features[("p1", day(2), "resp_rate")]
+    assert (resp.value, resp.n, resp.coverage) == (None, 0, 0.0)
+    assert spo2.baseline_median is None and spo2.z is None and spo2.baseline_n == 0
+
+
+def test_features_baseline_is_the_median_and_mad_of_the_previous_28_days(spark):
+    s = Silver()
+    for d in range(1, 30):  # 28 nights alternating 360 / 480 min, then 500 min on day 29
+        minutes = 500 if d == 29 else (360 if d % 2 else 480)
+        s.sleep(at(d, 0), at(d, 0) + timedelta(minutes=minutes))
+    features = s.gold(spark)["gold_features"]
+    r = features[("p1", day(29), "sleep_minutes")]
+    assert (r.baseline_median, r.baseline_n) == (420, 28)
+    assert r.baseline_scale == pytest.approx(1.4826 * 60)
+    assert r.z == pytest.approx(80 / (1.4826 * 60))
+    assert features[("p1", day(14), "sleep_minutes")].baseline_median is None  # 13 earlier nights
+    assert features[("p1", day(15), "sleep_minutes")].baseline_n == 14
+    floored = features[("p1", day(29), "bedtime")]  # every bedtime 00:00: MAD 0, floored to MIN_SCALE
+    assert (floored.baseline_median, floored.baseline_scale, floored.z) == (0, 0.5, 0)
+
+
+def test_features_acrophase_baseline_goes_around_the_clock(spark):
+    s = Silver()
+    for d in range(1, 30):  # peaks alternate 23:30 / 00:30, then 01:30 on day 29
+        worn_all_day(s, d).steps(d, {1 if d == 29 else (23 if d % 2 else 0): 500})
+    r = s.gold(spark)["gold_features"][("p1", day(29), "acrophase_hour")]
+    assert r.baseline_median == pytest.approx(0)  # midnight, not noon
+    assert r.baseline_scale == 1.0                # MAD 0.5 h * 1.4826, floored to 1 h
+    assert r.z == pytest.approx(1.5)
 
 
 def test_only_complete_days(spark):

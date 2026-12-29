@@ -1,5 +1,5 @@
 """
-Batch: Delta Silver -> four Delta Gold tables (via LakeFS). Recomputes everything on every run (the data is small).
+Batch: Delta Silver -> five Delta Gold tables (via LakeFS). Recomputes everything on every run (the data is small).
 
 Input: silver (lake-silver, branch main: the committed state). Output: lake-gold, branch processed, merged to main by
 the gold-nightly CronWorkflow (gold-nightly-workflow.yaml) once this job succeeded. The feature logic is in pure functions on DataFrames
@@ -20,7 +20,7 @@ so per patient and day one device delivers each of these (the source_device_id, 
   asleep  the device with the most asleep minutes in sleep day D
   in bed  the device with the most in-bed minutes in sleep day D (may differ from asleep: a phone often records in
           bed, a watch asleep)
-Heart rate is averaged, not summed, so readings of all devices count.
+Heart rate and the other night signals are averaged, not summed, so readings of all devices count.
 
 Silver rows used (measurement names from fhir-mapper-validator mapping.yaml):
   steps          cumulative step count; counted in the clock hour its period starts (v1 expects periods of at most 1 h).
@@ -31,6 +31,10 @@ Silver rows used (measurement names from fhir-mapper-validator mapping.yaml):
   heart-rate     instantaneous, bpm; averaged per clock hour
   asleep         duration, one of ASLEEP below; an interval from period_start to period_end
   in bed         duration, sleep-in-bed
+  night signals  instantaneous, see NIGHT_SIGNALS: SpO2 (oxygen-saturation, blood-oxygen; %, Apple's fractions
+                 times 100), breathing rate (respiratory-rate, /min), HRV RMSSD (heart-rate-variability-rmssd and
+                 heart-rate-variability, which Oura, WHOOP and Google Health send as RMSSD; ms) and HRV SDNN
+                 (heart-rate-variability-sdnn, Apple; ms). Readings outside NIGHT_SIGNALS' plausible range are dropped
 gold_hourly also uses distance-walking-running (m), flights-climbed and active-energy-burned (kcal).
 Duplicates (same patient, measurement, time, period end, platform and source device) count once: the last ingested row. Rows from
 before silver had period_start / period_end use event_time as the start and, for durations, start + value minutes
@@ -58,6 +62,8 @@ gold_daily (one row per patient and day D; activity features use calendar day D,
   iv_steps              intradaily variability of the 24 hourly steps x_0..x_23 of D:
                         (sum_{h=1..23} (x_h - x_{h-1})^2 / 23) / (sum_h (x_h - mean)^2 / 24). ~0 smooth, ~2 random.
                         Valid day with non-constant steps only
+  awake_hr              mean of the hourly mean heart rate over the hours of D that are not asleep hours. Bpm. Valid
+                        day only
   sleep_minutes         minutes inside asleep intervals in sleep day D. Null if D has no asleep record (not 0)
   inbed_minutes         minutes inside in-bed or asleep intervals in sleep day D. Null if D has no in-bed record
   sleep_efficiency      sleep_minutes / inbed_minutes, 0-1. Null if either is null
@@ -69,6 +75,11 @@ gold_daily (one row per patient and day D; activity features use calendar day D,
                         worker catalog's rhr). Bpm. Null if the episode has no reading
   resting_hr_coverage   share of the clock hours the main sleep episode touches that have a heart-rate reading inside
                         the episode, 0-1. How complete resting_hr is (the worker's coverage). Null without an episode
+  spo2, resp_rate,      mean of the readings of that night signal inside the main sleep episode of sleep day D, its
+  hrv_rmssd, hrv_sdnn   end included (a vendor's one value per night is often stamped there). Null without a reading.
+                        Units as above. The two HRV measures differ: compare each only with itself
+  <signal>_n            the number of those readings (0 with an episode but no reading, null without an episode).
+                        Quality flags: many of these signals come as a few spot readings or one value per night
 
 gold_weekly (one row per patient and day D with a gold_daily row; the window is the 7 days D-6..D)
   valid_days            valid days in the window. is_steps, l5, m10 and ra need >= MIN_WEEK_DAYS (4)
@@ -91,6 +102,21 @@ gold_baseline (one row per patient and day D with a gold_daily row; the baseline
   time, so it uses circular statistics: the mean is the angle of the mean of the unit vectors (hour * 2pi / 24), the
   diff the shortest way around the clock in [-12, 12) (23.5 -> 0.5 is +1, not -23) and the spread the circular standard
   deviation sqrt(-2 ln R) * 24 / 2pi (R = length of the mean vector).
+
+gold_features (one row per patient, gold_daily day D and feature in BASELINE_FEATURES: gold_daily as a long table,
+for the LLM worker. A new feature is new rows, not new columns; the feature names are the worker catalog's metrics,
+except steps_total (steps) and resting_hr (rhr))
+  value            the gold_daily value; null = no value that day
+  n                the number of readings behind it, for the night signals (<signal>_n); otherwise null
+  coverage         how complete the day is, 0-1 (the worker treats a value below 0.6 as missing): activity features
+                   and awake_hr wear_hours / 24; resting_hr resting_hr_coverage (0 without an episode); sleep features
+                   and the other night signals 1 with a value, else 0 (they are not readings over the day)
+  baseline_median  the worker's baseline: median of the feature over the 28 days D-28..D-1, with at least
+  baseline_scale   MIN_BASELINE_DAYS (14) values there (else null). scale = max(1.4826 * MAD, MIN_SCALE[feature]),
+  baseline_n       n = the number of values there. Unlike gold_baseline (mean and standard deviation, for ML),
+  z                this is robust to a few odd days. z = (value - median) / scale. acrophase_hour: each baseline value
+                   is taken as the shortest way around the clock from the value of D, so the median, the MAD and z
+                   do not jump at midnight; without a value on D it has no baseline
 
 gold_hourly (one row per patient and calendar day D with any observed cell; stored exactly like OpenMHC's
 daily_hourly_hf: same shape, channel order, units, mask and fill, so OpenMHC models and their normalization stats
@@ -117,6 +143,7 @@ apply unchanged)
 """
 import math
 import os
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 from pyspark.sql import Column, DataFrame, SparkSession, Window
@@ -133,6 +160,18 @@ ACTIVE_ENERGY = "active-energy-burned"
 
 ACTIVE_STEPS = 250
 MIN_WEAR_HOURS = 10
+# Night signals: averaged over the readings inside the main sleep (see gold_daily below). name -> (silver
+# measurements, plausible range after unit conversion). Apple's HealthKit sends SpO2 as a fraction (0.97), the others
+# as percent (97): values <= 1 are multiplied by 100. heart-rate-variability (no suffix) comes from Oura, WHOOP and
+# Google Health, which all report RMSSD; Apple reports SDNN, as heart-rate-variability-sdnn.
+NIGHT_SIGNALS = {
+    "spo2": (("oxygen-saturation", "blood-oxygen"), (70.0, 100.0)),
+    "resp_rate": (("respiratory-rate",), (4.0, 60.0)),
+    "hrv_rmssd": (("heart-rate-variability-rmssd", "heart-rate-variability"), (1.0, 300.0)),
+    "hrv_sdnn": (("heart-rate-variability-sdnn",), (1.0, 300.0)),
+}
+SPO2 = NIGHT_SIGNALS["spo2"][0]
+
 ASLEEP_HOUR_MINUTES = 30
 EPISODE_GAP_MINUTES = 60
 WAKE_HOURS = (6, 22)
@@ -148,12 +187,19 @@ MIN_BASELINE_DAYS = 14
 MIN_SCALE = {
     "steps_total": 1500.0, "active_hours": 1.0, "sedentary_wake_hours": 1.0, "night_steps": 200.0,
     "acrophase_hour": 1.0, "iv_steps": 0.1, "sleep_minutes": 30.0, "inbed_minutes": 30.0, "sleep_efficiency": 0.03,
-    "bedtime": 0.5, "wake_time": 0.5, "sleep_midpoint": 0.5, "resting_hr": 2.0,
+    "awake_hr": 3.0, "bedtime": 0.5, "wake_time": 0.5, "sleep_midpoint": 0.5, "resting_hr": 2.0,
+    "spo2": 1.0, "resp_rate": 0.8, "hrv_rmssd": 4.0, "hrv_sdnn": 4.0,
 }
 BASELINE_FEATURES = list(MIN_SCALE)
 CIRCULAR_FEATURES = {"acrophase_hour"}  # clock hours in [0, 24)
+NIGHT_COUNTS = [f"{s}_n" for s in NIGHT_SIGNALS]
 DAILY_COLUMNS = ["patient_id", "day", "source_platform", "gold_run_at", "wear_hours", *BASELINE_FEATURES,
-                 "resting_hr_coverage"]
+                 "resting_hr_coverage", *NIGHT_COUNTS]
+ACTIVITY_FEATURES = ["steps_total", "active_hours", "sedentary_wake_hours", "night_steps", "acrophase_hour",
+                     "iv_steps", "awake_hr"]
+MAD_SCALE = 1.4826
+FEATURE_COLUMNS = ["patient_id", "day", "feature", "value", "n", "coverage", "baseline_median", "baseline_scale",
+                   "baseline_n", "z", "source_platform", "gold_run_at"]
 HOURLY_COLUMNS = ["patient_id", "day", "source_platform", "gold_run_at", "wear_hours", "values", "mask"]
 OPENMHC_HOURS, OPENMHC_CHANNELS, HR_CHANNEL = 24, 19, 5
 WEEKLY_COLUMNS = ["patient_id", "day", "source_platform", "gold_run_at", "valid_days",
@@ -314,6 +360,7 @@ def activity_daily(grid: DataFrame) -> DataFrame:
             F.sum(F.when(night, F.col("x")).otherwise(0.0)).alias("night_steps"),
             F.sum(F.col("x") * F.cos(t)).alias("_c"), F.sum(F.col("x") * F.sin(t)).alias("_s"),
             F.sum("d2").alias("_d2"), F.var_pop("x").alias("_var"),
+            F.avg(F.when(F.col("asleep_min") < ASLEEP_HOUR_MINUTES, F.col("hr"))).alias("awake_hr"),
         )
     )
     valid = F.col("wear_hours") >= MIN_WEAR_HOURS
@@ -323,6 +370,7 @@ def activity_daily(grid: DataFrame) -> DataFrame:
         *[F.when(valid, F.col(c)).alias(c) for c in ("steps_total", "active_hours", "sedentary_wake_hours", "night_steps")],
         F.when(valid & ((F.col("_c") != 0) | (F.col("_s") != 0)), acrophase).alias("acrophase_hour"),
         F.when(valid & (F.col("_var") > 0), (F.col("_d2") / 23) / F.col("_var")).alias("iv_steps"),
+        F.when(valid, F.col("awake_hr")).alias("awake_hr"),
     )
 
 
@@ -351,10 +399,39 @@ def sleep_daily(asleep: DataFrame, in_bed: DataFrame, bed_or_asleep: DataFrame, 
                    .alias("resting_hr_coverage")))
     return (
         minutes.join(inbed, keys, "full").join(main, keys, "full").join(rhr, keys, "full")
+        .join(night_signals(main_episode, ev), keys, "full")
         .withColumn("sleep_efficiency", F.col("sleep_minutes") / F.col("inbed_minutes"))
         .withColumn("sleep_midpoint", (F.col("bedtime") + F.col("wake_time")) / 2)
         .withColumnRenamed("sleep_day", "day")
     )
+
+
+def night_signals(main_episode: DataFrame, ev: DataFrame) -> DataFrame:
+    """Per patient and sleep day: the mean and the number of the readings of every NIGHT_SIGNALS signal inside the
+    main sleep, end included (a vendor's one value per night is often stamped at the end of its sleep)."""
+    keys = ["patient_id", "sleep_day"]
+    name = F.lit(None).cast("string")
+    for signal, (measurements, _) in NIGHT_SIGNALS.items():
+        name = F.when(F.col("measurement").isin(*measurements), F.lit(signal)).otherwise(name)
+    value = F.when(F.col("measurement").isin(*SPO2) & (F.col("value") <= 1), F.col("value") * 100) \
+        .otherwise(F.col("value"))
+    plausible = F.lit(False)
+    for signal, (_, (low, high)) in NIGHT_SIGNALS.items():
+        plausible = plausible | ((F.col("_signal") == signal) & F.col("_v").between(low, high))
+    readings = (ev.withColumn("_signal", name).filter(F.col("_signal").isNotNull())
+                .withColumn("_v", value).filter(plausible)
+                .select(F.col("patient_id").alias("_pid"), _sleep_day(F.col("start")).alias("_sleep_day"),
+                        F.col("start").alias("_t"), "_signal", "_v"))
+    in_episode = ((F.col("patient_id") == F.col("_pid")) & (F.col("sleep_day") == F.col("_sleep_day"))
+                  & (F.col("_t") >= F.col("start")) & (F.col("_t") <= F.col("end")))
+    found = main_episode.join(readings, in_episode)
+    aggs = []
+    for signal in NIGHT_SIGNALS:
+        v = F.when(F.col("_signal") == signal, F.col("_v"))
+        aggs += [F.avg(v).alias(signal), F.count(v).alias(f"{signal}_n")]
+    per_night = found.groupBy(*keys).agg(*aggs)
+    return (main_episode.select(*keys).join(per_night, keys, "left")
+            .fillna(0, subset=NIGHT_COUNTS))
 
 
 def daily_platforms(ev: DataFrame) -> DataFrame:
@@ -431,29 +508,94 @@ def gold_weekly(daily: DataFrame, grid: DataFrame) -> DataFrame:
     )
 
 
-def _circular_diff_and_sd(f: str, base: Window) -> tuple[Column, Column]:
+def _circular_diff_and_sd(x: Column, base: Window) -> tuple[Column, Column]:
     """For clock hours: (shortest diff to the circular mean in [-12, 12), circular standard deviation), in hours."""
     to_rad, to_hours = 2 * math.pi / 24, 24 / (2 * math.pi)
-    c, s = F.avg(F.cos(F.col(f) * to_rad)).over(base), F.avg(F.sin(F.col(f) * to_rad)).over(base)
+    c, s = F.avg(F.cos(x * to_rad)).over(base), F.avg(F.sin(x * to_rad)).over(base)
     mean = F.atan2(s, c) * to_hours
     r = F.sqrt(c * c + s * s)
     sd = F.when(r > 1e-9, F.sqrt(-2 * F.log(F.least(r, F.lit(1.0)))) * to_hours)  # null: spread all around the clock
-    return F.pmod(F.col(f) - mean + 12, F.lit(24.0)) - 12, sd
+    return F.pmod(x - mean + 12, F.lit(24.0)) - 12, sd
+
+
+def _min_scale() -> Column:
+    """MIN_SCALE of the row's feature."""
+    return F.element_at(F.create_map(*[F.lit(x) for kv in MIN_SCALE.items() for x in kv]), F.col("feature"))
+
+
+def _long(daily: DataFrame, *extra: Callable[[str], Column]) -> DataFrame:
+    """gold_daily with one row per feature of BASELINE_FEATURES: patient_id, day, source_platform, gold_run_at,
+    feature, value and the struct fields extra makes from a feature name."""
+    per_feature = F.explode(F.array(*[
+        F.struct(F.lit(f).alias("feature"), F.col(f).cast("double").alias("value"), *[e(f) for e in extra])
+        for f in BASELINE_FEATURES]))
+    return daily.select("patient_id", "day", "source_platform", "gold_run_at", per_feature.alias("_f")).select(
+        "patient_id", "day", "source_platform", "gold_run_at", "_f.*")
 
 
 def gold_baseline(daily: DataFrame) -> DataFrame:
-    base = Window.partitionBy("patient_id").orderBy(_day_number(F.col("day"))).rangeBetween(-BASELINE_DAYS, -1)
-    out = daily
-    for f in BASELINE_FEATURES:
-        enough = (F.count(f).over(base) >= MIN_BASELINE_DAYS) & F.col(f).isNotNull()
-        if f in CIRCULAR_FEATURES:
-            diff, sd = _circular_diff_and_sd(f, base)
-        else:
-            diff, sd = F.col(f) - F.avg(f).over(base), F.stddev_samp(f).over(base)
-        out = (out.withColumn(f"{f}_diff", F.when(enough, diff))
-               .withColumn(f"{f}_z", F.when(enough & sd.isNotNull(), diff / F.greatest(sd, F.lit(MIN_SCALE[f])))))
-    return out.select("patient_id", "day", "source_platform", "gold_run_at",
-                      *[c for f in BASELINE_FEATURES for c in (f"{f}_diff", f"{f}_z")])
+    # Computed on the long table and pivoted back: the same few window aggregates for any number of features, instead
+    # of a window column per feature in one ever larger generated method.
+    long = _long(daily)
+    base = (Window.partitionBy("patient_id", "feature").orderBy(_day_number(F.col("day")))
+            .rangeBetween(-BASELINE_DAYS, -1))
+    value = F.col("value")
+    circular = F.col("feature").isin(*CIRCULAR_FEATURES)
+    c_diff, c_sd = _circular_diff_and_sd(value, base)
+    diff = F.when(circular, c_diff).otherwise(value - F.avg(value).over(base))
+    sd = F.when(circular, c_sd).otherwise(F.stddev_samp(value).over(base))
+    enough = (F.count(value).over(base) >= MIN_BASELINE_DAYS) & value.isNotNull()
+    rows = long.select("patient_id", "day", "source_platform", "gold_run_at", "feature",
+                       F.when(enough, diff).alias("diff"),
+                       F.when(enough & sd.isNotNull(), diff / F.greatest(sd, _min_scale())).alias("z"))
+    wide = (rows.groupBy("patient_id", "day", "source_platform", "gold_run_at")
+            .pivot("feature", BASELINE_FEATURES).agg(F.first("diff").alias("diff"), F.first("z").alias("z")))
+    return wide.select("patient_id", "day", "source_platform", "gold_run_at",
+                       *[c for f in BASELINE_FEATURES for c in (f"{f}_diff", f"{f}_z")])
+
+
+def _median(a: Column) -> Column:
+    """Median of a numeric array (mean of the two middle values when even); null when empty."""
+    n, s = F.size(a), F.array_sort(a)
+    lo = F.try_element_at(s, F.floor((n - 1) / 2).cast("int") + 1)
+    hi = F.try_element_at(s, F.floor(n / 2).cast("int") + 1)
+    return F.when(n > 0, (lo + hi) / 2)
+
+
+def _feature_coverage(f: str) -> Column:
+    if f in ACTIVITY_FEATURES:
+        return F.least(F.coalesce(F.col("wear_hours"), F.lit(0.0)) / 24, F.lit(1.0))
+    if f == "resting_hr":
+        return F.coalesce(F.col("resting_hr_coverage"), F.lit(0.0))
+    return F.when(F.col(f).isNotNull(), 1.0).otherwise(0.0)  # sleep features and the other night signals
+
+
+def gold_features(daily: DataFrame) -> DataFrame:
+    """gold_daily as a long table: one row per patient, day and feature, with the worker's baseline."""
+    long = _long(daily, lambda f: (F.col(f"{f}_n") if f in NIGHT_SIGNALS else F.lit(None)).cast("int").alias("n"),
+                 lambda f: _feature_coverage(f).cast("double").alias("coverage"))
+    history = long.filter(F.col("value").isNotNull()).select(
+        F.col("patient_id").alias("_pid"), F.col("feature").alias("_feature"), F.col("day").alias("_day"),
+        F.col("value").alias("_v"))
+    in_window = ((F.col("patient_id") == F.col("_pid")) & (F.col("feature") == F.col("_feature"))
+                 & (F.col("_day") >= F.date_sub("day", BASELINE_DAYS)) & (F.col("_day") < F.col("day")))
+    circular = F.col("feature").isin(*CIRCULAR_FEATURES)
+    # clock hours: each baseline value as the shortest way around the clock from the day's value, in [-12, 12)
+    h = F.when(circular, F.pmod(F.col("_v") - F.col("value") + 12, F.lit(24.0)) - 12).otherwise(F.col("_v"))
+    grouped = (long.join(history, in_window, "left")
+               .groupBy(*long.columns).agg(F.collect_list(h).alias("_h")))
+    med = _median(F.col("_h"))
+    mad = _median(F.transform(F.col("_h"), lambda x: F.abs(x - med)))
+    enough = F.size("_h") >= MIN_BASELINE_DAYS
+    baseline = F.when(enough, F.when(circular, F.pmod(F.col("value") + med, F.lit(24.0))).otherwise(med))
+    diff = F.when(circular, -med).otherwise(F.col("value") - med)
+    scale = F.when(enough, F.greatest(MAD_SCALE * mad, _min_scale()))
+    return grouped.select(
+        "patient_id", "day", "feature", "value", "n", "coverage",
+        baseline.alias("baseline_median"), scale.alias("baseline_scale"), F.size("_h").alias("baseline_n"),
+        F.when(enough & F.col("value").isNotNull(), diff / scale).alias("z"),
+        "source_platform", "gold_run_at",
+    ).select(*FEATURE_COLUMNS)
 
 
 def gold_hourly(ev: DataFrame, run_at: datetime) -> DataFrame:
@@ -504,13 +646,13 @@ def gold_hourly(ev: DataFrame, run_at: datetime) -> DataFrame:
 
 
 def build_gold(silver: DataFrame, run_at: datetime) -> dict[str, DataFrame]:
-    # The four tables share ev, grid and daily. Cached, the first write computes them once and the other writes
+    # The five tables share ev, grid and daily. Cached, the first write computes them once and the other writes
     # reuse them instead of reading and shuffling silver again (Spark matches cached plans inside later queries).
     ev = events(silver).persist()
     daily, grid = gold_daily(ev, run_at)
     grid, daily = grid.persist(), daily.persist()
     return {"gold_daily": daily, "gold_weekly": gold_weekly(daily, grid), "gold_baseline": gold_baseline(daily),
-            "gold_hourly": gold_hourly(ev, run_at)}
+            "gold_features": gold_features(daily), "gold_hourly": gold_hourly(ev, run_at)}
 
 
 def main() -> None:

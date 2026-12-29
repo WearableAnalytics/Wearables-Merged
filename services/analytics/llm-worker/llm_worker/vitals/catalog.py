@@ -21,7 +21,7 @@ class SeriesSpec(_Entry):
 
 class MetricSpec(_Entry):
     period: Literal["night", "day"]
-    aggregate: Literal["mean", "p10", "sum"]
+    aggregate: Literal["mean", "p10", "sum", "count", "ratio", "clock"]
     direction: Literal["up", "down"]  # the direction that is worse for the patient
     min_scale: float = Field(gt=0)  # floor of the baseline spread (1.4826 * MAD), so z stays meaningful
     source_series: str | None = None

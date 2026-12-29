@@ -30,6 +30,17 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from ..vitals.catalog import catalog
 from .devices import DEVICES
 
+# Steady values for the activity metrics a scenario does not write: any device that records steps or heart rate
+# delivers them, and a hand-written scenario is about the metrics it names (a typical adult, not a finding).
+DEFAULT_BASELINE = {
+    "active_hours": 4.0,
+    "sedentary_wake_hours": 9.0,
+    "night_steps": 50.0,
+    "acrophase_hour": 14.0,
+    "iv_steps": 0.6,
+    "awake_hr": 75.0,
+}
+
 
 def scenario_keys() -> set[str]:
     """Metric names a scenario may use: the catalog metrics, with both HRV variants written as `hrv`."""
@@ -100,7 +111,7 @@ class Scenario(_Strict):
     @field_validator("baseline")
     @classmethod
     def _baseline_keys(cls, values: dict[str, float]) -> dict[str, float]:
-        return _check_keys(values)
+        return {**DEFAULT_BASELINE, **_check_keys(values)}
 
     @field_validator("nights", "coverage")
     @classmethod

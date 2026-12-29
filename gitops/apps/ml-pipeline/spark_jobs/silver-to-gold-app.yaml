@@ -36,7 +36,9 @@ spec:
 
     driver:
       cores: 1
-      memory: "1g"
+      # 2g: with five tables and the general feature set the 1g driver was OOM-killed (container limit) at varying
+      # points of the job, also on the small local data
+      memory: "2g"
       serviceAccount: spark-operator-spark
       envFrom:
         - secretRef:
