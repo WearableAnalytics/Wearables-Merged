@@ -210,7 +210,10 @@ def _extract_google_device_model(data_source: Any) -> Optional[str]:
         if manuf_clean:
             return manuf_clean
         if app_label and form_factor:
-            return f"{app_label} {form_factor}" if form_factor.lower() not in app_label.lower() else app_label
+            # Avoid combining third-party fitness app brands with Phone (e.g. "Garmin Phone")
+            if form_factor.lower() == "phone" or form_factor.lower() in app_label.lower():
+                return app_label
+            return f"{app_label} {form_factor}"
         if app_label:
             return app_label
         if form_factor:

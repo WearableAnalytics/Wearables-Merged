@@ -163,6 +163,9 @@ function formatReadableDeviceHint(raw: string, sourceId: string): string {
       return `Gen ${genMatch[1]}${rest}`;
     }
   }
+  if (sourceId === 'google_health' && /\s+phone$/i.test(trimmed)) {
+    return trimmed.replace(/\s+phone$/i, '').trim();
+  }
   if (GENERIC_FORM_FACTORS.has(trimmed.toLowerCase())) {
     return trimmed
       .split(/\s+/)
@@ -787,10 +790,15 @@ function buildDashboardPayloadFromItems(
         }
         const isHealthHub = sourceId === 'health_connect' || sourceId === 'apple_health';
         // Drop generic form factors (e.g. "Watch") when concrete model is known
-        const cleanedOrigins =
+        const withoutGeneric =
           !isHealthHub && hasConcreteOrigin(mergedOrigins)
             ? mergedOrigins.filter((o) => !GENERIC_FORM_FACTORS.has(o.toLowerCase()))
             : mergedOrigins;
+        // Drop brand name when a more specific label with the same brand prefix exists (e.g. "Garmin" + "Garmin Watch")
+        const cleanedOrigins = withoutGeneric.filter((o) => {
+          const prefix = `${o.toLowerCase()} `;
+          return !withoutGeneric.some((other) => other.toLowerCase().startsWith(prefix));
+        });
         const phone = nxt.phone ?? cur.phone;
         const parts = [cleanedOrigins.join(', '), phone].filter(Boolean);
         if (parts.length > 0) existingSource.deviceHint = parts.join('\n');
