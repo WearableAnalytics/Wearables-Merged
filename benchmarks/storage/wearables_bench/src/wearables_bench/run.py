@@ -23,7 +23,7 @@ from .data import Sent, Uploads, bulk_load, prepare_uploads
 from .engine import CUT_OFF, Sample, arrivals, run_clients, run_schedule
 from .measure import ContainerSampler, clock_offset, landed, queries, query_memory, quiet, storage
 from .operations import OPERATIONS, UPLOAD, Access, Patient, Request
-from .platform import Platform
+from .platform import Platform, connect_store
 from .scenario import Load, Scenario, Step
 from .stack import Stack, read_env
 
@@ -166,8 +166,12 @@ class Runner:
         timeout = aiohttp.ClientTimeout(total=None, sock_connect=10, sock_read=120)
         # The services close idle connections after five seconds; reusing one at that moment would fail.
         connector = aiohttp.TCPConnector(limit=0, keepalive_timeout=3)
-        async with aiohttp.ClientSession(timeout=timeout, connector=connector) as session:
-            target = Platform(session, read_env(self.stack.env_file))
+        env = read_env(self.stack.env_file)
+        async with (
+            aiohttp.ClientSession(timeout=timeout, connector=connector) as session,
+            await connect_store(env) as store,
+        ):
+            target = Platform(session, store, env)
             access = await target.access()
             started = datetime.now(UTC)
             self.log("Emptying the store")

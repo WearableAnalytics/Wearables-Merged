@@ -10,6 +10,8 @@ from uuid import NAMESPACE_URL, uuid5
 import aiohttp
 import jwt
 import orjson
+from clickhouse_connect import get_async_client
+from clickhouse_connect.driver.asyncclient import AsyncClient
 
 from .operations import Access
 
@@ -25,9 +27,24 @@ def sign(claims: Mapping[str, Any], secret: str) -> str:
     return jwt.encode(body, secret, algorithm="HS256")
 
 
+async def connect_store(env: Mapping[str, str]) -> AsyncClient:
+    """Connect to ClickHouse as its administrator."""
+    return await get_async_client(
+        host="127.0.0.1",
+        username="telemetry_admin",
+        password=env["CLICKHOUSE_PASSWORD"],
+        # A statement that is given up here would keep running in ClickHouse.
+        send_receive_timeout=24 * 3600,
+        # Statements that change data are not repeated after reusing a connection that ClickHouse has closed.
+        keepalive_timeout=3,
+        # ClickHouse runs only one statement at a time per session.
+        autogenerate_session_id=False,
+    )
+
+
 class Platform:
-    def __init__(self, session: aiohttp.ClientSession, env: Mapping[str, str]) -> None:
-        self.session, self.env = session, env
+    def __init__(self, session: aiohttp.ClientSession, store: AsyncClient, env: Mapping[str, str]) -> None:
+        self.session, self.store, self.env = session, store, env
         self.operator = {"X-Legacy-Operator-Token": env["DATABASE_OPERATOR_TOKEN"]}
 
     async def _json(self, method: str, url: str, headers: Mapping[str, str], body: Any = None) -> Any:
@@ -88,20 +105,5 @@ class Platform:
     async def receipt(self, acceptance_id: str, headers: Mapping[str, str]) -> dict[str, Any]:
         return await self._json("GET", f"{GATEWAY}/import/ingest/{acceptance_id}", headers)
 
-    async def clickhouse(self, sql: str, data: bytes | None = None, **params: Any) -> list[dict[str, Any]]:
-        """Run a statement as the store's administrator and return its rows."""
-        values = {f"param_{key}": str(value) for key, value in params.items()}
-        values |= {"default_format": "JSONEachRow", "output_format_json_quote_64bit_integers": "0"}
-        if data is not None:
-            values["query"] = sql
-        headers = {"X-ClickHouse-User": "telemetry_admin", "X-ClickHouse-Key": self.env["CLICKHOUSE_PASSWORD"]}
-        body = sql.encode() if data is None else data
-        # Without a read timeout: a statement that is given up here would keep running in ClickHouse.
-        timeout = aiohttp.ClientTimeout(total=None)
-        async with self.session.post(
-            CLICKHOUSE, params=values, headers=headers, data=body, timeout=timeout
-        ) as response:
-            text = await response.read()
-            if response.status >= 400 or b"DB::Exception" in text[-2000:]:
-                raise RuntimeError(f"ClickHouse: {text[-1500:].decode(errors='replace')}\n{sql[:300]}")
-            return [orjson.loads(line) for line in text.splitlines() if line]
+    async def rows(self, sql: str, **params: Any) -> list[dict[str, Any]]:
+        return list((await self.store.query(sql, params)).named_results())

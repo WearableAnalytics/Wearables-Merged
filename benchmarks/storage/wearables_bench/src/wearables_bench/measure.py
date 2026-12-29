@@ -65,7 +65,7 @@ class ContainerSampler:
 async def clock_offset(platform: Platform) -> float:
     """Seconds that the ClickHouse clock is ahead of this process."""
     before = time.time()
-    [row] = await platform.clickhouse("SELECT toUnixTimestamp64Micro(now64(6)) AS now")
+    [row] = await platform.rows("SELECT toUnixTimestamp64Micro(now64(6)) AS now")
     return row["now"] / 1e6 - (before + time.time()) / 2
 
 
@@ -89,13 +89,13 @@ ORDER BY total_ms DESC LIMIT 12
 
 async def queries(platform: Platform, begin: float, end: float, offset: float) -> list[dict[str, Any]]:
     """The most expensive ClickHouse queries of the platform between two moments, grouped by shape."""
-    await platform.clickhouse("SYSTEM FLUSH LOGS query_log")
+    await platform.store.command("SYSTEM FLUSH LOGS query_log")
     since, until = int((begin + offset) * 1e6), int((end + offset) * 1e6)
-    return await platform.clickhouse(QUERIES, since=since, until=until)
+    return await platform.rows(QUERIES, since=since, until=until)
 
 
 async def storage(platform: Platform) -> list[dict[str, Any]]:
-    return await platform.clickhouse(
+    return await platform.rows(
         "SELECT table, sum(rows) AS rows, sum(bytes_on_disk) AS bytes, "
         "sum(data_uncompressed_bytes) AS uncompressed, count() AS parts, uniqExact(partition) AS partitions "
         "FROM system.parts WHERE active AND database = 'analytics' GROUP BY table ORDER BY table"
@@ -104,7 +104,7 @@ async def storage(platform: Platform) -> list[dict[str, Any]]:
 
 async def query_memory(platform: Platform) -> int | None:
     """Bytes that all ClickHouse queries of the services may use together."""
-    rows = await platform.clickhouse(
+    rows = await platform.rows(
         "SELECT toUInt64(value) AS bytes FROM system.settings_profile_elements "
         "WHERE setting_name = 'max_memory_usage_for_user'"
     )
@@ -115,7 +115,7 @@ async def quiet(platform: Platform, timeout: float = 120) -> None:
     """Wait until ClickHouse has finished merges and abandoned queries, so that every step starts alike."""
     idle = 0
     for _ in range(int(timeout * 2)):
-        [row] = await platform.clickhouse(
+        [row] = await platform.rows(
             "SELECT (SELECT count() FROM system.merges WHERE database = 'analytics') + "
             "(SELECT count() FROM system.processes WHERE user = 'telemetry_reader') AS running"
         )
@@ -127,10 +127,10 @@ async def quiet(platform: Platform, timeout: float = 120) -> None:
 
 async def landed(platform: Platform, patients: Sequence[str]) -> dict[str, tuple[int, float]]:
     """{upload id: (stored readings, time of the last one)}. A repeated reading counts for its first upload."""
-    rows = await platform.clickhouse(
+    rows = await platform.rows(
         "SELECT string_fields['ingestion_upload_id'] AS upload, count() AS readings, "
         "toUnixTimestamp64Micro(max(landed_at)) AS at FROM analytics.telemetry_events "
         "WHERE patient_id IN {patients:Array(UUID)} GROUP BY upload",
-        patients=f"[{','.join(repr(p) for p in patients)}]",
+        patients=list(patients),
     )
     return {row["upload"]: (row["readings"], row["at"] / 1e6) for row in rows}

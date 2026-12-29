@@ -114,7 +114,7 @@ async def _make_templates(platform: Platform) -> None:
     states = await sent.settle(platform, timeout=60)
     if [*states.values()] != ["storage-observed"]:
         raise RuntimeError(f"The platform did not store every type of the template upload: {states}")
-    await platform.clickhouse(TEMPLATES, patient=patient)
+    await platform.store.command(TEMPLATES, {"patient": patient})
 
 
 async def bulk_load(platform: Platform, specs: tuple[DataSpec, ...], cache: Path, workers: int) -> list[Patient]:
@@ -124,14 +124,14 @@ async def bulk_load(platform: Platform, specs: tuple[DataSpec, ...], cache: Path
     reported as conflicts. Everything that readers see is built like the rows of real uploads.
     """
     for statement in STAGING.split(";\n"):
-        await platform.clickhouse(statement)
+        await platform.store.command(statement)
     await _make_templates(platform)
     for name in ("telemetry_events", "telemetry_points", "receipt_index"):
-        await platform.clickhouse(f"TRUNCATE TABLE analytics.{name}")
+        await platform.store.command(f"TRUNCATE TABLE analytics.{name}")
     cases: dict[str, str] = {}
     sql = files(__package__).joinpath("bulk_load.sql").read_text(encoding="utf-8")
     for number, spec in enumerate(specs):
-        await platform.clickhouse("TRUNCATE TABLE wearables_bench.readings")
+        await platform.store.command("TRUNCATE TABLE wearables_bench.readings")
         readings: Counter[str] = Counter()
         total = 0
         for path in export(spec, "readings", cache, workers).files:
@@ -149,14 +149,14 @@ async def bulk_load(platform: Platform, specs: tuple[DataSpec, ...], cache: Path
         ]
         grouped = list(batches(rows, [readings[persona] for persona, _ in copies]))
         data = b"\n".join(orjson.dumps(row | {"batch": k}) for k, batch in enumerate(grouped) for row in batch)
-        await platform.clickhouse("INSERT INTO wearables_bench.patients FORMAT JSONEachRow", data)
+        await platform.store.raw_insert("wearables_bench.patients", insert_block=data, fmt="JSONEachRow")
         limit = asyncio.Semaphore(BATCHES_AT_ONCE)
         await asyncio.gather(*(_store(platform, sql, batch, limit) for batch in range(len(grouped))))
-    await platform.clickhouse("DROP DATABASE wearables_bench")
+    await platform.store.command("DROP DATABASE wearables_bench")
     # Reads get slower with every unmerged part, so each run starts from fully merged partitions.
     for name in ("telemetry_events", "telemetry_points"):
-        await platform.clickhouse(f"OPTIMIZE TABLE analytics.{name} FINAL")
-    spans = await platform.clickhouse(
+        await platform.store.command(f"OPTIMIZE TABLE analytics.{name} FINAL")
+    spans = await platform.rows(
         "SELECT toString(patient_id) AS id, intDiv(min(storage_time_ns), 1000000000) AS first, "
         "intDiv(max(storage_time_ns), 1000000000) AS last, "
         "groupUniqArray(measurement) AS measurements FROM analytics.telemetry_points GROUP BY id ORDER BY id"
@@ -182,15 +182,15 @@ def batches[T](items: Sequence[T], sizes: Sequence[int], limit: int = BATCH_ROWS
 
 async def _store(platform: Platform, sql: str, batch: int, limit: asyncio.Semaphore) -> None:
     async with limit:
-        await platform.clickhouse(sql, batch=batch)
+        await platform.store.command(sql, {"batch": batch})
 
 
 async def _insert(platform: Platform, table: pa.Table) -> None:
     for start in range(0, table.num_rows, 500_000):
         sink = pa.BufferOutputStream()
         pq.write_table(table.slice(start, 500_000), sink, compression="lz4")
-        statement = f"INSERT INTO wearables_bench.readings ({', '.join(table.column_names)}) FORMAT Parquet"
-        await platform.clickhouse(statement, sink.getvalue().to_pybytes())
+        data = sink.getvalue().to_pybytes()
+        await platform.store.raw_insert("wearables_bench.readings", table.column_names, data, fmt="Parquet")
 
 
 @dataclass(slots=True)
