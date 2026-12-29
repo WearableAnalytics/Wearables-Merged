@@ -9,6 +9,7 @@ dependencies = [
     "numpy>=2.5.5",
     "orjson>=3.13.0",
     "pyarrow>=26.0.1",
+    "pymongo>=4.20.3",
     "tomli-w>=1.2.0",
 ]
 

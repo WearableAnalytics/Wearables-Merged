@@ -117,7 +117,7 @@ def _bson_row(buf: bytes | memoryview, pos: int, size: int, offset: int) -> tupl
         if sample and (start := _optional_time(sample[0].decode())) is not None:
             row.update(start=start, end=start + timedelta(minutes=1) if kind == "steps" else start, value=sample[1])
     elif kind in {"sleep", "exercise"}:
-        data = _decode(buf, pos + 4, pos + size)["data"]
+        data = _decode(buf[pos : pos + size])["data"]
         start = _optional_time(data.get("startTime"))
         if kind == "exercise":
             duration = data.get("duration")

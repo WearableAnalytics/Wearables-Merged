@@ -25,7 +25,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import bson
 import numpy as np
+from bson.codec_options import CodecOptions
 
 from ..util import fit_lognormal_mixture
 
@@ -47,56 +49,11 @@ _DETAILED = frozenset(
     }
 )
 
-# Minimal BSON reading (maybe just use pymongo?)
+_CODEC = CodecOptions(unicode_decode_error_handler="replace")
 
 
-def _decode(buf: bytes | memoryview, i: int, end: int) -> dict[str, Any]:
-    out: dict[str, Any] = {}
-    while i < end - 1:
-        kind = buf[i]
-        i += 1
-        j = bytes(buf[i : i + 256]).index(0) + i
-        key = bytes(buf[i:j]).decode()
-        i = j + 1
-        value: Any
-        if kind == 0x01:
-            value = struct.unpack_from("<d", buf, i)[0]
-            i += 8
-        elif kind == 0x02:
-            n = struct.unpack_from("<i", buf, i)[0]
-            value = bytes(buf[i + 4 : i + 3 + n]).decode("utf-8", "replace")
-            i += 4 + n
-        elif kind in (0x03, 0x04):
-            n = struct.unpack_from("<i", buf, i)[0]
-            value = _decode(buf, i + 4, i + n)
-            if kind == 0x04:
-                value = list(value.values())
-            i += n
-        elif kind == 0x05:
-            n = struct.unpack_from("<i", buf, i)[0]
-            value = None
-            i += 5 + n
-        elif kind == 0x07:
-            value = bytes(buf[i : i + 12]).hex()
-            i += 12
-        elif kind == 0x08:
-            value = bool(buf[i])
-            i += 1
-        elif kind == 0x09:
-            value = struct.unpack_from("<q", buf, i)[0] / 1000
-            i += 8
-        elif kind == 0x0A:
-            value = None
-        elif kind == 0x10:
-            value = struct.unpack_from("<i", buf, i)[0]
-            i += 4
-        elif kind in (0x11, 0x12):
-            value = struct.unpack_from("<q", buf, i)[0]
-            i += 8
-        else:
-            raise ValueError(f"Unsupported BSON element type {kind:#x}")
-        out[key] = value
-    return out
+def _decode(document: bytes | memoryview) -> dict[str, Any]:
+    return bson.decode(document, _CODEC)
 
 
 def _header(buf: bytes | memoryview, pos: int) -> tuple[str, str, int]:
@@ -241,7 +198,7 @@ def profile_participant(path: Path, runs: list[tuple[int, int]]) -> dict[str, An
                 st_t += got[0]
                 st_v.append(got[1])
         elif kind in _DETAILED:
-            data = _decode(buf, pos + 4, pos + n).get("data")
+            data = _decode(buf[pos : pos + n]).get("data")
             if isinstance(data, dict):
                 docs[kind].append(data)
 
