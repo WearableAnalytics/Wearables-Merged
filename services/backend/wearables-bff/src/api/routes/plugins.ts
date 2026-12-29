@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import { logger } from '../../logger.js';
+import { compressHealthData } from '../../middleware.js';
 import { patientService } from '../../services/index.js';
 import { tokenService } from '../../services/tokenService.js';
 
@@ -151,7 +152,7 @@ export function pluginsRouter(plugins: Plugin[], options: PluginOptions = {}): e
     });
   });
 
-  router.all('/*', async (req: Request, res: Response) => {
+  router.all('/*', compressHealthData, async (req: Request, res: Response) => {
     const [, name, path, area] = PATH.exec(req.path) ?? [];
     const plugin = plugins.find((candidate) => candidate.name === name);
     if (!plugin?.api || path.split('/').some((part) => /^\.+$/.test(part))) {
@@ -191,8 +192,12 @@ export function pluginsRouter(plugins: Plugin[], options: PluginOptions = {}): e
         const value = upstream.headers.get(header);
         if (value) res.setHeader(header, value);
       }
-      if (upstream.body) await pipeline(Readable.fromWeb(upstream.body as WebReadableStream), res);
-      else res.end();
+      if (!upstream.body) {
+        res.end();
+        return;
+      }
+      res.flushHeaders();
+      await pipeline(Readable.fromWeb(upstream.body as WebReadableStream), res);
     } catch (error) {
       if (res.destroyed) return;
       logger.error(`Request to the plugin ${plugin.name} failed`, error as Error);

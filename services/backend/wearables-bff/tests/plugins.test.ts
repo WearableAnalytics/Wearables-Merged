@@ -155,6 +155,7 @@ test('a file keeps its name; a broken one does not look complete', async () => {
   answer = (res) => res.writeHead(200, { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="a.csv"' }).end('a,b\n');
   const file = await fetch(`${base}/chrono-wear/export/results.csv`);
   assert.equal(file.headers.get('content-disposition'), 'attachment; filename="a.csv"');
+  assert.equal(file.headers.get('content-encoding'), 'gzip');
   assert.equal(await file.text(), 'a,b\n');
   answer = (res) => {
     res.writeHead(200, { 'content-type': 'text/csv' });

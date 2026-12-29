@@ -38,7 +38,7 @@ Object.assign(process.env, {
   EXTRACTION_API_URL: 'http://export-fixture.invalid',
   ALLOW_DEV_AUTH_BYPASS: 'false',
 });
-const { getUserFromRequest, requireCommandOrigin } = await import(
+const { compressHealthData, getUserFromRequest, requireCommandOrigin } = await import(
   '../src/middleware.js'
 );
 const { ControlApiError } = await import('../src/clients/controlApi.js');
@@ -382,6 +382,30 @@ test('a client that leaves stops the export', { timeout: 5000 }, async () => {
   }
 });
 
+test('JSON is the same with and without compression', async () => {
+  const items = Array.from({ length: 5_000 }, (_, value) => ({ measurement: 'heart-rate', unit: 'größer', value }));
+  const app = express();
+  app.get('/json', compressHealthData, (_req, res) => res.json({ items }));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    for (const encoding of ['br', 'gzip', undefined]) {
+      const response = await originalFetch(`http://127.0.0.1:${address.port}/json`, {
+        headers: { 'accept-encoding': encoding ?? 'identity' },
+      });
+      assert.equal(response.headers.get('content-encoding'), encoding ?? null);
+      assert.equal(response.headers.get('content-type'), 'application/json; charset=utf-8');
+      assert.equal(response.headers.get('vary'), 'Accept-Encoding');
+      assert.deepEqual(await response.json(), { items });
+    }
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
 test('exports are compressed for clients that support it', { timeout: 5000 }, async () => {
   const { default: extraction } = await import('../src/api/routes/extraction.js');
   const app = express();
@@ -404,17 +428,20 @@ test('exports are compressed for clients that support it', { timeout: 5000 }, as
       const [response] = await once(request, 'response') as [IncomingMessage];
       return { encoding: response.headers['content-encoding'], body: await buffer(response) };
     };
-    for (type of ['application/fhir+json', 'application/json', 'application/x-ndjson', 'text/csv; charset=utf-8']) {
-      const compressed = await download('gzip, br');
-      assert.equal(compressed.encoding, 'br');
-      assert.equal(brotliDecompressSync(compressed.body).toString(), text);
+    for (type of ['application/fhir+json', 'text/csv; charset=utf-8', 'application/json', 'application/x-ndjson']) {
+      for (const [accepted, encoding, unpack] of [
+        ['gzip', 'gzip', gunzipSync],
+        ['gzip, br', 'br', brotliDecompressSync],
+      ] as const) {
+        const compressed = await download(accepted);
+        assert.equal(compressed.encoding, encoding);
+        assert.ok(compressed.body.length < text.length / 10);
+        assert.equal(unpack(compressed.body).toString(), text);
+      }
+      const plain = await download('identity');
+      assert.equal(plain.encoding, undefined);
+      assert.equal(plain.body.toString(), text);
     }
-    const compressed = await download('gzip');
-    assert.equal(compressed.encoding, 'gzip');
-    assert.equal(gunzipSync(compressed.body).toString(), text);
-    const plain = await download('identity');
-    assert.equal(plain.encoding, undefined);
-    assert.equal(plain.body.toString(), text);
     type = 'application/vnd.apache.parquet';
     assert.equal((await download('gzip')).encoding, undefined);
   } finally {
