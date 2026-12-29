@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     CLICKHOUSE_PASSWORD: str = ""
     CLICKHOUSE_TIMEOUT_SECONDS: float = 60.0
     CLICKHOUSE_EXPORT_TIMEOUT_SECONDS: float = 240.0
+    # Memory of one export. Must fit into max_memory_usage_for_user in the clickhouse-telemetry chart (sql/users.sql),
+    # together with all other reads of db_lord.
+    CLICKHOUSE_EXPORT_MEMORY_BYTES: int = 2_500_000_000
 
     # Turns on POST /telemetry/newest.
     NEWEST_VALUES_ENABLED: bool = False

@@ -21,7 +21,7 @@ from app.core.config import settings
 from app.core.exceptions import BadRequestError, TelemetryBusyError, TelemetryUnavailableError
 from app.core.utils import to_utc
 from app.db.clickhouse.client import ClickHouseClient
-from app.db.clickhouse.export import MICROSECOND, SETTINGS, SOURCE_KEY, ExportFormat, export_sql
+from app.db.clickhouse.export import MICROSECOND, SOURCE_KEY, ExportFormat, export_settings, export_sql
 from app.db.postgres.engine import AsyncSessionLocal
 from app.telemetry.constants import TELEMETRY_DEFAULT_LIMIT, TELEMETRY_MAX_LIMIT
 from app.telemetry.types import MeasurementSummary, NewestPoint, StructuredTelemetryItem, TelemetryWindowResult
@@ -406,7 +406,7 @@ class ClickHouseTelemetryRepo:
             "POST",
             "/",
             params={
-                **SETTINGS,
+                **export_settings(settings.CLICKHOUSE_EXPORT_MEMORY_BYTES),
                 "max_execution_time": str(settings.CLICKHOUSE_EXPORT_TIMEOUT_SECONDS),
                 "query_id": query_id,
                 **query_params,

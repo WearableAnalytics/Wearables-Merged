@@ -9,7 +9,6 @@ import pytest
 
 from app.core.exceptions import TelemetryBusyError, TelemetryUnavailableError
 from app.db.clickhouse import telemetry
-from app.db.clickhouse.export import SETTINGS
 from tests.fixtures.telemetry import DATASET_ID, SCOPE_ID
 
 pytestmark = [pytest.mark.anyio, pytest.mark.integration]
@@ -209,11 +208,70 @@ async def test_parquet_export_has_typed_columns(integration_telemetry_repo, writ
     ]
 
 
+async def test_export_keeps_one_copy_among_readings_of_the_same_time(integration_telemetry_repo, write_telemetry):
+    patient = uuid7()
+    records = [{"value": value, "source_record_id": f"r{value}"} for value in (1, 2, 3)]
+    # Copies differ in a tag, so they are separate points, in an order given by their point IDs.
+    await write_telemetry(
+        [
+            {
+                **reading(patient, "steps", 1, 0),
+                "fields": record,
+                "other_tags": {"source-key": "watch", "category": f"x{copy}"},
+            }
+            for copy in range(4)
+            for record in records
+        ]
+    )
+    content = await export(integration_telemetry_repo, "csv", tags={"patient_id": [str(patient)]})
+    assert sorted(row["value"] for row in csv.DictReader(io.StringIO(content.decode()))) == ["1", "2", "3"]
+
+
+async def test_export_keeps_the_last_write_of_a_point(integration_telemetry_repo, clickhouse_client):
+    patient, point = uuid7(), uuid7()
+    for offset, value in ((2, "new"), (1, "old")):
+        # Separate inserts, so that the two writes are in separate parts of the table.
+        response = await clickhouse_client.post(
+            "/",
+            content="INSERT INTO analytics.telemetry_points VALUES "
+            f"('{SCOPE_ID}', '{DATASET_ID}', '{patient}', 'steps', {int(START.timestamp())} * 1000000000, '{point}', "
+            f"map('source-key', 'watch'), map('value', '\"{value}\"'), nan, {offset})",
+        )
+        assert response.status_code == 200, response.text
+    content = await export(integration_telemetry_repo, "csv", tags={"patient_id": [str(patient)]})
+    assert [row["value"] for row in csv.DictReader(io.StringIO(content.decode()))] == ["new"]
+
+
+async def test_large_export_is_sorted_on_disk(integration_telemetry_repo, clickhouse_client, monkeypatch):
+    patient, rows = uuid7(), 200_000
+    response = await clickhouse_client.post(
+        "/",
+        params={"param_patient": str(patient)},
+        content="INSERT INTO analytics.telemetry_points SELECT "
+        f"'{SCOPE_ID}', '{DATASET_ID}', {{patient:UUID}}, 'heart-rate', {int(START.timestamp())} * 1000000000 "
+        f"+ cityHash64(number) % {rows} * 1000000, generateUUIDv4(), map('source-key', 'watch'), "
+        "map('value', toString(number), 'text', concat('\"', repeat('x', 4000), '\"')), number, 0 "
+        f"FROM numbers({rows})",
+    )
+    assert response.status_code == 200, response.text
+    monkeypatch.setattr(telemetry.settings, "CLICKHOUSE_EXPORT_MEMORY_BYTES", 1_000_000_000)
+    content = await export(integration_telemetry_repo, "csv", tags={"patient_id": [str(patient)]})
+    times = [line.split(b",", 1)[0] for line in content.splitlines()[1:]]
+    assert len(times) == rows and times == sorted(times)
+    await clickhouse_client.post("/", content="SYSTEM FLUSH LOGS")
+    response = await clickhouse_client.post(
+        "/",
+        content="SELECT max(ProfileEvents['ExternalSortWritePart']) FROM system.query_log "
+        "WHERE type = 'QueryFinish' AND query LIKE '%earlier_copies%'",
+    )
+    assert int(response.text) > 0
+
+
 async def test_failed_export_raises_before_the_download(
     integration_telemetry_repo, write_telemetry, monkeypatch, caplog
 ):
     await write_telemetry([reading(uuid7(), "steps", 1, 7)])
-    monkeypatch.setitem(SETTINGS, "max_memory_usage", "1000")
+    monkeypatch.setattr(telemetry.settings, "CLICKHOUSE_EXPORT_MEMORY_BYTES", 1000)
     with pytest.raises(TelemetryUnavailableError):
         await integration_telemetry_repo.export("csv", start=START, end=END)
     assert "MEMORY_LIMIT_EXCEEDED" in caplog.text
