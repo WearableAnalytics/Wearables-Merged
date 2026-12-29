@@ -290,6 +290,18 @@ async def rejected_stream(**query):
     yield
 
 
+def test_failed_read_keeps_the_patient_id_out_of_the_log(client, db_lord, monkeypatch, caplog):
+    async def rejected(**query):
+        request = httpx.Request("GET", "http://db-lord/telemetry/stream", params={"patient_id": query["patient_id"]})
+        httpx.Response(500, request=request).raise_for_status()
+        yield
+
+    monkeypatch.setattr(db_lord, "stream_telemetry", rejected)
+    r = client.get("/v1/measurements", params={"patient_id": PATIENT})
+    assert r.status_code == 503 and r.json() == {"detail": "Telemetry unavailable"}
+    assert "db_lord_request_failed: HTTPStatusError" in caplog.text and PATIENT not in caplog.text
+
+
 async def slow_stream(**query):
     yield point(0)
     await asyncio.sleep(60)
