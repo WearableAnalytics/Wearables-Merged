@@ -95,7 +95,7 @@ async def test_asks_for_seven_days_and_one_hour_and_never_for_the_future():
     assert int(newest["param_upper"]) == int(last_hour["param_upper"]) == ns(NOW)
     assert int(newest["param_lower"]) == ns(NOW - timedelta(days=7))
     assert int(last_hour["param_lower"]) == ns(NOW - timedelta(hours=1))
-    assert json.loads(newest["param_patients"]) == [str(ANNA)]
+    assert newest["param_patients"] == f"['{ANNA}']"
     assert newest["param_scope"] == str(SCOPE) and newest["param_dataset"] == str(DATASET)
     assert "body-temperature" in newest["param_measurements"]
 

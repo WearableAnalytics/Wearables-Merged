@@ -97,8 +97,8 @@ async def test_device_id_filter_narrows_by_patient_and_keeps_the_tag_condition(r
     assert "point_tags[{tag_0:String}]" in sql
     assert params["param_scope"] == str(SCOPE) and params["param_dataset"] == str(DATASET)
     assert params["param_measurement"] == "heart-rate"
-    assert json.loads(params["param_values_0"]) == [str(SCOPE)]
-    assert json.loads(params["param_patients_0"]) == [str(SCOPE)]
+    assert params["param_values_0"] == f"['{SCOPE}']"
+    assert params["param_patients_0"] == f"['{SCOPE}']"
 
 
 async def test_patient_reference_keeps_exact_tags_and_filters_invalid_uuids(repo_for):
@@ -108,8 +108,8 @@ async def test_patient_reference_keeps_exact_tags_and_filters_invalid_uuids(repo
     sql, params = server.point_queries()[0]
     assert "patient_id IN (SELECT arrayJoin" in sql
     assert params["param_tag_0"] == "device-id-reference"
-    assert json.loads(params["param_values_0"]) == values
-    assert json.loads(params["param_patients_0"]) == [str(SCOPE)]
+    assert params["param_values_0"] == f"['Patient/{SCOPE}', 'Patient/invalid']"
+    assert params["param_patients_0"] == f"['{SCOPE}']"
 
 
 async def test_patient_id_filters_the_patient_column_only(repo_for):
@@ -117,7 +117,7 @@ async def test_patient_id_filters_the_patient_column_only(repo_for):
     await repo_for(server).read_window(None, END - timedelta(days=1), END, {"patient_id": [str(SCOPE), "invalid"]})
     sql, params = server.point_queries()[0]
     assert "patient_id IN (SELECT arrayJoin" in sql and "mapContains" not in sql
-    assert json.loads(params["param_patients_0"]) == [str(SCOPE)]
+    assert params["param_patients_0"] == f"['{SCOPE}']"
 
 
 @pytest.mark.parametrize("tag", ["patient-id", "source-key"])
@@ -191,7 +191,7 @@ async def test_field_filter_selects_fields_in_clickhouse(repo_for):
     await repo_for(server).read_window(None, END - timedelta(days=1), END, fields=["value"])
     sql, params = server.point_queries()[0]
     assert "hasAny(mapKeys(fields)" in sql and "mapFilter(" in sql
-    assert json.loads(params["param_fields"]) == ["value"]
+    assert params["param_fields"] == "['value']"
 
 
 async def test_failed_queries_raise_service_unavailable(repo_for):

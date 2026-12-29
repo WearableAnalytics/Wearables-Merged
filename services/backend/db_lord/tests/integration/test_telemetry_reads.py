@@ -77,6 +77,18 @@ async def test_patient_filter_uses_the_column(integration_telemetry_repo, write_
     assert await lines(integration_telemetry_repo, tags={"patient_id": ["not-a-uuid"]}) == []
 
 
+async def test_filters_match_names_and_values_with_quotes(integration_telemetry_repo, write_telemetry):
+    patient, odd = uuid7(), """a "b" 'c' \\d `e`"""
+    payload = reading(patient, odd, 1, 7)
+    payload["fields"][odd] = 8
+    payload["other_tags"][odd] = odd
+    await write_telemetry([payload, reading(patient, "steps", 1, 9)])
+    tags = {"patient_id": [str(patient)], odd: ["other", odd]}
+    [item] = await lines(integration_telemetry_repo, measurement=odd, tags=tags, fields=[odd])
+    assert item["measurement"] == odd and item["fields"] == {odd: 8}
+    assert await lines(integration_telemetry_repo, tags={**tags, odd: []}) == []
+
+
 async def test_thinning_keeps_extremes_per_series_and_all_other_readings(integration_telemetry_repo, write_telemetry):
     patient, other = uuid7(), uuid7()
     payloads = []

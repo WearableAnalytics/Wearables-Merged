@@ -9,6 +9,7 @@ from uuid import UUID
 
 import httpx
 import orjson
+from clickhouse_connect.driver.binding import bind_query
 from sqlalchemy import text
 
 from app.core.config import settings
@@ -27,7 +28,7 @@ CHUNK_MAX_NS = 7 * 86_400 * 10**9
 CHUNK_GROWTH = 4
 # How long a bucket's dataset is kept before PostgreSQL is asked again.
 DATASET_CACHE_SECONDS = 60
-SELECTED_FIELDS = "mapFilter((k, v) -> has(JSONExtract({fields:String}, 'Array(String)'), k), fields)"
+SELECTED_FIELDS = "mapFilter((k, v) -> has({fields:Array(String)}, k), fields)"
 NEWEST_FIRST = "ORDER BY storage_time_ns DESC, measurement, point_id"
 # A reading as the JSON line that clients receive. The values in `fields` are JSON texts already.
 READING_LINE = (
@@ -131,7 +132,7 @@ class ClickHouseTelemetryRepo:
 
     async def query_lines(self, sql: str, **params) -> AsyncGenerator[bytes]:
         """Run a query and yield its output in blocks of whole lines."""
-        query_params = {"param_" + name: str(value) for name, value in params.items()}
+        _, query_params = bind_query(sql, params)
         query_params["max_execution_time"] = str(settings.CLICKHOUSE_TIMEOUT_SECONDS)
         query_params["output_format_json_escape_forward_slashes"] = "0"
         # Build the lines in parallel before sorting instead of in one thread afterwards.
@@ -181,29 +182,27 @@ class ClickHouseTelemetryRepo:
             conditions.append("measurement = {measurement:String}")
             params["measurement"] = measurement
         if fields:
-            conditions.append("hasAny(mapKeys(fields), JSONExtract({fields:String}, 'Array(String)'))")
-            params["fields"] = orjson.dumps(fields).decode()
+            conditions.append("hasAny(mapKeys(fields), {fields:Array(String)})")
+            params["fields"] = fields
         for index, (key, values) in enumerate((tags or {}).items()):
             if key in {"patient_id", "device-id", "device-id-reference"}:
                 patients = []
                 for value in values:
                     try:
-                        patients.append(str(UUID(value.removeprefix("Patient/"))))
+                        patients.append(UUID(value.removeprefix("Patient/")))
                     except ValueError:
                         continue
-                conditions.append(
-                    f"patient_id IN (SELECT arrayJoin(JSONExtract({{patients_{index}:String}}, 'Array(UUID)')))"
-                )
-                params[f"patients_{index}"] = orjson.dumps(patients).decode()
+                conditions.append(f"patient_id IN (SELECT arrayJoin({{patients_{index}:Array(UUID)}}))")
+                params[f"patients_{index}"] = patients
             if key == "patient_id":
                 # Every reading has its patient in the column, whichever tags it carries.
                 continue
             name, allowed = f"tag_{index}", f"values_{index}"
             conditions.append(
                 f"mapContains(point_tags, {{{name}:String}}) "
-                f"AND has(JSONExtract({{{allowed}:String}}, 'Array(String)'), point_tags[{{{name}:String}}])"
+                f"AND has({{{allowed}:Array(String)}}, point_tags[{{{name}:String}}])"
             )
-            params[name], params[allowed] = key, orjson.dumps(values).decode()
+            params[name], params[allowed] = key, values
         return conditions, params
 
     async def _latest_before(self, dataset, conditions, params, lower, upper):
@@ -389,23 +388,23 @@ class ClickHouseTelemetryRepo:
         Heart rates also carry the last hour, at most the newest reading per minute, oldest first.
         """
         conditions = [
-            "patient_id IN (SELECT arrayJoin(JSONExtract({patients:String}, 'Array(UUID)')))",
+            "patient_id IN (SELECT arrayJoin({patients:Array(UUID)}))",
             "storage_time_ns >= {lower:Int64}",
             "storage_time_ns <= {upper:Int64}",
             "isFinite(value)",
         ]
         params = {
             "dataset": await self.dataset(None),
-            "patients": orjson.dumps([str(patient) for patient in patient_ids]).decode(),
+            "patients": list(patient_ids),
             "upper": ns(now),
         }
         newest = self.select(
             f"patient_id, measurement, {SOURCE_SQL} AS source, max(storage_time_ns) AS newest_ns, "
             "argMax(point_tags, storage_time_ns) AS newest_tags, argMax(fields, storage_time_ns) AS newest_fields",
             None,
-            [*conditions, "has(JSONExtract({measurements:String}, 'Array(String)'), measurement)"],
+            [*conditions, "has({measurements:Array(String)}, measurement)"],
             f"GROUP BY patient_id, measurement, source ORDER BY patient_id, measurement, source {NEWEST_TIMEOUT_SQL}",
-            measurements=orjson.dumps(NEWEST_MEASUREMENTS).decode(),
+            measurements=list(NEWEST_MEASUREMENTS),
             lower=ns(now - NEWEST_MAX_AGE),
             **params,
         )
