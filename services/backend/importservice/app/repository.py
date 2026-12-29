@@ -3,6 +3,7 @@
 import json
 from uuid import uuid4
 
+from cryptography.exceptions import InvalidTag
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
@@ -221,7 +222,10 @@ class Repository:
             }
 
     async def claim_batch(self, limit):
-        """Lease the oldest due jobs and return them with the messages to publish."""
+        """Lease the oldest due jobs and return them with the messages to publish.
+
+        The message is None if the archived data cannot be read, for example because its key is missing.
+        """
         lease = uuid4()
         async with self.pool.connection() as conn:
             rows = await (
@@ -249,10 +253,19 @@ class Repository:
 
     def _job(self, row, lease):
         job = {name: row[name] for name in ("record_id", "generation", "stage", "attempts")} | {"lease_id": lease}
+        projection = row["stage"] == "projection"
+        topic = self.settings.kafka_output_topic if projection else self.settings.kafka_topic
+        try:
+            wire = self._output(row) if projection else self._input(row)
+        except (InvalidTag, KeyError, ValueError):
+            wire = None
+        return {**job, "wire": wire, "topic": topic}
+
+    def _output(self, row):
+        return self.cipher.open(row["archive_key_id"], row["ciphertext"], "output:" + str(row["record_id"]))
+
+    def _input(self, row):
         record_id = str(row["record_id"])
-        if row["stage"] == "projection":
-            wire = self.cipher.open(row["archive_key_id"], row["ciphertext"], "output:" + record_id)
-            return {**job, "wire": wire, "topic": self.settings.kafka_output_topic}
         body = {
             "recordId": record_id,
             "uploadId": str(row["first_upload_id"]),
@@ -263,19 +276,19 @@ class Repository:
             "identityMode": row["identity_mode"],
             "data": json.loads(self.cipher.open(row["archive_key_id"], row["ciphertext"], "record:" + record_id)),
         }
-        wire = sign(body, self.settings.decode_key(self.settings.signing_key_b64), INPUT_KIND)
-        return {**job, "wire": wire, "topic": self.settings.kafka_topic}
+        return sign(body, self.settings.decode_key(self.settings.signing_key_b64), INPUT_KIND)
 
     async def finish_batch(self, jobs, brokers):
         """Record each job's broker position, or schedule a retry where it is None."""
         async with self.pool.connection() as conn:
             await conn.execute(
                 "WITH sent AS (SELECT * FROM unnest(%s::uuid[],%s::int[],%s::text[],%s::uuid[],%s::int[],%s::int[],"
-                "%s::bigint[]) AS t(record_id,generation,stage,lease_id,attempts,broker_partition,broker_offset)), "
+                "%s::bigint[],%s::text[]) AS t(record_id,generation,stage,lease_id,attempts,broker_partition,broker_offset,"
+                "error_code)), "
                 "changed AS (UPDATE ingestion.outbox o SET state=CASE WHEN s.broker_offset IS NOT NULL THEN 'confirmed' "
                 "WHEN s.attempts>=%s THEN 'blocked' ELSE 'pending' END,"
                 "broker_partition=s.broker_partition,broker_offset=s.broker_offset,"
-                "error_code=CASE WHEN s.broker_offset IS NULL THEN 'broker_delivery_failed' END,lease_until=NULL,"
+                "error_code=CASE WHEN s.broker_offset IS NULL THEN s.error_code END,lease_until=NULL,"
                 "available_at=clock_timestamp()+least(2^least(s.attempts,8),300)*interval '1 second',"
                 "updated_at=clock_timestamp() FROM sent s WHERE o.record_id=s.record_id AND o.generation=s.generation "
                 "AND o.stage=s.stage AND o.state='leased' AND o.lease_id=s.lease_id "
@@ -291,6 +304,7 @@ class Repository:
                     [job["attempts"] + 1 for job in jobs],
                     [broker[0] if broker else None for broker in brokers],
                     [broker[1] if broker else None for broker in brokers],
+                    ["archive_unreadable" if job["wire"] is None else "broker_delivery_failed" for job in jobs],
                     self.settings.max_attempts,
                 ),
             )

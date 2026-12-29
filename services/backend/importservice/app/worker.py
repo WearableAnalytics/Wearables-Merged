@@ -53,6 +53,11 @@ class Worker:
                 if not jobs:
                     await asyncio.sleep(0.2)
                     continue
+                unreadable = [job for job in jobs if job["wire"] is None]
+                if unreadable:
+                    logger.warning("ingestion_archive_unreadable: %d", len(unreadable))
+                    await self.repo.finish_batch(unreadable, [None] * len(unreadable))
+                    jobs = [job for job in jobs if job["wire"] is not None]
                 brokers = [None] * len(jobs)
                 try:
                     brokers = await self.gateway.publish_batch(

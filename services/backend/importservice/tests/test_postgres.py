@@ -2,6 +2,7 @@ import asyncio
 import copy
 import json
 import os
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -10,6 +11,7 @@ from psycopg import AsyncConnection
 from app.contracts import INPUT_KIND, Conflict, parse_upload
 from app.crypto import verify
 from app.repository import Repository
+from app.worker import Worker
 
 pytestmark = pytest.mark.integration
 
@@ -429,6 +431,62 @@ async def test_a_job_is_blocked_after_its_last_attempt(repository, batch, claims
     job = await claim(repository)
     await repository.finish_batch([{**job, "attempts": repository.settings.max_attempts - 1}], [None])
     assert (await repository.receipt(upload_id, claims))["processingState"] == "blocked"
+
+
+@pytest.mark.parametrize("stage", ["raw", "projection"])
+async def test_an_unreadable_record_does_not_hold_back_its_batch(repository, batch, claims, caplog, stage):
+    _readings(batch, 3)
+    await accept(repository, batch, claims)
+    column = "payload_ciphertext"
+    if stage == "projection":
+        column = "output_ciphertext"
+        line = "heart-rate,device-id-reference=Patient/{} value=72 {}"
+        jobs = await repository.claim_batch(3)
+        results = [
+            await result_for(repository, job["record_id"], line=line.format(claims["patientId"], 10**18 + index))
+            for index, job in enumerate(jobs)
+        ]
+        assert await repository.apply_results(results) == ["normalized"] * 3
+    # The runtime role cannot change the archive.
+    async with await AsyncConnection.connect(os.environ["INGEST_TEST_DATABASE_URL"]) as conn:
+        [broken] = await (
+            await conn.execute(
+                f"UPDATE ingestion.records SET {column}='\\x00'::bytea || {column} "
+                "WHERE id=(SELECT min(id::text)::uuid FROM ingestion.records) RETURNING id"
+            )
+        ).fetchone()
+    sent = []
+
+    async def publish_batch(messages):
+        sent.extend(record_id for _, record_id, _ in messages)
+        return [(0, offset) for offset in range(len(messages))]
+
+    worker = Worker(repository, SimpleNamespace(publish_batch=publish_batch), repository.settings)
+    delivery = asyncio.create_task(worker.deliver())
+    try:
+        async with repository.pool.connection() as conn, asyncio.timeout(10):
+            open_jobs = True
+            while open_jobs:
+                await asyncio.sleep(0.05)
+                rows = await (
+                    await conn.execute(
+                        "SELECT record_id,state,error_code,attempts,available_at>clock_timestamp() AS later "
+                        "FROM ingestion.outbox WHERE stage=%s",
+                        (stage,),
+                    )
+                ).fetchall()
+                await conn.commit()
+                open_jobs = any(row["state"] == "leased" or not row["attempts"] for row in rows)
+    finally:
+        delivery.cancel()
+        await asyncio.gather(delivery, return_exceptions=True)
+        await worker.http.aclose()
+    stored = {row.pop("record_id"): row for row in rows}
+    failed = stored.pop(broken)
+    assert failed == {"state": "pending", "error_code": "archive_unreadable", "attempts": 1, "later": True}
+    assert [row["state"] for row in stored.values()] == ["confirmed"] * 2
+    assert sorted(sent) == sorted(stored)
+    assert "ingestion_archive_unreadable: 1" in caplog.text and str(broken) not in caplog.text
 
 
 async def test_one_batch_of_results_can_hold_every_outcome(repository, batch, claims):
