@@ -164,8 +164,8 @@ jobs:
         working-directory: services/backend/wearables-bff
       - run: uv sync --frozen --group dev
         working-directory: services/backend/db_lord
-      - name: Unit, startup and real PostgreSQL/two-BFF checks
-        run: uv run --frozen --group dev pytest -q tests/unit tests/smoke tests/integration/test_account_flow_postgres.py tests/integration/test_newest_points_clickhouse.py
+      - name: Unit, startup, real PostgreSQL/two-BFF and ClickHouse checks
+        run: uv run --frozen --group dev pytest -q
         working-directory: services/backend/db_lord
 
   applications:
