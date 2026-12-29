@@ -63,14 +63,14 @@ class Worker:
                     brokers = await self.gateway.publish_batch(
                         [(job["topic"], job["record_id"], job["wire"]) for job in jobs]
                     )
-                except Exception:
-                    logger.warning("ingestion_broker_delivery_failed")
+                except Exception as error:
+                    logger.warning("ingestion_broker_delivery_failed: %s", type(error).__name__)
                 else:
                     if failed := brokers.count(None):
                         logger.warning("ingestion_broker_delivery_failed: %d", failed)
                 await self.repo.finish_batch(jobs, brokers)
-            except Exception:
-                logger.warning("ingestion_delivery_worker_unavailable")
+            except Exception as error:
+                logger.warning("ingestion_delivery_worker_unavailable: %s", type(error).__name__)
                 await asyncio.sleep(1)
 
     def trusted_result(self, message):
@@ -100,8 +100,8 @@ class Worker:
                 finally:
                     # A failed commit after a database commit can be replayed safely.
                     messages = []
-            except Exception:
-                logger.warning("ingestion_result_worker_unavailable")
+            except Exception as error:
+                logger.warning("ingestion_result_worker_unavailable: %s", type(error).__name__)
                 await asyncio.sleep(1)
 
     async def storage_observed(self, row):
