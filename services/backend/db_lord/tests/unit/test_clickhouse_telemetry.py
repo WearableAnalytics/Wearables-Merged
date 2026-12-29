@@ -1,15 +1,16 @@
 import json
+import traceback
 from datetime import UTC, datetime, timedelta
-from urllib.parse import parse_qs
 from uuid import UUID
 
-import httpx
 import pytest
+from clickhouse_connect.driver.exceptions import DatabaseError
 
 from app.core.exceptions import TelemetryUnavailableError
 from app.db.clickhouse import telemetry
 from app.db.clickhouse.telemetry import CHUNK_MAX_NS, ClickHouseTelemetryRepo, ns, timestamp
 from app.telemetry.constants import TELEMETRY_MAX_LIMIT
+from tests.helpers.clickhouse import FakeClickHouseClient
 
 pytestmark = pytest.mark.anyio
 
@@ -18,7 +19,7 @@ DATASET = UUID("da000000-0000-0000-0000-000000000000")
 END = datetime(2025, 6, 1, tzinfo=UTC)
 
 
-class FakeClickHouse:
+class FakeClickHouse(FakeClickHouseClient):
     """Answers db_lord's queries: point queries from `points`, probes from `latest`."""
 
     def __init__(self, points=(), latest=None, fail=False):
@@ -27,27 +28,25 @@ class FakeClickHouse:
         self.fail = fail
         self.requests = []
 
-    def __call__(self, request: httpx.Request) -> httpx.Response:
-        sql = request.content.decode()
-        params = {key: values[0] for key, values in parse_qs(request.url.query.decode()).items()}
+    def select(self, sql, params):
         self.requests.append((sql, params))
         if self.fail:
-            return httpx.Response(500, text="Code: 241. DB::Exception: memory limit")
-        lower, upper = int(params["param_lower"]), int(params["param_upper"])
-        if "max(storage_time_ns) AS latest" in sql:
-            older = [p for p in self.points if lower <= int(p["storage_time_ns"]) < upper]
-            latest = max((int(p["storage_time_ns"]) for p in older), default=0)
-            return httpx.Response(200, text=json.dumps({"latest": str(latest), "points": str(len(older))}) + "\n")
-        rows = [p for p in self.points if lower <= int(p["storage_time_ns"]) < upper]
-        rows.sort(key=lambda p: -int(p["storage_time_ns"]))
-        if "param_limit" in params:
-            limit = int(params["param_limit"])
+            raise DatabaseError("Code: 241. DB::Exception: memory limit", code=241, name="MEMORY_LIMIT_EXCEEDED")
+        return [p for p in self.points if params["lower"] <= p["storage_time_ns"] < params["upper"]]
+
+    def rows(self, sql, params):
+        older = self.select(sql, params)
+        return [{"latest": max((p["storage_time_ns"] for p in older), default=0), "points": len(older)}]
+
+    def lines(self, sql, params):
+        rows = sorted(self.select(sql, params), key=lambda p: -p["storage_time_ns"])
+        if limit := params.get("limit"):
             if "WITH TIES" in sql and len(rows) > limit:
-                last = int(rows[limit - 1]["storage_time_ns"]) // 1_000
-                rows = [r for r in rows if int(r["storage_time_ns"]) // 1_000 >= last]
+                last = rows[limit - 1]["storage_time_ns"] // 1_000
+                rows = [r for r in rows if r["storage_time_ns"] // 1_000 >= last]
             elif "WITH TIES" not in sql:
                 rows = rows[:limit]
-        return httpx.Response(200, text="".join(reading_line(r) for r in rows))
+        return [reading_line(r).encode() for r in rows]
 
     def point_queries(self):
         return [(sql, params) for sql, params in self.requests if "max(storage_time_ns)" not in sql]
@@ -55,7 +54,7 @@ class FakeClickHouse:
 
 def point(at, fields, measurement="heart-rate", tags=None, point_id="00000000-0000-0000-0000-0000000000a1"):
     return {
-        "storage_time_ns": str(at if isinstance(at, int) else ns(at)),
+        "storage_time_ns": at if isinstance(at, int) else ns(at),
         "measurement": measurement,
         "point_id": point_id,
         "point_tags": tags or {"device-id": "patient-1"},
@@ -70,12 +69,8 @@ def reading_line(row):
 
 @pytest.fixture
 def repo_for():
-    clients = []
-
     def build(server):
-        client = httpx.AsyncClient(transport=httpx.MockTransport(server), base_url="http://clickhouse")
-        clients.append(client)
-        repo = ClickHouseTelemetryRepo(client, SCOPE)
+        repo = ClickHouseTelemetryRepo(server, SCOPE)
 
         async def dataset(bucket):
             return DATASET
@@ -83,7 +78,7 @@ def repo_for():
         repo.dataset = dataset
         return repo
 
-    yield build
+    return build
 
 
 async def test_device_id_filter_narrows_by_patient_and_keeps_the_tag_condition(repo_for):
@@ -95,10 +90,10 @@ async def test_device_id_filter_narrows_by_patient_and_keeps_the_tag_condition(r
     assert "FROM analytics.deduplicated_points" in sql
     assert "patient_id IN (SELECT arrayJoin" in sql
     assert "point_tags[{tag_0:String}]" in sql
-    assert params["param_scope"] == str(SCOPE) and params["param_dataset"] == str(DATASET)
-    assert params["param_measurement"] == "heart-rate"
-    assert params["param_values_0"] == f"['{SCOPE}']"
-    assert params["param_patients_0"] == f"['{SCOPE}']"
+    assert params["scope"] == SCOPE and params["dataset"] == DATASET
+    assert params["measurement"] == "heart-rate"
+    assert params["values_0"] == [str(SCOPE)]
+    assert params["patients_0"] == [SCOPE]
 
 
 async def test_patient_reference_keeps_exact_tags_and_filters_invalid_uuids(repo_for):
@@ -107,9 +102,9 @@ async def test_patient_reference_keeps_exact_tags_and_filters_invalid_uuids(repo
     await repo_for(server).read_window(None, END - timedelta(days=1), END, {"device-id-reference": values})
     sql, params = server.point_queries()[0]
     assert "patient_id IN (SELECT arrayJoin" in sql
-    assert params["param_tag_0"] == "device-id-reference"
-    assert params["param_values_0"] == f"['Patient/{SCOPE}', 'Patient/invalid']"
-    assert params["param_patients_0"] == f"['{SCOPE}']"
+    assert params["tag_0"] == "device-id-reference"
+    assert params["values_0"] == values
+    assert params["patients_0"] == [SCOPE]
 
 
 async def test_patient_id_filters_the_patient_column_only(repo_for):
@@ -117,7 +112,7 @@ async def test_patient_id_filters_the_patient_column_only(repo_for):
     await repo_for(server).read_window(None, END - timedelta(days=1), END, {"patient_id": [str(SCOPE), "invalid"]})
     sql, params = server.point_queries()[0]
     assert "patient_id IN (SELECT arrayJoin" in sql and "mapContains" not in sql
-    assert params["param_patients_0"] == f"['{SCOPE}']"
+    assert params["patients_0"] == [SCOPE]
 
 
 @pytest.mark.parametrize("tag", ["patient-id", "source-key"])
@@ -126,7 +121,7 @@ async def test_other_tags_keep_the_exact_tag_condition(repo_for, tag):
     await repo_for(server).read_window("heart-rate", END - timedelta(days=1), END, {tag: ["value"]})
     sql, params = server.point_queries()[0]
     assert "patient_id IN" not in sql
-    assert "point_tags[{tag_0:String}]" in sql and params["param_tag_0"] == tag
+    assert "point_tags[{tag_0:String}]" in sql and params["tag_0"] == tag
 
 
 async def test_window_reads_the_newest_day_first_with_ties(repo_for):
@@ -135,8 +130,8 @@ async def test_window_reads_the_newest_day_first_with_ties(repo_for):
     await repo.read_window("heart-rate", END - timedelta(days=365), END, limit=100)
     sql, params = server.point_queries()[0]
     assert "LIMIT {limit:UInt32} WITH TIES" in sql
-    assert params["param_limit"] == "101"
-    assert int(params["param_upper"]) - int(params["param_lower"]) == 86_400 * 10**9
+    assert params["limit"] == 101
+    assert params["upper"] - params["lower"] == 86_400 * 10**9
 
 
 async def test_window_does_not_split_a_timestamp_and_probes_for_older_points(repo_for):
@@ -178,7 +173,7 @@ async def test_stream_reads_bounded_chunks_and_skips_empty_spans(repo_for):
     blocks = [block async for block in repo_for(server).stream_lines(None, END - timedelta(days=365), END)]
     items = [json.loads(line) for line in b"".join(blocks).splitlines()]
     assert [item["fields"]["value"] for item in items] == [1, 2]
-    chunks = [(int(p["param_lower"]), int(p["param_upper"])) for _, p in server.point_queries()]
+    chunks = [(p["lower"], p["upper"]) for _, p in server.point_queries()]
     assert all(upper - lower <= CHUNK_MAX_NS for lower, upper in chunks)
     assert chunks == sorted(chunks, reverse=True)
     # The empty span between the two points costs one probe, not one query per week.
@@ -191,12 +186,13 @@ async def test_field_filter_selects_fields_in_clickhouse(repo_for):
     await repo_for(server).read_window(None, END - timedelta(days=1), END, fields=["value"])
     sql, params = server.point_queries()[0]
     assert "hasAny(mapKeys(fields)" in sql and "mapFilter(" in sql
-    assert params["param_fields"] == "['value']"
+    assert params["fields"] == ["value"]
 
 
 async def test_failed_queries_raise_service_unavailable(repo_for):
-    with pytest.raises(TelemetryUnavailableError):
+    with pytest.raises(TelemetryUnavailableError) as failure:
         await repo_for(FakeClickHouse(fail=True)).read_window(None, END - timedelta(days=1), END)
+    assert "memory limit" not in "".join(traceback.format_exception(failure.value))
 
 
 @pytest.mark.parametrize("limit", [0, TELEMETRY_MAX_LIMIT + 1])
@@ -213,13 +209,11 @@ async def test_window_rejects_invalid_limits(repo_for, limit):
     ],
 )
 async def test_stream_fails_when_clickhouse_stops_midway(repo_for, body):
-    async def send():
-        for index in range(0, len(body), 7):
-            yield body[index : index + 7]
-
+    server = FakeClickHouse()
+    server.lines = lambda sql, params: [body[index : index + 7] for index in range(0, len(body), 7)]
     received = []
     with pytest.raises(TelemetryUnavailableError):
-        stream = repo_for(lambda request: httpx.Response(200, content=send())).stream_lines(start=END, end=None)
+        stream = repo_for(server).stream_lines(start=END, end=None)
         async for block in stream:
             received.append(block)
     assert b"".join(received) == b'{"measurement":"steps"}\n'
@@ -242,10 +236,9 @@ async def test_dataset_is_looked_up_again_after_the_cache_expires(monkeypatch):
     now = 100.0
     monkeypatch.setattr(telemetry, "AsyncSessionLocal", Session)
     monkeypatch.setattr(telemetry.time, "monotonic", lambda: now)
-    async with httpx.AsyncClient() as client:
-        repo = ClickHouseTelemetryRepo(client, SCOPE)
-        assert [await repo.dataset(alias) for alias in ("a", "a", "b")] == [DATASET] * 3
-        assert lookups == ["a", "b"]
-        now += telemetry.DATASET_CACHE_SECONDS
-        await repo.dataset("a")
+    repo = ClickHouseTelemetryRepo(FakeClickHouse(), SCOPE)
+    assert [await repo.dataset(alias) for alias in ("a", "a", "b")] == [DATASET] * 3
+    assert lookups == ["a", "b"]
+    now += telemetry.DATASET_CACHE_SECONDS
+    await repo.dataset("a")
     assert lookups == ["a", "b", "a"]

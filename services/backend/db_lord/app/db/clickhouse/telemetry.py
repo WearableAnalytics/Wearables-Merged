@@ -2,19 +2,21 @@
 
 import asyncio
 import time
-from collections.abc import AsyncGenerator, Iterable
+from collections.abc import AsyncGenerator, AsyncIterator, Iterable
 from contextlib import aclosing
 from datetime import UTC, datetime, timedelta
+from typing import cast
 from uuid import UUID
 
-import httpx
+import aiohttp
 import orjson
-from clickhouse_connect.driver.binding import bind_query
+from clickhouse_connect.driver.exceptions import ClickHouseError
 from sqlalchemy import text
 
 from app.core.config import settings
 from app.core.exceptions import BadRequestError, TelemetryUnavailableError
 from app.core.utils import to_utc
+from app.db.clickhouse.client import ClickHouseClient
 from app.db.postgres.engine import AsyncSessionLocal
 from app.telemetry.constants import TELEMETRY_DEFAULT_LIMIT, TELEMETRY_MAX_LIMIT
 from app.telemetry.types import MeasurementSummary, NewestPoint, StructuredTelemetryItem, TelemetryWindowResult
@@ -29,6 +31,13 @@ CHUNK_GROWTH = 4
 # How long a bucket's dataset is kept before PostgreSQL is asked again.
 DATASET_CACHE_SECONDS = 60
 SELECTED_FIELDS = "mapFilter((k, v) -> has({fields:Array(String)}, k), fields)"
+# Their text can quote patient IDs from the query, so they are never passed on as a cause.
+CLICKHOUSE_ERRORS = (ClickHouseError, aiohttp.ClientError)
+LINE_SETTINGS = {
+    "output_format_json_escape_forward_slashes": 0,
+    # Build the lines in parallel before sorting instead of in one thread afterwards.
+    "query_plan_execute_functions_after_sorting": 0,
+}
 NEWEST_FIRST = "ORDER BY storage_time_ns DESC, measurement, point_id"
 # A reading as the JSON line that clients receive. The values in `fields` are JSON texts already.
 READING_LINE = (
@@ -67,8 +76,8 @@ def ns(value: datetime) -> int:
     return ((delta.days * 86_400 + delta.seconds) * 1_000_000 + delta.microseconds) * 1_000
 
 
-def timestamp(value: int | str) -> datetime:
-    return EPOCH + timedelta(microseconds=int(value) // 1_000)
+def timestamp(value: int) -> datetime:
+    return EPOCH + timedelta(microseconds=value // 1_000)
 
 
 def parse_reading(line: bytes) -> StructuredTelemetryItem:
@@ -103,15 +112,15 @@ def time_bounds(start: datetime | None, end: datetime | None) -> tuple[datetime,
 
 
 class ClickHouseTelemetryRepo:
-    def __init__(self, client: httpx.AsyncClient, scope_id: UUID):
+    def __init__(self, client: ClickHouseClient, scope_id: UUID):
         self.client = client
         self.scope_id = scope_id
         self._datasets: dict[str, tuple[UUID, float]] = {}
 
     async def ready(self) -> bool:
         try:
-            async with aclosing(self.query("SELECT point_id FROM analytics.deduplicated_points LIMIT 0")) as rows:
-                return await anext(rows, None) is None
+            await self.query("SELECT point_id FROM analytics.deduplicated_points LIMIT 0")
+            return True
         except TelemetryUnavailableError:
             return False
 
@@ -132,16 +141,11 @@ class ClickHouseTelemetryRepo:
 
     async def query_lines(self, sql: str, **params) -> AsyncGenerator[bytes]:
         """Run a query and yield its output in blocks of whole lines."""
-        _, query_params = bind_query(sql, params)
-        query_params["max_execution_time"] = str(settings.CLICKHOUSE_TIMEOUT_SECONDS)
-        query_params["output_format_json_escape_forward_slashes"] = "0"
-        # Build the lines in parallel before sorting instead of in one thread afterwards.
-        query_params["query_plan_execute_functions_after_sorting"] = "0"
         try:
-            async with self.client.stream("POST", "/", params=query_params, content=sql) as response:
-                response.raise_for_status()
+            client = await self.client.get()
+            async with await client.raw_stream(sql, params, LINE_SETTINGS) as received:
                 rest = b""
-                async for data in response.aiter_bytes():
+                async for data in cast(AsyncIterator[bytes], received):
                     # An error after the first rows is written into the output, after a carriage return.
                     # JSON escapes that character, so rows never contain it.
                     if b"\r" in data:
@@ -154,26 +158,24 @@ class ClickHouseTelemetryRepo:
                         rest += tail
                 if rest:
                     raise TelemetryUnavailableError("ClickHouse telemetry response is incomplete")
-        except httpx.HTTPError as error:
-            raise TelemetryUnavailableError("ClickHouse telemetry query failed") from error
+        except CLICKHOUSE_ERRORS:
+            raise TelemetryUnavailableError("ClickHouse telemetry query failed") from None
 
-    async def query(self, sql: str, **params) -> AsyncGenerator[dict]:
-        async with aclosing(self.query_lines(sql + " FORMAT JSONEachRow", **params)) as blocks:
-            async for block in blocks:
-                for line in block.splitlines():
-                    yield orjson.loads(line)
+    async def query(self, sql: str, **params) -> list[dict]:
+        try:
+            client = await self.client.get()
+            return list((await client.query(sql, params)).named_results())
+        except CLICKHOUSE_ERRORS:
+            raise TelemetryUnavailableError("ClickHouse telemetry query failed") from None
 
-    async def select(self, projection, bucket, where=(), suffix="", dataset=None, **params):
+    async def select(self, projection, bucket, where=(), suffix="", dataset=None, **params) -> list[dict]:
         conditions = ["scope_id = {scope:UUID}", "dataset_id = {dataset:UUID}", *where]
-        rows = self.query(
+        return await self.query(
             f"SELECT {projection} FROM analytics.deduplicated_points WHERE {' AND '.join(conditions)} {suffix}",
             scope=self.scope_id,
             dataset=dataset or await self.dataset(bucket),
             **params,
         )
-        async with aclosing(rows):
-            async for row in rows:
-                yield row
 
     @staticmethod
     def _filters(measurement, tags, fields):
@@ -207,18 +209,16 @@ class ClickHouseTelemetryRepo:
 
     async def _latest_before(self, dataset, conditions, params, lower, upper):
         """Return the newest storage_time_ns in [lower, upper), or None."""
-        rows = self.select(
+        [row] = await self.select(
             "max(storage_time_ns) AS latest, count() AS points",
             None,
             [*conditions, "storage_time_ns >= {lower:Int64}", "storage_time_ns < {upper:Int128}"],
             dataset=dataset,
-            lower=str(lower),
-            upper=str(upper),
+            lower=lower,
+            upper=upper,
             **params,
         )
-        async with aclosing(rows):
-            row = await anext(rows)
-        return int(row["latest"]) if int(row["points"]) else None
+        return row["latest"] if row["points"] else None
 
     async def _read(
         self, measurement, start, end, tags, fields, bucket, limit=None, complete_timestamps=False, where=()
@@ -418,15 +418,11 @@ class ClickHouseTelemetryRepo:
             **params,
         )
 
-        async def collect(rows):
-            async with aclosing(rows):
-                return [row async for row in rows]
-
-        newest_rows, last_hour_rows = await asyncio.gather(collect(newest), collect(last_hour))
+        newest_rows, last_hour_rows = await asyncio.gather(newest, last_hour)
 
         lines: dict[tuple, list[tuple[int, float]]] = {}
         for row in reversed(last_hour_rows):
-            reading = (int(row["storage_time_ns"]) // 10**9, row["value"])
+            reading = (row["storage_time_ns"] // 10**9, row["value"])
             lines.setdefault((row["patient_id"], *row["source"]), []).append(reading)
 
         points: dict[UUID, list[NewestPoint]] = {}
@@ -440,7 +436,7 @@ class ClickHouseTelemetryRepo:
             )
             if row["measurement"] == "heart-rate":
                 point["last_hour"] = lines.get((row["patient_id"], *row["source"]), [])
-            points.setdefault(UUID(row["patient_id"]), []).append(point)
+            points.setdefault(row["patient_id"], []).append(point)
         return points
 
     async def measurements(self, bucket=None, measurement=None, patient_id: UUID | None = None):
@@ -452,7 +448,7 @@ class ClickHouseTelemetryRepo:
         if patient_id is not None:
             where.append("patient_id = {patient:UUID}")
             params["patient"] = patient_id
-        rows = self.query(
+        rows = await self.query(
             "SELECT measurement, groupUniqArrayArray(field_keys) AS fields, groupUniqArrayArray(tag_keys) AS tags, "
             "groupUniqArrayArray(source_keys) AS sources, min(first_time_ns) AS first, max(last_time_ns) AS last "
             f"FROM analytics.measurement_catalog WHERE {' AND '.join(where)} "
@@ -470,7 +466,7 @@ class ClickHouseTelemetryRepo:
                 first_timestamp=timestamp(row["first"]),
                 last_timestamp=timestamp(row["last"]),
             )
-            async for row in rows
+            for row in rows
         ]
 
     async def tag_values(self, measurement, tag_key, limit=500, bucket=None):
@@ -480,7 +476,7 @@ class ClickHouseTelemetryRepo:
             raise ValueError("measurement must be a non-empty string")
         return [
             row["tag_value"]
-            async for row in self.select(
+            for row in await self.select(
                 "DISTINCT point_tags[{key:String}] AS tag_value",
                 bucket,
                 ["measurement = {name:String}", "mapContains(point_tags, {key:String})"],

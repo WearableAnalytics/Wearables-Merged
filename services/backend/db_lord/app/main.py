@@ -3,7 +3,6 @@ import logging
 from collections.abc import AsyncGenerator
 from contextlib import AsyncExitStack, asynccontextmanager
 
-import httpx
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -43,6 +42,7 @@ from app.core.exceptions import (
     TelemetryUnavailableError,
 )
 from app.core.json_types import JsonObject
+from app.db.clickhouse.client import ClickHouseClient
 from app.db.clickhouse.telemetry import ClickHouseTelemetryRepo
 from app.db.postgres.engine import engine as pg_engine
 from app.services.telemetry_service import TelemetryService
@@ -96,13 +96,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
                 raise ValueError("ClickHouse telemetry requires a scope and storage credentials")
             async with pg_engine.begin() as conn:
                 await conn.exec_driver_sql("SELECT 1")
-            client = await resources.enter_async_context(
-                httpx.AsyncClient(
-                    base_url=settings.CLICKHOUSE_URL,
-                    auth=(settings.CLICKHOUSE_USER, settings.CLICKHOUSE_PASSWORD),
-                    timeout=settings.CLICKHOUSE_TIMEOUT_SECONDS,
-                )
+            client = ClickHouseClient(
+                settings.CLICKHOUSE_URL,
+                settings.CLICKHOUSE_USER,
+                settings.CLICKHOUSE_PASSWORD,
+                settings.CLICKHOUSE_TIMEOUT_SECONDS,
             )
+            resources.push_async_callback(client.close)
             repo = ClickHouseTelemetryRepo(client, settings.TELEMETRY_SCOPE_ID)
             if not await _wait_for_clickhouse(repo):
                 raise ConnectionError("Failed to query ClickHouse during startup.")

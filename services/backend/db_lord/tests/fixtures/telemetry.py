@@ -10,6 +10,7 @@ import pytest
 
 from app.core.json_types import JsonObject
 from app.core.utils import to_utc
+from app.db.clickhouse.client import ClickHouseClient
 from app.db.clickhouse.telemetry import ClickHouseTelemetryRepo, ns
 from app.telemetry.types import StructuredTelemetryItem, TelemetryWindowResult
 
@@ -81,8 +82,10 @@ async def clickhouse_client(clickhouse_url):
 
 
 @pytest.fixture
-def integration_telemetry_repo(clickhouse_client) -> ClickHouseTelemetryRepo:
-    return SingleDatasetRepo(clickhouse_client, SCOPE_ID)
+async def integration_telemetry_repo(clickhouse_url):
+    client = ClickHouseClient(clickhouse_url, "test", "test", 30)
+    yield SingleDatasetRepo(client, SCOPE_ID)
+    await client.close()
 
 
 @pytest.fixture
