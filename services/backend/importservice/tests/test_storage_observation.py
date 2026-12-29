@@ -1,20 +1,33 @@
 import asyncio
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import httpx
 import pytest
+from clickhouse_connect.driver.exceptions import DatabaseError, OperationalError
 
 from app.config import Settings
 from app.worker import Worker
 
 
-def worker_for(settings, handler, backend="clickhouse"):
+class FakeClickHouse:
+    def __init__(self, found=(), error=None):
+        self.found, self.error, self.queries = found, error, []
+
+    async def query(self, query, external_data):
+        self.queries.append((query, external_data))
+        if self.error:
+            raise self.error
+        return SimpleNamespace(result_rows=[(receipt_id,) for receipt_id in self.found])
+
+
+def worker_for(settings, clickhouse=None, backend="clickhouse"):
     settings.telemetry_storage_backend = backend
     settings.clickhouse_receipt_url = "http://clickhouse:8123"
     settings.clickhouse_receipt_user, settings.clickhouse_receipt_password = "verifier", "secret"
     worker = Worker(SimpleNamespace(), SimpleNamespace(), settings)
-    worker.http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    worker.clickhouse = clickhouse
     return worker
 
 
@@ -39,33 +52,26 @@ def row(index):
 
 
 async def test_one_request_carries_the_whole_batch_as_an_external_table(settings):
-    seen = []
-
-    def handler(request):
-        seen.append(request)
-        return httpx.Response(200, text="")
-
+    clickhouse = FakeClickHouse()
     rows = [row(i) for i in range(500)]
-    await worker_for(settings, handler).observed_rows(rows)
-    assert len(seen) == 1
-    request = seen[0]
-    assert request.url.params["wanted_structure"] == "receipt_id UUID, hash String, ts Int64"
-    assert "analytics.receipt_index" in request.url.params["query"]
-    assert len(str(request.url)) < 4000, "rows must not be placed in the URL"
-    body = request.content.decode()
+    await worker_for(settings, clickhouse).observed_rows(rows)
+    [(query, wanted)] = clickhouse.queries
+    assert wanted.query_params["wanted_structure"] == "receipt_id UUID, hash String, ts Int64"
+    assert "analytics.receipt_index" in query
+    assert str(rows[0]["id"]) not in query, "rows must not be placed in the URL"
+    body = wanted.files[0].data.decode()
     assert all(f"{r['id']}\t{r['output_sha256']}\t{r['timestamp_ns']}" in body for r in rows)
 
 
 async def test_only_rows_reported_by_clickhouse_are_returned(settings):
     rows = [row(i) for i in range(4)]
-    found = f"{rows[1]['id']}\n{rows[3]['id']}\n"
-    worker = worker_for(settings, lambda request: httpx.Response(200, text=found))
+    worker = worker_for(settings, FakeClickHouse(found=[rows[1]["id"], rows[3]["id"]]))
     assert await worker.observed_rows(rows) == [rows[1], rows[3]]
 
 
 async def test_clickhouse_error_raises_so_no_row_is_confirmed(settings):
-    worker = worker_for(settings, lambda request: httpx.Response(500, text="boom"))
-    with pytest.raises(httpx.HTTPStatusError):
+    worker = worker_for(settings, FakeClickHouse(error=DatabaseError("boom")))
+    with pytest.raises(DatabaseError):
         await worker.observed_rows([row(1)])
 
 
@@ -83,7 +89,7 @@ async def test_observe_drains_full_batches_without_sleeping_then_polls(settings,
     async def confirm(rows):
         confirmed.extend(rows)
 
-    worker = worker_for(settings, lambda request: httpx.Response(200, text=""))
+    worker = worker_for(settings)
     worker.repo = SimpleNamespace(
         unconfirmed=unconfirmed, confirm_storage_batch=confirm, give_up_unverified=none_expired
     )
@@ -99,17 +105,23 @@ async def test_observe_drains_full_batches_without_sleeping_then_polls(settings,
     assert sleeps == [0, 0, 0.05, 0.05], "only a full batch is followed immediately by another"
 
 
-async def test_client_waits_longer_than_the_server_query_limit(settings):
-    seen = []
+async def test_client_waits_longer_than_the_server_query_limit(settings, monkeypatch):
+    connect = AsyncMock(return_value=FakeClickHouse())
+    monkeypatch.setattr("app.worker.get_async_client", connect)
+    await worker_for(settings).observed_rows([row(1)])
+    options = connect.call_args.kwargs
+    assert options["send_receive_timeout"] > options["settings"]["max_execution_time"]
 
-    def handler(request):
-        seen.append(request)
-        return httpx.Response(200, text="")
 
-    await worker_for(settings, handler).observed_rows([row(1)])
-    server_limit = float(seen[0].url.params["max_execution_time"])
-    client_limit = seen[0].extensions["timeout"]["read"]
-    assert client_limit > server_limit
+async def test_connects_once_and_again_after_a_failure(settings, monkeypatch):
+    connect = AsyncMock(side_effect=[OperationalError("down"), FakeClickHouse()])
+    monkeypatch.setattr("app.worker.get_async_client", connect)
+    worker = worker_for(settings)
+    with pytest.raises(OperationalError):
+        await worker.observed_rows([row(1)])
+    await worker.observed_rows([row(1)])
+    await worker.observed_rows([row(1)])
+    assert connect.call_count == 2
 
 
 async def test_a_failed_full_batch_waits_for_the_poll_interval(settings, caplog, sleeps):
@@ -124,14 +136,14 @@ async def test_a_failed_full_batch_waits_for_the_poll_interval(settings, caplog,
     async def confirm(rows):
         raise AssertionError("nothing may be confirmed while ClickHouse fails")
 
-    worker = worker_for(settings, lambda request: httpx.Response(503, text="unavailable"))
+    worker = worker_for(settings, FakeClickHouse(error=DatabaseError("unavailable")))
     worker.repo = SimpleNamespace(
         unconfirmed=unconfirmed, confirm_storage_batch=confirm, give_up_unverified=none_expired
     )
     with pytest.raises(asyncio.CancelledError):
         await worker.observe()
     assert sleeps == [0.05, 0.05], "a failure must not trigger an immediate next batch"
-    assert "ingestion_storage_observation_unavailable: HTTPStatusError" in caplog.text
+    assert "ingestion_storage_observation_unavailable: DatabaseError" in caplog.text
     assert "unavailable" not in caplog.text.replace("observation_unavailable", "")
 
 
@@ -147,7 +159,7 @@ async def test_records_past_the_give_up_age_are_counted_and_logged(settings, cap
     async def unconfirmed(limit, retry, retry_max):
         raise asyncio.CancelledError
 
-    worker = worker_for(settings, lambda request: httpx.Response(200, text=""))
+    worker = worker_for(settings)
     worker.repo = SimpleNamespace(give_up_unverified=give_up, unconfirmed=unconfirmed)
     before = STORAGE_UNVERIFIED._value.get()
     with pytest.raises(asyncio.CancelledError):
@@ -178,7 +190,7 @@ async def test_influxdb_confirms_each_row_every_five_seconds_and_never_gives_up(
         sleeps.append(seconds)
         raise asyncio.CancelledError
 
-    worker = worker_for(settings, lambda request: httpx.Response(200, text=""), "influxdb")
+    worker = worker_for(settings, backend="influxdb")
     worker.repo = SimpleNamespace(unconfirmed=unconfirmed, confirm_storage_batch=confirm)
     worker.storage_observed = observed
     monkeypatch.setattr("app.worker.asyncio.sleep", sleep)
