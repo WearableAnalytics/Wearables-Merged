@@ -412,6 +412,8 @@ class ClickHouseTelemetryRepo:
                 **query_params,
             },
             content=sql,
+            # Parquet is compressed already, and httpx asks for gzip by default.
+            headers={"Accept-Encoding": "identity"} if file_format == "parquet" else None,
         )
         try:
             async with asyncio.timeout(EXPORT_QUEUE_SECONDS):
