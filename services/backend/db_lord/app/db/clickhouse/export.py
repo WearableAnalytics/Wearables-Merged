@@ -31,18 +31,14 @@ FORMATS = {
         "Parquet",
     ),
 }
-# Keeps the last write of each point, as the view deduplicated_points does. Unlike FINAL it can be sorted on disk,
-# and it does not open all parts of the table at once.
-VERSION = (
-    "row_number() OVER (PARTITION BY patient, measurement, time_us, storage_time_ns, point_id "
-    "ORDER BY typed_offset DESC)"
+# The fields that have no column of their own, as JSON. Their values are JSON texts already.
+FIELDS_TEXT = (
+    "if(empty(extra), '', concat('{', arrayStringConcat(arrayMap((k, v) -> "
+    "concat(toJSONString(k), ':', v), mapKeys(extra), mapValues(extra)), ','), '}'))"
 )
-# Copies of a reading have the same time, so only the readings of one time are compared at once.
-EARLIER_COPIES = (
-    "groupArray(reading_key) OVER (PARTITION BY patient, measurement, time_us ORDER BY storage_time_ns, point_id "
-    "ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)"
-)
-# More threads finish little sooner, but leave more sorted files to merge, which takes memory.
+TIME = "patient, measurement, time_us"
+POINT = f"{TIME}, storage_time_ns, point_id"
+# With more threads, dashboards that load during an export get much slower, and the export needs more memory.
 MAX_THREADS = 2
 
 
@@ -66,22 +62,28 @@ def export_settings(memory_bytes: int) -> dict[str, str]:
         "prefer_external_sort_block_bytes": "1000000",
         "temporary_files_buffer_size": "65536",
         # Parquet holds whole row groups in memory, several at a time.
-        "output_format_parquet_row_group_size": "100000",
+        "output_format_parquet_row_group_size": "50000",
     }
 
 
 def export_sql(file_format: ExportFormat, conditions: list[str]) -> str:
     timestamp, value, left_out, output = FORMATS[file_format]
+    readings = (
+        f"SELECT patient_id AS patient, measurement, {MICROSECOND} AS time_us, storage_time_ns, point_id, "
+        f"typed_offset, point_tags['category'] AS category, {value} AS export_value, "
+        f"mapSort(mapFilter((k, v) -> NOT ({left_out}), fields)) AS extra, {FIELDS_TEXT} AS fields_text, "
+        f"{READING_KEY} AS reading_key FROM analytics.telemetry_points WHERE {' AND '.join(conditions)}"
+    )
+    # Only this step sorts all rows; the next two only reorder the readings of one time.
+    # It keeps the last write of each point, like the view deduplicated_points. Unlike FINAL it can sort on disk,
+    # and it does not open all parts of the table at once.
+    points = f"SELECT * FROM ({readings}) ORDER BY {POINT}, typed_offset DESC LIMIT 1 BY {POINT}"
+    # Copies of a reading have the same time. The first one stays.
+    unique = (
+        f"SELECT * FROM ({points}) ORDER BY {TIME}, reading_key, storage_time_ns, point_id "
+        f"LIMIT 1 BY {TIME}, reading_key"
+    )
     return (
         f"SELECT {timestamp} AS timestamp, measurement, toString(patient) AS patient_id, category, "
-        "export_value AS value, if(empty(extra), '', concat('{', arrayStringConcat(arrayMap((k, v) -> "
-        "concat(toJSONString(k), ':', v), mapKeys(extra), mapValues(extra)), ','), '}')) AS fields FROM ("
-        f"SELECT *, {EARLIER_COPIES} AS earlier_copies FROM ("
-        f"SELECT *, {VERSION} AS version FROM ("
-        f"SELECT {MICROSECOND} AS time_us, measurement, patient_id AS patient, storage_time_ns, point_id, "
-        f"point_tags['category'] AS category, {value} AS export_value, "
-        f"mapSort(mapFilter((k, v) -> NOT ({left_out}), fields)) AS extra, {READING_KEY} AS reading_key, "
-        f"typed_offset FROM analytics.telemetry_points WHERE {' AND '.join(conditions)})) WHERE version = 1) "
-        "WHERE NOT has(earlier_copies, reading_key) "
-        f"ORDER BY patient, measurement, time_us, storage_time_ns, point_id FORMAT {output}"
+        f"export_value AS value, fields_text AS fields FROM ({unique}) ORDER BY {POINT} FORMAT {output}"
     )

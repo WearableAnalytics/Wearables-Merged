@@ -227,19 +227,71 @@ async def test_export_keeps_one_copy_among_readings_of_the_same_time(integration
     assert sorted(row["value"] for row in csv.DictReader(io.StringIO(content.decode()))) == ["1", "2", "3"]
 
 
-async def test_export_keeps_the_last_write_of_a_point(integration_telemetry_repo, clickhouse_client):
-    patient, point = uuid7(), uuid7()
-    for offset, value in ((2, "new"), (1, "old")):
-        # Separate inserts, so that the two writes are in separate parts of the table.
-        response = await clickhouse_client.post(
-            "/",
-            content="INSERT INTO analytics.telemetry_points VALUES "
-            f"('{SCOPE_ID}', '{DATASET_ID}', '{patient}', 'steps', {int(START.timestamp())} * 1000000000, '{point}', "
-            f"map('source-key', 'watch'), map('value', '\"{value}\"'), nan, {offset})",
+async def test_export_keeps_the_last_write_and_the_first_copy(integration_telemetry_repo, clickhouse_client):
+    patient, other = sorted((uuid7(), uuid7()))
+    minute, month = 60 * 10**9, 40 * 86_400 * 10**9
+
+    def row(point, after, record, name, offset=0, owner=patient, measurement="steps", source="watch", **fields):
+        return {
+            "scope_id": str(SCOPE_ID),
+            "dataset_id": str(DATASET_ID),
+            "patient_id": str(owner),
+            "measurement": measurement,
+            "storage_time_ns": telemetry.ns(START) + after,
+            "point_id": str(UUID(int=point)),
+            "point_tags": {"category": name} | ({"source-key": source} if source else {}),
+            "fields": {key: json.dumps(value) for key, value in {"source_record_id": record, **fields}.items()},
+            "typed_offset": offset,
+        }
+
+    # The two lists are separate parts of the table. Each reading has its name in the category.
+    parts = [
+        [
+            row(1, 0, "a", "replaced", offset=1),
+            row(2, minute + 200, "b", "later copy"),
+            row(3, 2 * minute, "c", "same time 1"),
+            row(5, 3 * minute, "e", "replaced", offset=1),
+            row(6, 3 * minute, "e", "not a copy of the last write"),
+            row(7, 4 * minute, "f", "legacy 1", source=None, value=1),
+            row(1, 0, "a", "other measurement", measurement="weight"),
+            row(9, month, "g", "later copy"),
+        ],
+        [
+            row(1, 0, "a", "last write", offset=2),
+            row(4, minute + 100, "b", "first copy"),
+            row(4, 2 * minute, "d", "same time 2"),
+            row(5, 3 * minute, "x", "last write of 5", offset=2),
+            row(8, 4 * minute, "f", "legacy copy", source=None, value=1),
+            row(9, 4 * minute, "f", "legacy 2", source=None, value=2),
+            row(1, 0, "a", "other patient", owner=other),
+            row(8, month, "g", "first copy of the next month"),
+        ],
+    ]
+    try:
+        await clickhouse_client.post("/", content="SYSTEM STOP MERGES analytics.telemetry_points")
+        for part in parts:
+            content = "INSERT INTO analytics.telemetry_points FORMAT JSONEachRow\n" + "\n".join(map(json.dumps, part))
+            response = await clickhouse_client.post("/", content=content)
+            assert response.status_code == 200, response.text
+        file = await integration_telemetry_repo.export(
+            "csv", start=START, end=START + timedelta(days=60), tags={"patient_id": [str(patient), str(other)]}
         )
-        assert response.status_code == 200, response.text
-    content = await export(integration_telemetry_repo, "csv", tags={"patient_id": [str(patient)]})
-    assert [row["value"] for row in csv.DictReader(io.StringIO(content.decode()))] == ["new"]
+        content = b"".join([data async for data in file]).decode()
+    finally:
+        await clickhouse_client.post("/", content="SYSTEM START MERGES analytics.telemetry_points")
+    assert [row["category"] for row in csv.DictReader(io.StringIO(content))] == [
+        "last write",
+        "first copy",
+        "same time 1",
+        "same time 2",
+        "last write of 5",
+        "not a copy of the last write",
+        "legacy 1",
+        "legacy 2",
+        "first copy of the next month",
+        "other measurement",
+        "other patient",
+    ]
 
 
 async def test_large_export_is_sorted_on_disk(integration_telemetry_repo, clickhouse_client, monkeypatch):
@@ -262,7 +314,7 @@ async def test_large_export_is_sorted_on_disk(integration_telemetry_repo, clickh
     response = await clickhouse_client.post(
         "/",
         content="SELECT max(ProfileEvents['ExternalSortWritePart']) FROM system.query_log "
-        "WHERE type = 'QueryFinish' AND query LIKE '%earlier_copies%'",
+        "WHERE type = 'QueryFinish' AND query LIKE '%fields_text%'",
     )
     assert int(response.text) > 0
 
