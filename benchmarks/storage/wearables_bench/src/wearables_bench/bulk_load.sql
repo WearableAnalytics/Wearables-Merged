@@ -1,6 +1,6 @@
--- Build telemetry_events rows from staged readings, as the importer, mapper and adapter would.
+-- Build messages for telemetry_messages from staged readings, as the importer, mapper and adapter would.
 -- Per-type tags and constants come from rows that went through the real pipeline (wearables_bench.templates).
-INSERT INTO analytics.telemetry_events (
+INSERT INTO analytics.telemetry_messages (
     schema_version, delivery_id, observation_id, point_id, scope_id, dataset_id, patient_id,
     event_time_ns, storage_time_ns, interval_start_ns, interval_end_ns, time_precision, measurement,
     tags, float_fields, string_fields, provider, native_writer_id, collector_id, measuring_device_id,

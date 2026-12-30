@@ -47,7 +47,18 @@ UPLOAD_TOPICS = {
 ADAPTER_GROUP = "wearables-telemetry-adapter-v1"
 COMMAND_SECONDS = 1800  # the slowest command builds every image
 MEMORY_LIMIT = re.compile(r"(max_memory_usage_for_user = )\d+")
-TELEMETRY_TABLES = ("telemetry_events", "telemetry_points", "receipt_index", "telemetry_sink_rejects")
+TELEMETRY_TABLES = (
+    *("readings", "measurement_types", "patient_measurements", "receipt_index", "telemetry_sink_rejects"),
+    "bench_landed",
+)
+# The readings do not name their upload or when they arrived, so record both here.
+LANDED = """
+CREATE TABLE IF NOT EXISTS analytics.bench_landed
+    (patient_id UUID, upload String, readings UInt64, at DateTime64(6, 'UTC')) ENGINE = MergeTree ORDER BY patient_id;
+CREATE MATERIALIZED VIEW IF NOT EXISTS analytics.bench_landed_feed TO analytics.bench_landed AS
+SELECT patient_id, string_fields['ingestion_upload_id'] AS upload, count() AS readings, max(landed_at) AS at
+FROM analytics.telemetry_messages GROUP BY patient_id, upload;
+"""
 
 
 def read_env(path: Path) -> dict[str, str]:
@@ -151,7 +162,7 @@ class Stack:
     def reset(self) -> None:
         """Empty the telemetry store, the patients and the upload archive of this project's stack."""
         self.stop_queries()
-        self._clickhouse("".join(
+        self._clickhouse(LANDED + "".join(
                 f"SYSTEM START MERGES analytics.{name}; TRUNCATE TABLE analytics.{name};\n" for name in TELEMETRY_TABLES
             ))
         self._postgres("db_lord", "TRUNCATE public.patients CASCADE;")
