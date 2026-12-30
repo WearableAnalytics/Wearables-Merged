@@ -3,7 +3,7 @@
 Attributes are drawn along a fixed causal order so correlated traits stay correlated:
 cohort -> age -> sex -> BMI -> archetype -> fitness -> resting HR / HRV -> routine ->
 clinical backbone (Synthea or sampled) -> habits. Anchors are exact twins or variants
-around the owner's two exports; their personal values arrive through a calibration
+around the profiled exports; their values arrive through a calibration
 """
 
 from collections.abc import Mapping, Sequence

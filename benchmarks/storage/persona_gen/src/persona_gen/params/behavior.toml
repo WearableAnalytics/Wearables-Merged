@@ -171,7 +171,7 @@ auto_detectable = false
 min_minutes = 12.0
 
 [workouts.types.micro_strength]
-source = "spec: Person B logs single sets (~2 min); kept rare via habits.micro_workout_share"
+source = "spec: single logged sets (~2 min); kept rare via habits.micro_workout_share"
 template = "steady"
 activity = "strength"
 intensity = [0.55, 0.08]

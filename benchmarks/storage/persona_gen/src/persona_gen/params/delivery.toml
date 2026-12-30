@@ -34,7 +34,7 @@ lag = [[1.0, 300.0, 1.0]]
 gait_lag = [[1.0, 1300.0, 1.1]]
 
 [manual]
-source = "assumption: manual and third-party logging (scales, nutrition) arrives minutes to hours later; Person B nutrition logs lag p50 ~12 h"
+source = "assumption: manual and third-party logging (scales, nutrition) arrives minutes to hours later; nutrition logs in one private export lag p50 ~12 h"
 lag = [[0.5, 60.0, 1.0], [0.5, 40000.0, 0.8]]
 
 [app]

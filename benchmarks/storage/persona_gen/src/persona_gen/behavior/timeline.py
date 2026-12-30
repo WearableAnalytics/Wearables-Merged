@@ -665,7 +665,7 @@ class TimelineBuilder:
         day = self.plan.days[i]
         log = self.p.dose_log
         if log and min(log) <= day <= max(log):
-            # Twins replay the owner's real dose days (and times, when logged).
+            # Twins replay the logged dose days (and times, when logged).
             if day not in log:
                 return False
             hour = log[day]

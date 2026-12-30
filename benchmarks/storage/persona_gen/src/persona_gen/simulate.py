@@ -344,7 +344,7 @@ def _ecg(persona: Persona, rows: list[dict[str, Any]], tz: Any, streams: Streams
 
 # TODO(realism): Investigate the 30-45% twin steps target miss across both anchor sets.
 def _calibrate_twin(persona: Persona, ctx: SimulationContext, streams: Streams) -> None:
-    """Match a twin's realized steps and sleep to the owner's profiled medians.
+    """Match a twin's realized steps and sleep to the profiled medians of its anchor.
 
     Behaviour parameters map to outcomes only through the whole simulation, so a short
     pilot (own random streams, discarded) measures the twin's median steps and asleep hours

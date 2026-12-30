@@ -39,7 +39,7 @@ twin_steps_device_ratio = { native = 0.9, companion = 1.0 }   # observed wearabl
 
 # The anchor set itself is not in this file:
 # - default: real LifeSnaps participants, params/defaults/anchors-lifesnaps.toml (public, CC BY 4.0)
-# - private: an overlay with meta.replace = ["anchors.profiles"], e.g. the owner's set under
+# - private: an overlay with meta.replace = ["anchors.profiles"], e.g. a local set under
 #   .local/calibration/ (persona-gen generate --overlay .local/calibration)
 # Each profile needs age, sex, archetype, wearable, phone, conditions, medications and
 # traits; optional: timezone, latitude, longitude, occupation, trajectory, upgrades, dose_log.

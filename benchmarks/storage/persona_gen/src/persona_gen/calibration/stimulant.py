@@ -92,7 +92,7 @@ def dose_overlay(effect: dict[str, Any], anchor: str, dose_log: Path) -> dict[st
             "profiles": {
                 anchor: {
                     "source": (
-                        f"calibrated: dose days vs skip days from the owner's log "
+                        f"calibrated: dose days vs skip days from the dose log "
                         f"({effect['dose_days']} vs {effect['skip_days']} days)"
                     ),
                     "dose_log": str(dose_log),

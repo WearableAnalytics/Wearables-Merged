@@ -58,7 +58,7 @@ wrist_temperature_mean = 36.0
 wrist_temperature_sigma = 0.25
 
 [responsiveness]
-source = "assumption: population spread around conservative defaults; owner-measured anchor values stay with the twins"
+source = "assumption: population spread around conservative defaults; measured anchor values stay with the twins"
 hr_on_tau_seconds = [25.0, 60.0]        # uniform range: time constant of HR rise
 hr_off_tau_seconds = [45.0, 130.0]      # fast recovery component after effort
 recovery_slow_fraction = [0.15, 0.35]   # share of elevation that recovers with the slow component
@@ -224,7 +224,7 @@ preferred_slots = { morning = 0.55, lunch = 0.2, evening = 0.25 }
 abandonment_multiplier = 0.9
 
 [habits]
-source = "assumption: rare behaviours kept for anchor-like personas (spec: Person B quirks are not typical)"
+source = "assumption: rare behaviours kept for anchor-like personas, not typical of the population"
 micro_workout_share = 0.02          # personas who log very short (~2 min) strength sets
 micro_workouts_per_day = [1.0, 4.0]
 nutrition_logger_share = 0.03

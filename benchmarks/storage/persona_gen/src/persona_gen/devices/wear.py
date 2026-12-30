@@ -146,7 +146,7 @@ def signal_traits(persona: Persona, params: Mapping[str, Any], rng: np.random.Ge
         "night_wear": float(rng.beta(*wear["night_wear_beta"])),
     }
     for key in ("adherence", "night_wear", "fit"):
-        if key in persona.traits:  # anchors: profiled from the owner's exports
+        if key in persona.traits:  # anchors: profiled from an export
             traits[key] = float(persona.traits[key])
     return traits
 
