@@ -76,7 +76,8 @@ def export_sql(file_format: ExportFormat, conditions: list[str]) -> str:
         f"SELECT patient_id AS patient, measurement, {MICROSECOND} AS time_us, storage_time_ns, point_id, "
         f"typed_offset, point_tags['category'] AS category, {value} AS export_value, "
         f"mapSort(mapFilter((k, v) -> NOT ({INTERNAL_FIELD} OR {left_out}), fields)) AS extra, "
-        f"{FIELDS_TEXT} AS fields_text, {READING_KEY} AS reading_key FROM analytics.telemetry_points WHERE {' AND '.join(conditions)}"
+        f"{FIELDS_TEXT} AS fields_text, {READING_KEY} AS reading_key "
+        f"FROM analytics.telemetry_points WHERE {' AND '.join(conditions)}"
     )
     # Only this step sorts all rows; the next two only reorder the readings of one time.
     # It keeps the last write of each point, like the view deduplicated_points. Unlike FINAL it can sort on disk,
