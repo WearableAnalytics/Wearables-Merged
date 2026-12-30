@@ -10,8 +10,6 @@ clinical data. Parameters come from public datasets, a few private personal expo
 
 Originally started to generate datasets for testing storage and query performance of different dbs, but then it mutated into this.
 
-Architecture, record model and parameter rules are in [docs/DESIGN.md](docs/DESIGN.md).
-
 ## Modes
 
 | Mode | Selected by | Content |
@@ -37,8 +35,20 @@ uv run persona-gen --help
 Library API: [`src/persona_gen/api.py`](src/persona_gen/api.py), [`src/persona_gen/dataset.py`](src/persona_gen/dataset.py)
 and [`src/persona_gen/uploads/`](src/persona_gen/uploads/__init__.py).
 
-Output is Hive-partitioned Parquet plus a manifest.
-Schemas are in `src/persona_gen/output/schema.py`. Output is deterministic for a given recipe, parameters and code version. The manifest records the parameter values per file.
+## Output
+
+Hive-partitioned Parquet plus a manifest. The columns are defined in `src/persona_gen/output/schema.py`. Every table
+has a `patient_id`.
+
+| Table | Content |
+| --- | --- |
+| `observations` | One row per platform record, linked to its device and its truth row |
+| `workouts`, `routes`, `ecg` | Recorded workouts, GPS points of outdoor workouts, single-lead ECG recordings |
+| `truth_*` | What really happened: behavior intervals, days, nights, workouts, HRV and wear |
+| `events` | Conditions, medications, illness, travel, injuries, hospital stays and device changes |
+| `personas`, `devices`, `app_sync` | Persona attributes, device periods, sync sessions of the app |
+
+Output is deterministic for a given recipe, parameters and code version. The manifest records the parameter values per file.
 
 ## Profiles
 
@@ -82,6 +92,15 @@ the start of the generation window. Generate at least as many patients as person
 are reused and the persona is flagged `synthea_reused`. Conditions and medications map to generator classes by
 regex in `params/clinical.toml`.
 
+## Parameters
+
+Each table in `params/*.toml` needs a `source` label: `assumption`, `calibrated`, `reference`, `platform` or `spec`,
+followed by details. Nested tables inherit it, and unlabelled values are rejected.
+
+An overlay is a TOML file that changes parameters: `[meta] target = "<file>"` names the file it changes, and
+`[params.<file>...]` tables can change several files. `[meta] replace = ["dotted.path"]` empties a table before the
+merge. Pass overlays with `--overlay`; later ones win over earlier ones and over the defaults.
+
 ## Calibration data
 
 | Source | Used for | Handling |
@@ -98,6 +117,18 @@ is about 9 GB). The datasets keep their own licences (LifeSnaps CC BY 4.0, Kaggl
 their Kaggle pages. The default CSV lookup searches the working directory and its parents. With fitted
 defaults enabled, `generate` uses a cached Zepp overlay if the CSV is absent. If both are absent, it warns
 and omits the Zepp model, so fixtures made without the CSV have no Zepp devices. The manifest lists applied overlays.
+
+Convert the downloaded data, then compare a generated dataset with it:
+
+```sh
+uv run persona-gen convert-calibration kaggle "$KAGGLE_CSV" .local/calibration/raw/kaggle
+uv run persona-gen adapt-calibration kaggle .local/calibration/raw/kaggle .local/calibration/observed/kaggle
+uv run persona-gen validate-storage --real .local/calibration/observed/kaggle --device zepp_amazfit \
+  --fixture .local/personas --out .local/results/zepp-storage.json
+```
+
+`lifesnaps` works the same way with the BSON file. `adapt-calibration apple` reads an Apple Health export archive
+directly. `fit-lifesnaps-device` and `fit-zepp-overlay` write device overlays.
 
 | Environment variable | Effect |
 | --- | --- |
@@ -128,7 +159,8 @@ Tests need no downloaded data. Some write large temp files; set `TMPDIR` if the 
   Fitbit writes to Health Connect.
 - Device measurement error is loosely based on published validation studies, but the exact values are still
   assumptions. The calibration data has no True label / reference ECG or sleep study.
-- Overlapping records from several sources are emitted as stored, not deduplicated.
+- Neither platform removes duplicates from raw reads, so overlapping records are emitted from every source. (I still
+  have to test actual HealthKit and Health Connect behavior)
 - Phone carry, sleep-stage confusion, medication and illness effect sizes, Zepp iOS share (0.05), charging and
   step bias are all vibes-based assumptions (see `source` labels).
 - In the plain variant, gaps and level changes have no modelled cause.
