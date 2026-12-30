@@ -44,6 +44,7 @@ UPLOAD_TOPICS = {
     "wearables-lp",
     "wearables-telemetry-v1",
 }
+ADAPTER_GROUP = "wearables-telemetry-adapter-v1"
 COMMAND_SECONDS = 1800  # the slowest command builds every image
 MEMORY_LIMIT = re.compile(r"(max_memory_usage_for_user = )\d+")
 TELEMETRY_TABLES = ("telemetry_events", "telemetry_points", "receipt_index", "telemetry_sink_rejects")
@@ -166,17 +167,18 @@ class Stack:
     def reset_uploads(self) -> None:
         """Empty the upload archive, including uploads that the platform is still working on."""
         # The running importer holds row locks in changing order, which can deadlock with TRUNCATE.
-        self._compose("--progress", "quiet", "stop", "importservice")
+        # The telemetry adapter refuses to start at a deleted message, so its position moves while it is stopped.
+        self._compose("--progress", "quiet", "stop", "importservice", "telemetry-adapter")
         self._drop_messages()
         self._postgres(
             "wearables_ingestion",
             "TRUNCATE ingestion.uploads, ingestion.upload_records, ingestion.records, ingestion.outbox, "
             "ingestion.events;",
         )
-        self._compose("--progress", "quiet", "up", "-d", "--wait", "importservice")
+        self._compose("--progress", "quiet", "up", "-d", "--wait", "importservice", "telemetry-adapter")
 
     def _drop_messages(self) -> None:
-        """Delete what is still queued in Kafka. The consumers go on at the new start of each topic."""
+        """Delete what is still queued in Kafka. The consumers go on at the new end of each topic."""
         tool = "/opt/kafka/bin/kafka-{}.sh --bootstrap-server localhost:9092 "
         described = self._compose(
             "exec", "-T", "kafka", "bash", "-ec", tool.format("topics") + "--describe", capture=True
@@ -190,6 +192,9 @@ class Stack:
         command = tool.format("delete-records") + "--offset-json-file /dev/stdin"
         content = json.dumps({"partitions": queued, "version": 1})
         self._compose("exec", "-T", "kafka", "bash", "-ec", command, stdin=content, capture=True)
+        command = tool.format("consumer-groups") + f"--group {ADAPTER_GROUP} --topic wearables-lp "
+        command += "--reset-offsets --to-latest --execute"
+        self._compose("exec", "-T", "kafka", "bash", "-ec", command, capture=True)
 
     def down(self) -> None:
         """Remove this project's containers, volumes and locally built images, and its credentials."""
