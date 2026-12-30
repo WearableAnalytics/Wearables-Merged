@@ -4,6 +4,3 @@ image:
   repository: wearables-local/db-lord
   tag: dev
   pullPolicy: Never              # use the image built into minikube
-env:
-  # ClickHouse has 2 GiB here, and each of the two pods can run an export.
-  CLICKHOUSE_EXPORT_MEMORY_BYTES: "1000000000"

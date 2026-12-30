@@ -31,7 +31,7 @@ FORMATS = {
         "Parquet",
     ),
 }
-# The import service's own IDs and checksums, which make up half of a file. The JSON endpoints return them.
+# The import service's own IDs and checksums. The JSON endpoints return them.
 INTERNAL_FIELD = "k = 't_ingested' OR startsWith(k, 'ingestion_')"
 # The fields that have no column of their own, as JSON. Their values are JSON texts already.
 FIELDS_TEXT = (
@@ -40,7 +40,7 @@ FIELDS_TEXT = (
 )
 TIME = "patient, measurement, time_us"
 POINT = f"{TIME}, storage_time_ns, point_id"
-# With more threads, dashboards that load during an export get much slower, and the export needs more memory.
+# Few threads, to leave processors for dashboards that load during an export and to need less memory.
 MAX_THREADS = 2
 
 

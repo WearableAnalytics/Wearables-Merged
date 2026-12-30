@@ -310,7 +310,7 @@ async def test_export_keeps_the_last_write_and_the_first_copy(integration_teleme
     ]
 
 
-async def test_large_export_is_sorted_on_disk(integration_telemetry_repo, clickhouse_client, monkeypatch):
+async def test_large_export_is_sorted_on_disk(integration_telemetry_repo, clickhouse_client):
     patient, rows = uuid7(), 200_000
     response = await clickhouse_client.post(
         "/",
@@ -322,7 +322,6 @@ async def test_large_export_is_sorted_on_disk(integration_telemetry_repo, clickh
         f"FROM numbers({rows})",
     )
     assert response.status_code == 200, response.text
-    monkeypatch.setattr(telemetry.settings, "CLICKHOUSE_EXPORT_MEMORY_BYTES", 1_000_000_000)
     content = await export(integration_telemetry_repo, "csv", tags={"patient_id": [str(patient)]})
     times = [line.split(b",", 1)[0] for line in content.splitlines()[1:]]
     assert len(times) == rows and times == sorted(times)
