@@ -11,7 +11,7 @@ describe('the one-line conclusion is built from the values, not by the model', (
   test('names when the deviation started and which measurements deviate', () => {
     const headline = explainHeadline(out(flu));
     expect(headline.tone).toBe('deviates');
-    expect(headline.text).toMatch(/^Since Wed 11 Mar, \d of 6 measurements deviate from this patient's baseline: /);
+    expect(headline.text).toMatch(/^Since Wed 11 Mar, \d+ of 12 measurements deviate from this patient's baseline: /);
     expect(headline.text).toContain('Resting heart rate');
   });
 
