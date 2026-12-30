@@ -188,7 +188,7 @@ async def test_results_are_idempotent_and_publication_is_not_storage_proof(repos
     assert (await repository.receipt(upload_id, claims))["storedConfirmedCount"] == 1
 
 
-async def test_distinct_source_records_cannot_overwrite_the_same_database_point(repository, batch, claims):
+async def test_an_exact_copy_from_another_source_record_is_rejected(repository, batch, claims):
     upload_id, _ = await accept(repository, batch, claims)
     batch["measurements"]["instantaneous"][0]["sourceRecordId"] = "different-record-same-instant"
     await accept(repository, batch, claims)
@@ -200,6 +200,19 @@ async def test_distinct_source_records_cannot_overwrite_the_same_database_point(
             await conn.execute("SELECT error_code FROM ingestion.records WHERE id=%s", (second["record_id"],))
         ).fetchone()
         assert row["error_code"] == "projection_collision"
+
+
+async def test_readings_of_the_same_time_with_another_end_or_value_are_kept(repository, batch, claims):
+    line = f"steps,device-id-reference=Patient/{claims['patientId']} value=%s,period_end=\"2026-10-30T10:%s:00Z\" 1793355300000000000"
+    for number in range(4):
+        batch["measurements"]["instantaneous"][0]["sourceRecordId"] = f"record-{number}"
+        await accept(repository, batch, claims)
+    jobs = [await claim(repository) for _ in range(4)]
+    outcomes = [
+        await apply(repository, await result_for(repository, job["record_id"], line % reading))
+        for job, reading in zip(jobs, [(10, 16), (12, 16), (10, 17), (10, 16)], strict=True)
+    ]
+    assert outcomes == ["normalized", "normalized", "normalized", "rejected"]
 
 
 async def test_two_sources_can_report_the_same_time_without_overwriting(repository, batch, claims):
