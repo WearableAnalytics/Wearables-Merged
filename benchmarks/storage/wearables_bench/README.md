@@ -119,12 +119,12 @@ Each load has one arrival model. A list of values runs the step once per value.
 ## How it measures
 
 - **Latency** counts from the planned send time. If the platform falls behind, waiting requests get slower in the report
-  instead of being sent later unnoticed.
+  instead of being sent later unnoticed. An upload that waits for the same phone's last one counts from when it is sent.
 - **Uploads** are the app's request bodies for new patients, signed like the web backend signs them. One phone sends one
   upload at a time. *Queryable* is the time until ClickHouse returns the readings.
-- **Stored data** skips the importer, which would take hours. One reading of every type goes through the real pipeline
-  first, and ClickHouse builds the bulk rows from those stored rows (`bulk_load.sql`), so a change of the mapping needs no
-  change here. Bulk rows have no upload receipts.
+- **Stored data** skips the importer, which would take much longer. One reading of every type goes through the real
+  pipeline first, and ClickHouse builds the bulk rows from those stored rows (`bulk_load.sql`), so a change of the mapping
+  needs no change here. Bulk rows have no upload receipts.
 - **Fully merged start**: reads get slower with every file (part) that ClickHouse has not merged yet. Most
   scenarios start from merged partitions, so runs are comparable. A store that receives uploads all day has more parts
   and reads more slowly. `merged = false` shows that: ClickHouse then leaves the stored data as it was inserted.

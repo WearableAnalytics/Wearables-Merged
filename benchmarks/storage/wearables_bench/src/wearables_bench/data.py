@@ -60,7 +60,7 @@ SELECT string_fields['source_record_id'], measurement, float_fields['value'] / f
        scope_id, dataset_id, tags, mapFilter((k, v) -> k != 'workout_activity_type', string_fields)
 FROM analytics.telemetry_events WHERE patient_id = {patient:UUID}
 """
-BATCH_ROWS = 500_000  # the rows are wide, so larger inserts would take tens of gigabytes of memory
+BATCH_ROWS = 500_000  # the rows are wide, so larger inserts need a lot of memory
 BATCHES_AT_ONCE = 3
 COPY_SHIFT = 61  # seconds between copies of a persona, so that copies do not share timestamps
 
@@ -209,9 +209,9 @@ async def _store(platform: Platform, sql: str, batch: int, limit: asyncio.Semaph
 
 
 async def _insert(platform: Platform, table: pa.Table) -> None:
-    for start in range(0, table.num_rows, 500_000):
+    for start in range(0, table.num_rows, BATCH_ROWS):
         sink = pa.BufferOutputStream()
-        pq.write_table(table.slice(start, 500_000), sink, compression="lz4")
+        pq.write_table(table.slice(start, BATCH_ROWS), sink, compression="lz4")
         data = sink.getvalue().to_pybytes()
         await platform.store.raw_insert("wearables_bench.readings", table.column_names, data, fmt="Parquet")
 
