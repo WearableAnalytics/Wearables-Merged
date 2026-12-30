@@ -29,6 +29,14 @@ def _escape_md(value: str) -> str:
     return value.replace("|", "\\|").replace("\n", " ")
 
 
+def _format_system(system: str) -> str:
+    if system == "http://loinc.org/":
+        return "LOINC"
+    if system == "https://wearableanalytics.github.io/fhir/CodeSystem/measurement":
+        return "Custom"
+    return _escape_md(system)
+
+
 def build_markdown(data: dict) -> str:
     contract = data.get("numericContract", "")
     paths = (data.get("measurement") or {}).get("paths") or []
@@ -38,9 +46,10 @@ def build_markdown(data: dict) -> str:
         "",
         "This page is **automatically generated** from the FHIR mapping:",
         "",
-        f"- **Repository file:** [`services/backend/fhir-mapper-validator/config/mapping.yaml`]({GITHUB_BLOB})",
+        f"- **Repository file:** [services/backend/fhir-mapper-validator/config/mapping.yaml]({GITHUB_BLOB})",
         f"- **Edit on GitHub:** [Open in GitHub editor]({GITHUB_EDIT})",
-        f"- **Numeric Contract:** `{contract}`",
+        f"- **Numeric Contract:** {contract}",
+        "- **Code systems:** LOINC (`http://loinc.org/`), Custom (`https://wearableanalytics.github.io/fhir/CodeSystem/measurement`)",
         "",
     ]
 
@@ -48,7 +57,7 @@ def build_markdown(data: dict) -> str:
     sections: list[str] = []
     for path_cfg in paths:
         path = str(path_cfg.get("path", ""))
-        category = path.removeprefix("measurements.")
+        category = path.removeprefix("measurements.").capitalize()
         mappings = path_cfg.get("mappings") or []
 
         key_to_code = _rule_map(mappings, "codeCodingCodeZero")
@@ -57,9 +66,9 @@ def build_markdown(data: dict) -> str:
         code_to_unit = _rule_map(mappings, "valueUnit")
 
         total += len(key_to_code)
-        sections.append(f"## `{path}` ({len(key_to_code)} metrics)")
+        sections.append(f"## {category} ({len(key_to_code)} metrics)")
         sections.append("")
-        sections.append("| Raw Type | Key | Code | Canonical Unit | Display | System |")
+        sections.append("| Raw Type | Key | Code | Unit | Display | System |")
         sections.append("|---|---|---|---|---|---|")
 
         for key, code in key_to_code.items():
@@ -68,7 +77,7 @@ def build_markdown(data: dict) -> str:
             display = code_to_display.get(code, "")
             system = code_to_system.get(code, "")
             sections.append(
-                f"| `{_escape_md(raw_type)}` | `{_escape_md(key)}` | `{_escape_md(code)}` | `{_escape_md(unit)}` | {_escape_md(display)} | `{_escape_md(system)}` |"
+                f"| `{_escape_md(raw_type)}` | {_escape_md(key)} | {_escape_md(code)} | {_escape_md(unit)} | {_escape_md(display)} | {_format_system(system)} |"
             )
         sections.append("")
 

@@ -192,6 +192,21 @@ class MeasurementContractTest {
         assertEquals("Cel", temp.getAsJsonObject("valueQuantity").get("unit").getAsString());
     }
 
+    @Test void usesCanonicalCodeSystemUris() {
+        var allowed = java.util.Set.of(
+                "http://loinc.org/",
+                "https://wearableanalytics.github.io/fhir/CodeSystem/measurement");
+        for (var path : config.getMeasurement().getPaths()) {
+            var systems = path.getMappings().stream()
+                    .filter(m -> m.getFieldName().equals("codeCodingSystemZero"))
+                    .findFirst().orElseThrow();
+            for (var entry : systems.getMap()) {
+                assertTrue(allowed.contains(entry.getValue()),
+                        path.getPath() + " key=" + entry.getKey() + " has non-canonical system: " + entry.getValue());
+            }
+        }
+    }
+
     @Test void buildsAdminMappingSummaryFromSingleSourceOfTruth() {
         var summary = org.example.admin.AdminHttpServer.buildMappingSummary("config/mapping.yaml", "abc123", config, 100);
         assertEquals("wearables-numeric/2", summary.get("numericContract").getAsString());

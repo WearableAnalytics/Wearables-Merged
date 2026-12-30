@@ -124,7 +124,7 @@
   }
 }
 
-/* Keep short headers on one line */
+/* Keep short headers and first-column code keys on one line */
 .md-typeset th:first-child,
 .md-typeset td:first-child code {
   white-space: nowrap;
