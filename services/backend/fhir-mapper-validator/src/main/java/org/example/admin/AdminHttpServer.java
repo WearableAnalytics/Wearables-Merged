@@ -160,6 +160,10 @@ public final class AdminHttpServer {
         JsonObject root = new JsonObject();
         root.addProperty("mappingPath", mappingPath);
         root.addProperty("artifactVersion", artifactVersion == null ? "" : artifactVersion);
+        String serviceVersion = System.getenv("SERVICE_VERSION");
+        if (serviceVersion != null && !serviceVersion.isBlank()) {
+            root.addProperty("imageVersion", serviceVersion.trim());
+        }
         root.addProperty("numericContract", mapping.getNumericContract() == null ? "" : mapping.getNumericContract());
         root.addProperty("validationFrequency", validationFrequency);
 
@@ -172,6 +176,10 @@ public final class AdminHttpServer {
             log.warn("Could not read raw mapping YAML from {}: {}", mappingPath, e.getMessage());
         }
         root.addProperty("rawYaml", rawYaml);
+        String contentHash = (mapping.getVersion() != null && mapping.getVersion().startsWith("sha256:"))
+                ? mapping.getVersion()
+                : MappingVersionSyncer.computeContentHash(rawYaml);
+        root.addProperty("mappingContentHash", contentHash);
 
         JsonArray categories = new JsonArray();
         if (mapping.getMeasurement() != null && mapping.getMeasurement().getPaths() != null) {

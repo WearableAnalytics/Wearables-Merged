@@ -373,7 +373,7 @@ class PolarProvider(BaseCloudProvider):
                     )
         for night in bundle.get("recovery", []):
             for field, metric, unit in [
-                ("hrv_samples", "POLAR_NIGHTLY_HRV_SAMPLE", "ms"),
+                ("hrv_samples", "HEART_RATE_VARIABILITY_RMSSD", "ms"),
                 ("breathing_samples", "RESPIRATORY_RATE", "/min"),
             ]:
                 for clock, value in (night.get(field) or {}).items():
@@ -389,7 +389,7 @@ class PolarProvider(BaseCloudProvider):
             if temp.get("sleep_time_skin_temperature_celsius") is not None:
                 inst.append(
                     InstantaneousMeasurement(
-                        type="POLAR_SLEEP_SKIN_TEMPERATURE",
+                        type="SKIN_TEMPERATURE",
                         unit="Cel",
                         value=temp["sleep_time_skin_temperature_celsius"],
                         timestamp=self._timestamp(temp["sleep_date"] + "T00:00:00"),
@@ -521,7 +521,7 @@ class PolarProvider(BaseCloudProvider):
 
                 inst.append(
                     InstantaneousMeasurement(
-                        type="POLAR_SLEEP_SCORE",
+                        type="SLEEP_SCORE",
                         timestamp=end_dt,
                         value=float(sleep_score),
                         unit="1",
@@ -628,7 +628,7 @@ class PolarProvider(BaseCloudProvider):
             if isinstance(distance, (int, float)) and distance > 0:
                 cum.append(
                     CumulativeMeasurement(
-                        type="POLAR_WORKOUT_DISTANCE",
+                        type="DISTANCE_WALKING_RUNNING",
                         value=float(distance),
                         unit="m",
                         periodStart=start_dt,
@@ -643,7 +643,7 @@ class PolarProvider(BaseCloudProvider):
             if isinstance(calories, (int, float)) and calories > 0:
                 cum.append(
                     CumulativeMeasurement(
-                        type="POLAR_WORKOUT_ENERGY",
+                        type="ACTIVE_ENERGY_BURNED",
                         value=float(calories),
                         unit="kcal",
                         periodStart=start_dt,
@@ -661,7 +661,7 @@ class PolarProvider(BaseCloudProvider):
                 if isinstance(avg_hr, (int, float)):
                     inst.append(
                         InstantaneousMeasurement(
-                            type="POLAR_WORKOUT_MEAN_HR",
+                            type="WORKOUT_MEAN_HR",
                             timestamp=end_dt,
                             value=float(avg_hr),
                             unit="/min",
@@ -671,7 +671,7 @@ class PolarProvider(BaseCloudProvider):
                 if isinstance(max_hr, (int, float)):
                     inst.append(
                         InstantaneousMeasurement(
-                            type="POLAR_WORKOUT_MAX_HR",
+                            type="WORKOUT_MAX_HR",
                             timestamp=end_dt,
                             value=float(max_hr),
                             unit="/min",
