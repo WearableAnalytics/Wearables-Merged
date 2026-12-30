@@ -70,3 +70,16 @@ WHERE _error = '' AND k.schema_version = 1 AND k.source_row < k.source_row_count
     AND k.patient_id != toUUID('00000000-0000-0000-0000-000000000000')
     AND k.delivery_id != toUUID('00000000-0000-0000-0000-000000000000')
     AND (k.output_sha256 IS NULL OR match(k.output_sha256, '^[0-9a-f]{64}$'));
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS analytics.telemetry_kafka_messages
+TO analytics.telemetry_messages
+AS SELECT
+    * REPLACE (unhex(output_sha256) AS output_sha256),
+    _partition AS typed_partition,
+    _offset AS typed_offset
+FROM analytics.telemetry_kafka AS k
+-- Qualified, because the REPLACE above shadows the hex column.
+WHERE _error = '' AND k.schema_version = 1 AND k.source_row < k.source_row_count
+    AND k.patient_id != toUUID('00000000-0000-0000-0000-000000000000')
+    AND k.delivery_id != toUUID('00000000-0000-0000-0000-000000000000')
+    AND (k.output_sha256 IS NULL OR match(k.output_sha256, '^[0-9a-f]{64}$'));

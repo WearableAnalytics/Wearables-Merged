@@ -284,6 +284,11 @@ def test_clickhouse_new_and_existing_volumes_get_the_same_tables():
     sql = ROOT / "gitops/apps/platform/clickhouse-telemetry/sql"
     assert (sql / "init/004_derived.sql").read_text() == (sql / "migrations/001_derived.sql").read_text()
     assert (sql / "init/005_readings.sql").read_text() == (sql / "migrations/012_readings.sql").read_text()
+    # The migration also creates what the first two init files have for it.
+    migration = (sql / "migrations/013_readings_feed.sql").read_text()
+    assert (sql / "init/006_readings_feed.sql").read_text() in migration
+    assert (sql / "init/001_telemetry.sql").read_text().split("\n\n")[-1] in migration
+    assert (sql / "init/007_kafka.sql").read_text().split("\n\n")[-1] in migration
 
 
 def test_grafana_shows_plugin_results_with_the_access_rules_of_telemetry():
@@ -343,7 +348,7 @@ def test_clickhouse_compose_and_helm_share_the_initial_schema():
     source = next(volume.split(":")[0] for volume in volumes if ":/docker-entrypoint-initdb.d:" in volume)
     expected = {path.name: path.read_text().strip() for path in (compose.parent / source).glob("*.sql")}
     assert set(expected) == {"001_telemetry.sql", "003_readers.sql", "004_derived.sql",
-                             "005_readings.sql", "007_kafka.sql"}
+                             "005_readings.sql", "006_readings_feed.sql", "007_kafka.sql"}
     documents = render_clickhouse("--set", "kafkaBroker=kafka:9092")
     data = resource(documents, "ConfigMap", "review-sql")["data"]
     assert {name: sql.strip() for name, sql in data.items() if name.endswith(".sql")} == expected
