@@ -47,7 +47,7 @@ data:
     # Wait for the initial schema. The image accepts remote connections only after all init
     # scripts. Do not wait for an object that a migration adds to an existing volume.
     for attempt in $(seq 1 60); do
-      if [[ "$(client --query 'EXISTS TABLE analytics.deduplicated_points' 2>/dev/null)" == 1 ]]; then
+      if [[ "$(client --query 'EXISTS TABLE analytics.receipt_index' 2>/dev/null)" == 1 ]]; then
         break
       fi
       if [[ $attempt == 60 ]]; then echo "ClickHouse is not ready" >&2; exit 1; fi

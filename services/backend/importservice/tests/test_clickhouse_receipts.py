@@ -42,7 +42,7 @@ def sha(index):
 
 def land(receipt, index, delivery=None, source_row=0, source_row_count=1, hash_=None, ts=None):
     run(
-        "INSERT INTO analytics.telemetry_events (schema_version, delivery_id, observation_id, point_id, scope_id, "
+        "INSERT INTO analytics.telemetry_messages (schema_version, delivery_id, observation_id, point_id, scope_id, "
         "dataset_id, patient_id, event_time_ns, storage_time_ns, time_precision, measurement, "
         "receipt_id, output_sha256, source_row, source_row_count, typed_partition, typed_offset) VALUES "
         f"(1, '{delivery or uuid4()}', '{uuid4()}', '{uuid4()}', '{SCOPE}', '{DATASET}', '{PATIENT}', "
@@ -82,7 +82,7 @@ async def worker(settings, verifier):
 
 
 async def test_the_receipt_role_cannot_read_events(verifier):
-    response = httpx.post(URL, auth=verifier, content="SELECT count() FROM analytics.telemetry_events", timeout=60)
+    response = httpx.post(URL, auth=verifier, content="SELECT count() FROM analytics.telemetry_messages", timeout=60)
     assert response.status_code != 200
     assert "ACCESS_DENIED" in response.text or "Not enough privileges" in response.text
 
@@ -135,7 +135,7 @@ async def test_malformed_sink_rows_are_not_observed(worker):
 async def test_a_batch_lookup_reads_a_small_part_of_the_receipt_index(worker):
     total, batch = 200_000, 1_000
     run(
-        "INSERT INTO analytics.telemetry_events (schema_version, delivery_id, observation_id, point_id, scope_id, "
+        "INSERT INTO analytics.telemetry_messages (schema_version, delivery_id, observation_id, point_id, scope_id, "
         "dataset_id, patient_id, event_time_ns, storage_time_ns, time_precision, measurement, "
         "receipt_id, output_sha256, source_row, source_row_count, typed_partition, typed_offset) "
         f"SELECT 1, generateUUIDv4(), generateUUIDv4(), generateUUIDv4(), '{SCOPE}', '{DATASET}', '{PATIENT}', "

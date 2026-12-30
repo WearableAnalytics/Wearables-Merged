@@ -11,14 +11,11 @@ compose=(docker compose --env-file /tmp/wearables-clickhouse.env
 "${compose[@]}" up -d --wait --pull never clickhouse postgres
 "${compose[@]}" exec -T clickhouse bash -ec \
   'clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --multiquery' \
-  < clickhouse/tests/foundation.sql
+  < clickhouse/tests/readings_feed.sql
 ```
 
-`clickhouse/tests/read_path.sql`, on another fresh volume, and
-`clickhouse/tests/reader_provenance.sql` check the read table the same way.
-`clickhouse/tests/derived.sql`, on a fresh volume, checks the plugin results.
-`clickhouse/tests/readings.sql`, on a fresh volume, checks which readings count as copies, and
-`clickhouse/tests/readings_feed.sql` what is kept of a message.
+`readings_feed.sql` checks what is kept of a message. `readings.sql`, which readings count as copies, and
+`derived.sql`, the plugin results, need a fresh volume each.
 
 ## Default stack
 

@@ -261,7 +261,7 @@ def test_clickhouse_migrations_run_before_setup_with_ids_substituted(tmp_path):
     assert data["001_example.sql"] == "SELECT 's1', 'd1';\n"
     script = data["migrate.sh"]
     assert "Applied migration $version was changed" in script
-    assert "EXISTS TABLE analytics.deduplicated_points" in script
+    assert "EXISTS TABLE analytics.receipt_index" in script
 
 
 def test_clickhouse_migrations_need_ids_and_ordered_names(tmp_path):
@@ -287,8 +287,10 @@ def test_clickhouse_new_and_existing_volumes_get_the_same_tables():
     # The migration also creates what the first two init files have for it.
     migration = (sql / "migrations/013_readings_feed.sql").read_text()
     assert (sql / "init/006_readings_feed.sql").read_text() in migration
-    assert (sql / "init/001_telemetry.sql").read_text().split("\n\n")[-1] in migration
+    base = (sql / "init/001_telemetry.sql").read_text().split("\n\n")
+    assert base[1] in migration
     assert (sql / "init/007_kafka.sql").read_text().split("\n\n")[-1] in migration
+    assert base[3] in (sql / "migrations/014_stop_old_tables.sql").read_text()
 
 
 def test_grafana_shows_plugin_results_with_the_access_rules_of_telemetry():
