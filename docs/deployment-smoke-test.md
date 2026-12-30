@@ -29,16 +29,14 @@ These commands build the shared importer and migration image once. The importer 
 | Upload archived | The importer returned HTTP 202, the matching SHA-256 of the submitted bytes, one identified record and a receipt ID. |
 | Storage observed | The same receipt reports one normalized reading and one confirmed storage write. Pending milestones are printed when observed. |
 | Protected CSV returned 72 bpm | The BFF accepted the export credential, extraction could authenticate to db-lord, and the CSV contained exactly one matching source record with the expected patient, source, timestamp and value. |
-| Stored reading has the SHA-256 of the upload | The JSON API returned the same record with the hash of the submitted bytes. The CSV leaves out this field. |
 
-Each `TIME` line measures elapsed time as seen by the client, including a failed step. The archive-to-storage interval includes receipt polling and any retry delay. The total covers the runner from setup through the check of the stored hash. Pod scheduling and image pulls happen before the runner starts.
+Each `TIME` line measures elapsed time as seen by the client, including a failed step. The archive-to-storage interval includes receipt polling and any retry delay. The total covers the runner from setup through the check of the CSV. Pod scheduling and image pulls happen before the runner starts.
 
 Run `docker compose -p wearables-smoke-demo stop` in the same directory after the demo. This preserves the local database and the generated `.env` for the next presentation.
 
 ## Enable the Argo CD check
 
 1. Deploy the db-lord version with `HEAD /telemetry/ready` before updating extraction and its probe. The route uses the existing telemetry operator credential. Extraction's `/health` checks the process. Its `/ready` returns 503 when db-lord is unreachable or rejects that credential. The public BFF keeps the normal export authorization rules.
-   Deploy an importer image whose check reads the hash from the JSON API before, or together with, the db-lord version that leaves the `ingestion_*` fields out of exports. An older check fails with that db-lord. The new check works with both.
 2. Provision a dedicated synthetic patient/case and a dedicated approved research account in the test environment. Create its export token through **API Access**. The personal export token has the account's existing export privileges. Store it as a credential. The check never needs an admin password, JWT signing key, database password or Kubernetes API access.
 3. Create a Secret in the **importservice namespace** using the team's Sealed Secrets process. Supply keys `SMOKE_PATIENT_ID` (the synthetic patient's UUID), `SMOKE_CASE_TOKEN` (that case's enrollment JWT), and `SMOKE_EXPORT_TOKEN`. The client checks the configured patient against the case token before sending a reading. The importer independently authenticates the token. Rotate expired or revoked tokens through the normal application workflow.
 4. Use an importer image from this change. Enable the check in the importservice Helm values for the target environment. Supply its actual participant-facing HTTPS origin and the name of the Secret. The runner uses normal TLS certificate validation.
