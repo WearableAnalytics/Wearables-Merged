@@ -5,7 +5,8 @@ Parses raw line-protocol payloads into structured columns.
 import os
 from pyspark.sql import SparkSession
 from pyspark.sql.functions import (
-    array, array_compact, coalesce, col, lit, nullif, regexp_extract, regexp_replace, size, split, struct, to_date, when,
+    array, array_compact, coalesce, col, current_timestamp, expr, lit, nullif, regexp_extract, regexp_replace, size,
+    split, struct, to_date, when,
 )
 
 # --- Config from environment ---
@@ -25,6 +26,14 @@ SILVER_PATH = f"s3a://{SILVER_LAKEFS_REPO}/{SILVER_LAKEFS_BRANCH}/silver_datalak
 SILVER_CHECKPOINT_PATH = f"s3a://{SILVER_LAKEFS_REPO}/{SILVER_LAKEFS_BRANCH}/_checkpoints/structured_streaming_bronze_to_silver"
 QUARANTINE_PATH = f"s3a://{SILVER_LAKEFS_REPO}/{SILVER_LAKEFS_BRANCH}/silver_quarantine"
 QUARANTINE_CHECKPOINT_PATH = f"s3a://{SILVER_LAKEFS_REPO}/{SILVER_LAKEFS_BRANCH}/_checkpoints/structured_streaming_bronze_to_quarantine"
+
+# --- Plausibility: readings that cannot be real go to quarantine, not to silver ---
+# A heart rate outside this range (bpm) is a sensor artefact (loose watch, no skin contact). Gold's resting_hr is the
+# lowest hourly mean during sleep, so a single such reading would become the night's resting heart rate.
+HEART_RATE_MIN, HEART_RATE_MAX = 25, 220
+# A reading more than this ahead of the processing time comes from a device with a wrong clock. Up to it is accepted:
+# clocks drift and time zones get mixed up, but not by a day.
+MAX_FUTURE = "INTERVAL 1 DAY"
 
 # --- Spark Session ---
 spark = SparkSession.builder \
@@ -91,6 +100,10 @@ parsed_df = (
         when(col("value").isNull(), lit("missing_value")),
         when(col("event_time").isNull(), lit("missing_timestamp")),
         when(coalesce(col("measurement"), lit("")) == "", lit("missing_measurement")),
+        when((col("measurement") == "heart-rate") & ~col("value").between(HEART_RATE_MIN, HEART_RATE_MAX),
+             lit("implausible_heart_rate")),
+        when((col("measurement") == "steps") & (col("value") < 0), lit("negative_steps")),
+        when(col("event_time") > current_timestamp() + expr(MAX_FUTURE), lit("future_timestamp")),
     )))
 )
 

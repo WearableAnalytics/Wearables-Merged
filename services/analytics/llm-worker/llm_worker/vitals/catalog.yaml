@@ -1,6 +1,6 @@
 # Signal catalog: the meaning of every name in the gold serving tables. Shared by the gold job, the APIs, the
 # rules and the prompts; bump `version` when a meaning changes (sync_batches.catalog_version records it).
-version: 1
+version: 2
 
 # 5-minute buckets (vitals.series_5min.signal)
 series:
@@ -12,7 +12,9 @@ series:
 
 # One value per patient and day (vitals.daily_values.metric). period night = the main sleep, dated by the wake-up
 # day; day = the local calendar day. source_series: the series it is computed from when a device records one;
-# otherwise only a vendor summary can provide it.
+# otherwise only a vendor summary can provide it. The gold job computes them (gitops/apps/ml-pipeline/spark_jobs/jobs/
+# silver_to_gold.py, gold_features, which defines each one exactly); min_scale is the same there.
+# aggregate: mean, p10, sum (of readings or minutes), count (of hours), ratio (of two amounts), clock (a time of day).
 metrics:
   rhr:
     {label: Resting heart rate, unit: bpm, period: night, source_series: hr, aggregate: p10, direction: up,
@@ -35,3 +37,43 @@ metrics:
   steps:
     {label: Steps, unit: steps, period: day, source_series: steps, aggregate: sum, direction: down,
      min_scale: 1500.0}
+
+  # Activity of the day, from the watch's steps
+  active_hours:
+    {label: Active hours, unit: h, period: day, source_series: steps, aggregate: count, direction: down,
+     min_scale: 1.0, caveat: "Hours with at least 250 steps."}
+  sedentary_wake_hours:
+    {label: Sedentary waking hours, unit: h, period: day, source_series: steps, aggregate: count, direction: up,
+     min_scale: 1.0, caveat: "Worn hours between 06:00 and 22:00 with under 250 steps, not asleep."}
+  night_steps:
+    {label: Night steps, unit: steps, period: day, source_series: steps, aggregate: sum, direction: up,
+     min_scale: 200.0, caveat: "Steps between 00:00 and 05:00."}
+  acrophase_hour:
+    {label: Activity peak time, unit: h, period: day, source_series: steps, aggregate: clock, direction: up,
+     min_scale: 1.0, caveat: "Clock time (0-24) of the daily activity peak; 23.5 and 0.5 are one hour apart."}
+  iv_steps:
+    {label: Activity fragmentation, unit: ratio, period: day, source_series: steps, aggregate: ratio,
+     direction: up, min_scale: 0.1, caveat: "Intradaily variability of the hourly steps: about 0 smooth, 2 random."}
+
+  # Heart rate while awake
+  awake_hr:
+    {label: Awake heart rate, unit: bpm, period: day, source_series: hr, aggregate: mean, direction: up,
+     min_scale: 3.0, caveat: "Mean heart rate over the hours that are not asleep."}
+
+  # Sleep, from the device's sleep stages (the vendor decides what is asleep)
+  sleep_minutes:
+    {label: Sleep duration, unit: min, period: night, aggregate: sum, direction: down, min_scale: 30.0}
+  inbed_minutes:
+    {label: Time in bed, unit: min, period: night, aggregate: sum, direction: up, min_scale: 30.0}
+  sleep_efficiency:
+    {label: Sleep efficiency, unit: ratio, period: night, aggregate: ratio, direction: down, min_scale: 0.03,
+     caveat: "Asleep minutes / in-bed minutes, 0-1."}
+  bedtime:
+    {label: Bedtime, unit: h, period: night, aggregate: clock, direction: up, min_scale: 0.5,
+     caveat: "Start of the main sleep, hours from midnight of the wake-up day: -1.5 is 22:30 the evening before."}
+  wake_time:
+    {label: Wake time, unit: h, period: night, aggregate: clock, direction: up, min_scale: 0.5,
+     caveat: "End of the main sleep, hours from midnight of the wake-up day: 7.25 is 07:15."}
+  sleep_midpoint:
+    {label: Sleep midpoint, unit: h, period: night, aggregate: clock, direction: up, min_scale: 0.5,
+     caveat: "Middle of the main sleep, hours from midnight of the wake-up day: 3 is 03:00."}

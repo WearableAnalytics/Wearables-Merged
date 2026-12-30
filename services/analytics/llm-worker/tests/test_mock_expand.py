@@ -42,7 +42,8 @@ def test_daily_values_only_for_the_metrics_the_device_delivers():
     rows = expand(scenario("garmin"), today=TODAY, days=3, series_days=1)
 
     metrics = {r.metric for r in rows.daily}
-    assert metrics == {"rhr", "hrv_rmssd", "resp_rate", "spo2", "steps"}  # no SDNN, no skin temperature
+    activity = {"active_hours", "sedentary_wake_hours", "night_steps", "acrophase_hour", "iv_steps", "awake_hr"}
+    assert metrics == {"rhr", "hrv_rmssd", "resp_rate", "spo2", "steps", *activity}  # no SDNN, no skin temperature
     assert {r.day for r in rows.daily} == {TODAY - timedelta(days=d) for d in range(3)}
 
 

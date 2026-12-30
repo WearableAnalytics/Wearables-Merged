@@ -8,6 +8,7 @@ from llm_worker.__main__ import main
 from llm_worker.commands import COMMANDS
 from llm_worker.mock.load import load_mock
 from llm_worker.mock.scenario import bundled
+from llm_worker.vitals.catalog import catalog
 
 pytestmark = pytest.mark.integration
 
@@ -24,7 +25,9 @@ def test_loads_every_patient_as_one_committed_batch(conn):
     load_mock(conn, bundled(), batch_id="mock-1", days=3, series_days=1)
 
     assert count(conn, "SELECT count(*) FROM vitals.patients") == len(bundled())
-    assert conn.execute("SELECT status, catalog_version FROM vitals.sync_batches").fetchall() == [("committed", 1)]
+    assert conn.execute("SELECT status, catalog_version FROM vitals.sync_batches").fetchall() == [
+        ("committed", catalog().version)
+    ]
     assert count(conn, "SELECT count(DISTINCT day) FROM vitals.daily_values") == 3
     assert count(conn, "SELECT count(*) FROM vitals.series_5min") > 0
     assert count(conn, "SELECT count(*) FROM patient_context.profiles WHERE display_name LIKE 'P-%'") == len(bundled())

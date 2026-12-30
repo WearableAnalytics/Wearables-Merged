@@ -33,9 +33,9 @@
     "days": 7,
     "counts": {
       "deviates": 0,
-      "as_expected": 28,
+      "as_expected": 35,
       "no_data": 0,
-      "not_evaluable": 21
+      "not_evaluable": 98
     },
     "metrics": [
       {
@@ -356,6 +356,178 @@
             "evidence_id": "d0:steps"
           }
         ]
+      },
+      {
+        "metric": "active_hours",
+        "label": "Active hours",
+        "unit": "h",
+        "kind": null,
+        "source_key": null,
+        "caveat": "Hours with at least 250 steps.",
+        "days": []
+      },
+      {
+        "metric": "sedentary_wake_hours",
+        "label": "Sedentary waking hours",
+        "unit": "h",
+        "kind": null,
+        "source_key": null,
+        "caveat": "Worn hours between 06:00 and 22:00 with under 250 steps, not asleep.",
+        "days": []
+      },
+      {
+        "metric": "night_steps",
+        "label": "Night steps",
+        "unit": "steps",
+        "kind": null,
+        "source_key": null,
+        "caveat": "Steps between 00:00 and 05:00.",
+        "days": []
+      },
+      {
+        "metric": "acrophase_hour",
+        "label": "Activity peak time",
+        "unit": "h",
+        "kind": null,
+        "source_key": null,
+        "caveat": "Clock time (0-24) of the daily activity peak; 23.5 and 0.5 are one hour apart.",
+        "days": []
+      },
+      {
+        "metric": "iv_steps",
+        "label": "Activity fragmentation",
+        "unit": "ratio",
+        "kind": null,
+        "source_key": null,
+        "caveat": "Intradaily variability of the hourly steps: about 0 smooth, 2 random.",
+        "days": []
+      },
+      {
+        "metric": "awake_hr",
+        "label": "Awake heart rate",
+        "unit": "bpm",
+        "kind": "series",
+        "source_key": "mock:polar",
+        "caveat": "Mean heart rate over the hours that are not asleep.",
+        "days": [
+          {
+            "day": "2026-03-08",
+            "value": 75.0,
+            "z": 0.0,
+            "baseline": 75.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d6:awake_hr"
+          },
+          {
+            "day": "2026-03-09",
+            "value": 75.0,
+            "z": 0.0,
+            "baseline": 75.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d5:awake_hr"
+          },
+          {
+            "day": "2026-03-10",
+            "value": 75.0,
+            "z": 0.0,
+            "baseline": 75.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d4:awake_hr"
+          },
+          {
+            "day": "2026-03-11",
+            "value": 75.0,
+            "z": 0.0,
+            "baseline": 75.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d3:awake_hr"
+          },
+          {
+            "day": "2026-03-12",
+            "value": 75.0,
+            "z": 0.0,
+            "baseline": 75.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d2:awake_hr"
+          },
+          {
+            "day": "2026-03-13",
+            "value": 75.0,
+            "z": 0.0,
+            "baseline": 75.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d1:awake_hr"
+          },
+          {
+            "day": "2026-03-14",
+            "value": 75.0,
+            "z": 0.0,
+            "baseline": 75.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d0:awake_hr"
+          }
+        ]
+      },
+      {
+        "metric": "sleep_minutes",
+        "label": "Sleep duration",
+        "unit": "min",
+        "kind": null,
+        "source_key": null,
+        "caveat": null,
+        "days": []
+      },
+      {
+        "metric": "inbed_minutes",
+        "label": "Time in bed",
+        "unit": "min",
+        "kind": null,
+        "source_key": null,
+        "caveat": null,
+        "days": []
+      },
+      {
+        "metric": "sleep_efficiency",
+        "label": "Sleep efficiency",
+        "unit": "ratio",
+        "kind": null,
+        "source_key": null,
+        "caveat": "Asleep minutes / in-bed minutes, 0-1.",
+        "days": []
+      },
+      {
+        "metric": "bedtime",
+        "label": "Bedtime",
+        "unit": "h",
+        "kind": null,
+        "source_key": null,
+        "caveat": "Start of the main sleep, hours from midnight of the wake-up day: -1.5 is 22:30 the evening before.",
+        "days": []
+      },
+      {
+        "metric": "wake_time",
+        "label": "Wake time",
+        "unit": "h",
+        "kind": null,
+        "source_key": null,
+        "caveat": "End of the main sleep, hours from midnight of the wake-up day: 7.25 is 07:15.",
+        "days": []
+      },
+      {
+        "metric": "sleep_midpoint",
+        "label": "Sleep midpoint",
+        "unit": "h",
+        "kind": null,
+        "source_key": null,
+        "caveat": "Middle of the main sleep, hours from midnight of the wake-up day: 3 is 03:00.",
+        "days": []
       }
     ],
     "excerpts": [],
@@ -527,6 +699,48 @@
         "kind": "daily",
         "day": "2026-03-14",
         "text": "d0:steps  Steps: 4500 steps  baseline 4500  z=+0.0  Polar watch, vendor summary"
+      },
+      {
+        "id": "d6:awake_hr",
+        "kind": "daily",
+        "day": "2026-03-08",
+        "text": "d6:awake_hr  Awake heart rate: 75 bpm  baseline 75  z=+0.0  Polar watch, own readings"
+      },
+      {
+        "id": "d5:awake_hr",
+        "kind": "daily",
+        "day": "2026-03-09",
+        "text": "d5:awake_hr  Awake heart rate: 75 bpm  baseline 75  z=+0.0  Polar watch, own readings"
+      },
+      {
+        "id": "d4:awake_hr",
+        "kind": "daily",
+        "day": "2026-03-10",
+        "text": "d4:awake_hr  Awake heart rate: 75 bpm  baseline 75  z=+0.0  Polar watch, own readings"
+      },
+      {
+        "id": "d3:awake_hr",
+        "kind": "daily",
+        "day": "2026-03-11",
+        "text": "d3:awake_hr  Awake heart rate: 75 bpm  baseline 75  z=+0.0  Polar watch, own readings"
+      },
+      {
+        "id": "d2:awake_hr",
+        "kind": "daily",
+        "day": "2026-03-12",
+        "text": "d2:awake_hr  Awake heart rate: 75 bpm  baseline 75  z=+0.0  Polar watch, own readings"
+      },
+      {
+        "id": "d1:awake_hr",
+        "kind": "daily",
+        "day": "2026-03-13",
+        "text": "d1:awake_hr  Awake heart rate: 75 bpm  baseline 75  z=+0.0  Polar watch, own readings"
+      },
+      {
+        "id": "d0:awake_hr",
+        "kind": "daily",
+        "day": "2026-03-14",
+        "text": "d0:awake_hr  Awake heart rate: 75 bpm  baseline 75  z=+0.0  Polar watch, own readings"
       },
       {
         "id": "c:1401",

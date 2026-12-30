@@ -130,7 +130,7 @@ describe('the answer', () => {
   test('starts with a conclusion built from the values, above the AI summary', async () => {
     await openFlu();
     const headline = screen.getByTestId('headline');
-    expect(headline).toHaveTextContent(/^Since Wed 11 Mar, \d of 6 measurements deviate/);
+    expect(headline).toHaveTextContent(/^Since Wed 11 Mar, \d+ of 12 measurements deviate/);
     const summary = screen.getByRole('region', { name: 'AI summary' });
     expect(headline.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });

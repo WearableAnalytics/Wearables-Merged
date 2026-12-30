@@ -100,7 +100,19 @@
             "resp_rate",
             "spo2",
             "skin_temp_delta",
-            "steps"
+            "steps",
+            "active_hours",
+            "sedentary_wake_hours",
+            "night_steps",
+            "acrophase_hour",
+            "iv_steps",
+            "awake_hr",
+            "sleep_minutes",
+            "inbed_minutes",
+            "sleep_efficiency",
+            "bedtime",
+            "wake_time",
+            "sleep_midpoint"
           ],
           "title": "Signal",
           "type": "string"
@@ -194,7 +206,19 @@
           "resp_rate",
           "spo2",
           "skin_temp_delta",
-          "steps"
+          "steps",
+          "active_hours",
+          "sedentary_wake_hours",
+          "night_steps",
+          "acrophase_hour",
+          "iv_steps",
+          "awake_hr",
+          "sleep_minutes",
+          "inbed_minutes",
+          "sleep_efficiency",
+          "bedtime",
+          "wake_time",
+          "sleep_midpoint"
         ],
         "type": "string"
       },

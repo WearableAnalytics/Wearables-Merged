@@ -1,0 +1,54 @@
+apiVersion: sparkoperator.k8s.io/v1beta2
+kind: ScheduledSparkApplication
+metadata:
+  name: gold-to-vitals-daily
+  namespace: ml-pipeline-spark-jobs
+spec:
+  # The definition of the gold -> vitals job. It never starts on its own (suspend): the CronWorkflow gold-nightly
+  # (gold-nightly-workflow.yaml) starts it once gold has been committed and merged into main, and only while its
+  # parameter send-to-vitals is "true" (prod still needs the llm_serving database, VITALS_DSN and VITALS_DB_PASSWORD).
+  # Writes the vitals tables the LLM worker reads (database llm_serving); VITALS_DSN (no password) and
+  # VITALS_DB_PASSWORD (the Shared Value LLM_SERVING_DB_PASSWORD) are in spark-pipeline-secrets.
+  schedule: "0 4 * * *"
+  timeZone: "UTC"
+  suspend: true
+  concurrencyPolicy: Forbid
+  successfulRunHistoryLimit: 3
+  failedRunHistoryLimit: 3
+  template:
+    type: Python
+    pythonVersion: "3"
+    mode: cluster
+    image: "ghcr.io/wearableanalytics/wearables-streaming-ml-pipeline:latest"
+    imagePullPolicy: Always
+    mainApplicationFile: "local:///opt/spark/work-dir/jobs/gold_to_vitals.py"
+    sparkVersion: "4.1.1"
+
+    sparkConf:
+      spark.jars.packages: "org.apache.hadoop:hadoop-aws:3.4.1,io.delta:delta-spark_2.13:4.0.0"
+      spark.jars.ivy: "/tmp/.ivy2"
+      spark.sql.extensions: "io.delta.sql.DeltaSparkSessionExtension"
+      spark.sql.catalog.spark_catalog: "org.apache.spark.sql.delta.catalog.DeltaCatalog"
+
+    restartPolicy:
+      type: OnFailure
+      onFailureRetries: 3
+      onFailureRetryInterval: 60
+      onSubmissionFailureRetries: 3
+      onSubmissionFailureRetryInterval: 30
+
+    driver:
+      cores: 1
+      memory: "1g"
+      serviceAccount: spark-operator-spark
+      envFrom:
+        - secretRef:
+            name: spark-pipeline-secrets
+
+    executor:
+      cores: 1
+      instances: 1
+      memory: "1g"
+      envFrom:
+        - secretRef:
+            name: spark-pipeline-secrets

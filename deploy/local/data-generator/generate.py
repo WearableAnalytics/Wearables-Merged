@@ -66,7 +66,7 @@ def heart_rate(ts: datetime, active: bool) -> float:
 
 
 def generate_window(start: datetime, end: datetime) -> dict:
-    """Readings for [start, end): HR every ~5 min, activity per minute, sleep at night."""
+    """Readings for [start, end): HR every ~5 min, activity per minute, sleep, HRV and SpO2 at night."""
     instantaneous, cumulative, duration = [], [], []
 
     ts = start
@@ -84,6 +84,11 @@ def generate_window(start: datetime, end: datetime) -> dict:
             instantaneous.append(
                 {"type": "HEART_RATE_VARIABILITY_SDNN", "value": round(random.uniform(30, 80), 1),
                  "unit": "MILLISECOND", "timestamp": iso(ts)}
+            )
+        if is_asleep(ts) and random.random() < 0.15:  # SpO2 as HealthKit sends it: a fraction, 0.96 = 96 %
+            instantaneous.append(
+                {"type": "BLOOD_OXYGEN", "value": round(random.uniform(0.94, 0.99), 2), "unit": "PERCENT",
+                 "timestamp": iso(ts)}
             )
 
         if not is_asleep(ts):

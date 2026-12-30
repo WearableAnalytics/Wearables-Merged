@@ -33,9 +33,9 @@
     "days": 7,
     "counts": {
       "deviates": 17,
-      "as_expected": 25,
+      "as_expected": 67,
       "no_data": 0,
-      "not_evaluable": 7
+      "not_evaluable": 49
     },
     "metrics": [
       {
@@ -484,6 +484,498 @@
             "evidence_id": "d0:steps"
           }
         ]
+      },
+      {
+        "metric": "active_hours",
+        "label": "Active hours",
+        "unit": "h",
+        "kind": "series",
+        "source_key": "mock:apple_watch",
+        "caveat": "Hours with at least 250 steps.",
+        "days": [
+          {
+            "day": "2026-03-08",
+            "value": 4.0,
+            "z": 0.0,
+            "baseline": 4.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d6:active_hours"
+          },
+          {
+            "day": "2026-03-09",
+            "value": 4.0,
+            "z": 0.0,
+            "baseline": 4.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d5:active_hours"
+          },
+          {
+            "day": "2026-03-10",
+            "value": 4.0,
+            "z": 0.0,
+            "baseline": 4.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d4:active_hours"
+          },
+          {
+            "day": "2026-03-11",
+            "value": 4.0,
+            "z": 0.0,
+            "baseline": 4.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d3:active_hours"
+          },
+          {
+            "day": "2026-03-12",
+            "value": 4.0,
+            "z": 0.0,
+            "baseline": 4.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d2:active_hours"
+          },
+          {
+            "day": "2026-03-13",
+            "value": 4.0,
+            "z": 0.0,
+            "baseline": 4.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d1:active_hours"
+          },
+          {
+            "day": "2026-03-14",
+            "value": 4.0,
+            "z": 0.0,
+            "baseline": 4.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d0:active_hours"
+          }
+        ]
+      },
+      {
+        "metric": "sedentary_wake_hours",
+        "label": "Sedentary waking hours",
+        "unit": "h",
+        "kind": "series",
+        "source_key": "mock:apple_watch",
+        "caveat": "Worn hours between 06:00 and 22:00 with under 250 steps, not asleep.",
+        "days": [
+          {
+            "day": "2026-03-08",
+            "value": 9.0,
+            "z": 0.0,
+            "baseline": 9.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d6:sedentary_wake_hours"
+          },
+          {
+            "day": "2026-03-09",
+            "value": 9.0,
+            "z": 0.0,
+            "baseline": 9.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d5:sedentary_wake_hours"
+          },
+          {
+            "day": "2026-03-10",
+            "value": 9.0,
+            "z": 0.0,
+            "baseline": 9.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d4:sedentary_wake_hours"
+          },
+          {
+            "day": "2026-03-11",
+            "value": 9.0,
+            "z": 0.0,
+            "baseline": 9.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d3:sedentary_wake_hours"
+          },
+          {
+            "day": "2026-03-12",
+            "value": 9.0,
+            "z": 0.0,
+            "baseline": 9.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d2:sedentary_wake_hours"
+          },
+          {
+            "day": "2026-03-13",
+            "value": 9.0,
+            "z": 0.0,
+            "baseline": 9.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d1:sedentary_wake_hours"
+          },
+          {
+            "day": "2026-03-14",
+            "value": 9.0,
+            "z": 0.0,
+            "baseline": 9.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d0:sedentary_wake_hours"
+          }
+        ]
+      },
+      {
+        "metric": "night_steps",
+        "label": "Night steps",
+        "unit": "steps",
+        "kind": "series",
+        "source_key": "mock:apple_watch",
+        "caveat": "Steps between 00:00 and 05:00.",
+        "days": [
+          {
+            "day": "2026-03-08",
+            "value": 50.0,
+            "z": 0.0,
+            "baseline": 50.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d6:night_steps"
+          },
+          {
+            "day": "2026-03-09",
+            "value": 50.0,
+            "z": 0.0,
+            "baseline": 50.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d5:night_steps"
+          },
+          {
+            "day": "2026-03-10",
+            "value": 50.0,
+            "z": 0.0,
+            "baseline": 50.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d4:night_steps"
+          },
+          {
+            "day": "2026-03-11",
+            "value": 50.0,
+            "z": 0.0,
+            "baseline": 50.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d3:night_steps"
+          },
+          {
+            "day": "2026-03-12",
+            "value": 50.0,
+            "z": 0.0,
+            "baseline": 50.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d2:night_steps"
+          },
+          {
+            "day": "2026-03-13",
+            "value": 50.0,
+            "z": 0.0,
+            "baseline": 50.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d1:night_steps"
+          },
+          {
+            "day": "2026-03-14",
+            "value": 50.0,
+            "z": 0.0,
+            "baseline": 50.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d0:night_steps"
+          }
+        ]
+      },
+      {
+        "metric": "acrophase_hour",
+        "label": "Activity peak time",
+        "unit": "h",
+        "kind": "series",
+        "source_key": "mock:apple_watch",
+        "caveat": "Clock time (0-24) of the daily activity peak; 23.5 and 0.5 are one hour apart.",
+        "days": [
+          {
+            "day": "2026-03-08",
+            "value": 14.0,
+            "z": 0.0,
+            "baseline": 14.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d6:acrophase_hour"
+          },
+          {
+            "day": "2026-03-09",
+            "value": 14.0,
+            "z": 0.0,
+            "baseline": 14.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d5:acrophase_hour"
+          },
+          {
+            "day": "2026-03-10",
+            "value": 14.0,
+            "z": 0.0,
+            "baseline": 14.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d4:acrophase_hour"
+          },
+          {
+            "day": "2026-03-11",
+            "value": 14.0,
+            "z": 0.0,
+            "baseline": 14.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d3:acrophase_hour"
+          },
+          {
+            "day": "2026-03-12",
+            "value": 14.0,
+            "z": 0.0,
+            "baseline": 14.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d2:acrophase_hour"
+          },
+          {
+            "day": "2026-03-13",
+            "value": 14.0,
+            "z": 0.0,
+            "baseline": 14.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d1:acrophase_hour"
+          },
+          {
+            "day": "2026-03-14",
+            "value": 14.0,
+            "z": 0.0,
+            "baseline": 14.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d0:acrophase_hour"
+          }
+        ]
+      },
+      {
+        "metric": "iv_steps",
+        "label": "Activity fragmentation",
+        "unit": "ratio",
+        "kind": "series",
+        "source_key": "mock:apple_watch",
+        "caveat": "Intradaily variability of the hourly steps: about 0 smooth, 2 random.",
+        "days": [
+          {
+            "day": "2026-03-08",
+            "value": 0.6,
+            "z": 0.0,
+            "baseline": 0.6,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d6:iv_steps"
+          },
+          {
+            "day": "2026-03-09",
+            "value": 0.6,
+            "z": 0.0,
+            "baseline": 0.6,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d5:iv_steps"
+          },
+          {
+            "day": "2026-03-10",
+            "value": 0.6,
+            "z": 0.0,
+            "baseline": 0.6,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d4:iv_steps"
+          },
+          {
+            "day": "2026-03-11",
+            "value": 0.6,
+            "z": 0.0,
+            "baseline": 0.6,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d3:iv_steps"
+          },
+          {
+            "day": "2026-03-12",
+            "value": 0.6,
+            "z": 0.0,
+            "baseline": 0.6,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d2:iv_steps"
+          },
+          {
+            "day": "2026-03-13",
+            "value": 0.6,
+            "z": 0.0,
+            "baseline": 0.6,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d1:iv_steps"
+          },
+          {
+            "day": "2026-03-14",
+            "value": 0.6,
+            "z": 0.0,
+            "baseline": 0.6,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d0:iv_steps"
+          }
+        ]
+      },
+      {
+        "metric": "awake_hr",
+        "label": "Awake heart rate",
+        "unit": "bpm",
+        "kind": "series",
+        "source_key": "mock:apple_watch",
+        "caveat": "Mean heart rate over the hours that are not asleep.",
+        "days": [
+          {
+            "day": "2026-03-08",
+            "value": 75.0,
+            "z": 0.0,
+            "baseline": 75.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d6:awake_hr"
+          },
+          {
+            "day": "2026-03-09",
+            "value": 75.0,
+            "z": 0.0,
+            "baseline": 75.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d5:awake_hr"
+          },
+          {
+            "day": "2026-03-10",
+            "value": 75.0,
+            "z": 0.0,
+            "baseline": 75.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d4:awake_hr"
+          },
+          {
+            "day": "2026-03-11",
+            "value": 75.0,
+            "z": 0.0,
+            "baseline": 75.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d3:awake_hr"
+          },
+          {
+            "day": "2026-03-12",
+            "value": 75.0,
+            "z": 0.0,
+            "baseline": 75.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d2:awake_hr"
+          },
+          {
+            "day": "2026-03-13",
+            "value": 75.0,
+            "z": 0.0,
+            "baseline": 75.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d1:awake_hr"
+          },
+          {
+            "day": "2026-03-14",
+            "value": 75.0,
+            "z": 0.0,
+            "baseline": 75.0,
+            "coverage": 1.0,
+            "verdict": "as_expected",
+            "evidence_id": "d0:awake_hr"
+          }
+        ]
+      },
+      {
+        "metric": "sleep_minutes",
+        "label": "Sleep duration",
+        "unit": "min",
+        "kind": null,
+        "source_key": null,
+        "caveat": null,
+        "days": []
+      },
+      {
+        "metric": "inbed_minutes",
+        "label": "Time in bed",
+        "unit": "min",
+        "kind": null,
+        "source_key": null,
+        "caveat": null,
+        "days": []
+      },
+      {
+        "metric": "sleep_efficiency",
+        "label": "Sleep efficiency",
+        "unit": "ratio",
+        "kind": null,
+        "source_key": null,
+        "caveat": "Asleep minutes / in-bed minutes, 0-1.",
+        "days": []
+      },
+      {
+        "metric": "bedtime",
+        "label": "Bedtime",
+        "unit": "h",
+        "kind": null,
+        "source_key": null,
+        "caveat": "Start of the main sleep, hours from midnight of the wake-up day: -1.5 is 22:30 the evening before.",
+        "days": []
+      },
+      {
+        "metric": "wake_time",
+        "label": "Wake time",
+        "unit": "h",
+        "kind": null,
+        "source_key": null,
+        "caveat": "End of the main sleep, hours from midnight of the wake-up day: 7.25 is 07:15.",
+        "days": []
+      },
+      {
+        "metric": "sleep_midpoint",
+        "label": "Sleep midpoint",
+        "unit": "h",
+        "kind": null,
+        "source_key": null,
+        "caveat": "Middle of the main sleep, hours from midnight of the wake-up day: 3 is 03:00.",
+        "days": []
       }
     ],
     "excerpts": [
@@ -1640,6 +2132,258 @@
         "kind": "daily",
         "day": "2026-03-14",
         "text": "d0:steps  Steps: 600 steps  baseline 5500  z=-3.3  Apple Watch, own readings"
+      },
+      {
+        "id": "d6:active_hours",
+        "kind": "daily",
+        "day": "2026-03-08",
+        "text": "d6:active_hours  Active hours: 4 h  baseline 4  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d5:active_hours",
+        "kind": "daily",
+        "day": "2026-03-09",
+        "text": "d5:active_hours  Active hours: 4 h  baseline 4  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d4:active_hours",
+        "kind": "daily",
+        "day": "2026-03-10",
+        "text": "d4:active_hours  Active hours: 4 h  baseline 4  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d3:active_hours",
+        "kind": "daily",
+        "day": "2026-03-11",
+        "text": "d3:active_hours  Active hours: 4 h  baseline 4  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d2:active_hours",
+        "kind": "daily",
+        "day": "2026-03-12",
+        "text": "d2:active_hours  Active hours: 4 h  baseline 4  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d1:active_hours",
+        "kind": "daily",
+        "day": "2026-03-13",
+        "text": "d1:active_hours  Active hours: 4 h  baseline 4  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d0:active_hours",
+        "kind": "daily",
+        "day": "2026-03-14",
+        "text": "d0:active_hours  Active hours: 4 h  baseline 4  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d6:sedentary_wake_hours",
+        "kind": "daily",
+        "day": "2026-03-08",
+        "text": "d6:sedentary_wake_hours  Sedentary waking hours: 9 h  baseline 9  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d5:sedentary_wake_hours",
+        "kind": "daily",
+        "day": "2026-03-09",
+        "text": "d5:sedentary_wake_hours  Sedentary waking hours: 9 h  baseline 9  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d4:sedentary_wake_hours",
+        "kind": "daily",
+        "day": "2026-03-10",
+        "text": "d4:sedentary_wake_hours  Sedentary waking hours: 9 h  baseline 9  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d3:sedentary_wake_hours",
+        "kind": "daily",
+        "day": "2026-03-11",
+        "text": "d3:sedentary_wake_hours  Sedentary waking hours: 9 h  baseline 9  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d2:sedentary_wake_hours",
+        "kind": "daily",
+        "day": "2026-03-12",
+        "text": "d2:sedentary_wake_hours  Sedentary waking hours: 9 h  baseline 9  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d1:sedentary_wake_hours",
+        "kind": "daily",
+        "day": "2026-03-13",
+        "text": "d1:sedentary_wake_hours  Sedentary waking hours: 9 h  baseline 9  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d0:sedentary_wake_hours",
+        "kind": "daily",
+        "day": "2026-03-14",
+        "text": "d0:sedentary_wake_hours  Sedentary waking hours: 9 h  baseline 9  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d6:night_steps",
+        "kind": "daily",
+        "day": "2026-03-08",
+        "text": "d6:night_steps  Night steps: 50 steps  baseline 50  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d5:night_steps",
+        "kind": "daily",
+        "day": "2026-03-09",
+        "text": "d5:night_steps  Night steps: 50 steps  baseline 50  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d4:night_steps",
+        "kind": "daily",
+        "day": "2026-03-10",
+        "text": "d4:night_steps  Night steps: 50 steps  baseline 50  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d3:night_steps",
+        "kind": "daily",
+        "day": "2026-03-11",
+        "text": "d3:night_steps  Night steps: 50 steps  baseline 50  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d2:night_steps",
+        "kind": "daily",
+        "day": "2026-03-12",
+        "text": "d2:night_steps  Night steps: 50 steps  baseline 50  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d1:night_steps",
+        "kind": "daily",
+        "day": "2026-03-13",
+        "text": "d1:night_steps  Night steps: 50 steps  baseline 50  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d0:night_steps",
+        "kind": "daily",
+        "day": "2026-03-14",
+        "text": "d0:night_steps  Night steps: 50 steps  baseline 50  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d6:acrophase_hour",
+        "kind": "daily",
+        "day": "2026-03-08",
+        "text": "d6:acrophase_hour  Activity peak time: 14 h  baseline 14  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d5:acrophase_hour",
+        "kind": "daily",
+        "day": "2026-03-09",
+        "text": "d5:acrophase_hour  Activity peak time: 14 h  baseline 14  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d4:acrophase_hour",
+        "kind": "daily",
+        "day": "2026-03-10",
+        "text": "d4:acrophase_hour  Activity peak time: 14 h  baseline 14  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d3:acrophase_hour",
+        "kind": "daily",
+        "day": "2026-03-11",
+        "text": "d3:acrophase_hour  Activity peak time: 14 h  baseline 14  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d2:acrophase_hour",
+        "kind": "daily",
+        "day": "2026-03-12",
+        "text": "d2:acrophase_hour  Activity peak time: 14 h  baseline 14  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d1:acrophase_hour",
+        "kind": "daily",
+        "day": "2026-03-13",
+        "text": "d1:acrophase_hour  Activity peak time: 14 h  baseline 14  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d0:acrophase_hour",
+        "kind": "daily",
+        "day": "2026-03-14",
+        "text": "d0:acrophase_hour  Activity peak time: 14 h  baseline 14  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d6:iv_steps",
+        "kind": "daily",
+        "day": "2026-03-08",
+        "text": "d6:iv_steps  Activity fragmentation: 0.6 ratio  baseline 0.6  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d5:iv_steps",
+        "kind": "daily",
+        "day": "2026-03-09",
+        "text": "d5:iv_steps  Activity fragmentation: 0.6 ratio  baseline 0.6  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d4:iv_steps",
+        "kind": "daily",
+        "day": "2026-03-10",
+        "text": "d4:iv_steps  Activity fragmentation: 0.6 ratio  baseline 0.6  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d3:iv_steps",
+        "kind": "daily",
+        "day": "2026-03-11",
+        "text": "d3:iv_steps  Activity fragmentation: 0.6 ratio  baseline 0.6  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d2:iv_steps",
+        "kind": "daily",
+        "day": "2026-03-12",
+        "text": "d2:iv_steps  Activity fragmentation: 0.6 ratio  baseline 0.6  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d1:iv_steps",
+        "kind": "daily",
+        "day": "2026-03-13",
+        "text": "d1:iv_steps  Activity fragmentation: 0.6 ratio  baseline 0.6  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d0:iv_steps",
+        "kind": "daily",
+        "day": "2026-03-14",
+        "text": "d0:iv_steps  Activity fragmentation: 0.6 ratio  baseline 0.6  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d6:awake_hr",
+        "kind": "daily",
+        "day": "2026-03-08",
+        "text": "d6:awake_hr  Awake heart rate: 75 bpm  baseline 75  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d5:awake_hr",
+        "kind": "daily",
+        "day": "2026-03-09",
+        "text": "d5:awake_hr  Awake heart rate: 75 bpm  baseline 75  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d4:awake_hr",
+        "kind": "daily",
+        "day": "2026-03-10",
+        "text": "d4:awake_hr  Awake heart rate: 75 bpm  baseline 75  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d3:awake_hr",
+        "kind": "daily",
+        "day": "2026-03-11",
+        "text": "d3:awake_hr  Awake heart rate: 75 bpm  baseline 75  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d2:awake_hr",
+        "kind": "daily",
+        "day": "2026-03-12",
+        "text": "d2:awake_hr  Awake heart rate: 75 bpm  baseline 75  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d1:awake_hr",
+        "kind": "daily",
+        "day": "2026-03-13",
+        "text": "d1:awake_hr  Awake heart rate: 75 bpm  baseline 75  z=+0.0  Apple Watch, own readings"
+      },
+      {
+        "id": "d0:awake_hr",
+        "kind": "daily",
+        "day": "2026-03-14",
+        "text": "d0:awake_hr  Awake heart rate: 75 bpm  baseline 75  z=+0.0  Apple Watch, own readings"
       },
       {
         "id": "s0:hr",
