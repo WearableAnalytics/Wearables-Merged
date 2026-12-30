@@ -28,8 +28,8 @@ class Repository:
             open=False,
             kwargs={
                 "row_factory": dict_row,
-                # Plan every statement for the current table sizes. A reused plan from when the queue was
-                # empty reads whole tables for each job and times out once a backlog builds up.
+                # Plan every statement for the current table sizes. A plan from when the queue was empty
+                # is slow once a backlog builds up.
                 "options": "-c statement_timeout=5000 -c lock_timeout=3000 -c plan_cache_mode=force_custom_plan",
             },
         )

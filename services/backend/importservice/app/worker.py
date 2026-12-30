@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 RECEIPT_QUERY_SECONDS = 8
 RECEIPT_CLIENT_SECONDS = RECEIPT_QUERY_SECONDS + 2
 INFLUXDB_POLL_SECONDS = 5
-# Jobs or results per database transaction. Kafka's queue in pipeline.py must hold a whole batch.
+# Jobs or results per database transaction.
 BATCH_SIZE = 200
 
 

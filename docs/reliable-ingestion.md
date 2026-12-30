@@ -113,7 +113,7 @@ configured validation sampling. Validation is structural/profile validation,
 not clinical approval or a proof of sensor accuracy.
 
 Multiple importer processes claim jobs in batches with PostgreSQL row locks and
-leases, oldest upload first. Each job of a batch succeeds or is retried on its own.
+leases, longest waiting first. Each job of a batch succeeds or is retried on its own.
 They wait for Kafka delivery callbacks before recording broker confirmation.
 Lost acknowledgements can cause replay; retained identities and projection
 ownership make those replays safe. Result offsets are committed only after
