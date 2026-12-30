@@ -12,6 +12,7 @@ from typing import Any
 from uuid import uuid7
 
 import pytest
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from strawberry.relay.utils import to_base64
 
@@ -801,3 +802,62 @@ class TestGraphQLTelemetry:
 
         tag_values = [value for values in telemetry_repo.calls[0]["tags"].values() for value in values]
         assert str(mapping_id) in tag_values
+
+
+class TestGraphQLPerformance:
+    async def test_nested_connections_are_batched_not_n_plus_one(
+        self, graphql_context_factory, db_session: AsyncSession, patient_factory, case_factory
+    ):
+        for index in range(6):
+            patient = await patient_factory(name=f"Batch Parent {index}")
+            await case_factory(patient_id=patient["id"], status="ONGOING")
+
+        query = """
+            query {
+                patients(first: 10) {
+                    edges {
+                        node {
+                            id
+                            cases(first: 1) {
+                                edges {
+                                    node { id }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        """
+
+        bind = db_session.bind
+        if bind is None:
+            raise RuntimeError("Test db_session is not bound to an engine.")
+        sync_engine = bind.sync_engine
+        statement_count = 0
+
+        def _before_cursor_execute(
+            _conn,
+            _cursor,
+            statement: str,
+            _parameters,
+            _context,
+            _executemany,
+        ):
+            nonlocal statement_count
+            if statement.lstrip().upper().startswith(("SELECT", "WITH")):
+                statement_count += 1
+
+        event.listen(sync_engine, "before_cursor_execute", _before_cursor_execute)
+        try:
+            result = await schema.execute(query, context_value=graphql_context_factory())
+        finally:
+            event.remove(sync_engine, "before_cursor_execute", _before_cursor_execute)
+
+        assert result.errors is None, result.errors
+        assert result.data is not None
+        assert len(result.data["patients"]["edges"]) == 6
+        for edge in result.data["patients"]["edges"]:
+            assert len(edge["node"]["cases"]["edges"]) == 1
+
+        # Guards against per-parent query growth in nested connection resolution.
+        assert statement_count <= 3
