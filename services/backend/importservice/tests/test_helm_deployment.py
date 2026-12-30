@@ -342,8 +342,8 @@ def test_clickhouse_compose_and_helm_share_the_initial_schema():
     volumes = yaml.safe_load(compose.read_text())["services"]["clickhouse"]["volumes"]
     source = next(volume.split(":")[0] for volume in volumes if ":/docker-entrypoint-initdb.d:" in volume)
     expected = {path.name: path.read_text().strip() for path in (compose.parent / source).glob("*.sql")}
-    assert set(expected) == {"001_telemetry.sql", "002_kafka.sql", "003_readers.sql", "004_derived.sql",
-                             "005_readings.sql"}
+    assert set(expected) == {"001_telemetry.sql", "003_readers.sql", "004_derived.sql",
+                             "005_readings.sql", "007_kafka.sql"}
     documents = render_clickhouse("--set", "kafkaBroker=kafka:9092")
     data = resource(documents, "ConfigMap", "review-sql")["data"]
     assert {name: sql.strip() for name, sql in data.items() if name.endswith(".sql")} == expected
@@ -565,7 +565,7 @@ def test_clickhouse_server_values_issue_tls_from_the_internal_ca():
     assert "review.default.svc.cluster.local" in certificate["spec"]["dnsNames"]
     volumes = resource(documents, "StatefulSet")["spec"]["template"]["spec"]["volumes"]
     assert {"name": "kafka-ca", "configMap": {"name": "wearables-internal-ca"}} in volumes
-    sql = resource(documents, "ConfigMap", "review-sql")["data"]["002_kafka.sql"]
+    sql = resource(documents, "ConfigMap", "review-sql")["data"]["007_kafka.sql"]
     assert "kafka_broker_list = 'kafka-kafka-bootstrap.kafka.svc.cluster.local:9095'" in sql
     assert not any(d["kind"] == "Certificate" for d in render_clickhouse())
 
@@ -669,7 +669,7 @@ def test_minikube_uses_chart_provisioning_for_both_databases():
     assert "grafana.sql" in setup
     sql = resource(clickhouse, "ConfigMap", "review-sql")["data"]
     assert "postgres.telemetry-local.svc.cluster.local" in sql["grafana-catalog.xml"]
-    assert "kafka-kafka-bootstrap.kafka.svc.cluster.local:9095" in sql["002_kafka.sql"]
+    assert "kafka-kafka-bootstrap.kafka.svc.cluster.local:9095" in sql["007_kafka.sql"]
     adapter = container(resource(clickhouse, "Deployment"))
     assert adapter["image"] == "wearables-local/importservice:clickhouse-test"
     assert adapter["imagePullPolicy"] == "Never"

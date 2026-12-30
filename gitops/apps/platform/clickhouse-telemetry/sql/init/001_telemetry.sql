@@ -80,5 +80,18 @@ FROM analytics.telemetry_events AS e
 -- Qualified, because the aliases above shadow the Nullable columns.
 WHERE e.receipt_id IS NOT NULL AND e.output_sha256 IS NOT NULL;
 
+-- Kafka messages that could not be stored, also those of the plugins.
+CREATE TABLE IF NOT EXISTS analytics.telemetry_sink_rejects
+(
+    topic LowCardinality(String),
+    partition UInt32,
+    offset UInt64,
+    reason LowCardinality(String),
+    recorded_at DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC')
+)
+ENGINE = MergeTree
+ORDER BY (topic, partition, offset)
+SETTINGS fsync_after_insert = 1, fsync_part_directory = 1;
+
 CREATE ROLE IF NOT EXISTS telemetry_receipt;
 GRANT SELECT ON analytics.receipt_index TO telemetry_receipt;

@@ -1,3 +1,4 @@
+-- Last, because importing starts here and every table and view that it fills must exist by then.
 CREATE TABLE IF NOT EXISTS analytics.telemetry_kafka
 (
     schema_version UInt16,
@@ -43,18 +44,6 @@ SETTINGS
     -- The server default, stated explicitly. It bounds receipt confirmation latency;
     -- lower values create more small parts.
     kafka_flush_interval_ms = 7500;
-
-CREATE TABLE IF NOT EXISTS analytics.telemetry_sink_rejects
-(
-    topic LowCardinality(String),
-    partition UInt32,
-    offset UInt64,
-    reason LowCardinality(String),
-    recorded_at DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC')
-)
-ENGINE = MergeTree
-ORDER BY (topic, partition, offset)
-SETTINGS fsync_after_insert = 1, fsync_part_directory = 1;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS analytics.telemetry_kafka_rejects
 TO analytics.telemetry_sink_rejects
