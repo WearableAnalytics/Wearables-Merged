@@ -63,7 +63,14 @@ nav:
       - services/index.md
       - Cloud Connector:
           - services/cloud-connector/index.md
-          - Providers & Limits: services/cloud-connector/providers.md
+          - Providers & Limits:
+              - services/cloud-connector/providers/index.md
+              - Garmin: services/cloud-connector/providers/garmin.md
+              - Polar: services/cloud-connector/providers/polar.md
+              - Google Health: services/cloud-connector/providers/google-health.md
+              - Oura: services/cloud-connector/providers/oura.md
+              - WHOOP: services/cloud-connector/providers/whoop.md
+              - Withings: services/cloud-connector/providers/withings.md
           - API Endpoints: services/cloud-connector/api.md
           - Configuration & Dev: services/cloud-connector/configuration.md
       - FHIR Mapper + Validator:
