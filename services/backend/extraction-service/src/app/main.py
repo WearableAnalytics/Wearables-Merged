@@ -263,6 +263,7 @@ async def export_file(filters: ReadingFilter, api: DbLordApi, file_format: str) 
 EXPORT_DESCRIPTION = (
     "All matching readings, ordered by patient, measurement and time. The download starts when the file is complete. "
     "One export runs at a time; if another one takes too long, the answer is 503 and you can try again later. "
+    "The import's own `ingestion_*` fields are left out; `/v1/measurements` returns them. "
 )
 
 

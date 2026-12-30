@@ -15,22 +15,24 @@ READING_KEY = (
     f"sipHash128({SOURCE_KEY}, mapSort(mapFilter((k, v) -> k != 't_ingested', fields))))"
 )
 VALUE_TEXT = "if(startsWith(fields['value'], '\"'), JSONExtractString(fields['value']), fields['value'])"
-# Per format: timestamp, value, the fields left out of the `fields` column, and the ClickHouse format.
+# Per format: timestamp, value, the field left out of the `fields` column, and the ClickHouse format.
 # Parquet keeps numbers as numbers, so a value that is not a number stays in `fields`.
 FORMATS = {
     "csv": (
         "formatDateTime(fromUnixTimestamp64Micro(time_us, 'UTC'), '%Y-%m-%dT%H:%i:%S.%fZ')",
         f"if(fields['value'] = 'null', '', {VALUE_TEXT})",
-        "k IN ('t_ingested', 'value')",
+        "k = 'value'",
         "CSVWithNames",
     ),
     "parquet": (
         "fromUnixTimestamp64Micro(time_us, 'UTC')",
         "if(isNaN(value), NULL, value)",
-        "k = 't_ingested' OR (k = 'value' AND NOT isNaN(value))",
+        "k = 'value' AND NOT isNaN(value)",
         "Parquet",
     ),
 }
+# The import service's own IDs and checksums, which make up half of a file. The JSON endpoints return them.
+INTERNAL_FIELD = "k = 't_ingested' OR startsWith(k, 'ingestion_')"
 # The fields that have no column of their own, as JSON. Their values are JSON texts already.
 FIELDS_TEXT = (
     "if(empty(extra), '', concat('{', arrayStringConcat(arrayMap((k, v) -> "
@@ -73,8 +75,8 @@ def export_sql(file_format: ExportFormat, conditions: list[str]) -> str:
     readings = (
         f"SELECT patient_id AS patient, measurement, {MICROSECOND} AS time_us, storage_time_ns, point_id, "
         f"typed_offset, point_tags['category'] AS category, {value} AS export_value, "
-        f"mapSort(mapFilter((k, v) -> NOT ({left_out}), fields)) AS extra, {FIELDS_TEXT} AS fields_text, "
-        f"{READING_KEY} AS reading_key FROM analytics.telemetry_points WHERE {' AND '.join(conditions)}"
+        f"mapSort(mapFilter((k, v) -> NOT ({INTERNAL_FIELD} OR {left_out}), fields)) AS extra, "
+        f"{FIELDS_TEXT} AS fields_text, {READING_KEY} AS reading_key FROM analytics.telemetry_points WHERE {' AND '.join(conditions)}"
     )
     # Only this step sorts all rows; the next two only reorder the readings of one time.
     # It keeps the last write of each point, like the view deduplicated_points. Unlike FINAL it can sort on disk,

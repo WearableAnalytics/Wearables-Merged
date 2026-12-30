@@ -182,12 +182,27 @@ async def test_csv_export_leaves_out_copies(integration_telemetry_repo, write_te
     assert len(legacy.splitlines()) == 1
 
 
+async def test_csv_export_leaves_out_the_fields_of_the_import(integration_telemetry_repo, write_telemetry):
+    patient = uuid7()
+    kept = {"source_id": "phone", "text": 'a "b" ingestion_', "ok": True}
+
+    def sent(minute, source, upload):
+        fields = {"value": 8, **kept, "ingestion_upload_id": upload, "ingestion_raw_sha256": "0" * 64}
+        return {**reading(patient, "steps", minute, 0, source=source), "fields": fields}
+
+    # Readings without a source key are compared by all their fields, so the last two are not copies.
+    await write_telemetry([sent(1, "watch", "a"), sent(2, "legacy", "a"), sent(2, "legacy", "b")])
+    content = await export(integration_telemetry_repo, "csv", tags={"patient_id": [str(patient)]})
+    rows = list(csv.DictReader(io.StringIO(content.decode())))
+    assert [(row["value"], json.loads(row["fields"])) for row in rows] == [("8", kept)] * 3
+
+
 async def test_parquet_export_has_typed_columns(integration_telemetry_repo, write_telemetry, clickhouse_client):
     patient = uuid7()
     await write_telemetry(
         [
             reading(patient, "steps", 1, 7.5),
-            {**reading(patient, "sleep", 1, 0), "fields": {"value": "REM", "ok": True}},
+            {**reading(patient, "sleep", 1, 0), "fields": {"value": "REM", "ok": True, "ingestion_upload_id": "a"}},
         ]
     )
     content = await export(integration_telemetry_repo, "parquet", tags={"patient_id": [str(patient)]})
