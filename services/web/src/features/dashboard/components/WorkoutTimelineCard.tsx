@@ -410,8 +410,8 @@ function WorkoutDetailPanel({
 
     // Heart Rate (avg & max)
     const hrPick = pickSeriesPoints(['HEART_RATE'], true);
-    const polarMeanHr = pickSeriesPoints(['POLAR_WORKOUT_MEAN_HR']);
-    const polarMaxHr = pickSeriesPoints(['POLAR_WORKOUT_MAX_HR']);
+    const polarMeanHr = pickSeriesPoints(['WORKOUT_MEAN_HR', 'POLAR_WORKOUT_MEAN_HR']);
+    const polarMaxHr = pickSeriesPoints(['WORKOUT_MAX_HR', 'POLAR_WORKOUT_MAX_HR']);
     const hrSourceHint =
       hrPick.isFallbackSource && hrPick.series
         ? (sourceMap.get(hrPick.series.sourceId)?.label ?? hrPick.series.sourceId)
@@ -465,6 +465,8 @@ function WorkoutDetailPanel({
       'POLAR_WORKOUT_ENERGY',
       'STEPS',
       'HEART_RATE',
+      'WORKOUT_MEAN_HR',
+      'WORKOUT_MAX_HR',
       'POLAR_WORKOUT_MEAN_HR',
       'POLAR_WORKOUT_MAX_HR',
       'STRAIN',

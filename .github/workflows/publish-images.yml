@@ -246,6 +246,8 @@ jobs:
           platforms: linux/amd64
           load: true
           tags: scan/${{ matrix.image }}:ci
+          build-args: |
+            SERVICE_VERSION=${{ steps.version.outputs.service_tag }}
           cache-from: type=gha,scope=${{ matrix.image }}
 
       - name: Trivy secret scan
@@ -268,5 +270,7 @@ jobs:
           push: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || steps.version.outputs.has_version == 'true') }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            SERVICE_VERSION=${{ steps.version.outputs.service_tag }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}

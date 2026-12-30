@@ -1,6 +1,8 @@
+import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import express from 'express';
 import type { Request, Response } from 'express';
+import { databaseApiClient } from '../../clients/databaseApi.js';
 import config from '../../config.js';
 import { logger } from '../../logger.js';
 import { auth } from '../../middleware.js';
@@ -39,6 +41,58 @@ const collectedErrors = new Map<string, StoredDlqError>();
 const collectedWarnings = new Map<string, StoredWarning>();
 const dismissedErrorIds = new Set<string>();
 const dismissedWarningIds = new Set<string>();
+const syncedMappingVersions = new Set<string>();
+
+type MapperSummaryPayload = {
+  mappingPath?: string;
+  artifactVersion?: string;
+  imageVersion?: string;
+  mappingContentHash?: string;
+  numericContract?: string;
+  validationFrequency?: number;
+  rawYaml?: string;
+  categories?: Array<{ category?: string; path?: string; metrics?: unknown[] }>;
+};
+
+function resolveMappingContentHash(mapping: MapperSummaryPayload): string {
+  if (typeof mapping.mappingContentHash === 'string' && mapping.mappingContentHash.trim()) {
+    return mapping.mappingContentHash.trim();
+  }
+  const raw = typeof mapping.rawYaml === 'string' ? mapping.rawYaml : '';
+  return `sha256:${crypto.createHash('sha256').update(raw, 'utf8').digest('hex')}`;
+}
+
+function countMetricsInMapping(mapping: MapperSummaryPayload): number {
+  if (!Array.isArray(mapping.categories)) return 0;
+  return mapping.categories.reduce(
+    (sum, cat) => sum + (Array.isArray(cat.metrics) ? cat.metrics.length : 0),
+    0,
+  );
+}
+
+async function ensureActiveMappingSyncedToDb(mapping: MapperSummaryPayload): Promise<string> {
+  const version = resolveMappingContentHash(mapping);
+  if (syncedMappingVersions.has(version)) {
+    return version;
+  }
+  try {
+    const result = await databaseApiClient.registerFhirMappingVersion(version, {
+      ...mapping,
+      mappingContentHash: version,
+      metricCount: countMetricsInMapping(mapping),
+      sourceOfTruth: 'git',
+      syncedAt: new Date().toISOString(),
+    });
+    syncedMappingVersions.add(version);
+    logger.info('fhir_mapping.version_synced', { version, status: result.status });
+  } catch (error) {
+    logger.warn('fhir_mapping.version_sync_failed', {
+      version,
+      message: error instanceof Error ? error.message : String(error),
+    });
+  }
+  return version;
+}
 
 function trimCollected<T extends { timestamp: string }>(store: Map<string, T>) {
   if (store.size <= MAX_COLLECTED_DIAGNOSTICS) {
@@ -153,9 +207,15 @@ router.get('/admin/fhir-mapping', auth.adminOnly, async (_req: Request, res: Res
       b.timestamp.localeCompare(a.timestamp),
     );
 
+    const mappingObj = (mapping ?? {}) as MapperSummaryPayload;
+    const mappingContentHash = await ensureActiveMappingSyncedToDb(mappingObj);
+
     return res.json({
       online: true,
-      mapping,
+      mapping: {
+        ...mappingObj,
+        mappingContentHash,
+      },
       stats: {
         mappedCount,
         dlqCount,
@@ -308,5 +368,71 @@ router.post('/admin/fhir-mapping/dry-run', auth.adminOnly, async (req: Request, 
     });
   }
 });
+
+router.get('/admin/fhir-mapping/versions', auth.adminOnly, async (_req: Request, res: Response) => {
+  let activeVersion: string | null = null;
+  if (config.mapperAdminUrl) {
+    try {
+      const base = config.mapperAdminUrl.replace(/\/+$/, '');
+      const mapping = (await fetchMapperJson(base, '/internal/mapping')) as MapperSummaryPayload;
+      activeVersion = await ensureActiveMappingSyncedToDb(mapping);
+    } catch {
+      // Non-fatal: still return persisted DB version history even if mapper is temporarily unreachable
+    }
+  }
+
+  try {
+    const rows = await databaseApiClient.listFhirMappings();
+    const versions = rows.map((row) => {
+      const fm = (row.full_mapping ?? {}) as Record<string, unknown>;
+      const cats = Array.isArray(fm.categories)
+        ? (fm.categories as Array<{ metrics?: unknown[] }>)
+        : [];
+      const computedCount = cats.reduce(
+        (sum, c) => sum + (Array.isArray(c.metrics) ? c.metrics.length : 0),
+        0,
+      );
+      const metricCount =
+        typeof fm.metricCount === 'number' ? fm.metricCount : computedCount;
+      return {
+        id: row.id,
+        version: row.version,
+        imageVersion: typeof fm.imageVersion === 'string' ? fm.imageVersion : '',
+        artifactVersion: typeof fm.artifactVersion === 'string' ? fm.artifactVersion : '',
+        numericContract: typeof fm.numericContract === 'string' ? fm.numericContract : '',
+        sourceOfTruth: typeof fm.sourceOfTruth === 'string' ? fm.sourceOfTruth : 'git',
+        syncedAt: typeof fm.syncedAt === 'string' ? fm.syncedAt : null,
+        metricCount,
+        rawYaml: typeof fm.rawYaml === 'string' ? fm.rawYaml : '',
+        isActive: activeVersion !== null && row.version === activeVersion,
+      };
+    });
+    return res.json({ activeVersion, versions });
+  } catch (error) {
+    logger.warn('fhir_mapping.versions_fetch_failed', {
+      message: error instanceof Error ? error.message : String(error),
+    });
+    return res.status(502).json({
+      message: error instanceof Error ? error.message : 'Unable to load FHIR mapping versions from database.',
+      activeVersion,
+      versions: [],
+    });
+  }
+});
+
+export async function syncActiveFhirMappingOnStartup(): Promise<void> {
+  if (!config.mapperAdminUrl || config.useMockData) {
+    return;
+  }
+  try {
+    const base = config.mapperAdminUrl.replace(/\/+$/, '');
+    const mapping = (await fetchMapperJson(base, '/internal/mapping')) as MapperSummaryPayload;
+    await ensureActiveMappingSyncedToDb(mapping);
+  } catch (error) {
+    logger.warn('fhir_mapping.startup_sync_skipped', {
+      message: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
 
 export default router;
