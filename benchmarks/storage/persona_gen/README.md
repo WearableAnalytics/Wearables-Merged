@@ -10,6 +10,10 @@ clinical data. Parameters come from public datasets, a few private personal expo
 
 Originally started to generate datasets for testing storage and query performance of different dbs, but then it mutated into this.
 
+The generator evolved over time, is still unfinished and tries to do many different things at once. It was written before
+we had access to the OpenMHC data, so it doesn't include any findings from it. Using that data could very likely improve
+it significantly.
+
 ## Modes
 
 | Mode | Selected by | Content |
@@ -152,7 +156,7 @@ Tests need no downloaded data. Some write large temp files; set `TMPDIR` if the 
   were computed from data (LifeSnaps, the Synthea roster, the Apple Health and Garmin exports). Everything else in
   `src/persona_gen/params/*.toml` is labelled `assumption:`: plausible values written by an AI assistant, with a
   paper or link named where one informed them. The papers are context, not a source of the exact numbers, and the
-  values were extracted by ai and havent been veriefied. They need to be replaced/ adjusted with actual, factual values (see
+  values were extracted by AI and haven't been verified. They need to be replaced/adjusted with actual, factual values (see
   [open work](#limitations-and-open-work)).
 - No real Health Connect data was used: Android write policies, history limits and app priorities (Fitbit,
   Samsung, Pixel, Oura, Withings) are assumptions. Fitbit timing comes from Fitbit Web API data, not from what

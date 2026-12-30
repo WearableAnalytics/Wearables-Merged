@@ -2,7 +2,7 @@
 # which data and what is only a literature or assumption value.
 # The spread and dynamics tables at the end are generated from the LifeSnaps daily CSV by calibration/lifesnaps.py. The
 # bands in the other tables are not: LifeSnaps is young, selected Fitbit users, so it is shown there as a comparison only.
-# Values are generated for now and havent been verified!!!
+# Values are generated for now and haven't been verified!!!
 [meta]
 version = "2026.11.1"
 

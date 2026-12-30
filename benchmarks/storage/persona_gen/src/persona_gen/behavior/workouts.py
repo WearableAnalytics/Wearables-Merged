@@ -40,7 +40,7 @@ class Workout:
 
 
 # TODO(realism): Fit workout frequency, type and duration from training exercise logs.
-# TODO(realism): use osmnx fir realistic routes.(device/extras)
+# TODO(realism): use osmnx for realistic routes.(device/extras)
 def sessions_for_day(
     plan: Sequence[Sequence[Any]],
     *,

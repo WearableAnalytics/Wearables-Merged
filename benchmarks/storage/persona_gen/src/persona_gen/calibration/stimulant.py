@@ -5,7 +5,7 @@ step bursts) on dose days with skip days inside the log's date range. The result
 overlay trait for the anchor twin; the population keeps its conservative default.
 """
 
-# TODO: Use more relistic timings and dosage curves + model patient hr reponse variablitiy
+# TODO: Use more realistic timings and dosage curves + model patient hr response variability
 from collections import defaultdict
 from datetime import date, datetime
 from pathlib import Path
