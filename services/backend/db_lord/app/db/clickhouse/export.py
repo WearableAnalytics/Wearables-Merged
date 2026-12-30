@@ -2,50 +2,34 @@
 
 from typing import Literal
 
+from app.db.clickhouse.readings import FINAL_SETTINGS, fields_map, readings, with_codes
+
 type ExportFormat = Literal["csv", "parquet"]
 
-SOURCE_KEY = "if(point_tags['source-key'] = '', 'legacy', point_tags['source-key'])"
-# storage_time_ns floored to microseconds, the precision of the exported timestamps.
-MICROSECOND = "intDiv(storage_time_ns, 1000) - (storage_time_ns % 1000 < 0)"
-# Identifies a reading however often it was sent: by its record ID in the source, else by its content.
-READING_KEY = (
-    f"if(fields['source_record_id'] NOT IN ('', '\"\"', 'null') AND {SOURCE_KEY} != 'legacy', "
-    f"sipHash128({SOURCE_KEY}, fields['source_record_id'], fields['value'], point_tags['valueUnit'], "
-    "fields['period_start'], fields['period_end']), "
-    f"sipHash128({SOURCE_KEY}, mapSort(mapFilter((k, v) -> k != 't_ingested', fields))))"
-)
-VALUE_TEXT = "if(startsWith(fields['value'], '\"'), JSONExtractString(fields['value']), fields['value'])"
-# Per format: timestamp, value, the field left out of the `fields` column, and the ClickHouse format.
-# Parquet keeps numbers as numbers, so a value that is not a number stays in `fields`.
+# The import service's own ID, which the JSON endpoints return.
+INTERNAL_FIELD = "ingestion_record_id"
+# Per format: timestamp, value and the ClickHouse format. Parquet keeps numbers as numbers.
 FORMATS = {
     "csv": (
-        "formatDateTime(fromUnixTimestamp64Micro(time_us, 'UTC'), '%Y-%m-%dT%H:%i:%S.%fZ')",
-        f"if(fields['value'] = 'null', '', {VALUE_TEXT})",
-        "k = 'value'",
+        "formatDateTime(started_at, '%Y-%m-%dT%H:%i:%S.%fZ')",
+        "if(isNaN(value), '', toJSONString(value))",
         "CSVWithNames",
     ),
-    "parquet": (
-        "fromUnixTimestamp64Micro(time_us, 'UTC')",
-        "if(isNaN(value), NULL, value)",
-        "k = 'value' AND NOT isNaN(value)",
-        "Parquet",
-    ),
+    "parquet": ("started_at", "if(isNaN(value), NULL, value)", "Parquet"),
 }
-# The import service's own IDs and checksums. The JSON endpoints return them.
-INTERNAL_FIELD = "k = 't_ingested' OR startsWith(k, 'ingestion_')"
+EXTRA = fields_map(("value", INTERNAL_FIELD))
 # The fields that have no column of their own, as JSON. Their values are JSON texts already.
 FIELDS_TEXT = (
     "if(empty(extra), '', concat('{', arrayStringConcat(arrayMap((k, v) -> "
     "concat(toJSONString(k), ':', v), mapKeys(extra), mapValues(extra)), ','), '}'))"
 )
-TIME = "patient, measurement, time_us"
-POINT = f"{TIME}, storage_time_ns, point_id"
 # Few threads, to leave processors for dashboards that load during an export and to need less memory.
 MAX_THREADS = 2
 
 
 def export_settings(memory_bytes: int) -> dict[str, str]:
     return {
+        **{name: str(value) for name, value in FINAL_SETTINGS.items()},
         # Finish the file on ClickHouse's disk first: a failed query is then a clean HTTP error and a slow
         # download does not keep the query running.
         "wait_end_of_query": "1",
@@ -71,24 +55,14 @@ def export_settings(memory_bytes: int) -> dict[str, str]:
 
 
 def export_sql(file_format: ExportFormat, conditions: list[str]) -> str:
-    timestamp, value, left_out, output = FORMATS[file_format]
-    readings = (
-        f"SELECT patient_id AS patient, measurement, {MICROSECOND} AS time_us, storage_time_ns, point_id, "
-        f"typed_offset, point_tags['category'] AS category, {value} AS export_value, "
-        f"mapSort(mapFilter((k, v) -> NOT ({INTERNAL_FIELD} OR {left_out}), fields)) AS extra, "
-        f"{FIELDS_TEXT} AS fields_text, {READING_KEY} AS reading_key "
-        f"FROM analytics.telemetry_points WHERE {' AND '.join(conditions)}"
-    )
-    # Only this step sorts all rows; the next two only reorder the readings of one time.
-    # It keeps the last write of each point, like the view deduplicated_points. Unlike FINAL it can sort on disk,
-    # and it does not open all parts of the table at once.
-    points = f"SELECT * FROM ({readings}) ORDER BY {POINT}, typed_offset DESC LIMIT 1 BY {POINT}"
-    # Copies of a reading have the same time. The first one stays.
-    unique = (
-        f"SELECT * FROM ({points}) ORDER BY {TIME}, reading_key, storage_time_ns, point_id "
-        f"LIMIT 1 BY {TIME}, reading_key"
+    timestamp, value, output = FORMATS[file_format]
+    rows = (
+        f"SELECT *, {value} AS export_value, code_tags['category'] AS category, mapSort({EXTRA}) AS extra "
+        f"FROM {with_codes(readings(conditions))}"
     )
     return (
         f"SELECT {timestamp} AS timestamp, measurement, toString(patient) AS patient_id, category, "
-        f"export_value AS value, fields_text AS fields FROM ({unique}) ORDER BY {POINT} FORMAT {output}"
+        f"export_value AS value, {FIELDS_TEXT} AS fields "
+        f"FROM (SELECT * EXCEPT (patient_id, value), patient_id AS patient, value AS number FROM ({rows})) "
+        f"ORDER BY patient, measurement, started_at, source_key, ended_at, number, unit FORMAT {output}"
     )

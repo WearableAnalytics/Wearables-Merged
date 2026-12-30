@@ -136,9 +136,9 @@ class TestGraphQLWorkflowIntegration:
 
         item = telemetry_page["items"][0]
         assert item["measurement"] == measurement
-        assert item["tags"]["patient_id"] == str(patient.id)
-        assert item["tags"]["case_id"] == str(case.id)
-        assert item["tags"]["dot_dependency_file_id"] == dot_dependency_file_id
+        assert item["tags"]["device-id"] == str(patient.id)
+        assert item["fields"]["case_id"] == str(case.id)
+        assert item["fields"]["dot_dependency_file_id"] == dot_dependency_file_id
         assert item["fields"]["spo2"] == 98
 
 

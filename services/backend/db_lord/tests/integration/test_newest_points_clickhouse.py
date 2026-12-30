@@ -3,24 +3,25 @@
 import json
 import time
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from unittest.mock import AsyncMock
-from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
 from testcontainers.core.container import DockerContainer
 
 from app.db.clickhouse.client import ClickHouseClient
-from app.db.clickhouse.telemetry import ClickHouseTelemetryRepo, ns
+from app.db.clickhouse.telemetry import ClickHouseTelemetryRepo
+from tests.fixtures.telemetry import CLICKHOUSE_FILES, CLICKHOUSE_SQL, source_key, telemetry_row
 
-WORKSPACE = Path(__file__).resolve().parents[5]
-INIT = WORKSPACE / "gitops/apps/platform/clickhouse-telemetry/sql/init"
 IMAGE = "clickhouse/clickhouse-server:26.3.74.3"
 SCOPE, DATASET = uuid4(), uuid4()
 NOW = datetime(2026, 12, 24, 13, 32, 10, tzinfo=UTC)
-POLAR = ({"source-key": "polar"}, {"source_platform": "bluetooth-le", "source_device_id": "Polar 360"})
-WITHINGS = ({"source-key": "withings", "source-device-id": "cloud-connector:withings"}, {"source_platform": "withings"})
+POLAR = ({"source-key": source_key("polar")}, {"source_platform": "bluetooth-le", "source_device_id": "Polar 360"})
+WITHINGS = (
+    {"source-key": source_key("withings"), "source-device-id": "cloud-connector:withings"},
+    {"source_platform": "withings"},
+)
 pytestmark = pytest.mark.anyio
 
 
@@ -42,9 +43,9 @@ def clickhouse_url():
             except httpx.TransportError:
                 pass
             time.sleep(1)
-        for name in ("001_telemetry.sql", "003_readers.sql"):
+        for name in CLICKHOUSE_FILES:
             client = ["clickhouse-client", "--user", "telemetry_admin", "--password", "synthetic", "--multiquery", "-q"]
-            code, output = container.exec([*client, (INIT / name).read_text()])
+            code, output = container.exec([*client, (CLICKHOUSE_SQL / name).read_text()])
             assert code == 0, output
         yield url
 
@@ -58,26 +59,22 @@ async def repo(clickhouse_url):
     await client.close()
 
 
-async def store(repo, patient, measurement, *readings, source=POLAR, scope=SCOPE):
+async def store(repo, patient, measurement, *readings, source=POLAR):
     """One insert per reading, like separate deliveries: (age, value, offset)."""
     tags, fields = source
     client = await repo.client.get()
     for age, value, offset in readings:
-        at = ns(NOW - age)
-        row = {
-            "scope_id": str(scope),
-            "dataset_id": str(DATASET),
-            "patient_id": str(patient),
-            "measurement": measurement,
-            "storage_time_ns": at,
-            # The same time, measurement and tags are the same point
-            "point_id": str(uuid5(NAMESPACE_URL, f"{patient}{measurement}{tags}{at}")),
-            "point_tags": tags,
-            "fields": {name: json.dumps(field) for name, field in {**fields, "value": value}.items()},
-            "value": value,
-            "typed_offset": offset,
-        }
-        await client.raw_insert("analytics.telemetry_points", insert_block=json.dumps(row), fmt="JSONEachRow")
+        row = telemetry_row(
+            {
+                "patient_id": str(patient),
+                "measurement": measurement,
+                "timestamp": (NOW - age).isoformat(),
+                "fields": {**fields, "value": value},
+                "other_tags": tags,
+                "offset": offset,
+            }
+        )
+        await client.raw_insert("analytics.telemetry_messages", insert_block=json.dumps(row), fmt="JSONEachRow")
 
 
 def minutes(value):
@@ -103,12 +100,11 @@ async def test_late_repeated_and_corrected_values(repo):
     assert point["last_hour"] == [(end - 1200, 65), (end - 300, 72)]
 
 
-async def test_ignores_the_future_old_values_other_scopes_and_other_patients(repo):
+async def test_ignores_the_future_old_values_and_other_patients(repo):
     patient, other = uuid4(), uuid4()
     await store(repo, patient, "heart-rate", (minutes(-3), 99, 1), (timedelta(days=6), 61, 2))
     await store(repo, patient, "blood-oxygen", (timedelta(days=8), 97, 1))
     await store(repo, patient, "steps", (minutes(1), 12, 1))
-    await store(repo, patient, "heart-rate", (minutes(1), 111, 1), scope=uuid4())
     await store(repo, other, "heart-rate", (minutes(1), 88, 1))
     points = await repo.newest_points([patient], NOW)
     assert list(points) == [patient]
@@ -124,7 +120,7 @@ async def test_keeps_sources_apart_and_one_reading_per_minute(repo):
     await store(repo, patient, "heart-rate", (minutes(2), 90, 1), source=WITHINGS)
     points = (await repo.newest_points([patient], NOW))[patient]
     lines = {point["tags"]["source-key"]: [value for _, value in point["last_hour"]] for point in points}
-    assert lines == {"polar": [63, 67], "withings": [90]}
+    assert lines == {source_key("polar"): [63, 67], source_key("withings"): [90]}
 
 
 async def test_no_patients_still_asks_clickhouse(repo):

@@ -8,6 +8,7 @@ from strawberry.relay.utils import to_base64
 from app.schemas.context import ContextResponse
 from app.schemas.device import DeviceResponse
 from app.schemas.wearable import WearableResponse
+from tests.fixtures.telemetry import source_key
 from tests.helpers.api import assert_graphql_error as _assert_graphql_error
 from tests.helpers.api import assert_graphql_ok as _assert_graphql_ok
 from tests.helpers.api import assert_json_response as _assert_json_response
@@ -905,7 +906,7 @@ class TestGraphQLTelemetryAndCrossDbIntegration:
         assert second_page["hasMore"] is False
 
         merged_items = first_page["items"] + second_page["items"]
-        assert {item["tags"]["dot_dependency_file_id"] for item in merged_items} == {
+        assert {item["fields"]["dot_dependency_file_id"] for item in merged_items} == {
             heart_rate_dot_id,
             resp_rate_dot_id,
         }
@@ -915,8 +916,8 @@ class TestGraphQLTelemetryAndCrossDbIntegration:
         measurement = f"gql_measurements_{uuid7().hex[:10]}"
         first, last = datetime(2026, 1, 1, tzinfo=UTC), datetime(2026, 1, 2, tzinfo=UTC)
         for patient_id, timestamp, field, source in (
-            (str(uuid7()), first, "heart_rate", "watch"),
-            (patient := str(uuid7()), last, "resp_rate", "ring"),
+            (str(uuid7()), first, "heart_rate", source_key("watch")),
+            (patient := str(uuid7()), last, "resp_rate", source_key("ring")),
         ):
             await write_telemetry(
                 [
@@ -945,21 +946,25 @@ class TestGraphQLTelemetryAndCrossDbIntegration:
             )
             return _assert_graphql_ok(response)["data"]
 
+        sources = sorted([source_key("ring"), source_key("watch")])
         everyone = {
             "measurement": measurement,
-            "fieldKeys": ["heart_rate", "resp_rate"],
-            "tagKeys": ["patient_id", "source-key"],
-            "sourceKeys": ["ring", "watch"],
+            "fieldKeys": ["heart_rate", "ingestion_record_id", "resp_rate"],
+            "tagKeys": ["device-id", "device-id-reference", "source-key"],
+            "sourceKeys": sources,
             "firstTimestamp": first.isoformat(),
             "lastTimestamp": last.isoformat(),
         }
-        assert await fetch() == {"telemetryMeasurements": [everyone], "telemetryTagValues": ["ring", "watch"]}
-        one = {**everyone, "fieldKeys": ["resp_rate"], "sourceKeys": ["ring"], "firstTimestamp": last.isoformat()}
+        assert await fetch() == {"telemetryMeasurements": [everyone], "telemetryTagValues": sources}
+        one = {**everyone, "fieldKeys": ["ingestion_record_id", "resp_rate"], "sourceKeys": [source_key("ring")]}
+        one["firstTimestamp"] = last.isoformat()
         assert (await fetch(patientId=patient))["telemetryMeasurements"] == [one]
 
         response = await integration_client.get("/telemetry/measurements", params={"patient_id": patient})
         assert response.status_code == 200, response.text
-        assert [(item["measurement"], item["source_keys"]) for item in response.json()] == [(measurement, ["ring"])]
+        assert [(item["measurement"], item["source_keys"]) for item in response.json()] == [
+            (measurement, [source_key("ring")])
+        ]
 
     async def test_telemetry_measurements_reject_invalid_arguments(self, integration_client: AsyncClient):
         for query, message in (
@@ -1096,11 +1101,11 @@ class TestGraphQLTelemetryAndCrossDbIntegration:
         assert len(telemetry_items) == 1
         assert payload["data"]["telemetry"]["hasMore"] is False
         telemetry_item = telemetry_items[0]
-        assert telemetry_item["tags"]["patient_id"] == str(patient.id)
-        assert telemetry_item["tags"]["case_id"] == str(case.id)
-        assert telemetry_item["tags"]["dot_dependency_file_id"] == spo2_dot_id
-        assert telemetry_item["tags"]["sensor_type"] == "pulse_ox"
-        assert telemetry_item["fields"] == {"spo2": 98}
+        assert telemetry_item["tags"]["device-id"] == str(patient.id)
+        assert telemetry_item["fields"]["case_id"] == str(case.id)
+        assert telemetry_item["fields"]["dot_dependency_file_id"] == spo2_dot_id
+        assert telemetry_item["fields"]["sensor_type"] == "pulse_ox"
+        assert telemetry_item["fields"].items() >= {"spo2": 98}.items()
 
     async def test_cross_db_patient_filter_with_arbitrary_tag_in(
         self, integration_client: AsyncClient, write_telemetry
@@ -1188,10 +1193,10 @@ class TestGraphQLTelemetryAndCrossDbIntegration:
         assert len(page["items"]) == 1
         assert page["hasMore"] is False
         item = page["items"][0]
-        assert item["tags"]["patient_id"] == str(older_patient.id)
-        assert item["tags"]["dot_dependency_file_id"] == heart_rate_dot_id
-        assert item["tags"]["sensor_type"] == "ecg"
-        assert item["fields"] == {"heart_rate": 72}
+        assert item["tags"]["device-id"] == str(older_patient.id)
+        assert item["fields"]["dot_dependency_file_id"] == heart_rate_dot_id
+        assert item["fields"]["sensor_type"] == "ecg"
+        assert item["fields"].items() >= {"heart_rate": 72}.items()
 
     async def test_cross_db_patient_filter_can_return_resolved_metadata(
         self, integration_client: AsyncClient, write_telemetry
@@ -1242,6 +1247,7 @@ class TestGraphQLTelemetryAndCrossDbIntegration:
                 ) {
                     items {
                         tags
+                        fields
                     }
                     hasMore
                     resolved {
@@ -1270,8 +1276,8 @@ class TestGraphQLTelemetryAndCrossDbIntegration:
         assert page is not None, "Cross-db resolved metadata query returned no telemetry data"
         assert len(page["items"]) == 1
         assert page["hasMore"] is False
-        assert page["items"][0]["tags"]["patient_id"] == str(older_patient.id)
-        assert page["items"][0]["tags"]["dot_dependency_file_id"] == heart_rate_dot_id
+        assert page["items"][0]["tags"]["device-id"] == str(older_patient.id)
+        assert page["items"][0]["fields"]["dot_dependency_file_id"] == heart_rate_dot_id
         assert page["resolved"] is not None
         assert len(page["resolved"]["patients"]) == 1
         assert _relay_node_id(page["resolved"]["patients"][0]["id"]) == str(older_patient.id)
@@ -1354,10 +1360,10 @@ class TestGraphQLTelemetryAndCrossDbIntegration:
         assert len(page["items"]) == 1
         assert page["hasMore"] is False
         item = page["items"][0]
-        assert item["tags"]["device_id"] == str(target_device.id)
-        assert item["tags"]["dot_dependency_file_id"] == spo2_dot_id
-        assert item["tags"]["sensor_type"] == "pulse_ox"
-        assert item["fields"] == {"spo2": 98}
+        assert item["fields"]["device_id"] == str(target_device.id)
+        assert item["fields"]["dot_dependency_file_id"] == spo2_dot_id
+        assert item["fields"]["sensor_type"] == "pulse_ox"
+        assert item["fields"].items() >= {"spo2": 98}.items()
 
     async def test_cross_db_mapping_filter_can_return_full_mapping_json(
         self, integration_client: AsyncClient, write_telemetry
@@ -1410,6 +1416,7 @@ class TestGraphQLTelemetryAndCrossDbIntegration:
                 ) {
                     items {
                         tags
+                        fields
                     }
                     hasMore
                     resolved {
@@ -1445,8 +1452,8 @@ class TestGraphQLTelemetryAndCrossDbIntegration:
         assert page is not None, "Cross-db mapping-filter GraphQL telemetry query returned no data"
         assert len(page["items"]) == 1
         assert page["hasMore"] is False
-        assert page["items"][0]["tags"]["mapping_id"] == mapping["id"]
-        assert page["items"][0]["tags"]["dot_dependency_file_id"] == spo2_dot_id
+        assert page["items"][0]["fields"]["mapping_id"] == mapping["id"]
+        assert page["items"][0]["fields"]["dot_dependency_file_id"] == spo2_dot_id
         assert page["resolved"] is not None
         assert len(page["resolved"]["mappings"]) == 1
         assert _relay_node_id(page["resolved"]["mappings"][0]["id"]) == mapping["id"]
