@@ -236,6 +236,38 @@ async def test_lost_processing_result_is_replayed_from_the_archive(repository, b
     assert replay["record_id"] == job["record_id"] and replay["generation"] == job["generation"]
 
 
+@pytest.mark.parametrize("stage", ["raw", "projection"])
+async def test_unanswered_records_are_sent_again_at_growing_intervals(repository, batch, claims, stage):
+    await accept(repository, batch, claims)
+    job = await claim(repository)
+    if stage == "projection":
+        await finish(repository, job, (0, 0))
+        await apply(repository, await result_for(repository, job["record_id"]))
+        job = await claim(repository)
+
+    async def recover_after(seconds):
+        async with repository.pool.connection() as conn:
+            await conn.execute(
+                "UPDATE ingestion.outbox SET updated_at=clock_timestamp()-%s*interval '1 second' WHERE stage=%s",
+                (seconds, stage),
+            )
+        await repository.recover_stalled()
+        return await claim(repository)
+
+    wait = repository.settings.replay_seconds
+    for attempt in range(1, repository.settings.max_attempts):
+        await finish(repository, job, (0, attempt))
+        assert await recover_after(wait - 10) is None
+        job = await recover_after(wait + 10)
+        assert job["stage"] == stage
+        wait *= 2
+    await finish(repository, job, (0, attempt + 1))
+    assert await recover_after(wait + 10) is None
+    async with repository.pool.connection() as conn:
+        row = await (await conn.execute("SELECT state FROM ingestion.outbox WHERE stage=%s", (stage,))).fetchone()
+    assert row["state"] == "blocked"
+
+
 async def test_conflicting_processor_version_is_visible_without_overwriting_a_result(repository, batch, claims):
     upload_id, _ = await accept(repository, batch, claims)
     job = await claim(repository)
