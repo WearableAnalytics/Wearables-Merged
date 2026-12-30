@@ -15,32 +15,30 @@ ENGINE = PostgreSQL(grafana_catalog, schema = 'telemetry', table = 'grafana_gran
 
 -- Parameterized by the dashboard's patient: analytics.grafana_telemetry(patient = '<uuid>').
 -- The patient and storage_time_ns stay primary key filters, so
--- panel filters use the primary key of analytics.telemetry_points. One row per point;
+-- panel filters use the primary key of analytics.readings. One row per reading;
 -- only the value and the workout table's fields are exposed.
 CREATE OR REPLACE VIEW analytics.grafana_telemetry
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
 WITH toUUIDOrNull(getClientHTTPHeader('X-Grafana-User')) AS viewer
 SELECT
     toUUIDOrNull({patient:String}) AS patient_id,
-    p.storage_time_ns AS storage_time_ns,
-    fromUnixTimestamp64Nano(p.storage_time_ns, 'UTC') AS event_time,
+    toUnixTimestamp64Nano(p.started_at) AS storage_time_ns,
+    p.started_at AS event_time,
     p.measurement AS measurement,
-    p.point_tags['source-key'] AS source_key,
-    p.point_id AS point_id,
+    if(p.source_key = toFixedString('', 32), '', lower(hex(p.source_key))) AS source_key,
+    p.record_id AS point_id,
     if(isFinite(p.value), p.value, NULL) AS value_number,
-    JSONExtractString(p.fields['type']) AS workout_type,
-    JSONExtractString(p.fields['input_unit']) AS input_unit,
-    JSONExtractString(p.fields['source_name']) AS source_name,
-    JSONExtractString(p.fields['period_start']) AS period_start,
-    JSONExtractString(p.fields['period_end']) AS period_end,
-    toFloat64OrNull(p.fields['duration']) AS duration,
-    toFloat64OrNull(p.fields['distance']) AS distance,
-    toFloat64OrNull(p.fields['calories']) AS calories
-FROM analytics.deduplicated_points AS p
+    JSONExtractString(p.attributes['type']) AS workout_type,
+    p.input_unit AS input_unit,
+    p.source_name AS source_name,
+    if(p.ended_at > p.started_at, formatDateTime(p.started_at, '%Y-%m-%dT%H:%i:%SZ'), '') AS period_start,
+    if(p.ended_at > p.started_at, formatDateTime(p.ended_at, '%Y-%m-%dT%H:%i:%SZ'), '') AS period_end,
+    toFloat64OrNull(p.attributes['duration']) AS duration,
+    toFloat64OrNull(p.attributes['distance']) AS distance,
+    toFloat64OrNull(p.attributes['calories']) AS calories
+FROM analytics.readings AS p FINAL
 WHERE
-    p.scope_id = toUUID('__SCOPE_UUID__')
-    AND p.dataset_id = toUUID('__DATASET_UUID__')
-    AND viewer IN (SELECT user_id FROM analytics.grafana_staff WHERE user_id = viewer)
+    viewer IN (SELECT user_id FROM analytics.grafana_staff WHERE user_id = viewer)
     AND p.patient_id IN (
         SELECT patient_id FROM analytics.grafana_patients
         WHERE scope_id = toUUID('__SCOPE_UUID__') AND patient_id = toUUIDOrNull({patient:String})

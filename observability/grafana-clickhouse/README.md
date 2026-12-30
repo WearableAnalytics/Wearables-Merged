@@ -30,4 +30,4 @@ The patient list, `analytics.grafana_viewable_patients`, applies the same rules.
 Panels query the parameterized view
 `analytics.grafana_telemetry(patient = ${deviceId:sqlstring})` and filter on
 `storage_time_ns`. Both filters use the primary key of
-`analytics.telemetry_points`. Numeric values are in `value_number`.
+`analytics.readings`. Numeric values are in `value_number`.

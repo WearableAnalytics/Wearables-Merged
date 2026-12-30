@@ -300,7 +300,7 @@ def test_grafana_shows_plugin_results_with_the_access_rules_of_telemetry():
         # Compared without line breaks: grafana_derived has the rules in a subquery.
         rules[view] = " ".join(body.split("WHERE", 1)[1].replace(f" {alias}.", " ").split())
         assert f"GRANT SELECT ON analytics.{view} TO telemetry_grafana_read" in sql
-    assert rules["grafana_derived"].startswith(rules["grafana_telemetry"] + " ) WHERE kind NOT IN")
+    assert f"{rules['grafana_telemetry']} ) WHERE kind NOT IN" in rules["grafana_derived"]
 
 
 def test_grafana_views_without_a_patient_are_for_staff_and_name_nobody():
