@@ -419,6 +419,8 @@ measurement:
               value: mg/dL
             - key: "8310-5"
               value: Cel
+            - key: "11524-6"
+              value: /min
             - key: recovery-score
               value: "1"
             - key: sleep-score
@@ -499,6 +501,8 @@ measurement:
               value: "29463-7"
             - key: body-mass-index
               value: "39156-5"
+            - key: electrocardiogram
+              value: "11524-6"
             - key: recovery-score
               value: recovery-score
             - key: sleep-score
@@ -564,6 +568,8 @@ measurement:
               value: "http://loinc.org/"
             - key: "8310-5"
               value: "http://loinc.org/"
+            - key: "11524-6"
+              value: "http://loinc.org/"
             - key: recovery-score
               value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
             - key: sleep-score
@@ -619,6 +625,8 @@ measurement:
               value: Glucose [Mass/volume] in Blood
             - key: "8310-5"
               value: Body temperature
+            - key: "11524-6"
+              value: EKG study
             - key: recovery-score
               value: Recovery score
             - key: sleep-score
@@ -674,6 +682,8 @@ measurement:
               value: "2339-0"
             - key: "8310-5"
               value: "8310-5"
+            - key: "11524-6"
+              value: "11524-6"
             - key: recovery-score
               value: recovery-score
             - key: sleep-score
@@ -724,6 +734,8 @@ measurement:
             - key: "2339-0"
               value: "http://loinc.org/"
             - key: "8310-5"
+              value: "http://loinc.org/"
+            - key: "11524-6"
               value: "http://loinc.org/"
             - key: recovery-score
               value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
@@ -776,6 +788,8 @@ measurement:
               value: Glucose [Mass/volume] in Blood
             - key: "8310-5"
               value: Body temperature
+            - key: "11524-6"
+              value: EKG study
             - key: recovery-score
               value: Recovery score
             - key: sleep-score

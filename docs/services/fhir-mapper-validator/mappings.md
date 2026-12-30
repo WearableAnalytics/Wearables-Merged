@@ -6,9 +6,9 @@ This page is **automatically generated** from the FHIR mapping:
 - **Edit on GitHub:** [Open in GitHub editor](https://github.com/WearableAnalytics/Wearables-Merged/edit/main/services/backend/fhir-mapper-validator/config/mapping.yaml)
 - **Numeric Contract:** `wearables-numeric/2`
 
-Total active measurement mappings: **53**
+Total active measurement mappings: **54**
 
-## `measurements.instantaneous` (30 metrics)
+## `measurements.instantaneous` (31 metrics)
 
 | Raw Type | Key | Code | Canonical Unit | Display | System |
 |---|---|---|---|---|---|
@@ -34,6 +34,7 @@ Total active measurement mappings: **53**
 | `BLOOD_OXYGEN` | `blood-oxygen` | `2708-6` | `%` | Oxygen saturation in Arterial blood | `http://loinc.org/` |
 | `WEIGHT` | `weight` | `29463-7` | `kg` | Body weight | `http://loinc.org/` |
 | `BODY_MASS_INDEX` | `body-mass-index` | `39156-5` | `kg/m2` | Body mass index (BMI) [Ratio] | `http://loinc.org/` |
+| `ELECTROCARDIOGRAM` | `electrocardiogram` | `11524-6` | `/min` | EKG study | `http://loinc.org/` |
 | `RECOVERY_SCORE` | `recovery-score` | `recovery-score` | `1` | Recovery score | `https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types` |
 | `SLEEP_SCORE` | `sleep-score` | `sleep-score` | `1` | Sleep score | `https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types` |
 | `SLEEP_SESSION` | `sleep-session` | `sleep-session` | `min` | Sleep session duration | `https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types` |
