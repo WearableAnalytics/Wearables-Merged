@@ -154,7 +154,7 @@ Changing a value always takes the same steps. **Rotating** a secret means replac
 | `DBLORD_DB_PASSWORD` (Shared) | `openssl rand -hex 24` | `ALTER USER dblord` in prod-postgres (below) | db-lord, db-stats-exporter | new database connections of db-lord fail between `ALTER USER` and the restart |
 | `LLM_SERVING_DB_PASSWORD` (Shared) | `openssl rand -hex 24` | `ALTER USER llm` in prod-postgres (below) | the three llm-worker deployments | new database connections of the llm-worker fail between `ALTER USER` and the restart |
 | `prod-postgres-secret` `POSTGRES_PASSWORD` | `openssl rand -hex 24` | `ALTER USER postgres` in prod-postgres (below) | none | the Secret is only read on an empty volume |
-| `INFLUX_TOKEN` | a new token in InfluxDB (UI: *Load Data → API Tokens*, read/write on the bucket) | delete the old token in InfluxDB after the restart | db-lord, db-stats-exporter | – |
+| `INFLUX_TOKEN` | a new token in InfluxDB (UI: *Load Data → API Tokens*, read/write on the bucket) | delete the old token in InfluxDB after the restart | db-stats-exporter | – |
 | `BREVO_API_KEY` | a new key in the Brevo dashboard | delete the old key in Brevo after the restart | wearables-bff | – |
 | `GRAFANA_JWT_PRIVATE_KEY` | `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048` | nothing today: JWT auth is commented out in the Grafana chart. If it is enabled, Grafana must trust the new public key. | grafana-proxy | – |
 | `*_CLIENT_SECRET` (cloud-connector) | a new client secret in the provider's developer portal (Garmin, Polar, Google, Oura, Whoop, Withings) | revoke the old secret in the portal after the restart | cloud-connector | – |

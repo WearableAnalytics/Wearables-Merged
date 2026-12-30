@@ -117,7 +117,7 @@
       title: "db_lord",
       subtitle: "FastAPI · Storage API (REST & GraphQL)",
       path: "services/backend/db_lord",
-      inputs: "ClickHouse, InfluxDB, PostgreSQL",
+      inputs: "ClickHouse, PostgreSQL",
       outputs: "Wearables BFF, Extraction Service",
       description:
         "Database API serving case metadata and time-series queries for Wearables BFF and Extraction Service.",
@@ -222,7 +222,6 @@
       nodes: ["clickhouse", "influxdb", "postgres", "dblord", "bff", "extraction", "grafana", "grafanaproxy", "web", "researchers"],
       edges: [
         "clickhouse->dblord",
-        "influxdb->dblord",
         "postgres->dblord",
         "clickhouse->grafana",
         "influxdb->grafana",
