@@ -205,14 +205,9 @@ def test_failed_export_is_an_error_and_not_a_file(export_upstream, answer, detai
     assert r.status_code == 503 and r.json() == {"detail": detail}
 
 
-def test_export_stops_when_the_client_leaves(export_upstream):
-    stopped, sent = [], []
-
-    async def slow_file():
-        try:
-            await asyncio.sleep(60)
-        finally:
-            stopped.append(True)
+async def leave_during_export(file_format):
+    """Request an export as a client that closes the connection at once, and return the status."""
+    sent = []
 
     async def receive():
         return {"type": "http.disconnect"}
@@ -220,14 +215,44 @@ def test_export_stops_when_the_client_leaves(export_upstream):
     async def send(message):
         sent.append(message)
 
+    path = f"/v1/measurements/export.{file_format}"
+    scope = {"type": "http", "method": "GET", "path": path, "query_string": b"", "headers": []}
+    await app(scope, receive, send)
+    return sent[0]["status"]
+
+
+def test_export_stops_when_the_client_leaves(export_upstream):
+    stopped = []
+
+    async def slow_file():
+        try:
+            await asyncio.sleep(60)
+        finally:
+            stopped.append(True)
+
     async def request():
         export_upstream.answer = slow_file()
-        path = "/v1/measurements/export.csv"
-        scope = {"type": "http", "method": "GET", "path": path, "query_string": b"", "headers": []}
-        await app(scope, receive, send)
+        assert await leave_during_export("csv") == 499
 
     asyncio.run(request())
-    assert stopped and sent[0]["status"] == 499
+    assert stopped
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("waiting", [True, False])
+async def test_fhir_export_stops_when_the_client_leaves(db_lord, monkeypatch, waiting):
+    monkeypatch.setattr(main, "fhir_export_slot", asyncio.Semaphore(0 if waiting else 1))
+    started = []
+
+    async def slow_stream(**query):
+        started.append(True)
+        await asyncio.sleep(60)
+        yield
+
+    db_lord.stream_telemetry = slow_stream
+    assert await leave_during_export("fhir") == 499
+    assert bool(started) != waiting
+    assert main.fhir_export_slot.locked() == waiting
 
 
 def test_fhir_category_falls_back_to_the_mapping_that_knows_the_measurement():
@@ -356,20 +381,6 @@ def test_fhir_resource_ids_stay_the_same(client):
     assert [entry["resource"]["id"] for entry in entries] == ["52453562-613c-593f-bd2f-d7b8ea385401"]
 
 
-@pytest.mark.asyncio
-async def test_fhir_export_stops_when_the_client_is_gone(db_lord, monkeypatch):
-    async def is_disconnected():
-        return True
-
-    monkeypatch.setattr(bundle, "BATCH_SIZE", 1)
-    with pytest.raises(ClientDisconnect):
-        await bundle.write_bundle(
-            db_lord.stream_telemetry(measurement=None, start=T0 - timedelta(days=1)),
-            ObservationBuilder(db_lord),
-            is_disconnected,
-        )
-
-
 def test_measurement_types(client):
     assert client.get("/v1/measurements/types").json() == [{"measurement": "steps", "field_keys": ["value"]}]
 
@@ -443,12 +454,9 @@ async def test_fhir_export_closes_its_file_when_the_client_leaves(db_lord, monke
 
 @pytest.mark.asyncio
 async def test_fhir_export_file_is_encrypted(db_lord, monkeypatch):
-    async def is_disconnected():
-        return False
-
     monkeypatch.setattr(bundle, "BATCH_SIZE", 2)
     readings = db_lord.stream_telemetry(measurement=None, start=T0 - timedelta(days=1))
-    file = await bundle.write_bundle(readings, ObservationBuilder(db_lord), is_disconnected)
+    file = await bundle.write_bundle(readings, ObservationBuilder(db_lord))
     try:
         assert PATIENT in b"".join(bundle.read_bundle(file)).decode()
         file._file.seek(0)

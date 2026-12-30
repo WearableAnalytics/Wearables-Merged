@@ -13,7 +13,6 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import HTMLResponse, StreamingResponse
-from starlette.requests import ClientDisconnect
 
 from .bundle import BundleResponse, write_bundle
 from .clients import create_db_lord_client
@@ -312,6 +311,25 @@ async def only_fhir_export() -> AsyncGenerator[None]:
         fhir_export_slot.release()
 
 
+async def export_bundle(filters: ReadingFilter, api: DbLordApi) -> BundleResponse:
+    try:
+        async with (
+            asyncio.timeout(FHIR_EXPORT_SECONDS),
+            only_fhir_export(),
+            aclosing(filters.readings(api)) as readings,
+        ):
+            file = await write_bundle(readings, ObservationBuilder(api))
+    except TimeoutError as error:
+        raise HTTPException(504, "The FHIR export took too long. Use a shorter time range or one patient") from error
+    except httpx.HTTPError as error:
+        raise HTTPException(503, "Telemetry export unavailable") from error
+
+    return BundleResponse(
+        file,
+        headers={"Content-Disposition": 'attachment; filename="measurements.fhir.json"'},
+    )
+
+
 @app.get(
     "/v1/measurements/export.fhir",
     tags=["export"],
@@ -324,26 +342,5 @@ async def only_fhir_export() -> AsyncGenerator[None]:
     response_class=StreamingResponse,
     responses={200: {"content": {"application/fhir+json": {}}, "description": "FHIR Bundle"}},
 )
-async def export_measurements_fhir(
-    filters: Annotated[ReadingFilter, Depends()],
-    api: DbLordDep,
-    request: Request,
-):
-    try:
-        async with (
-            asyncio.timeout(FHIR_EXPORT_SECONDS),
-            only_fhir_export(),
-            aclosing(filters.readings(api)) as readings,
-        ):
-            file = await write_bundle(readings, ObservationBuilder(api), request.is_disconnected)
-    except TimeoutError as error:
-        raise HTTPException(504, "The FHIR export took too long. Use a shorter time range or one patient") from error
-    except httpx.HTTPError as error:
-        raise HTTPException(503, "Telemetry export unavailable") from error
-    except ClientDisconnect as error:
-        raise HTTPException(499, "The client closed the request") from error
-
-    return BundleResponse(
-        file,
-        headers={"Content-Disposition": 'attachment; filename="measurements.fhir.json"'},
-    )
+async def export_measurements_fhir(request: Request, filters: Annotated[ReadingFilter, Depends()], api: DbLordDep):
+    return await cancel_when_client_leaves(request, export_bundle(filters, api))

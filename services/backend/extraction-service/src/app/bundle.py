@@ -5,13 +5,12 @@ from __future__ import annotations
 import asyncio
 import json
 import zlib
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from collections.abc import AsyncIterator, Iterator
 from tempfile import TemporaryFile
 from uuid import NAMESPACE_URL, uuid5
 
 import orjson
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from starlette.requests import ClientDisconnect
 from starlette.responses import StreamingResponse
 from starlette.types import Receive, Scope, Send
 
@@ -68,15 +67,11 @@ def bundle_entry(parser: FhirParser, point: TelemetryPoint) -> bytes:
     return _dumps({"fullUrl": f"urn:uuid:{resource_id}", "resource": observation})
 
 
-async def write_bundle(
-    readings: AsyncIterator[TelemetryPoint],
-    builder: ObservationBuilder,
-    is_disconnected: Callable[[], Awaitable[bool]],
-) -> EncryptedFile:
+async def write_bundle(readings: AsyncIterator[TelemetryPoint], builder: ObservationBuilder) -> EncryptedFile:
     """Write a compressed Bundle with one Observation per reading that has a mapping. The caller closes the file."""
     file = EncryptedFile()
     try:
-        await _write_entries(file, readings, builder, is_disconnected)
+        await _write_entries(file, readings, builder)
     except BaseException:
         file.close()
         raise
@@ -84,10 +79,7 @@ async def write_bundle(
 
 
 async def _write_entries(
-    file: EncryptedFile,
-    readings: AsyncIterator[TelemetryPoint],
-    builder: ObservationBuilder,
-    is_disconnected: Callable[[], Awaitable[bool]],
+    file: EncryptedFile, readings: AsyncIterator[TelemetryPoint], builder: ObservationBuilder
 ) -> None:
     compressor = zlib.compressobj(level=1)
     separator = b""
@@ -105,8 +97,6 @@ async def _write_entries(
             continue
         batch.append((parser, point))
         if len(batch) == BATCH_SIZE:
-            if await is_disconnected():
-                raise ClientDisconnect
             # In a thread, so that other requests are answered meanwhile.
             await asyncio.to_thread(write_batch, batch)
             batch = []
