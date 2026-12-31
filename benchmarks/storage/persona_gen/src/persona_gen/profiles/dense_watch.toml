@@ -1,0 +1,27 @@
+[meta]
+version = "1"
+description = "Heavy users: nearly everyone wears a watch that stores heart rate every five seconds."
+
+[recipe]
+start = 2026-10-05
+days = 28
+personas = 20
+seed = 42
+
+[params.devices.ownership]
+source = "spec: benchmark load with the densest device model"
+wearable_by_age = [[18, 1.0], [90, 1.0]]
+archetype_multiplier = { sedentary = 1.0, weekend_warrior = 1.0, regular_exerciser = 1.0, athlete = 1.0, older_daily_walker = 1.0 }
+ios_share = 1.0
+ios_wearables = { apple_watch = 0.0, garmin = 0.0, oura = 0.0, withings_watch = 0.0, apple_watch_s12 = 1.0 }
+abandonment_rate_per_year = 0.0
+
+[params.devices.wear]
+source = "spec: benchmark load, worn almost all the time"
+adherence_beta = [50.0, 1.0]
+night_wear_beta = [50.0, 1.0]
+
+[params.delivery.app]
+source = "spec: benchmark load, enrolled for the whole window with background sync"
+enrolled_before_window_probability = 1.0
+sync_style = { background = 1.0, daily_open = 0.0, occasional = 0.0 }

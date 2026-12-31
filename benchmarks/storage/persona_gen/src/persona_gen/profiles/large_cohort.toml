@@ -1,0 +1,9 @@
+[meta]
+version = "1"
+description = "Many personas with one week each: many patients and sources, little data per patient."
+
+[recipe]
+start = 2026-01-05
+days = 7
+personas = 1000
+seed = 42
