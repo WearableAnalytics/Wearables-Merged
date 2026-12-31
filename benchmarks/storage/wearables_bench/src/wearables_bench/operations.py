@@ -155,21 +155,24 @@ def _types(access: Access, patient: Patient, rng: Random, params: Mapping[str, A
 
 SQL = {
     "daily_mean": """
-        SELECT toDate(fromUnixTimestamp64Nano(storage_time_ns, 'UTC')) AS day, measurement, count(), avg(value)
-        FROM analytics.deduplicated_points
-        WHERE patient_id = {patient:UUID} AND storage_time_ns >= {start:Int64} AND storage_time_ns < {end:Int64}
+        SELECT toDate(started_at) AS day, measurement, count(), avg(value)
+        FROM analytics.readings FINAL
+        WHERE patient_id = {patient:UUID} AND started_at >= fromUnixTimestamp64Nano({start:Int64})
+            AND started_at < fromUnixTimestamp64Nano({end:Int64})
         GROUP BY day, measurement ORDER BY day, measurement""",
     "cohort_hourly_heart_rate": """
-        SELECT toHour(fromUnixTimestamp64Nano(storage_time_ns, 'UTC')) AS hour, uniq(patient_id), count(),
+        SELECT toHour(started_at) AS hour, uniq(patient_id), count(),
                quantiles(0.05, 0.5, 0.95)(value)
-        FROM analytics.deduplicated_points
-        WHERE measurement = 'heart-rate' AND storage_time_ns >= {start:Int64} AND storage_time_ns < {end:Int64}
+        FROM analytics.readings FINAL
+        WHERE measurement = 'heart-rate' AND started_at >= fromUnixTimestamp64Nano({start:Int64})
+            AND started_at < fromUnixTimestamp64Nano({end:Int64})
         GROUP BY hour ORDER BY hour""",
     "cohort_daily_steps": """
         SELECT patient_id, day, sum(value) FROM (
-            SELECT patient_id, toDate(fromUnixTimestamp64Nano(storage_time_ns, 'UTC')) AS day, value
-            FROM analytics.deduplicated_points
-            WHERE measurement = 'steps' AND storage_time_ns >= {start:Int64} AND storage_time_ns < {end:Int64}
+            SELECT patient_id, toDate(started_at) AS day, value
+            FROM analytics.readings FINAL
+            WHERE measurement = 'steps' AND started_at >= fromUnixTimestamp64Nano({start:Int64})
+                AND started_at < fromUnixTimestamp64Nano({end:Int64})
         ) GROUP BY patient_id, day ORDER BY patient_id, day""",
 }
 

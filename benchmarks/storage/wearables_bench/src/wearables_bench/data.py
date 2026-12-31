@@ -56,10 +56,11 @@ STAGED = (
     *("source_platform", "source_id", "source_name", "source_device_id", "collector_id"),
 )
 TEMPLATES = """
-INSERT INTO wearables_bench.templates
-SELECT string_fields['source_record_id'], measurement, float_fields['value'] / float_fields['input_value'],
-       scope_id, dataset_id, tags, mapFilter((k, v) -> k != 'workout_activity_type', string_fields)
-FROM analytics.telemetry_events WHERE patient_id = {patient:UUID}
+CREATE MATERIALIZED VIEW wearables_bench.templates_feed TO wearables_bench.templates AS
+SELECT string_fields['source_record_id'] AS type, measurement,
+       float_fields['value'] / float_fields['input_value'] AS factor,
+       scope_id, dataset_id, tags, mapFilter((k, v) -> k != 'workout_activity_type', string_fields) AS strings
+FROM analytics.telemetry_messages
 """
 BATCH_ROWS = 500_000  # the rows are wide, so larger inserts need a lot of memory
 BATCHES_AT_ONCE = 3
@@ -114,7 +115,8 @@ def _template_upload() -> bytes:
 
 
 async def _make_templates(platform: Platform) -> None:
-    """Send one reading of every type through the real pipeline and keep the stored rows as templates."""
+    """Send one reading of every type through the real pipeline and keep the messages as templates."""
+    await platform.store.command(TEMPLATES)
     [(patient, case)] = await platform.create_patients(["template"])
     headers = {**platform.upload_headers(patient, case), "Idempotency-Key": str(uuid5(NAMESPACE_URL, patient))}
     body = _template_upload()
@@ -126,7 +128,7 @@ async def _make_templates(platform: Platform) -> None:
     states = await sent.settle(platform, timeout=60)
     if [*states.values()] != ["storage-observed"]:
         raise RuntimeError(f"The platform did not store every type of the template upload: {states}")
-    await platform.store.command(TEMPLATES, {"patient": patient})
+    await platform.store.command("DROP VIEW wearables_bench.templates_feed SYNC")
 
 
 async def bulk_load(
@@ -140,11 +142,11 @@ async def bulk_load(
     for statement in STAGING.split(";\n"):
         await platform.store.command(statement)
     await _make_templates(platform)
-    for name in ("telemetry_events", "telemetry_points", "receipt_index"):
+    for name in ("readings", "patient_measurements", "receipt_index"):
         await platform.store.command(f"TRUNCATE TABLE analytics.{name}")
     if not merged:
         # Until the next reset of the store.
-        await platform.store.command("SYSTEM STOP MERGES analytics.telemetry_points")
+        await platform.store.command("SYSTEM STOP MERGES analytics.readings")
     cases: dict[str, str] = {}
     sql = files(__package__).joinpath("bulk_load.sql").read_text(encoding="utf-8")
     for number, spec in enumerate(specs):
@@ -174,12 +176,12 @@ async def bulk_load(
         await asyncio.gather(*(_store(platform, sql, batch, limit) for batch in range(len(grouped))))
     await platform.store.command("DROP DATABASE wearables_bench")
     # Reads get slower with every unmerged part, so most scenarios start from fully merged partitions.
-    for name in ("telemetry_events", "telemetry_points") if merged else ():
-        await platform.store.command(f"OPTIMIZE TABLE analytics.{name} FINAL")
+    if merged:
+        await platform.store.command("OPTIMIZE TABLE analytics.readings FINAL")
     rows = await platform.rows(
         "SELECT toString(patient_id) AS id, measurement, count() AS readings, "
-        "intDiv(min(storage_time_ns), 1000000000) AS first, intDiv(max(storage_time_ns), 1000000000) AS last "
-        "FROM analytics.telemetry_points GROUP BY id, measurement ORDER BY id, measurement"
+        "toUnixTimestamp(min(started_at)) AS first, toUnixTimestamp(max(started_at)) AS last "
+        "FROM analytics.readings GROUP BY id, measurement ORDER BY id, measurement"
     )
     patients = []
     for patient_id, group in groupby(rows, key=lambda row: row["id"]):

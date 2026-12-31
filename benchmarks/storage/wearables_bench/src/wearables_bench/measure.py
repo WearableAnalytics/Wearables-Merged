@@ -128,8 +128,8 @@ async def quiet(platform: Platform, timeout: float = 120) -> None:
 async def landed(platform: Platform, patients: Sequence[str]) -> dict[str, tuple[int, float]]:
     """{upload id: (stored readings, time of the last one)}. A repeated reading counts for its first upload."""
     rows = await platform.rows(
-        "SELECT string_fields['ingestion_upload_id'] AS upload, count() AS readings, "
-        "toUnixTimestamp64Micro(max(landed_at)) AS at FROM analytics.telemetry_events "
+        "SELECT upload, sum(readings) AS readings, "
+        "toUnixTimestamp64Micro(max(at)) AS at FROM analytics.bench_landed "
         "WHERE patient_id IN {patients:Array(UUID)} GROUP BY upload",
         patients=list(patients),
     )
