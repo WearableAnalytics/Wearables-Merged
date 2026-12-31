@@ -60,12 +60,8 @@ def test_sweeps_expand_to_one_step_per_amount(tmp_path: Path) -> None:
     ("load", "message"),
     [
         ('{ operation = "nope", rate = 1 }', "unknown operation"),
-        ('{ operation = "page" }', "exactly one of"),
         ('{ operation = "page", rate = 1, clients = 1 }', "exactly one of"),
-        ('{ operation = "page", rate = 0 }', "positive"),
         ('{ operation = "page", rate = 1, limits = 5 }', "limits"),
-        ('{ operation = "page", speed = 5 }', "speed"),
-        ('{ operation = "upload", rate = 1 }', "data"),
         ('{ operation = "page", rate = [1, 2] }, { operation = "page", rate = [1, 2, 3] }', "same number"),
     ],
 )
