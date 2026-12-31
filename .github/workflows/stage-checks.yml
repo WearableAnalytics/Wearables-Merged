@@ -37,6 +37,7 @@ jobs:
       ml-pipeline: ${{ steps.filter.outputs.ml-pipeline }}
       llm: ${{ steps.filter.outputs.llm }}
       benchmarks: ${{ steps.filter.outputs.benchmarks }}
+      clickhouse: ${{ steps.filter.outputs.clickhouse }}
       plugins: ${{ steps.filter.outputs.plugins }}
     steps:
       - uses: actions/checkout@v4
@@ -79,6 +80,10 @@ jobs:
               - 'deploy/local/**'
               - 'services/backend/fhir-mapper-validator/config/mapping.yaml'
               - 'gitops/apps/platform/clickhouse-telemetry/sql/**'
+            clickhouse:
+              - 'gitops/apps/platform/clickhouse-telemetry/sql/**'
+              - 'deploy/local/clickhouse/tests/**'
+              - '.github/workflows/stage-checks.yml'
             plugins:
               - 'gitops/setup/argocd/apps/**'
               - 'gitops/apps/platform/plugin-base/**'
@@ -187,6 +192,22 @@ jobs:
       - name: Tests
         run: uv run --locked --all-packages --all-extras python -m pytest -q persona_gen/tests wearables_bench/tests
         working-directory: benchmarks/storage
+
+  clickhouse:
+    name: ClickHouse tables and migrations
+    needs: changes
+    if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.clickhouse == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run each SQL test on new tables
+        run: |
+          sql=gitops/apps/platform/clickhouse-telemetry/sql
+          for test in deploy/local/clickhouse/tests/*.sql; do
+            echo "$test"
+            docker run --rm -v "$PWD:/repo:ro" -w /repo clickhouse/clickhouse-server:26.3.74.3 \
+              clickhouse local --queries-file $sql/init/*.sql $sql/migrations/*.sql "$test" > /dev/null
+          done
 
   applications:
     name: Web, Grafana authority, exports and provider contracts

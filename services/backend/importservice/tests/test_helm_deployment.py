@@ -280,9 +280,10 @@ def test_clickhouse_migrations_read_the_configured_kafka_broker():
     assert "kafka:9092" not in "".join(migrations.values())
 
 
-def test_clickhouse_plugin_results_have_one_schema_for_new_and_existing_volumes():
+def test_clickhouse_new_and_existing_volumes_get_the_same_tables():
     sql = ROOT / "gitops/apps/platform/clickhouse-telemetry/sql"
     assert (sql / "init/004_derived.sql").read_text() == (sql / "migrations/001_derived.sql").read_text()
+    assert (sql / "init/005_readings.sql").read_text() == (sql / "migrations/012_readings.sql").read_text()
 
 
 def test_grafana_shows_plugin_results_with_the_access_rules_of_telemetry():
@@ -341,7 +342,8 @@ def test_clickhouse_compose_and_helm_share_the_initial_schema():
     volumes = yaml.safe_load(compose.read_text())["services"]["clickhouse"]["volumes"]
     source = next(volume.split(":")[0] for volume in volumes if ":/docker-entrypoint-initdb.d:" in volume)
     expected = {path.name: path.read_text().strip() for path in (compose.parent / source).glob("*.sql")}
-    assert set(expected) == {"001_telemetry.sql", "002_kafka.sql", "003_readers.sql", "004_derived.sql"}
+    assert set(expected) == {"001_telemetry.sql", "002_kafka.sql", "003_readers.sql", "004_derived.sql",
+                             "005_readings.sql"}
     documents = render_clickhouse("--set", "kafkaBroker=kafka:9092")
     data = resource(documents, "ConfigMap", "review-sql")["data"]
     assert {name: sql.strip() for name, sql in data.items() if name.endswith(".sql")} == expected
