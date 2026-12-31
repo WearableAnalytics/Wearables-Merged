@@ -111,10 +111,15 @@ public class Main {
             );
         }
 
-        Topology topology = buildTopology(mapper, reliable, categoryGraphs, Environment.INPUT_TOPIC,
-                Environment.RESULTS_TOPIC, Environment.OUTPUT_TOPIC, Environment.DLQ_TOPIC, Environment.PARTITIONS);
-
-        runStreamsInstance(topology, adminServer);
+        try {
+            Topology topology = buildTopology(mapper, reliable, categoryGraphs, Environment.INPUT_TOPIC,
+                    Environment.RESULTS_TOPIC, Environment.OUTPUT_TOPIC, Environment.DLQ_TOPIC, Environment.PARTITIONS);
+            runStreamsInstance(topology, adminServer);
+        } catch (RuntimeException | Error ex) {
+            // The admin server would keep the process alive; exit so the container is restarted.
+            log.error("Kafka Streams application '{}' could not start, exiting", Environment.APP_ID, ex);
+            System.exit(1);
+        }
     }
 
     static Topology buildTopology(Mapper mapper, ReliableProcessor reliable, Map<String, Set<Node>> categoryGraphs,
