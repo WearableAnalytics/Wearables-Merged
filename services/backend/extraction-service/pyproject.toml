@@ -82,6 +82,7 @@ invalid-explicit-return = "warn"
 not-iterable = "warn"
 not-subscriptable = "warn"
 missing-attribute = "warn"
+missing-union-attribute = "warn"
 unsupported-operator = "warn"
 
 [tool.pytest.ini_options]
