@@ -1,16 +1,18 @@
 """ClickHouse implementation of the telemetry repository."""
 
 import asyncio
+import logging
+import re
 import time
-from collections.abc import AsyncGenerator, AsyncIterator, Iterable
-from contextlib import aclosing
+from collections.abc import AsyncGenerator, AsyncIterator, Generator, Iterable
+from contextlib import aclosing, contextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from typing import cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import aiohttp
 import orjson
-from clickhouse_connect.driver.exceptions import ClickHouseError
+from clickhouse_connect.driver.exceptions import ClickHouseError, DatabaseError, error_name_from_body
 from sqlalchemy import text
 
 from app.core.config import settings
@@ -20,6 +22,8 @@ from app.db.clickhouse.client import ClickHouseClient
 from app.db.postgres.engine import AsyncSessionLocal
 from app.telemetry.constants import TELEMETRY_DEFAULT_LIMIT, TELEMETRY_MAX_LIMIT
 from app.telemetry.types import MeasurementSummary, NewestPoint, StructuredTelemetryItem, TelemetryWindowResult
+
+logger = logging.getLogger(__name__)
 
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 # storage_time_ns floored to microseconds, the precision of the returned timestamps.
@@ -31,8 +35,6 @@ CHUNK_GROWTH = 4
 # How long a bucket's dataset is kept before PostgreSQL is asked again.
 DATASET_CACHE_SECONDS = 60
 SELECTED_FIELDS = "mapFilter((k, v) -> has({fields:Array(String)}, k), fields)"
-# Their text can quote patient IDs from the query, so they are never passed on as a cause.
-CLICKHOUSE_ERRORS = (ClickHouseError, aiohttp.ClientError)
 LINE_SETTINGS = {
     "output_format_json_escape_forward_slashes": 0,
     # Build the lines in parallel before sorting instead of in one thread afterwards.
@@ -78,6 +80,23 @@ def ns(value: datetime) -> int:
 
 def timestamp(value: int) -> datetime:
     return EPOCH + timedelta(microseconds=value // 1_000)
+
+
+@contextmanager
+def clickhouse_errors(query_id: str) -> Generator[None]:
+    """Log why ClickHouse failed and raise TelemetryUnavailableError.
+
+    ClickHouse's message can quote patient IDs from the query, so it is neither logged nor passed on
+    as the cause. The query ID finds it in ClickHouse's system.query_log.
+    """
+    try:
+        yield
+    except (ClickHouseError, aiohttp.ClientError) as error:
+        if isinstance(error, DatabaseError) and (error.code or error.name):
+            logger.error("ClickHouse query failed: code %s, %s, query ID %s", error.code, error.name, query_id)
+        else:
+            logger.error("ClickHouse connection failed: %s", type(error.__cause__ or error).__name__)
+        raise TelemetryUnavailableError("ClickHouse telemetry query failed") from None
 
 
 def parse_reading(line: bytes) -> StructuredTelemetryItem:
@@ -141,15 +160,24 @@ class ClickHouseTelemetryRepo:
 
     async def query_lines(self, sql: str, **params) -> AsyncGenerator[bytes]:
         """Run a query and yield its output in blocks of whole lines."""
-        try:
+        query_id = str(uuid4())
+        with clickhouse_errors(query_id):
             client = await self.client.get()
-            async with await client.raw_stream(sql, params, LINE_SETTINGS) as received:
+            stream = await client.raw_stream(sql, params, LINE_SETTINGS | {"query_id": query_id})
+            async with stream as received:
+                received = cast(AsyncIterator[bytes], received)
                 rest = b""
-                async for data in cast(AsyncIterator[bytes], received):
+                async for data in received:
                     # An error after the first rows is written into the output, after a carriage return.
                     # JSON escapes that character, so rows never contain it.
                     if b"\r" in data:
-                        raise TelemetryUnavailableError("ClickHouse telemetry query failed")
+                        # ClickHouse also cuts the connection after writing the error.
+                        with suppress(aiohttp.ClientError):
+                            async for more in received:
+                                data += more
+                        report = data.decode(errors="replace")
+                        code = re.search(r"Code: (\d+)", report)
+                        raise DatabaseError(code=int(code[1]) if code else None, name=error_name_from_body(report))
                     lines, newline, tail = data.rpartition(b"\n")
                     if newline:
                         yield rest + lines + newline
@@ -158,15 +186,13 @@ class ClickHouseTelemetryRepo:
                         rest += tail
                 if rest:
                     raise TelemetryUnavailableError("ClickHouse telemetry response is incomplete")
-        except CLICKHOUSE_ERRORS:
-            raise TelemetryUnavailableError("ClickHouse telemetry query failed") from None
 
     async def query(self, sql: str, **params) -> list[dict]:
-        try:
+        query_id = str(uuid4())
+        with clickhouse_errors(query_id):
             client = await self.client.get()
-            return list((await client.query(sql, params)).named_results())
-        except CLICKHOUSE_ERRORS:
-            raise TelemetryUnavailableError("ClickHouse telemetry query failed") from None
+            result = await client.query(sql, params, {"query_id": query_id})
+            return list(result.named_results())
 
     async def select(self, projection, bucket, where=(), suffix="", dataset=None, **params) -> list[dict]:
         conditions = ["scope_id = {scope:UUID}", "dataset_id = {dataset:UUID}", *where]

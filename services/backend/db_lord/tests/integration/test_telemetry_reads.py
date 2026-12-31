@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid7
 
@@ -125,7 +126,7 @@ async def test_thinning_keeps_extremes_per_series_and_all_other_readings(integra
     assert values("ecg") == [None]
 
 
-async def test_error_after_the_first_rows_fails_the_read(integration_telemetry_repo):
+async def test_error_after_the_first_rows_fails_the_read(integration_telemetry_repo, caplog):
     sql = (
         "SELECT concat('{\"n\":', toString(number), '}'), throwIf(number = 3000000) FROM numbers(4000000) "
         "SETTINGS max_block_size = 10000 FORMAT TSVRaw"
@@ -135,3 +136,15 @@ async def test_error_after_the_first_rows_fails_the_read(integration_telemetry_r
         async for block in integration_telemetry_repo.query_lines(sql):
             received += len(block)
     assert received
+    assert "code 395, FUNCTION_THROW_IF_VALUE_IS_NON_ZERO" in caplog.text
+
+
+async def test_logged_query_ids_find_the_queries_in_clickhouse(integration_telemetry_repo, clickhouse_client, caplog):
+    with pytest.raises(TelemetryUnavailableError):
+        await integration_telemetry_repo.query("SELECT throwIf(1)")
+    with pytest.raises(TelemetryUnavailableError):
+        [block async for block in integration_telemetry_repo.query_lines("SELECT throwIf(1) FORMAT TSVRaw")]
+    logged = re.findall(r"query ID (\S+)", caplog.text)
+    await clickhouse_client.post("/", content="SYSTEM FLUSH LOGS query_log")
+    found = await clickhouse_client.post("/", content="SELECT DISTINCT query_id FROM system.query_log")
+    assert len(logged) == 2 and set(logged) <= set(found.text.split())

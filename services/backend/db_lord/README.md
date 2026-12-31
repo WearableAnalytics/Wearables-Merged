@@ -182,7 +182,7 @@ uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
   Needs `NEWEST_VALUES_ENABLED=true`, otherwise 404. Without ClickHouse 503
 - Health:
   - `/livez` (liveness)
-  - `/readyz` (dependency readiness)
+  - `/readyz` (readiness: 503 without PostgreSQL; `degraded` with 200 without ClickHouse, when only telemetry fails)
 
 FastAPI docs are available at `/docs`. 
 GraphiQL is enabled when `ENVIRONMENT != "production"`.
