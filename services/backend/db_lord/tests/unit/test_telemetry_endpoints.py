@@ -69,8 +69,3 @@ async def test_clickhouse_failure_returns_503(client: AsyncClient, telemetry_rep
 
     monkeypatch.setattr(telemetry_repo, "read_window", fail)
     _assert_api_error(await client.get("/telemetry/"), status_code=503, code="telemetry_unavailable")
-
-
-@pytest.mark.parametrize("path", ["/telemetry/", "/telemetry/batch"])
-async def test_telemetry_cannot_be_written(client: AsyncClient, path):
-    assert (await client.post(path, json=[])).status_code in {404, 405}

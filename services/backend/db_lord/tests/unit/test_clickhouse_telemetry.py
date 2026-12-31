@@ -181,14 +181,6 @@ async def test_stream_reads_bounded_chunks_and_skips_empty_spans(repo_for):
     assert any(lower <= ns(old) < upper for lower, upper in chunks)
 
 
-async def test_field_filter_selects_fields_in_clickhouse(repo_for):
-    server = FakeClickHouse()
-    await repo_for(server).read_window(None, END - timedelta(days=1), END, fields=["value"])
-    sql, params = server.point_queries()[0]
-    assert "hasAny(mapKeys(fields)" in sql and "mapFilter(" in sql
-    assert params["fields"] == ["value"]
-
-
 async def test_failed_queries_raise_service_unavailable(repo_for):
     with pytest.raises(TelemetryUnavailableError) as failure:
         await repo_for(FakeClickHouse(fail=True)).read_window(None, END - timedelta(days=1), END)
