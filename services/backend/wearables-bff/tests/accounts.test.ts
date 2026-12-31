@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { once } from 'node:events';
+import { get, type IncomingMessage } from 'node:http';
+import { buffer } from 'node:stream/consumers';
+import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import express from 'express';
 import { spawnSync } from 'node:child_process';
 import jwt from 'jsonwebtoken';
@@ -342,6 +345,78 @@ test('a truncated export fails the response and leaves the BFF serving requests'
     source.error(new Error('synthetic upstream disconnect'));
     await assert.rejects(reading);
     assert.equal((await originalFetch(url)).status, 401);
+  } finally {
+    globalThis.fetch = originalFetch;
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test('a client that leaves stops the export', { timeout: 5000 }, async () => {
+  const { default: extraction } = await import('../src/api/routes/extraction.js');
+  const app = express();
+  app.use('/api/extraction', extraction);
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const stopped = new Promise<void>((resolve) => {
+      globalThis.fetch = async (target, init) => {
+        if (!String(target).startsWith(process.env.EXTRACTION_API_URL!))
+          return Response.json({ ...user, roles: ['researcher'] });
+        init!.signal!.addEventListener('abort', () => resolve());
+        return new Response(new ReadableStream(), { headers: { 'content-type': 'text/csv' } });
+      };
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const client = new AbortController();
+    await originalFetch(`http://127.0.0.1:${address.port}/api/extraction/v1/measurements/export.csv`, {
+      headers: { cookie: `jwt=${cookie()}` }, signal: client.signal,
+    });
+    client.abort();
+    await stopped;
+  } finally {
+    globalThis.fetch = originalFetch;
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test('exports are compressed for clients that support it', { timeout: 5000 }, async () => {
+  const { default: extraction } = await import('../src/api/routes/extraction.js');
+  const app = express();
+  app.use('/api/extraction', extraction);
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const text = 'timestamp,value\n'.repeat(10_000);
+  let type = '';
+  globalThis.fetch = async (target) => String(target).startsWith(process.env.EXTRACTION_API_URL!)
+    ? new Response(text, { headers: { 'content-type': type } })
+    : Response.json({ ...user, roles: ['researcher'] });
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const download = async (encoding: string) => {
+      const request = get({
+        port: address.port, path: '/api/extraction/v1/measurements/export', agent: false,
+        headers: { cookie: `jwt=${cookie()}`, 'accept-encoding': encoding },
+      });
+      const [response] = await once(request, 'response') as [IncomingMessage];
+      return { encoding: response.headers['content-encoding'], body: await buffer(response) };
+    };
+    for (type of ['application/fhir+json', 'application/json', 'application/x-ndjson', 'text/csv; charset=utf-8']) {
+      const compressed = await download('gzip, br');
+      assert.equal(compressed.encoding, 'br');
+      assert.equal(brotliDecompressSync(compressed.body).toString(), text);
+    }
+    const compressed = await download('gzip');
+    assert.equal(compressed.encoding, 'gzip');
+    assert.equal(gunzipSync(compressed.body).toString(), text);
+    const plain = await download('identity');
+    assert.equal(plain.encoding, undefined);
+    assert.equal(plain.body.toString(), text);
+    type = 'application/vnd.apache.parquet';
+    assert.equal((await download('gzip')).encoding, undefined);
   } finally {
     globalThis.fetch = originalFetch;
     server.closeAllConnections();

@@ -1,12 +1,12 @@
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
-import { Readable } from 'stream';
+import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import type { ReadableStream as WebReadableStream } from 'stream/web';
+import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import config from '../../config.js';
 import { logger } from '../../logger.js';
 import { sendControlError } from '../../clients/controlApi.js';
-import { getUserFromRequest } from '../../middleware.js';
+import { compressHealthData, getUserFromRequest } from '../../middleware.js';
 import { checkApiToken } from '../../services/apiTokens.js';
 
 /**
@@ -84,6 +84,7 @@ export const requireExtractionAccess = async (
 router.get(
   '/*',
   requireExtractionAccess,
+  compressHealthData,
   async (req: Request, res: Response) => {
     if (!config.extractionApiUrl) {
       res.status(503).json({ error: 'Extraction API is not configured' });
@@ -111,6 +112,7 @@ router.get(
         return;
       }
       // Propagate an incomplete upstream body to the client and handle the stream error here.
+      res.flushHeaders();
       await pipeline(Readable.fromWeb(upstream.body as WebReadableStream), res);
     } catch (error) {
       if (abort.signal.aborted || res.destroyed) return;
