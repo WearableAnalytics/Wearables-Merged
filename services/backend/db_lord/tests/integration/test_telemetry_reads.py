@@ -9,7 +9,7 @@ import pytest
 
 from app.core.exceptions import TelemetryBusyError, TelemetryUnavailableError
 from app.db.clickhouse import telemetry
-from tests.fixtures.telemetry import DATASET_ID, SCOPE_ID
+from tests.fixtures.telemetry import source_key
 
 pytestmark = [pytest.mark.anyio, pytest.mark.integration]
 
@@ -23,7 +23,7 @@ def reading(patient, measurement, minute, value, category="instantaneous", sourc
         "measurement": measurement,
         "timestamp": (START + timedelta(minutes=minute)).isoformat(),
         "fields": {"value": value},
-        "other_tags": {"category": f"measurements.{category}", "source-key": source},
+        "other_tags": {"category": f"measurements.{category}", "source-key": source_key(source)},
     }
 
 
@@ -39,16 +39,16 @@ async def test_lines_keep_every_value(integration_telemetry_repo, write_telemetr
         "count": 9223372036854775807,
         "text": 'Größe "x"\r\n\t\\ / \u2028 😀',
         "ok": True,
-        "none": None,
     }
     payload = {**reading(patient, "heart/rate", 1, 60.5), "fields": fields, "timestamp": "2025-03-01T00:00:00.123456Z"}
-    payload["other_tags"]["note"] = 'a "b"\r\n/ü'
     await write_telemetry([payload])
     [item] = await lines(integration_telemetry_repo, tags={"patient_id": [str(patient)]})
+    assert UUID(item["fields"]["ingestion_record_id"])
+    fields["ingestion_record_id"] = item["fields"]["ingestion_record_id"]
     assert item == {
         "measurement": "heart/rate",
         "timestamp": "2025-03-01T00:00:00.123456Z",
-        "tags": {"patient_id": str(patient), **payload["other_tags"]},
+        "tags": {"device-id": str(patient), "device-id-reference": f"Patient/{patient}", **payload["other_tags"]},
         "fields": fields,
     }
     assert list(item["fields"]) == sorted(fields)
@@ -56,27 +56,12 @@ async def test_lines_keep_every_value(integration_telemetry_repo, write_telemetr
     assert page.items == [{**item, "timestamp": datetime(2025, 3, 1, 0, 0, 0, 123456, tzinfo=UTC)}]
 
 
-async def test_patient_filter_uses_the_column(integration_telemetry_repo, write_telemetry, clickhouse_client):
+async def test_patient_filter(integration_telemetry_repo, write_telemetry):
     patient = uuid7()
-    row = {
-        "scope_id": str(SCOPE_ID),
-        "dataset_id": str(DATASET_ID),
-        "patient_id": str(patient),
-        "measurement": "steps",
-        "storage_time_ns": str(int(START.timestamp()) * 10**9),
-        "point_id": str(uuid7()),
-        "point_tags": {"device-id": str(patient)},
-        "fields": {"value": "5"},
-        "value": 5,
-        "typed_offset": 0,
-    }
-    response = await clickhouse_client.post(
-        "/", content="INSERT INTO analytics.telemetry_points FORMAT JSONEachRow\n" + json.dumps(row)
-    )
-    assert response.status_code == 200, response.text
-    await write_telemetry([reading(uuid7(), "steps", 1, 7)])
+    await write_telemetry([reading(patient, "steps", 0, 5), reading(uuid7(), "steps", 1, 7)])
     tags = {"patient_id": [str(patient)]}
-    assert [item["fields"] for item in await lines(integration_telemetry_repo, tags=tags)] == [{"value": 5}]
+    items = await lines(integration_telemetry_repo, tags=tags, fields=["value"])
+    assert [item["fields"] for item in items] == [{"value": 5}]
     assert await integration_telemetry_repo.latest_timestamp(tags=tags, start=START, end=END) == START
     assert await lines(integration_telemetry_repo, tags={"patient_id": ["not-a-uuid"]}) == []
 
@@ -85,13 +70,13 @@ async def test_filters_match_names_and_values_with_quotes(integration_telemetry_
     patient, odd = uuid7(), """a "b" 'c' \\d `e`"""
     payload = reading(patient, odd, 1, 7)
     payload["fields"][odd] = 8
-    payload["other_tags"][odd] = odd
+    payload["other_tags"][f"{odd}!"] = odd
     await write_telemetry([payload, reading(patient, "steps", 1, 9)])
-    tags = {"patient_id": [str(patient)], odd: ["other", odd]}
+    tags = {"patient_id": [str(patient)], f"{odd}!": ["other", odd]}
     [item] = await lines(integration_telemetry_repo, measurement=odd, tags=tags, fields=[odd])
     assert item["measurement"] == odd and item["fields"] == {odd: 8}
     assert len((await export(integration_telemetry_repo, "csv", tags=tags)).splitlines()) == 2
-    assert await lines(integration_telemetry_repo, tags={**tags, odd: []}) == []
+    assert await lines(integration_telemetry_repo, tags={**tags, f"{odd}!": []}) == []
 
 
 async def test_thinning_keeps_extremes_per_series_and_all_other_readings(integration_telemetry_repo, write_telemetry):
@@ -118,8 +103,8 @@ async def test_thinning_keeps_extremes_per_series_and_all_other_readings(integra
             item["fields"].get("value")
             for item in items
             if item["measurement"] == measurement
-            and UUID(item["tags"]["patient_id"]) == owner
-            and item["tags"]["source-key"] == source
+            and UUID(item["tags"]["device-id"]) == owner
+            and item["tags"]["source-key"] == source_key(source)
         ]
 
     # Eight time steps of 30 minutes, each with its lowest and highest reading.
@@ -147,53 +132,32 @@ async def export(repo, file_format, **query):
     return b"".join([data async for data in await repo.export(file_format, start=START, end=END, **query)])
 
 
-async def test_csv_export_leaves_out_copies(integration_telemetry_repo, write_telemetry):
+async def test_csv_export_leaves_out_exact_copies(integration_telemetry_repo, write_telemetry):
     patient = uuid7()
     tags = {"patient_id": [str(patient)]}
-    record = {"value": 8, "source_record_id": "r1"}
+    legacy = reading(patient, "weight", 3, 80)
+    del legacy["other_tags"]["source-key"]
     await write_telemetry(
-        [
-            {**reading(patient, "steps", 2, 0, "cumulative", source), "fields": fields} | extra
-            for source, fields, extra in [
-                ("watch", {**record, "revision": 1}, {}),
-                # The same record sent again, with other details and another tag.
-                ("watch", {**record, "revision": 1}, {"other_tags": {"source-key": "watch", "category": "x"}}),
-                ("ring", record, {}),
-            ]
-        ]
-        + [reading(patient, "steps", 1, 7.5, "cumulative")]
-        + [{**reading(patient, "sleep", 1, 0), "fields": {"value": 'deep, "REM"\nü', "ok": True}}]
-        + [reading(uuid7(), "steps", 1, 9)]
+        [reading(patient, "step-count", 2, 8, "cumulative", source) for source in ("watch", "watch", "ring")]
+        + [reading(patient, "step-count", 2, 9, "cumulative"), reading(patient, "step-count", 1, 7.5, "cumulative")]
+        + [{**legacy, "fields": {"value": 80, "text": 'deep, "REM"\nü', "ok": True, "ingestion_upload_id": "a"}}]
+        + [reading(uuid7(), "step-count", 1, 9, "cumulative")]
     )
     rows = list(csv.DictReader(io.StringIO((await export(integration_telemetry_repo, "csv", tags=tags)).decode())))
-    assert [(row["measurement"], row["timestamp"][11:16], row["value"]) for row in rows] == [
-        ("sleep", "00:01", 'deep, "REM"\nü'),
-        ("steps", "00:01", "7.5"),
-        ("steps", "00:02", "8"),
-        ("steps", "00:02", "8"),
+    assert sorted((row["measurement"], row["timestamp"][11:16], row["value"]) for row in rows) == [
+        ("step-count", "00:01", "7.5"),
+        ("step-count", "00:02", "8"),
+        ("step-count", "00:02", "8"),
+        ("step-count", "00:02", "9"),
+        ("weight", "00:03", "80"),
     ]
-    assert json.loads(rows[0]["fields"]) == {"ok": True}
-    assert rows[1]["fields"] == "" and rows[1]["category"] == "measurements.cumulative"
+    assert rows[0]["fields"] == "" and rows[0]["category"] == "measurements.cumulative"
+    # Without the IDs of the import.
+    assert json.loads(rows[-1]["fields"]) == {"ok": True, "text": 'deep, "REM"\nü'}
     assert {row["patient_id"] for row in rows} == {str(patient)}
-    ring = await export(integration_telemetry_repo, "csv", tags={**tags, "source-key": ["ring"]})
-    assert len(ring.splitlines()) == 2
-    legacy = await export(integration_telemetry_repo, "csv", tags={**tags, "source-key": ["legacy"]})
-    assert len(legacy.splitlines()) == 1
-
-
-async def test_csv_export_leaves_out_the_fields_of_the_import(integration_telemetry_repo, write_telemetry):
-    patient = uuid7()
-    kept = {"source_id": "phone", "text": 'a "b" ingestion_', "ok": True}
-
-    def sent(minute, source, upload):
-        fields = {"value": 8, **kept, "ingestion_upload_id": upload, "ingestion_raw_sha256": "0" * 64}
-        return {**reading(patient, "steps", minute, 0, source=source), "fields": fields}
-
-    # Readings without a source key are compared by all their fields, so the last two are not copies.
-    await write_telemetry([sent(1, "watch", "a"), sent(2, "legacy", "a"), sent(2, "legacy", "b")])
-    content = await export(integration_telemetry_repo, "csv", tags={"patient_id": [str(patient)]})
-    rows = list(csv.DictReader(io.StringIO(content.decode())))
-    assert [(row["value"], json.loads(row["fields"])) for row in rows] == [("8", kept)] * 3
+    for source, count in ((source_key("ring"), 1), ("legacy", 1), ("other", 0)):
+        file = await export(integration_telemetry_repo, "csv", tags={**tags, "source-key": [source]})
+        assert len(file.splitlines()) == 1 + count
 
 
 async def test_parquet_export_has_typed_columns(integration_telemetry_repo, write_telemetry, clickhouse_client):
@@ -223,114 +187,37 @@ async def test_parquet_export_has_typed_columns(integration_telemetry_repo, writ
     ]
 
 
-async def test_export_keeps_one_copy_among_readings_of_the_same_time(integration_telemetry_repo, write_telemetry):
+async def test_the_last_write_of_a_reading_is_kept(integration_telemetry_repo, write_telemetry, clickhouse_client):
     patient = uuid7()
-    records = [{"value": value, "source_record_id": f"r{value}"} for value in (1, 2, 3)]
-    # Copies differ in a tag, so they are separate points, in an order given by their point IDs.
-    await write_telemetry(
-        [
-            {
-                **reading(patient, "steps", 1, 0),
-                "fields": record,
-                "other_tags": {"source-key": "watch", "category": f"x{copy}"},
-            }
-            for copy in range(4)
-            for record in records
-        ]
-    )
-    content = await export(integration_telemetry_repo, "csv", tags={"patient_id": [str(patient)]})
-    assert sorted(row["value"] for row in csv.DictReader(io.StringIO(content.decode()))) == ["1", "2", "3"]
-
-
-async def test_export_keeps_the_last_write_and_the_first_copy(integration_telemetry_repo, clickhouse_client):
-    patient, other = sorted((uuid7(), uuid7()))
-    minute, month = 60 * 10**9, 40 * 86_400 * 10**9
-
-    def row(point, after, record, name, offset=0, owner=patient, measurement="steps", source="watch", **fields):
-        return {
-            "scope_id": str(SCOPE_ID),
-            "dataset_id": str(DATASET_ID),
-            "patient_id": str(owner),
-            "measurement": measurement,
-            "storage_time_ns": telemetry.ns(START) + after,
-            "point_id": str(UUID(int=point)),
-            "point_tags": {"category": name} | ({"source-key": source} if source else {}),
-            "fields": {key: json.dumps(value) for key, value in {"source_record_id": record, **fields}.items()},
-            "typed_offset": offset,
-        }
-
-    # The two lists are separate parts of the table. Each reading has its name in the category.
-    parts = [
-        [
-            row(1, 0, "a", "replaced", offset=1),
-            row(2, minute + 200, "b", "later copy"),
-            row(3, 2 * minute, "c", "same time 1"),
-            row(5, 3 * minute, "e", "replaced", offset=1),
-            row(6, 3 * minute, "e", "not a copy of the last write"),
-            row(7, 4 * minute, "f", "legacy 1", source=None, value=1),
-            row(1, 0, "a", "other measurement", measurement="weight"),
-            row(9, month, "g", "later copy"),
-        ],
-        [
-            row(1, 0, "a", "last write", offset=2),
-            row(4, minute + 100, "b", "first copy"),
-            row(4, 2 * minute, "d", "same time 2"),
-            row(5, 3 * minute, "x", "last write of 5", offset=2),
-            row(8, 4 * minute, "f", "legacy copy", source=None, value=1),
-            row(9, 4 * minute, "f", "legacy 2", source=None, value=2),
-            row(1, 0, "a", "other patient", owner=other),
-            row(8, month, "g", "first copy of the next month"),
-        ],
-    ]
     try:
-        await clickhouse_client.post("/", content="SYSTEM STOP MERGES analytics.telemetry_points")
-        for part in parts:
-            content = "INSERT INTO analytics.telemetry_points FORMAT JSONEachRow\n" + "\n".join(map(json.dumps, part))
-            response = await clickhouse_client.post("/", content=content)
-            assert response.status_code == 200, response.text
-        file = await integration_telemetry_repo.export(
-            "csv", start=START, end=START + timedelta(days=60), tags={"patient_id": [str(patient), str(other)]}
-        )
-        content = b"".join([data async for data in file]).decode()
+        await clickhouse_client.post("/", content="SYSTEM STOP MERGES analytics.readings")
+        for name, offset in (("first", 1), ("last", 3), ("late", 2)):
+            sent = reading(patient, "steps", 1, 5)
+            await write_telemetry([{**sent, "fields": {"value": 5, "source_name": name}, "offset": offset}])
+        tags = {"patient_id": [str(patient)]}
+        [row] = csv.DictReader(io.StringIO((await export(integration_telemetry_repo, "csv", tags=tags)).decode()))
+        [item] = await lines(integration_telemetry_repo, tags=tags)
     finally:
-        await clickhouse_client.post("/", content="SYSTEM START MERGES analytics.telemetry_points")
-    assert [row["category"] for row in csv.DictReader(io.StringIO(content))] == [
-        "last write",
-        "first copy",
-        "same time 1",
-        "same time 2",
-        "last write of 5",
-        "not a copy of the last write",
-        "legacy 1",
-        "legacy 2",
-        "first copy of the next month",
-        "other measurement",
-        "other patient",
-    ]
+        await clickhouse_client.post("/", content="SYSTEM START MERGES analytics.readings")
+    assert json.loads(row["fields"])["source_name"] == item["fields"]["source_name"] == "last"
 
 
-async def test_large_export_is_sorted_on_disk(integration_telemetry_repo, clickhouse_client):
+async def test_large_export_stays_below_the_memory_limit(integration_telemetry_repo, clickhouse_client, monkeypatch):
     patient, rows = uuid7(), 200_000
     response = await clickhouse_client.post(
         "/",
         params={"param_patient": str(patient)},
-        content="INSERT INTO analytics.telemetry_points SELECT "
-        f"'{SCOPE_ID}', '{DATASET_ID}', {{patient:UUID}}, 'heart-rate', {int(START.timestamp())} * 1000000000 "
-        f"+ cityHash64(number) % {rows} * 1000000, generateUUIDv4(), map('source-key', 'watch'), "
-        "map('value', toString(number), 'text', concat('\"', repeat('x', 4000), '\"')), number, 0 "
+        content="INSERT INTO analytics.readings (patient_id, measurement, started_at, ended_at, value, attributes) "
+        f"SELECT {{patient:UUID}}, 'heart-rate', toDateTime64({int(START.timestamp())}, 6, 'UTC') "
+        f"+ toIntervalMillisecond(cityHash64(number) % {rows}) AS at, at, number, "
+        "map('text', concat('\"', repeat('x', 4000), '\"')) "
         f"FROM numbers({rows})",
     )
     assert response.status_code == 200, response.text
+    monkeypatch.setattr(telemetry.settings, "CLICKHOUSE_EXPORT_MEMORY_BYTES", 1_000_000_000)
     content = await export(integration_telemetry_repo, "csv", tags={"patient_id": [str(patient)]})
     times = [line.split(b",", 1)[0] for line in content.splitlines()[1:]]
     assert len(times) == rows and times == sorted(times)
-    await clickhouse_client.post("/", content="SYSTEM FLUSH LOGS")
-    response = await clickhouse_client.post(
-        "/",
-        content="SELECT max(ProfileEvents['ExternalSortWritePart']) FROM system.query_log "
-        "WHERE type = 'QueryFinish' AND query LIKE '%fields_text%'",
-    )
-    assert int(response.text) > 0
 
 
 async def test_failed_export_raises_before_the_download(

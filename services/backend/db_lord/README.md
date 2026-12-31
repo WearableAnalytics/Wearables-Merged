@@ -62,14 +62,15 @@ The codebase follows a layered architecture:
 
 ### Telemetry flow
 
-`REST/GraphQL telemetry query -> TelemetryService -> ClickHouseTelemetryRepo -> analytics.deduplicated_points`
+`REST/GraphQL telemetry query -> TelemetryService -> ClickHouseTelemetryRepo -> analytics.readings`
 
 - db_lord only reads telemetry. importservice's telemetry adapter and Kafka write it to ClickHouse.
 - Window reads use `limit`, `has_more`, and `next_end`.
 - Stream endpoints are the full-range/export path for telemetry reads. ClickHouse builds the JSON lines and db_lord passes them on unchanged.
+- Exact copies of a reading count once. Readings that differ in their source, end, value or unit are all returned (`clickhouse-telemetry/sql/init/005_readings.sql`).
 - `patient_id` filters by the patient stored with each reading, not by a tag.
 - `max_points` on `/telemetry/stream` reduces momentary series (`category` tag `measurements.instantaneous`) to the lowest and highest reading per time step. Steps, energy, sleep and other readings are returned in full.
-- `/telemetry/export.csv` and `/telemetry/export.parquet` return a file that ClickHouse writes, without repeated copies of a reading and without the import's own `ingestion_*` fields, which the JSON endpoints return. ClickHouse finishes the file on its disk before the response starts, so a failed export is an HTTP error and never a partial file. Each db_lord process runs one export at a time, because all db_lord queries share 4 GB of ClickHouse memory; `CLICKHOUSE_EXPORT_TIMEOUT_SECONDS` limits its duration and `CLICKHOUSE_EXPORT_MEMORY_BYTES` its memory. ClickHouse sorts large exports on its disk, so it needs free space for the sorted data and for the file.
+- `/telemetry/export.csv` and `/telemetry/export.parquet` return a file that ClickHouse writes, without the import's own `ingestion_record_id`, which the JSON endpoints return. ClickHouse finishes the file on its disk before the response starts, so a failed export is an HTTP error and never a partial file. Each db_lord process runs one export at a time, because all db_lord queries share 4 GB of ClickHouse memory; `CLICKHOUSE_EXPORT_TIMEOUT_SECONDS` limits its duration and `CLICKHOUSE_EXPORT_MEMORY_BYTES` its memory. ClickHouse sorts large exports on its disk, so it needs free space for the sorted data and for the file.
 - `bucket` names a dataset alias in `telemetry.bucket_alias`. It defaults to `TELEMETRY_DEFAULT_BUCKET`. Each db_lord process keeps an alias's dataset for 60 seconds.
 
 ## Data Model (Relational)
@@ -102,12 +103,12 @@ Each reading has:
 
 - `measurement`
 - `timestamp`
-- `tags`: the FHIR mapper sets `device-id` and `device-id-reference` to the patient, and `source-key` to the data source
-- `fields`: the values as JSON
+- `tags`: the codes of the measurement type from `analytics.measurement_types`, the unit and the mapping version. `source-key` identifies the data source. The FHIR mapper sets `device-id` and `device-id-reference` to the patient
+- `fields`: the value, the source and all other details as JSON
 
-`GET /telemetry/measurements` and `telemetryMeasurements` list the measurements with their fields, tags, sources and time range from `analytics.measurement_catalog`, which ClickHouse updates on every insert.
+`GET /telemetry/measurements` and `telemetryMeasurements` list the measurements with their fields, tags, sources and time range from `analytics.patient_measurements`, which ClickHouse updates on every insert.
 
-Unknown query parameters of the telemetry endpoints filter by the tag of that name.
+Unknown query parameters of the telemetry endpoints filter by the tag or text field of that name.
 
 ## Project Structure
 

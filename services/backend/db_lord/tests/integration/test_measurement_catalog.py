@@ -3,34 +3,31 @@ from uuid import uuid7
 
 import pytest
 
-from tests.fixtures.telemetry import CLICKHOUSE_SQL
+from tests.fixtures.telemetry import source_key
 
 pytestmark = pytest.mark.anyio
 
-MIGRATION = CLICKHOUSE_SQL.parent / "migrations/010_measurement_catalog.sql"
-CATALOG = """
-    SELECT patient_id, measurement, arraySort(groupUniqArrayArray(field_keys)),
-        arraySort(groupUniqArrayArray(tag_keys)), arraySort(groupUniqArrayArray(source_keys)),
-        min(first_time_ns), max(last_time_ns)
-    FROM analytics.measurement_catalog GROUP BY patient_id, measurement ORDER BY patient_id, measurement
+OVERVIEW = """
+    SELECT patient_id, measurement, arraySort(groupUniqArrayArray(source_keys)), min(first_at), max(last_at)
+    FROM analytics.patient_measurements GROUP BY patient_id, measurement ORDER BY patient_id, measurement
 """
 READINGS = """
-    SELECT patient_id, measurement, arraySort(groupUniqArrayArray(CAST(mapKeys(fields), 'Array(String)'))),
-        arraySort(groupUniqArrayArray(CAST(mapKeys(point_tags), 'Array(String)'))),
-        arraySort(groupUniqArrayIf(point_tags['source-key'], mapContains(point_tags, 'source-key'))),
-        min(storage_time_ns), max(storage_time_ns)
-    FROM analytics.telemetry_points GROUP BY patient_id, measurement ORDER BY patient_id, measurement
+    SELECT patient_id, measurement,
+        arraySort(groupUniqArrayIf(lower(hex(source_key)), source_key != toFixedString('', 32))),
+        min(started_at), max(started_at)
+    FROM analytics.readings GROUP BY patient_id, measurement ORDER BY patient_id, measurement
 """
 
 
-async def test_migration_fills_the_catalog_and_can_be_repeated(clickhouse_client, write_telemetry):
+async def test_the_overview_matches_the_readings(clickhouse_client, write_telemetry, integration_telemetry_repo):
     async def run(sql: str) -> str:
         response = await clickhouse_client.post("/", content=sql)
         assert response.status_code == 200, response.text
         return response.text
 
-    async def write(source: str) -> None:
-        start = datetime(2026, 1, 1, tzinfo=UTC)
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    measurement = f"catalog_{uuid7().hex[:10]}"
+    for source in ("watch", "ring"):
         await write_telemetry(
             [
                 {
@@ -38,23 +35,18 @@ async def test_migration_fills_the_catalog_and_can_be_repeated(clickhouse_client
                     "patient_id": str(uuid7()),
                     "timestamp": (start + timedelta(hours=hour)).isoformat(),
                     "fields": {"value": hour, f"field_{hour % 3}": True},
-                    "other_tags": {"source-key": source} if hour % 2 else {},
+                    "other_tags": {"source-key": source_key(source), "valueUnit": "1", "codeText": "x"}
+                    if hour % 2
+                    else {},
                 }
                 for hour in range(6)
             ]
         )
 
-    measurement = f"catalog_{uuid7().hex[:10]}"
-    # An existing volume: readings, but no catalog yet.
-    await run("DROP VIEW analytics.measurement_catalog_feed")
-    await run("DROP TABLE analytics.measurement_catalog")
-    await write("before")
-    for _ in range(2):
-        for statement in MIGRATION.read_text(encoding="utf-8").split(";\n"):
-            if statement.strip():
-                await run(statement)
-    await write("after")
-
-    catalog = await run(CATALOG)
-    assert "before" in catalog and "after" in catalog
-    assert catalog == await run(READINGS)
+    overview = await run(OVERVIEW)
+    assert source_key("watch") in overview and source_key("ring") in overview
+    assert overview == await run(READINGS)
+    [summary] = await integration_telemetry_repo.measurements(measurement=measurement)
+    assert summary.field_keys == ["field_0", "field_1", "field_2", "ingestion_record_id", "value"]
+    assert summary.tag_keys == ["codeText", "device-id", "device-id-reference", "source-key", "valueUnit"]
+    assert summary.first_timestamp == datetime(2026, 1, 1, tzinfo=UTC)

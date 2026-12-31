@@ -294,14 +294,14 @@ class TestTelemetryWorkflowIntegration:
         assert len(search_body["items"]) == 2
         assert {item["fields"]["heart_rate"] for item in search_body["items"]} == {71, 72}
         assert all(item["measurement"] == measurement for item in search_body["items"])
-        assert all(item["tags"]["patient_id"] == str(ids["patient_id"]) for item in search_body["items"])
+        assert all(item["tags"]["device-id"] == str(ids["patient_id"]) for item in search_body["items"])
         assert all(
-            item["tags"]["dot_dependency_file_id"] == str(ids["dot_dependency_file_id"])
+            item["fields"]["dot_dependency_file_id"] == str(ids["dot_dependency_file_id"])
             for item in search_body["items"]
         )
-        assert all(item["tags"].get("sensor_type") == "ecg" for item in search_body["items"])
+        assert all(item["fields"].get("sensor_type") == "ecg" for item in search_body["items"])
 
-    async def test_rest_telemetry_treats_entity_ids_as_tags(self, integration_client: AsyncClient, write_telemetry):
+    async def test_rest_telemetry_returns_other_tags_as_fields(self, integration_client: AsyncClient, write_telemetry):
         measurement = f"it_tag_contract_{uuid7().hex[:10]}"
         ids = _new_telemetry_ids()
         timestamp = datetime.now(UTC).replace(microsecond=0)
@@ -336,15 +336,15 @@ class TestTelemetryWorkflowIntegration:
 
         item = page["items"][0]
         assert item["measurement"] == measurement
-        assert item["fields"] == {"heart_rate": 66}
-        assert item["tags"]["patient_id"] == str(ids["patient_id"])
-        assert item["tags"]["case_id"] == str(ids["case_id"])
-        assert item["tags"]["device_id"] == str(ids["device_id"])
-        assert item["tags"]["wearable_id"] == str(ids["wearable_id"])
-        assert item["tags"]["mapping_id"] == str(ids["mapping_id"])
-        assert item["tags"]["context_id"] == str(ids["context_id"])
-        assert item["tags"]["dot_dependency_file_id"] == str(ids["dot_dependency_file_id"])
-        assert item["tags"]["site"] == "remote"
+        assert item["fields"]["heart_rate"] == 66
+        assert item["tags"]["device-id"] == str(ids["patient_id"])
+        assert item["fields"]["case_id"] == str(ids["case_id"])
+        assert item["fields"]["device_id"] == str(ids["device_id"])
+        assert item["fields"]["wearable_id"] == str(ids["wearable_id"])
+        assert item["fields"]["mapping_id"] == str(ids["mapping_id"])
+        assert item["fields"]["context_id"] == str(ids["context_id"])
+        assert item["fields"]["dot_dependency_file_id"] == str(ids["dot_dependency_file_id"])
+        assert item["fields"]["site"] == "remote"
 
 
 class TestExtendedTelemetryAndGraphQLIntegration:
@@ -412,10 +412,10 @@ class TestExtendedTelemetryAndGraphQLIntegration:
         )
         assert len(search_payload["items"]) == 3
         assert all(
-            item["tags"]["dot_dependency_file_id"] == str(ids["dot_dependency_file_id"])
+            item["fields"]["dot_dependency_file_id"] == str(ids["dot_dependency_file_id"])
             for item in search_payload["items"]
         )
-        assert all(item["tags"].get("sensor_type") == "ecg" for item in search_payload["items"])
+        assert all(item["fields"].get("sensor_type") == "ecg" for item in search_payload["items"])
 
         graphql_query = """
             query TelemetryWindow(
@@ -521,8 +521,8 @@ class TestExtendedTelemetryAndGraphQLIntegration:
         page = await _eventually(fetch_page)
         assert page is not None
         assert len(page["items"]) == 1
-        assert page["items"][0]["fields"] == {"heart_rate": 68, "spo2": 97}
-        assert page["items"][0]["tags"]["sensor_type"] == "ecg"
+        assert page["items"][0]["fields"].items() >= {"heart_rate": 68, "spo2": 97}.items()
+        assert page["items"][0]["fields"]["sensor_type"] == "ecg"
 
     async def test_structured_telemetry_handles_missing_optional_context(
         self, integration_client: AsyncClient, write_telemetry
@@ -552,7 +552,7 @@ class TestExtendedTelemetryAndGraphQLIntegration:
         page = await _eventually(fetch_page)
         assert page is not None
         assert len(page["items"]) == 1
-        assert "context_id" not in page["items"][0]["tags"]
+        assert "context_id" not in page["items"][0]["fields"]
         assert page["items"][0]["fields"]["heart_rate"] == 70
 
     async def test_structured_stream_returns_full_grouped_dataset_without_limit(
@@ -569,14 +569,14 @@ class TestExtendedTelemetryAndGraphQLIntegration:
                 ids=ids,
                 measurement=measurement,
                 timestamp=newest,
-                fields={"heart_rate": 73, "spo2": 99},
+                fields={"value": 73, "spo2": 99},
                 site="icu",
             ),
             _telemetry_payload(
                 ids=ids,
                 measurement=measurement,
                 timestamp=newest,
-                fields={"resp_rate": 14},
+                fields={"value": 14},
                 device_id=second_device_id,
                 site="ward",
             ),
@@ -610,7 +610,7 @@ class TestExtendedTelemetryAndGraphQLIntegration:
                 {
                     (
                         item["timestamp"],
-                        item["tags"]["device_id"],
+                        item["fields"]["device_id"],
                         tuple(sorted(item["fields"].items())),
                     )
                     for item in items

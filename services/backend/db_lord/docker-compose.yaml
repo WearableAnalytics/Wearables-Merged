@@ -27,6 +27,8 @@ services:
       - clickhouse_data:/var/lib/clickhouse
       - ../../../gitops/apps/platform/clickhouse-telemetry/sql/init/001_telemetry.sql:/docker-entrypoint-initdb.d/001_telemetry.sql:ro
       - ../../../gitops/apps/platform/clickhouse-telemetry/sql/init/003_readers.sql:/docker-entrypoint-initdb.d/003_readers.sql:ro
+      - ../../../gitops/apps/platform/clickhouse-telemetry/sql/init/005_readings.sql:/docker-entrypoint-initdb.d/005_readings.sql:ro
+      - ../../../gitops/apps/platform/clickhouse-telemetry/sql/init/006_readings_feed.sql:/docker-entrypoint-initdb.d/006_readings_feed.sql:ro
 
   api:
     build: .

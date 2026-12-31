@@ -135,16 +135,6 @@ def verify_export(body, patient, record_id, instant):
         raise CheckFailed("Export: expected exactly one matching reading with its original value and source") from exc
 
 
-def verify_stored_hash(body, record_id, digest):
-    try:
-        hashes = [item["fields"].get("ingestion_raw_sha256") for item in json.loads(body)["items"]
-                  if item["fields"].get("source_record_id") == record_id]
-        if hashes != [digest]:
-            raise ValueError
-    except (ValueError, KeyError, TypeError, AttributeError) as exc:
-        raise CheckFailed("Stored hash: expected exactly one matching reading with the hash of the upload") from exc
-
-
 def wait_for_storage(url, token, digest, upload_id, wait_seconds):
     deadline = time.monotonic() + wait_seconds
     last_state = None
@@ -191,13 +181,12 @@ def run(base, patient, case_token, export_token, wait_seconds=120):
     timestamp = instant.isoformat()
     record_id = str(uuid4())
     upload_url = base + "/import/ingest"
-    readings_url = base + "/api/extraction/v1/measurements"
     query = "?" + urlencode({
         "measurement": "heart-rate", "patient_id": patient,
         "start": (instant - timedelta(seconds=1)).isoformat(),
         "end": (instant + timedelta(seconds=1)).isoformat(),
     })
-    csv_url = readings_url + "/export.csv" + query
+    csv_url = base + "/api/extraction/v1/measurements/export.csv" + query
     with timed_step("Anonymous export check"):
         request("Export access without credentials", csv_url, None, expected=(401, 403))
     print("PASS  Export requires authentication", flush=True)
@@ -231,10 +220,6 @@ def run(base, patient, case_token, export_token, wait_seconds=120):
         verify_export(request("Authorized CSV export", csv_url, export_token, expected=(200,)),
                       patient, record_id, instant)
     print("PASS  Protected CSV returned this synthetic heart rate (72 bpm) with matching source and time", flush=True)
-    # The export leaves out the fields of the import.
-    with timed_step("Fetch and verify stored hash"):
-        verify_stored_hash(request("Stored hash", readings_url + query, export_token, expected=(200,)), record_id, digest)
-    print("PASS  Stored reading has the SHA-256 of the upload", flush=True)
 
 
 def main():

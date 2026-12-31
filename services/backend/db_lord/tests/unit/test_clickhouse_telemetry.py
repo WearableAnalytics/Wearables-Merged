@@ -50,7 +50,7 @@ class FakeClickHouse(FakeClickHouseClient):
         return [reading_line(r).encode() for r in rows]
 
     def point_queries(self):
-        return [(sql, params) for sql, params in self.requests if "max(storage_time_ns)" not in sql]
+        return [(sql, params) for sql, params in self.requests if "AS latest" not in sql]
 
 
 def point(at, fields, measurement="heart-rate", tags=None, point_id="00000000-0000-0000-0000-0000000000a1"):
@@ -82,29 +82,24 @@ def repo_for():
     return build
 
 
-async def test_device_id_filter_narrows_by_patient_and_keeps_the_tag_condition(repo_for):
+async def test_device_id_filter_uses_the_patient_column(repo_for):
     server = FakeClickHouse([point(END - timedelta(hours=1), {"value": 60})])
     repo = repo_for(server)
     result = await repo.read_window("heart-rate", END - timedelta(days=30), END, {"device-id": [str(SCOPE)]})
     assert [item["fields"] for item in result.items] == [{"value": 60}]
     sql, params = server.point_queries()[0]
-    assert "FROM analytics.deduplicated_points" in sql
+    assert "FROM analytics.readings FINAL" in sql
     assert "patient_id IN (SELECT arrayJoin" in sql
-    assert "point_tags[{tag_0:String}]" in sql
-    assert params["scope"] == SCOPE and params["dataset"] == DATASET
     assert params["measurement"] == "heart-rate"
-    assert params["values_0"] == [str(SCOPE)]
     assert params["patients_0"] == [SCOPE]
 
 
-async def test_patient_reference_keeps_exact_tags_and_filters_invalid_uuids(repo_for):
+async def test_patient_reference_filters_invalid_uuids(repo_for):
     server = FakeClickHouse()
     values = [f"Patient/{SCOPE}", "Patient/invalid"]
     await repo_for(server).read_window(None, END - timedelta(days=1), END, {"device-id-reference": values})
     sql, params = server.point_queries()[0]
     assert "patient_id IN (SELECT arrayJoin" in sql
-    assert params["tag_0"] == "device-id-reference"
-    assert params["values_0"] == values
     assert params["patients_0"] == [SCOPE]
 
 
@@ -116,13 +111,15 @@ async def test_patient_id_filters_the_patient_column_only(repo_for):
     assert params["patients_0"] == [SCOPE]
 
 
-@pytest.mark.parametrize("tag", ["patient-id", "source-device-id"])
-async def test_other_tags_keep_the_exact_tag_condition(repo_for, tag):
+@pytest.mark.parametrize(
+    ("tag", "condition"), [("patient-id", "codes[{tag_0:String}]"), ("source-device-id", "toString(collector_id)")]
+)
+async def test_other_tags_do_not_filter_the_patient(repo_for, tag, condition):
     server = FakeClickHouse()
     await repo_for(server).read_window("heart-rate", END - timedelta(days=1), END, {tag: ["value"]})
     sql, params = server.point_queries()[0]
     assert "patient_id IN" not in sql
-    assert "point_tags[{tag_0:String}]" in sql and params["tag_0"] == tag
+    assert condition in sql and params["values_0"] == ["value"]
 
 
 async def test_window_reads_the_newest_day_first_with_ties(repo_for):
@@ -146,7 +143,7 @@ async def test_window_does_not_split_a_timestamp_and_probes_for_older_points(rep
     result = await repo_for(server).read_window("heart-rate", END - timedelta(days=10), END, limit=1)
     assert [item["fields"]["value"] for item in result.items] == [1, 2]
     assert result.has_more and result.next_end == at
-    assert any("max(storage_time_ns)" in sql for sql, _ in server.requests)
+    assert any("AS latest" in sql for sql, _ in server.requests)
 
 
 async def test_window_without_older_points_has_no_more(repo_for):
@@ -165,7 +162,7 @@ async def test_window_stops_at_a_newer_timestamp_without_probing(repo_for):
     result = await repo_for(server).read_window("heart-rate", END - timedelta(days=1), END, limit=1)
     assert [item["fields"]["value"] for item in result.items] == [1]
     assert result.has_more and result.next_end == END - timedelta(minutes=1)
-    assert not any("max(storage_time_ns)" in sql for sql, _ in server.requests)
+    assert not any("AS latest" in sql for sql, _ in server.requests)
 
 
 async def test_stream_reads_bounded_chunks_and_skips_empty_spans(repo_for):

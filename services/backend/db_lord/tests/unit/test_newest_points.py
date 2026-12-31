@@ -48,7 +48,7 @@ class FakeClickHouse(FakeClickHouseClient):
         self.requests.append((sql, params))
         if self.fail:
             raise OperationalError("connection refused")
-        return self.newest if "argMax(fields" in sql else self.last_hour
+        return self.newest if "AS newest_fields" in sql else self.last_hour
 
 
 def repo_for(server):
@@ -89,12 +89,11 @@ async def test_joins_the_last_hour_to_the_heart_rate_of_the_same_source():
 async def test_asks_for_seven_days_and_one_hour_and_never_for_the_future():
     server = FakeClickHouse()
     assert await repo_for(server).newest_points([ANNA], NOW) == {}
-    (_, newest), (_, last_hour) = sorted(server.requests, key=lambda request: "argMax(fields" not in request[0])
+    (_, newest), (_, last_hour) = sorted(server.requests, key=lambda request: "AS newest_fields" not in request[0])
     assert newest["upper"] == last_hour["upper"] == ns(NOW)
     assert newest["lower"] == ns(NOW - timedelta(days=7))
     assert last_hour["lower"] == ns(NOW - timedelta(hours=1))
     assert newest["patients"] == [ANNA]
-    assert newest["scope"] == SCOPE and newest["dataset"] == DATASET
     assert "body-temperature" in newest["measurements"]
 
 

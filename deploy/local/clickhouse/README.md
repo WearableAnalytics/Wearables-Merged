@@ -52,19 +52,6 @@ recorded as `storage_unverified` and counted in `importservice_storage_unverifie
 ## db_lord reader
 
 db_lord reads ClickHouse with the `telemetry_reader` login. Writes go through
-importservice. The fixture below inserts its rows directly, so it runs as
-`telemetry_admin`.
-
-```bash
-"${compose[@]}" build db-lord
-docker run --rm --pull never --network wearables-clickhouse-foundation_default \
-  --env-file /tmp/wearables-clickhouse.env \
-  -e TELEMETRY_SCOPE_ID="$(cat /proc/sys/kernel/random/uuid)" \
-  -e POSTGRES_SERVER=postgres -e POSTGRES_DB=db_lord \
-  -e CLICKHOUSE_URL=http://clickhouse:8123 -e CLICKHOUSE_USER=telemetry_admin \
-  -v "$PWD/clickhouse/tests/readers.py:/app/fixture.py:ro" \
-  wearables-clickhouse-foundation-db-lord sh -ec \
-  'export LEGACY_OPERATOR_TOKEN="$DATABASE_OPERATOR_TOKEN"; /app/.venv/bin/python fixture.py'
-```
+importservice. Its integration tests start ClickHouse with the same SQL files.
 
 For the Grafana reader, see the [patient dashboard setup](../../../observability/grafana-clickhouse/README.md).
