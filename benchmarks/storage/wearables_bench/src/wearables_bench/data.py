@@ -34,15 +34,16 @@ from .platform import GATEWAY, Platform
 from .scenario import DataSpec
 
 STAGING = """
-CREATE DATABASE IF NOT EXISTS wearables_bench;
-CREATE OR REPLACE TABLE wearables_bench.templates (
+DROP DATABASE IF EXISTS wearables_bench SYNC;
+CREATE DATABASE wearables_bench;
+CREATE TABLE wearables_bench.templates (
     type String, measurement String, factor Float64, scope_id UUID, dataset_id UUID,
     tags Map(String, String), strings Map(String, String)
 ) ENGINE = Memory;
-CREATE OR REPLACE TABLE wearables_bench.patients (
+CREATE TABLE wearables_bench.patients (
     persona String, patient String, shift Int64, part UInt32, parts UInt32, batch UInt32
 ) ENGINE = Memory;
-CREATE OR REPLACE TABLE wearables_bench.readings (
+CREATE TABLE wearables_bench.readings (
     patient_id LowCardinality(String), sync_time DateTime('UTC'), record_id String, type LowCardinality(String),
     value Float64, start DateTime64(3, 'UTC'), end DateTime64(3, 'UTC'), offset_min Int32,
     activity LowCardinality(String), source_platform LowCardinality(String), source_id LowCardinality(String),
