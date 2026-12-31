@@ -1,0 +1,3 @@
+# Local minikube: one Kafka broker.
+kafka:
+  topicReplicas: 1     # Prod: 3

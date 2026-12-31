@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TypedDict
 
-from app.core.json_types import JsonObject, JsonValue
+from app.core.json_types import JsonObject
 
 type TelemetryTagValues = list[str]
 type TelemetryTagInput = str | TelemetryTagValues
@@ -17,12 +17,8 @@ class StructuredTelemetryItem(TypedDict):
     fields: JsonObject
 
 
-class RawTelemetryItem(TypedDict):
-    timestamp: datetime | None
-    measurement: str | None
-    field: str | None
-    value: JsonValue
-    tags: TelemetryRecordTags
+class NewestPoint(StructuredTelemetryItem):
+    last_hour: list[tuple[int, float]] | None
 
 
 @dataclass(frozen=True)
@@ -33,6 +29,10 @@ class TelemetryWindowResult[TItem]:
 
 
 @dataclass(frozen=True)
-class MeasurementSchema:
-    tag_keys: tuple[str, ...]
-    field_keys: frozenset[str]
+class MeasurementSummary:
+    measurement: str
+    field_keys: list[str]
+    tag_keys: list[str]
+    source_keys: list[str]
+    first_timestamp: datetime
+    last_timestamp: datetime

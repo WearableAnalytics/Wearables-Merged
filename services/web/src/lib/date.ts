@@ -18,3 +18,16 @@ export function formatDateOrFallback(value?: string | null, fallback = '—'): s
 
   return date.toLocaleDateString();
 }
+
+export function formatBirthDate(birthDate: Date | null | undefined): string {
+  if (!(birthDate instanceof Date) || Number.isNaN(birthDate.getTime())) {
+    return 'Unknown';
+  }
+
+  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const day = birthDate.getUTCDate();
+  const month = monthNames[birthDate.getUTCMonth()];
+  const year = birthDate.getUTCFullYear();
+
+  return `${day}. ${month} ${year}`;
+}

@@ -21,6 +21,16 @@ spec:
         checksum/telemetry: {{ . | sha256sum }}
         {{- end }}
     spec:
+      {{- $namespaces := list }}
+      {{- if .Values.pluginDashboards.enabled }}
+      {{- range .Values.plugins }}
+      {{- if .dashboards }}
+      {{- $namespaces = append $namespaces (printf "plugin-%s" .name) }}
+      {{- end }}
+      {{- end }}
+      serviceAccountName: {{ .Release.Name }}
+      {{- end }}
+      automountServiceAccountToken: false
       securityContext:
         fsGroup: 472
         supplementalGroups:
@@ -127,6 +137,34 @@ spec:
               mountPath: /var/lib/grafana-dashboards-extra
               readOnly: true
             {{- end }}
+            {{- if .Values.pluginDashboards.enabled }}
+            - name: plugin-dashboards
+              mountPath: /var/lib/grafana-dashboards-plugins
+              readOnly: true
+            {{- end }}
+        {{- if $namespaces }}
+        - name: plugin-dashboards
+          image: {{ .Values.pluginDashboards.image }}
+          env:
+            - {name: LABEL, value: wearables.dev/dashboard}
+            - {name: LABEL_VALUE, value: "true"}
+            - {name: RESOURCE, value: configmap}
+            - {name: NAMESPACE, value: {{ join "," $namespaces | quote }}}
+            - {name: FOLDER, value: /dashboards}
+            - {name: UNIQUE_FILENAMES, value: "true"}   # plugins may use the same file name
+          resources:
+            requests: {cpu: 10m, memory: 80Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 472
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: plugin-dashboards, mountPath: /dashboards}
+            - {name: kube-api, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
+        {{- end }}
       volumes:
         - name: "{{ .Release.Name }}-storage"
           persistentVolumeClaim:
@@ -152,4 +190,15 @@ spec:
         - name: extra-dashboards
           configMap:
             name: {{ .Values.extraDashboardsConfigMap }}
+        {{- end }}
+        {{- if .Values.pluginDashboards.enabled }}
+        - name: plugin-dashboards
+          emptyDir: {sizeLimit: 50Mi}
+        # Only for the sidecar, so that Grafana itself has no access to the Kubernetes API
+        - name: kube-api
+          projected:
+            sources:
+              - serviceAccountToken: {path: token, expirationSeconds: 3607}
+              - configMap: {name: kube-root-ca.crt, items: [{key: ca.crt, path: ca.crt}]}
+              - downwardAPI: {items: [{path: namespace, fieldRef: {fieldPath: metadata.namespace}}]}
         {{- end }}

@@ -9,6 +9,7 @@ import { LandingPage } from './pages/Landing';
 import { ErrorMagicLinkPage } from './pages/ErrorMagicLink';
 import { AdminApprovalsPage } from './pages/AdminApprovals';
 import { AdminFhirMappingsPage } from './pages/AdminFhirMappings';
+import { AdminPluginLoadPage } from './pages/AdminPluginLoad';
 import { AccountPage } from './pages/Account';
 import { AuthRequestSentPage } from './pages/AuthRequestSent';
 import { AccessPage } from './pages/Access';
@@ -17,9 +18,11 @@ import { RegisterPage } from './pages/Register';
 import { ResearcherApiAccessPage } from './pages/ResearcherApiAccess';
 import { DashboardPreviewPage } from './features/dashboard/DashboardPreviewPage';
 import { CaseDashboardPage } from './features/dashboard/CaseDashboardPage';
+import { PatientOverviewPreviewPage } from './features/patient-overview/PatientOverviewPreviewPage';
 import { AskPage } from './features/clinical/pages/AskPage';
 import { HandoverPage } from './features/clinical/pages/HandoverPage';
 import { RulesPage } from './features/clinical/pages/RulesPage';
+import { PluginSettingsPage } from './features/plugins/PluginSettingsPage';
 import { GroupsPage } from './features/clinical/pages/GroupsPage';
 
 export function Routing() {
@@ -119,10 +122,27 @@ export function Routing() {
         }
       />
       <Route
+        path="/admin/plugin-load"
+        element={
+          <PrivateRoute requireAdmin>
+            <AdminPluginLoadPage />
+          </PrivateRoute>
+        }
+      />
+      <Route
         path="/researcher/api-access"
         element={
           <PrivateRoute requireResearcherOrAdmin>
             <ResearcherApiAccessPage />
+          </PrivateRoute>
+        }
+      />
+      {/* The BFF decides by the roles of each plugin what the page offers. */}
+      <Route
+        path="/plugins"
+        element={
+          <PrivateRoute>
+            <PluginSettingsPage />
           </PrivateRoute>
         }
       />
@@ -134,6 +154,7 @@ export function Routing() {
       {import.meta.env.DEV ? (
         <>
           <Route path="/dev/dashboard" element={<DashboardPreviewPage />} />
+          <Route path="/dev/patient-overview" element={<PatientOverviewPreviewPage />} />
           <Route path="/dev/fhir-mappings" element={<AdminFhirMappingsPage />} />
         </>
       ) : null}

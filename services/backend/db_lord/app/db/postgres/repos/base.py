@@ -32,6 +32,7 @@ class GroupedConnectionPage[NodeType]:
     items_by_parent: dict[UUID, list[ConnectionItem[NodeType]]]
     has_extra_by_parent: dict[UUID, bool]
 
+
 def slice_grouped_page[T](
     *, parent_ids: Sequence[UUID], values_by_parent: Mapping[UUID, list[T]], page_size: int, fetch_backward: bool
 ) -> tuple[dict[UUID, bool], dict[UUID, list[T]]]:

@@ -1,4 +1,4 @@
-# Production only (productionOnly in gitops/setup/argocd/apps/values.yaml).
+# Argo CD installs it only in production; locally gitops/local/setup-local.sh does.
 # Requires cert-manager, which gitops/setup/setup-script.sh installs into the
 # cert-manager namespace. The CA Secret must live in that namespace: it is the
 # ClusterIssuer's resource namespace and trust-manager's trust namespace.

@@ -37,6 +37,7 @@ jobs:
       ml-pipeline: ${{ steps.filter.outputs.ml-pipeline }}
       llm: ${{ steps.filter.outputs.llm }}
       benchmarks: ${{ steps.filter.outputs.benchmarks }}
+      plugins: ${{ steps.filter.outputs.plugins }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -78,6 +79,16 @@ jobs:
               - 'deploy/local/**'
               - 'services/backend/fhir-mapper-validator/config/mapping.yaml'
               - 'gitops/apps/platform/clickhouse-telemetry/sql/**'
+            plugins:
+              - 'gitops/setup/argocd/apps/**'
+              - 'gitops/apps/platform/plugin-base/**'
+              - 'gitops/apps/platform/kafka/values.yaml'
+              - 'examples/plugin-hello/**'
+              - 'gitops/apps/platform/clickhouse-telemetry/**'
+              - 'gitops/apps/monitoring/grafana/**'
+              - 'gitops/apps/monitoring/grafana-proxy/**'
+              - 'gitops/apps/services/wearables-bff/**'
+              - 'services/backend/importservice/tests/test_plugin_deployment.py'
 
   ml-pipeline:
     name: ML pipeline secrets and local overlay
@@ -122,6 +133,22 @@ jobs:
       - name: Chart
         run: uv run --no-project --python 3.12 --with pytest --with pyyaml pytest -q gitops/apps/analytics/llm-worker/tests
 
+  plugins:
+    name: Plugin list, charts and example
+    needs: changes
+    if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.plugins == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.9.28"
+      # helm is on the runner image. publish-images.yml runs this file too, but not when only the
+      # plugin list or these charts change.
+      - name: Rendered plugin applications
+        working-directory: services/backend/importservice
+        run: uv run --no-project --python 3.12 --with pytest --with pyyaml pytest -q --noconftest tests/test_plugin_deployment.py
+
   accounts:
     name: Persistent accounts and shared sessions
     needs: changes
@@ -143,8 +170,8 @@ jobs:
         working-directory: services/backend/wearables-bff
       - run: uv sync --frozen --group dev
         working-directory: services/backend/db_lord
-      - name: Unit, startup and real PostgreSQL/two-BFF checks
-        run: uv run --frozen --group dev pytest -q tests/unit tests/smoke tests/integration/test_account_flow_postgres.py
+      - name: Unit, startup, real PostgreSQL/two-BFF and ClickHouse checks
+        run: uv run --frozen --group dev pytest -q
         working-directory: services/backend/db_lord
 
   benchmarks:
@@ -191,9 +218,14 @@ jobs:
           npm test
       - name: Check extraction and source policies
         working-directory: services/backend/extraction-service
+        env:
+          UV_PYTHON: "3.11" # as in the image
         run: |
-          uv sync --frozen --group dev
-          uv run --frozen --group dev pytest -q
+          uv sync --locked --group dev
+          uv run --frozen pytest -q
+          uv run --frozen ruff check .
+          uv run --frozen ruff format --check .
+          uv run --frozen ty check
       - name: Check provider contracts
         working-directory: services/backend/cloud-connector
         run: |

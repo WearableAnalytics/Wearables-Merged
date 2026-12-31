@@ -35,5 +35,20 @@ topics:                # same as Prod, but one replica each
 sourceConnector:
   enabled: false       # Prod: true; no Kafka Connect or Mosquitto locally
 
-telemetry:
-  enabled: false       # Prod: true; needs cert-manager, which is not installed locally
+telemetry:             # same as Prod, but one replica each
+  topics:
+    - name: wearables-telemetry-v1
+      partitions: 9
+      replicas: 1      # Prod: 3
+      retentionMs: 604800000
+      segmentBytes: 1073741824
+    - name: wearables-telemetry-rejected-v1
+      partitions: 3
+      replicas: 1      # Prod: 3
+      retentionMs: 604800000
+      segmentBytes: 1073741824
+    - name: wearables-derived-v1
+      partitions: 3
+      replicas: 1      # Prod: 3
+      retentionMs: 604800000
+      segmentBytes: 1073741824

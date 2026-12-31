@@ -4,9 +4,9 @@ The deployment check sends one synthetic heart-rate reading through the same ing
 
 ## Verify the selected telemetry store
 
-The check follows the team's [telemetry backend switch](../gitops/setup/clickhouse-rollout/README.md). The importer verifies storage and db-lord reads the CSV data from the configured backend. The check uses their public API responses and needs no database credentials.
+The check follows the team's [telemetry backend switch](../gitops/setup/clickhouse-rollout/README.md). The importer verifies storage in the configured backend. db-lord always reads the CSV data from ClickHouse. The check uses their public API responses and needs no database credentials.
 
-When switching stores, wait for the importer and db-lord to finish rolling out the same setting. Verify the setting on both deployments, then run the check with a fresh reading. During parallel writes, a successful API check alone cannot tell which store served each request. Run once before the switch and again afterwards. The ClickHouse adapter starts at the end of the stream, so old readings may exist only in InfluxDB.
+When switching stores, wait for the importer to finish rolling out the setting, then run the check with a fresh reading. Run once before the switch and again afterwards. The ClickHouse adapter starts at the end of the stream, so old readings may exist only in InfluxDB.
 
 ## Run the presentation locally
 
@@ -17,26 +17,28 @@ cd deploy/local
 python3 init_env.py
 python3 ../../scripts/sync-measurement-mapping.py
 docker compose -p wearables-smoke-demo build db-lord wearables-bff extraction-service importservice fhir-mapper-validator
-docker compose -p wearables-smoke-demo up -d --no-build --wait --wait-timeout 180 traefik wearables-bff extraction-service importservice fhir-mapper-validator telegraf
+docker compose -p wearables-smoke-demo up -d --no-build --wait --wait-timeout 180 traefik wearables-bff extraction-service importservice fhir-mapper-validator telemetry-adapter
 python3 run_deployment_demo.py
 ```
 
-These commands use the default InfluxDB setup and build the shared importer and migration image once. For a local ClickHouse run, follow the [ClickHouse setup](../deploy/local/clickhouse/README.md) in a separate synthetic project. Start the adapter and wait for its Kafka partition assignments before uploading. Set `TELEMETRY_STORAGE_BACKEND=clickhouse` for both the importer and db-lord and use the same local configuration for the demo helper.
+These commands build the shared importer and migration image once. The importer and db-lord use [ClickHouse](../deploy/local/clickhouse/README.md). On the first start, wait until the telemetry adapter has its Kafka partitions before uploading, because it starts at the end of the stream.
 
 | What the audience sees | What was verified |
 | --- | --- |
 | Export requires authentication | An anonymous CSV request received 401 or 403. |
 | Upload archived | The importer returned HTTP 202, the matching SHA-256 of the submitted bytes, one identified record and a receipt ID. |
 | Storage observed | The same receipt reports one normalized reading and one confirmed storage write. Pending milestones are printed when observed. |
-| Protected CSV returned 72 bpm | The BFF accepted the export credential, extraction could authenticate to db-lord, and the CSV contained exactly one matching source record with the expected patient, timestamp, value and input hash. |
+| Protected CSV returned 72 bpm | The BFF accepted the export credential, extraction could authenticate to db-lord, and the CSV contained exactly one matching source record with the expected patient, source, timestamp and value. |
+| Stored reading has the SHA-256 of the upload | The JSON API returned the same record with the hash of the submitted bytes. The CSV leaves out this field. |
 
-Each `TIME` line measures elapsed time as seen by the client, including a failed step. The archive-to-storage interval includes receipt polling and any retry delay. The total covers the runner from setup through CSV verification. Pod scheduling and image pulls happen before the runner starts.
+Each `TIME` line measures elapsed time as seen by the client, including a failed step. The archive-to-storage interval includes receipt polling and any retry delay. The total covers the runner from setup through the check of the stored hash. Pod scheduling and image pulls happen before the runner starts.
 
 Run `docker compose -p wearables-smoke-demo stop` in the same directory after the demo. This preserves the local database and the generated `.env` for the next presentation.
 
 ## Enable the Argo CD check
 
 1. Deploy the db-lord version with `HEAD /telemetry/ready` before updating extraction and its probe. The route uses the existing telemetry operator credential. Extraction's `/health` checks the process. Its `/ready` returns 503 when db-lord is unreachable or rejects that credential. The public BFF keeps the normal export authorization rules.
+   Deploy an importer image whose check reads the hash from the JSON API before, or together with, the db-lord version that leaves the `ingestion_*` fields out of exports. An older check fails with that db-lord. The new check works with both.
 2. Provision a dedicated synthetic patient/case and a dedicated approved research account in the test environment. Create its export token through **API Access**. The personal export token has the account's existing export privileges. Store it as a credential. The check never needs an admin password, JWT signing key, database password or Kubernetes API access.
 3. Create a Secret in the **importservice namespace** using the team's Sealed Secrets process. Supply keys `SMOKE_PATIENT_ID` (the synthetic patient's UUID), `SMOKE_CASE_TOKEN` (that case's enrollment JWT), and `SMOKE_EXPORT_TOKEN`. The client checks the configured patient against the case token before sending a reading. The importer independently authenticates the token. Rotate expired or revoked tokens through the normal application workflow.
 4. Use an importer image from this change. Enable the check in the importservice Helm values for the target environment. Supply its actual participant-facing HTTPS origin and the name of the Secret. The runner uses normal TLS certificate validation.

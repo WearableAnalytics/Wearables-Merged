@@ -12,7 +12,7 @@ import strawberry.relay as relay
 from sqlalchemy import select, tuple_
 from strawberry import cast as strawberry_cast
 
-from app.core.json_types import JsonObject, JsonValue
+from app.core.json_types import JsonObject
 from app.core.utils import to_utc
 from app.db.postgres.orm import Case as CaseModel
 from app.db.postgres.orm import CaseDevice as CaseDeviceModel
@@ -428,29 +428,14 @@ class Case(UuidRelayNodeMixin, relay.Node):
 @strawberry.type(description="One structured telemetry item grouped by timestamp, measurement, and tag set.")
 class TelemetryPoint:
     timestamp: datetime = strawberry.field(description="Timestamp of the grouped telemetry item.")
-    measurement: str = strawberry.field(description="Influx measurement name.")
+    measurement: str = strawberry.field(description="Measurement name.")
     tags: TelemetryRecordTags = strawberry.field(
         graphql_type=strawberry.scalars.JSON,
-        description="Influx tags present on the grouped item.",
+        description="Tags present on the grouped item.",
     )
     fields: JsonObject = strawberry.field(
         graphql_type=strawberry.scalars.JSON,
         description="Field values grouped into one item.",
-    )
-
-
-@strawberry.type(description="One raw telemetry row from InfluxDB.")
-class RawTelemetryPoint:
-    timestamp: datetime | None = strawberry.field(description="Timestamp of the raw telemetry row.")
-    measurement: str | None = strawberry.field(description="Influx measurement name.")
-    field: str | None = strawberry.field(description="Influx field key for this raw row.")
-    value: JsonValue = strawberry.field(
-        graphql_type=strawberry.scalars.JSON,
-        description="Raw field value.",
-    )
-    tags: TelemetryRecordTags = strawberry.field(
-        graphql_type=strawberry.scalars.JSON,
-        description="Influx tags present on the raw row.",
     )
 
 
@@ -465,43 +450,20 @@ class TelemetryResolvedMetadata:
     dot_dependency_files: list[DotDependencyFile]
 
 
-@strawberry.type(description="Influx tag metadata for one measurement tag key.")
-class InfluxTagIntrospection:
-    key: str
-    values: list[str]
-
-
-@strawberry.type(description="Influx measurement metadata including tag and field keys.")
-class InfluxMeasurementIntrospection:
+@strawberry.type(description="Names, data sources and time range of a measurement's readings.")
+class Measurement:
     measurement: str
-    tag_keys: list[str]
     field_keys: list[str]
-    tags: list[InfluxTagIntrospection]
-
-
-@strawberry.type(description="Influx bucket introspection result.")
-class InfluxDbIntrospection:
-    bucket: str
-    measurements: list[InfluxMeasurementIntrospection]
+    tag_keys: list[str]
+    source_keys: list[str]
+    first_timestamp: datetime
+    last_timestamp: datetime
 
 
 @strawberry.type(description="Structured telemetry window result.")
 class TelemetryWindow:
     items: list[TelemetryPoint] = strawberry.field(description="Structured telemetry items in this window.")
     has_more: bool = strawberry.field(description="Whether older matching telemetry exists beyond this window.")
-    next_end: datetime | None = strawberry.field(
-        description="Exclusive end timestamp to use for the next older window request."
-    )
-    resolved: TelemetryResolvedMetadata | None = strawberry.field(
-        default=None,
-        description="Optional relational entities resolved from GraphQL cross-database filters.",
-    )
-
-
-@strawberry.type(description="Raw telemetry window result.")
-class RawTelemetryWindow:
-    items: list[RawTelemetryPoint] = strawberry.field(description="Raw telemetry rows in this window.")
-    has_more: bool = strawberry.field(description="Whether older matching raw rows exist beyond this window.")
     next_end: datetime | None = strawberry.field(
         description="Exclusive end timestamp to use for the next older window request."
     )

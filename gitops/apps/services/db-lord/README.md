@@ -2,7 +2,7 @@
 
 This Helm chart deploys a **Database Management Service** that requires credentials and connection details for:
 - PostgreSQL
-- InfluxDB
+- ClickHouse
 
 Sensitive configuration is provided to the application via a Kubernetes `Secret` referenced by name through Helm values.
 
@@ -11,7 +11,7 @@ Sensitive configuration is provided to the application via a Kubernetes `Secret`
 - Kubernetes 1.24+
 - Helm 3.x
 - A pre-configured PostgreSQL instance
-- A pre-configured InfluxDB instance
+- The `clickhouse-telemetry` chart, its CA ConfigMap and the `db-lord-telemetry` Secret with `CLICKHOUSE_PASSWORD`
 
 ---
 ### Installation
@@ -34,11 +34,6 @@ POSTGRES_PORT: "5432"
 POSTGRES_DB: "db"
 POSTGRES_USER: "admin"
 POSTGRES_PASSWORD: "password"
-
-INFLUX_URL: "http://influxdb.influx.svc.cluster.local:8080"
-INFLUX_ORG: "org"
-INFLUX_BUCKET: "test"
-INFLUX_TOKEN: "token"
 ```
 
 Please be aware that you must be careful how you deploy the secrets (use `kubectl`)!

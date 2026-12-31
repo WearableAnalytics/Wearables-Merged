@@ -1,0 +1,174 @@
+import json
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import UUID
+
+import pytest
+from clickhouse_connect.driver.exceptions import OperationalError
+from fastapi.testclient import TestClient
+
+import app.main as main_module
+from app.core.exceptions import TelemetryUnavailableError
+from app.db.clickhouse.telemetry import ClickHouseTelemetryRepo, ns
+from app.main import create_app
+from tests.fixtures.app import LEGACY_HEADERS
+from tests.helpers.clickhouse import FakeClickHouseClient
+
+SCOPE = UUID("50000000-0000-0000-0000-000000000000")
+DATASET = UUID("da000000-0000-0000-0000-000000000000")
+ANNA = UUID("5b000000-0000-0000-0000-000000000001")
+MAX = UUID("5b000000-0000-0000-0000-000000000002")
+NOW = datetime(2026, 12, 24, 13, 32, 10, tzinfo=UTC)
+POLAR = ("key", "", '"bluetooth-le"', "", '"Polar 360"')
+WITHINGS = ("key", "cloud-connector:withings", '"withings"', "", "")
+
+
+def newest_row(patient, measurement, value, age, source=POLAR):
+    return {
+        "patient_id": patient,
+        "measurement": measurement,
+        "source": source,
+        "newest_ns": ns(NOW - age),
+        "newest_tags": {"source-key": source[0]},
+        "newest_fields": {"value": json.dumps(value), "source_platform": source[2]},
+    }
+
+
+def reading_row(patient, value, age, source=POLAR):
+    return {"patient_id": patient, "source": source, "storage_time_ns": ns(NOW - age), "value": value}
+
+
+class FakeClickHouse(FakeClickHouseClient):
+    def __init__(self, newest=(), last_hour=(), fail=False):
+        self.newest, self.last_hour, self.fail = newest, last_hour, fail
+        self.requests = []
+
+    def rows(self, sql, params):
+        self.requests.append((sql, params))
+        if self.fail:
+            raise OperationalError("connection refused")
+        return self.newest if "argMax(fields" in sql else self.last_hour
+
+
+def repo_for(server):
+    repo = ClickHouseTelemetryRepo(server, None, SCOPE)
+    repo.dataset = AsyncMock(return_value=DATASET)
+    return repo
+
+
+@pytest.mark.asyncio
+async def test_joins_the_last_hour_to_the_heart_rate_of_the_same_source():
+    server = FakeClickHouse(
+        newest=[
+            newest_row(ANNA, "heart-rate", 72, timedelta(minutes=6)),
+            newest_row(ANNA, "heart-rate", 61, timedelta(minutes=1), WITHINGS),
+            newest_row(ANNA, "blood-oxygen", 97, timedelta(hours=8)),
+            newest_row(MAX, "heart-rate", 80, timedelta(days=2)),
+        ],
+        # Newest first, as ClickHouse answers
+        last_hour=[
+            reading_row(ANNA, 61, timedelta(minutes=1), WITHINGS),
+            reading_row(ANNA, 72, timedelta(minutes=6)),
+            reading_row(ANNA, 70, timedelta(minutes=11)),
+        ],
+    )
+    points = await repo_for(server).newest_points([ANNA, MAX], NOW)
+
+    end = int(NOW.timestamp())
+    polar, withings, oxygen = points[ANNA]
+    assert polar["timestamp"] == NOW - timedelta(minutes=6)
+    assert polar["fields"] == {"source_platform": "bluetooth-le", "value": 72}
+    assert polar["last_hour"] == [(end - 660, 70), (end - 360, 72)]
+    assert withings["last_hour"] == [(end - 60, 61)]
+    assert oxygen["last_hour"] is None
+    assert points[MAX][0]["last_hour"] == []
+
+
+@pytest.mark.asyncio
+async def test_asks_for_seven_days_and_one_hour_and_never_for_the_future():
+    server = FakeClickHouse()
+    assert await repo_for(server).newest_points([ANNA], NOW) == {}
+    (_, newest), (_, last_hour) = sorted(server.requests, key=lambda request: "argMax(fields" not in request[0])
+    assert newest["upper"] == last_hour["upper"] == ns(NOW)
+    assert newest["lower"] == ns(NOW - timedelta(days=7))
+    assert last_hour["lower"] == ns(NOW - timedelta(hours=1))
+    assert newest["patients"] == [ANNA]
+    assert newest["scope"] == SCOPE and newest["dataset"] == DATASET
+    assert "body-temperature" in newest["measurements"]
+
+
+def client_for(repo):
+    app = create_app()
+    app.state.newest_values_repo = repo
+    return TestClient(app, headers=LEGACY_HEADERS)
+
+
+def test_route_keeps_the_order_and_names_patients_without_points():
+    server = FakeClickHouse(newest=[newest_row(ANNA, "blood-oxygen", 97, timedelta(hours=8))])
+    response = client_for(repo_for(server)).post("/telemetry/newest", json={"patient_ids": [str(MAX), str(ANNA)]})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert [patient["patient_id"] for patient in body["patients"]] == [str(MAX), str(ANNA)]
+    assert body["patients"][0]["items"] == []
+    (item,) = body["patients"][1]["items"]
+    assert item["measurement"] == "blood-oxygen" and "last_hour" not in item
+    assert datetime.fromisoformat(body["generated_at"]).tzinfo
+
+
+def test_route_is_off_by_default():
+    response = client_for(None).post("/telemetry/newest", json={"patient_ids": []})
+    assert response.status_code == 404
+    assert response.json() == {"detail": "NOT_ENABLED"}
+
+
+def test_route_answers_503_without_clickhouse_even_for_no_patients():
+    response = client_for(repo_for(FakeClickHouse(fail=True))).post("/telemetry/newest", json={"patient_ids": []})
+    assert response.status_code == 503
+
+
+@pytest.mark.parametrize("patient_ids", [[str(ANNA)] * 65, ["no-uuid"]])
+def test_route_rejects_bad_patient_ids(patient_ids):
+    server = FakeClickHouse()
+    response = client_for(repo_for(server)).post("/telemetry/newest", json={"patient_ids": patient_ids})
+    assert response.status_code == 422
+    assert server.requests == []
+
+
+def test_route_needs_the_operator_token():
+    response = TestClient(create_app()).post("/telemetry/newest", json={"patient_ids": []})
+    assert response.status_code == 401
+
+
+@pytest.fixture
+def started_app(monkeypatch):
+    """db_lord with PostgreSQL replaced and a ClickHouse that stops answering after startup."""
+    settings = main_module.settings
+    monkeypatch.setattr(settings, "TELEMETRY_SCOPE_ID", SCOPE)
+    monkeypatch.setattr(settings, "CLICKHOUSE_URL", "http://127.0.0.1:9")  # nobody listens there
+    monkeypatch.setattr(settings, "CLICKHOUSE_USER", "reader")
+    monkeypatch.setattr(settings, "CLICKHOUSE_PASSWORD", "synthetic")
+    connection = AsyncMock()
+    connection.__aenter__.return_value = connection
+    engine = SimpleNamespace(begin=lambda: connection, connect=lambda: connection, dispose=AsyncMock())
+    monkeypatch.setattr(main_module, "pg_engine", engine)
+    monkeypatch.setattr(ClickHouseTelemetryRepo, "ready", AsyncMock(return_value=True))
+    monkeypatch.setattr(ClickHouseTelemetryRepo, "dataset", AsyncMock(return_value=DATASET))
+    return create_app()
+
+
+def test_setting_turns_the_route_on(started_app, monkeypatch):
+    monkeypatch.setattr(main_module.settings, "NEWEST_VALUES_ENABLED", True)
+    with TestClient(started_app, headers=LEGACY_HEADERS) as client:
+        assert client.post("/telemetry/newest", json={"patient_ids": []}).status_code == 503
+
+
+def test_route_stays_off_without_the_setting(started_app):
+    with TestClient(started_app, headers=LEGACY_HEADERS) as client:
+        assert client.post("/telemetry/newest", json={"patient_ids": []}).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_failed_query_raises_the_error_that_becomes_503():
+    with pytest.raises(TelemetryUnavailableError):
+        await repo_for(FakeClickHouse(fail=True)).newest_points([ANNA], NOW)

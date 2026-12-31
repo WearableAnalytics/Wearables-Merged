@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     # so a much earlier date would only add empty queries.
     default_start: datetime = datetime(2020, 1, 1, tzinfo=UTC)
 
-    # Patient exports query db_lord in windows of this size (both patient tags per window).
+    # Patient exports query db_lord in windows of this size.
     patient_window: timedelta = timedelta(days=30)
 
     # Mapping used for the FHIR export when a telemetry point carries no mapping_id tag

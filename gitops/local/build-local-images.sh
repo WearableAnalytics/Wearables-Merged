@@ -73,6 +73,9 @@ for name in "${selected[@]}"; do
   context_for "$name" >/dev/null || die "unknown service: $name (see --help)"
 done
 
+# The extraction-service image needs a copy of the FHIR mapping.
+python3 "${REPO_ROOT}/scripts/sync-measurement-mapping.py"
+
 for name in "${selected[@]}"; do
   image="${IMAGE_PREFIX}/${name}:${TAG}"
   echo "==> ${image}"

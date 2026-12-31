@@ -76,11 +76,16 @@ ClickHouse rejects are in `analytics.telemetry_sink_rejects`.
 
 After the adapter has caught up, reads can be switched with
 `telemetryBackend: clickhouse` in `gitops/setup/argocd/apps/values.yaml`. This
-switches db-lord reads, importservice receipt checks and the Grafana embedded by
+switches importservice receipt checks and the Grafana embedded by
 grafana-proxy. Pending receipts are confirmed once their points are in
 ClickHouse.
 
-Both keep running after the cutover, so reverting the change switches back to InfluxDB
+db-lord reads only ClickHouse, whatever `telemetryBackend` is. Deploy this db-lord version
+after the adapter has caught up. Rolling db-lord back means deploying an older image and
+chart. Readings from before the adapter's first start are not available through db-lord
+until they are copied to ClickHouse.
+
+Both keep running after the cutover, so reverting the change switches those two back to InfluxDB
 without a replay. Predictions, Spark and data from before the adapter's first
 start still depend on InfluxDB.
 

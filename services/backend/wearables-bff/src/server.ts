@@ -6,11 +6,14 @@ import extractionRouter from './api/routes/extraction.js';
 import apiTokensRouter from './api/routes/apiTokens.js';
 import fhirMappingRouter, { syncActiveFhirMappingOnStartup } from './api/routes/fhirMapping.js';
 import { clinicalRouter } from './api/routes/clinical.js';
+import { parsePlugins, pluginsRouter } from './api/routes/plugins.js';
 import hospitalCasesRouter from './api/routes/hospitalCases.js';
+import newestValuesRouter from './api/routes/newestValues.js';
 import {
   auth,
   requestLogger,
   admitHttpRequest,
+  compressHealthData,
   requireCommandOrigin,
 } from './middleware.js';
 import { logger } from './logger.js';
@@ -61,6 +64,8 @@ app.use(config.apiPrefix, auth.required);
 // Personal export API tokens: researchers manage their own, admins can revoke any.
 app.use(config.apiPrefix, apiTokensRouter);
 app.use(config.apiPrefix, fhirMappingRouter);
+// Each plugin has its own roles, so this comes before the practitioner check.
+app.use(route('/plugins'), pluginsRouter(parsePlugins(config.plugins)));
 
 app.use(config.apiPrefix, auth.practitionerOrAdmin);
 
@@ -73,6 +78,7 @@ app.use(
 );
 
 app.use(config.apiPrefix, hospitalCasesRouter);
+app.use(config.apiPrefix, newestValuesRouter);
 
 app.get(route('/patients'), async (_req, res) => {
   try {
@@ -295,17 +301,11 @@ app.get(route('/cases/:caseId/telemetry/live'), async (req, res) => {
   }
 });
 
-function isNonDownsampledMetric(metricKey: string): boolean {
+// Same rule as db_lord: dropping steps or energy readings would change their totals.
+function isThinnable(pt: TelemetryPoint): boolean {
   return (
-    metricKey.startsWith('SLEEP') ||
-    metricKey === 'BLOOD_PRESSURE' ||
-    metricKey.startsWith('STEP') ||
-    metricKey.includes('CALORIE') ||
-    metricKey.startsWith('ACTIVE_ENERGY') ||
-    metricKey.startsWith('DISTANCE') ||
-    metricKey.startsWith('FLOOR') ||
-    metricKey.startsWith('WORKOUT') ||
-    metricKey.startsWith('EXERCISE')
+    pt.tags?.category === 'measurements.instantaneous' &&
+    !['distance-delta', 'sleep-session'].includes(pt.measurement)
   );
 }
 
@@ -348,7 +348,7 @@ function downsampleTelemetryMinMax(
 
   for (const pt of items) {
     const metricKey = pt.measurement.trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_');
-    if (isNonDownsampledMetric(metricKey)) {
+    if (!isThinnable(pt)) {
       passthrough.push(pt);
       continue;
     }
@@ -431,7 +431,7 @@ function downsampleTelemetryMinMax(
   );
 }
 
-app.get(route('/cases/:caseId/telemetry'), async (req, res) => {
+app.get(route('/cases/:caseId/telemetry'), compressHealthData, async (req, res) => {
   const abortController = new AbortController();
   const handleClose = () => {
     if (!res.writableEnded) {

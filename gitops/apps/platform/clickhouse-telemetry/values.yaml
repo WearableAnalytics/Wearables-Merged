@@ -50,6 +50,11 @@ grafanaCatalog:
   postgresUser: telemetry_grafana_pg
   installerUser: telemetry_admin
 
+# Set by the Argo CD apps chart from the plugin list. Plugins with clickhouse: read get the login
+# plugin_<name>, which reads only the view analytics.plugin_<name>. Its password comes from the
+# Secret plugin-<name>-clickhouse, key password; without the Secret there is no login.
+plugins: []
+
 # Ingress restriction for the ClickHouse pod. Takes effect only where the
 # cluster's network plugin enforces NetworkPolicy.
 networkPolicy:

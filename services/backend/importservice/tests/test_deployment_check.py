@@ -33,7 +33,8 @@ def test_rejects_an_acknowledgement_without_a_matching_durable_receipt():
         check.receipt(json.dumps(obj), "abc")
 
 
-@pytest.mark.parametrize("scenario", [None, "retry", "protected", "storage", "export", "duplicate", "wrong hash", "wrong value"])
+@pytest.mark.parametrize("scenario", [None, "retry", "protected", "storage", "export", "duplicate", "wrong hash", "wrong value",
+                                      "export with import fields"])
 def test_check_uses_separate_credentials_and_verifies_its_own_export(monkeypatch, scenario):
     upload_id = str(uuid4())
     saved = {}
@@ -66,7 +67,13 @@ def test_check_uses_separate_credentials_and_verifies_its_own_export(monkeypatch
         assert token == "synthetic-export"
         if url.endswith("/api/extraction/ready"):
             return b'{"status":"ok"}'
-        assert "export.csv?" in url and PATIENT in url
+        assert PATIENT in url
+        fields = {"source_record_id": saved["sourceRecordId"], "source_id": check.SOURCE}
+        stored = {"ingestion_raw_sha256": "other" if scenario == "wrong hash" else saved["digest"]}
+        if stage == "Stored hash":
+            assert "/v1/measurements?" in url
+            return json.dumps({"items": [{"fields": fields | stored}]}).encode()
+        assert "export.csv?" in url
         if scenario == "export":
             raise check.CheckFailed("Authorized CSV export: HTTP 403")
         out = io.StringIO()
@@ -74,12 +81,11 @@ def test_check_uses_separate_credentials_and_verifies_its_own_export(monkeypatch
         writer.writerow(["timestamp", "patient_id", "measurement", "value", "fields"])
         for _ in range(2 if scenario == "duplicate" else 1):
             writer.writerow([saved["timestamp"], PATIENT, "heart-rate", 99 if scenario == "wrong value" else 72,
-                             json.dumps({"source_record_id": saved["sourceRecordId"], "source_id": check.SOURCE,
-                                         "ingestion_raw_sha256": "other" if scenario == "wrong hash" else saved["digest"]})])
+                             json.dumps(fields | stored if scenario == "export with import fields" else fields)])
         return out.getvalue().encode()
 
     monkeypatch.setattr(check, "request", request)
-    if scenario not in (None, "retry"):
+    if scenario not in (None, "retry", "export with import fields"):
         with pytest.raises(check.CheckFailed):
             check.run("http://localhost", PATIENT, TOKEN, "synthetic-export")
     else:

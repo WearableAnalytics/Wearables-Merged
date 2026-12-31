@@ -1,3 +1,5 @@
+import { constants } from 'node:zlib';
+import compression from 'compression';
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import config from './config.js';
@@ -31,6 +33,17 @@ declare global {
 }
 
 type CookieRequest = Request & { cookies?: Record<string, string> };
+
+/**
+ * For routes with large responses of health data only. Do not use this for responses that contain tokens: together with
+ * text chosen by an attacker, the size of a compressed response can give them away (BREACH).
+ */
+export const compressHealthData = compression({
+  // Text formats. Parquet files are compressed already.
+  filter: (_req, res) =>
+    /^(text\/|application\/(fhir\+|x-nd|nd)?json)/.test(String(res.getHeader('content-type') ?? '')),
+  level: constants.Z_BEST_SPEED,
+});
 
 let activeHttpRequests = 0;
 export const admitHttpRequest = (

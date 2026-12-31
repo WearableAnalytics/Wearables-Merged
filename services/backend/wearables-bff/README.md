@@ -47,3 +47,12 @@ Verification: `npm run typecheck`, `npm test`, and the real PostgreSQL/BFF integ
 - **Limit:** 10 different case numbers per user within 60 minutes, for searching and creating together, counted in db_lord. Repeating a number is free, numbers that do not exist count. Then 429 with `Retry-After`. If the limit cannot be checked: 503 and no lookup.
 - **Errors:** 400 for an invalid number, 404 not found, 502 for FHIR errors or an unusable case, 504 for timeouts. There is no fallback to the static list.
 - **Logs:** no case numbers, names or FHIR responses.
+
+## Newest values
+
+`POST /api/cases/newest-values` with `{"caseIds": [...]}` returns the newest vitals of up to 64 cases for the "Patient overview": the last 7 days per vital and source, and the last hour of the heart rate.
+
+- **Off by default:** 404 `NOT_ENABLED`. Turned on in db_lord (`newestValues.enabled` in `gitops/apps/services/db-lord/values.yaml`), which reads the values from ClickHouse. Always off with `USE_MOCK_DATA=true`.
+- **Check without data:** an empty list answers 200, 404 or 503 like any other request.
+- **Errors:** a deleted case has the status `not_found`. 400 for an invalid list, 503 if db_lord or ClickHouse does not answer.
+- **Cases:** the list of all cases is remembered for 5 minutes, and read again for a case that is not in it.

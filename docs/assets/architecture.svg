@@ -76,9 +76,6 @@
   <g class="arch-edge" data-edge="influxdb->grafana" data-from="influxdb" data-to="grafana">
     <path d="M 948 52 H 985" marker-end="url(#arch-arrow)" />
   </g>
-  <g class="arch-edge" data-edge="influxdb->dblord" data-from="influxdb" data-to="dblord">
-    <path d="M 948 72 H 974 V 188 H 985" marker-end="url(#arch-arrow)" />
-  </g>
   <g class="arch-edge" data-edge="clickhouse->grafana" data-from="clickhouse" data-to="grafana">
     <path d="M 948 136 H 960 V 88 H 985" marker-end="url(#arch-arrow)" />
   </g>
