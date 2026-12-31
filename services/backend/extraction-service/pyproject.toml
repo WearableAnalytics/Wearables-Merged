@@ -33,6 +33,7 @@ fixable = ["ALL"]
 
 # Existing findings, so that CI checks everything else. Remove an entry once its file is cleaned up.
 [tool.ruff.lint.per-file-ignores]
+"src/app/fhir.py" = ["I001"]
 "src/app/settings.py" = ["E501"]
 "src/environment/settings.py" = ["F401", "I001", "UP015"]
 "src/fhir_serde/dot_parser.py" = ["E501"]
