@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import logging
 from collections.abc import AsyncGenerator, AsyncIterator, Coroutine
 from contextlib import aclosing, asynccontextmanager
 from datetime import UTC, datetime
@@ -12,7 +13,7 @@ import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 
 from .bundle import BundleResponse, write_bundle
 from .clients import create_db_lord_client
@@ -22,6 +23,8 @@ from .points import iter_readings, read_page
 from .reconciliation import Mode, bounded_readings, reconcile
 from .schemas import MeasurementPage, MeasurementType
 from .settings import settings
+
+logger = logging.getLogger(__name__)
 
 # The BFF waits 300 seconds for a response to start.
 FHIR_EXPORT_SECONDS = 270
@@ -93,6 +96,13 @@ def custom_openapi() -> dict:
 
 
 app.openapi = custom_openapi
+
+
+@app.exception_handler(httpx.HTTPError)
+async def db_lord_failed(request: Request, error: httpx.HTTPError) -> JSONResponse:
+    # The error text can hold the db_lord URL with the patient id, so only its type is logged.
+    logger.warning("db_lord_request_failed: %s", type(error).__name__)
+    return JSONResponse({"detail": "Telemetry unavailable"}, status_code=503)
 
 
 def openapi_url(request: Request) -> str:

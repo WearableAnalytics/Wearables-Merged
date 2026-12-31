@@ -1,9 +1,11 @@
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 import pytest
 import yaml
 
+from src.app.db_lord_api import DbLordApi
 from src.app.fhir import ObservationBuilder, builtin_mapping, make_parser
 from src.app.schemas import TelemetryPoint
 
@@ -71,10 +73,10 @@ def test_legacy_points_keep_legacy_mapping():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("versions", [("1.0.0", "2.0.0"), ("2.0.0", "1.0.0")])
 async def test_mixed_versions_each_use_their_own_mapping(versions):
-    shared = ObservationBuilder(MissingMapping())
+    shared = ObservationBuilder(cast(DbLordApi, MissingMapping()))
     for version in versions:
         reading = point(tags={"version": version}, fields={"source_name": "Watch"})
-        alone = await ObservationBuilder(MissingMapping()).build(reading)
+        alone = await ObservationBuilder(cast(DbLordApi, MissingMapping())).build(reading)
         assert await shared.build(reading) == alone
         assert ("Watch" in str(alone)) == (version == "2.0.0")
 
@@ -84,7 +86,7 @@ async def test_mixed_versions_each_use_their_own_mapping(versions):
 def test_reused_parts_match_a_full_build_with_the_real_mappings(version, category):
     config = builtin_mapping(point(tags={"version": version}))
     path = next(path for path in config.measurement.paths if path.path == f"measurements.{category}")
-    types = sorted({entry.key for mapping in path.mappings for entry in mapping.map})
+    types = sorted({entry.key for mapping in path.mappings or [] for entry in mapping.map})
     shared, full = make_parser(config, path.path), make_parser(config, path.path)
     source = {"source_name": "Watch", "source_record_id": "r1", "local_utc_offset": "+01:00", "input_value": 2}
     variants = [
