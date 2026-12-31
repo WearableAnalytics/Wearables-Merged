@@ -6,8 +6,11 @@ import io
 import json
 import logging
 import time
+from urllib.parse import urlsplit
 
 import httpx
+from clickhouse_connect import get_async_client
+from clickhouse_connect.driver.external import ExternalData
 
 from .contracts import RESULT_KIND
 from .crypto import verify
@@ -21,6 +24,8 @@ logger = logging.getLogger(__name__)
 RECEIPT_QUERY_SECONDS = 8
 RECEIPT_CLIENT_SECONDS = RECEIPT_QUERY_SECONDS + 2
 INFLUXDB_POLL_SECONDS = 5
+# Jobs or results per database transaction.
+BATCH_SIZE = 200
 
 
 class Worker:
@@ -29,6 +34,7 @@ class Worker:
         self.key = settings.decode_key(settings.signing_key_b64)
         self.stop = asyncio.Event()
         self.http = httpx.AsyncClient(timeout=3, follow_redirects=False)
+        self.clickhouse = None
 
     async def run(self):
         tasks = [asyncio.create_task(fn()) for fn in (self.deliver, self.results, self.observe)]
@@ -39,6 +45,8 @@ class Worker:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             await self.http.aclose()
+            if self.clickhouse:
+                await self.clickhouse.close()
 
     async def deliver(self):
         next_sweep = 0
@@ -47,45 +55,59 @@ class Worker:
                 if time.monotonic() >= next_sweep:
                     await self.repo.recover_stalled()
                     next_sweep = time.monotonic() + 15
-                job = await self.repo.claim()
-                if job is None:
+                jobs = await self.repo.claim_batch(BATCH_SIZE)
+                if not jobs:
                     await asyncio.sleep(0.2)
                     continue
-                broker = None
+                unreadable = [job for job in jobs if job["wire"] is None]
+                if unreadable:
+                    logger.warning("ingestion_archive_unreadable: %d", len(unreadable))
+                    await self.repo.finish_batch(unreadable, [None] * len(unreadable))
+                    jobs = [job for job in jobs if job["wire"] is not None]
+                brokers = [None] * len(jobs)
                 try:
-                    broker = await self.gateway.publish(job["topic"], job["record_id"], job["wire"])
-                except Exception:
-                    logger.warning("ingestion_broker_delivery_failed")
-                await self.repo.finish(job, broker)
-            except Exception:
-                logger.warning("ingestion_delivery_worker_unavailable")
+                    brokers = await self.gateway.publish_batch(
+                        [(job["topic"], job["record_id"], job["wire"]) for job in jobs]
+                    )
+                except Exception as error:
+                    logger.warning("ingestion_broker_delivery_failed: %s", type(error).__name__)
+                else:
+                    if failed := brokers.count(None):
+                        logger.warning("ingestion_broker_delivery_failed: %d", failed)
+                await self.repo.finish_batch(jobs, brokers)
+            except Exception as error:
+                logger.warning("ingestion_delivery_worker_unavailable: %s", type(error).__name__)
                 await asyncio.sleep(1)
 
+    def trusted_result(self, message):
+        try:
+            result = ProcessingResult.model_validate(verify(message.value(), self.key, RESULT_KIND))
+        except (ValueError, KeyError, TypeError):
+            # Poison messages must not stop this consumer. Log no health payload.
+            logger.warning("ingestion_untrusted_result")
+            return None
+        return result.model_dump(mode="json", exclude_none=True)
+
     async def results(self):
-        message = None
+        messages = []
         while True:
             try:
-                if message is None:
-                    message = await self.gateway.poll()
-                if message is None or message.error():
-                    message = None
+                if not messages:
+                    messages = await self.gateway.poll_batch(BATCH_SIZE)
+                if not messages:
                     await asyncio.sleep(0.05)
                     continue
-                try:
-                    result = ProcessingResult.model_validate(verify(message.value(), self.key, RESULT_KIND))
-                except (ValueError, KeyError, TypeError):
-                    # Poison messages must not stop this consumer. Log no health payload.
-                    logger.warning("ingestion_untrusted_result")
-                else:
-                    await self.repo.apply_result(result.model_dump(mode="json", exclude_none=True))
+                results = [result for message in messages if (result := self.trusted_result(message))]
+                if results:
+                    await self.repo.apply_results(results)
                 # Commit only after the database transaction, or deliberate rejection.
                 try:
-                    await self.gateway.commit(message)
+                    await self.gateway.commit(messages)
                 finally:
                     # A failed commit after a database commit can be replayed safely.
-                    message = None
-            except Exception:
-                logger.warning("ingestion_result_worker_unavailable")
+                    messages = []
+            except Exception as error:
+                logger.warning("ingestion_result_worker_unavailable: %s", type(error).__name__)
                 await asyncio.sleep(1)
 
     async def storage_observed(self, row):
@@ -112,6 +134,22 @@ class Worker:
         lines = (line for line in io.StringIO(body.decode()) if not line.startswith("#"))
         return any(record.get("_value") == row["output_sha256"] for record in csv.DictReader(lines))
 
+    async def connect_clickhouse(self):
+        """Connect on first use; a failed attempt is repeated with the next batch."""
+        if self.clickhouse is None:
+            url = self.settings.clickhouse_receipt_url
+            self.clickhouse = await get_async_client(
+                dsn=url,
+                interface=urlsplit(url).scheme,
+                username=self.settings.clickhouse_receipt_user,
+                password=self.settings.clickhouse_receipt_password,
+                connect_timeout=3,
+                send_receive_timeout=RECEIPT_CLIENT_SECONDS,
+                settings={"max_execution_time": RECEIPT_QUERY_SECONDS},
+                autogenerate_session_id=False,
+            )
+        return self.clickhouse
+
     async def clickhouse_observed_batch(self, rows):
         """Return the ids of rows whose single delivery is stored with the expected hash and time.
 
@@ -129,27 +167,22 @@ class Worker:
                     (receipt_id, output_sha256, storage_time_ns) NOT IN (SELECT receipt_id, toFixedString(unhex(hash), 32), ts FROM wanted)
                     OR source_row != 0 OR source_row_count != 1
                 ) = 0
-            FORMAT TabSeparated
         """
-        response = await self.http.post(
-            self.settings.clickhouse_receipt_url,
-            auth=(self.settings.clickhouse_receipt_user, self.settings.clickhouse_receipt_password),
-            params={
-                "query": query,
-                "wanted_structure": "receipt_id UUID, hash String, ts Int64",
-                "wanted_format": "TabSeparated",
-                "max_execution_time": RECEIPT_QUERY_SECONDS,
-                "wait_end_of_query": 1,
-            },
-            files={"wanted": ("wanted", wanted.encode())},
-            timeout=RECEIPT_CLIENT_SECONDS,
+        client = await self.connect_clickhouse()
+        result = await client.query(
+            query,
+            external_data=ExternalData(
+                file_name="wanted",
+                data=wanted.encode(),
+                fmt="TabSeparated",
+                structure="receipt_id UUID, hash String, ts Int64",
+            ),
         )
-        response.raise_for_status()
-        return set(response.text.split())
+        return {receipt_id for (receipt_id,) in result.result_rows}
 
     async def observed_rows(self, rows):
         found = await self.clickhouse_observed_batch(rows)
-        return [row for row in rows if str(row["id"]) in found]
+        return [row for row in rows if row["id"] in found]
 
     async def observe(self):
         if self.settings.telemetry_storage_backend == "clickhouse":

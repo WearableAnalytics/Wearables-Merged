@@ -6,7 +6,6 @@ the lookups run as a temporary login that holds only the `telemetry_receipt` rol
 """
 
 import hashlib
-import json
 import os
 import secrets
 from pathlib import Path
@@ -72,11 +71,14 @@ def verifier(analytics):
 
 
 @pytest.fixture
-def worker(settings, verifier):
+async def worker(settings, verifier):
     settings.telemetry_storage_backend = "clickhouse"
     settings.clickhouse_receipt_url = URL
     settings.clickhouse_receipt_user, settings.clickhouse_receipt_password = verifier
-    return Worker(SimpleNamespace(), SimpleNamespace(), settings)
+    worker = Worker(SimpleNamespace(), SimpleNamespace(), settings)
+    yield worker
+    if worker.clickhouse:
+        await worker.clickhouse.close()
 
 
 async def test_the_receipt_role_cannot_read_events(verifier):
@@ -140,12 +142,15 @@ async def test_a_batch_lookup_reads_a_small_part_of_the_receipt_index(worker):
         "number, number, 'ns', 'heart-rate', toUUID(concat('00000000-0000-0000-0000-', lpad(hex(number + 5000000), 12, '0'))), "
         f"SHA256(toString(number)), 0, 1, 0, number FROM numbers({total})"
     )
-    summaries = []
+    client = await worker.connect_clickhouse()
+    query, summaries = client.query, []
 
-    async def record(response):
-        summaries.append(json.loads(response.headers["x-clickhouse-summary"]))
+    async def record(*args, **kwargs):
+        result = await query(*args, **kwargs)
+        summaries.append(result.summary)
+        return result
 
-    worker.http.event_hooks["response"].append(record)
+    client.query = record
     rows = [entry(UUID(int=n + 5000000), n, ts=n) for n in range(1, batch + 1)]
     assert len(await worker.observed_rows(rows)) == batch
     assert [int(s["read_rows"]) < total // 10 for s in summaries] == [True], summaries
