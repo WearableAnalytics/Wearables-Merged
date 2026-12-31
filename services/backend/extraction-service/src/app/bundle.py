@@ -52,19 +52,12 @@ class EncryptedFile:
         return self._file.closed
 
 
-def _dumps(resource: dict) -> bytes:
-    try:
-        return orjson.dumps(resource)
-    except TypeError:  # orjson has no integers above 64 bits
-        return json.dumps(resource, ensure_ascii=False).encode()
-
-
 def bundle_entry(parser: FhirParser, point: TelemetryPoint) -> bytes:
     observation = build_observation(parser, point)
     reading = json.dumps([point.timestamp.isoformat(), point.reading_key], sort_keys=True, default=str)
     resource_id = str(uuid5(NAMESPACE_URL, reading))
     observation["id"] = resource_id
-    return _dumps({"fullUrl": f"urn:uuid:{resource_id}", "resource": observation})
+    return orjson.dumps({"fullUrl": f"urn:uuid:{resource_id}", "resource": observation})
 
 
 async def write_bundle(readings: AsyncIterator[TelemetryPoint], builder: ObservationBuilder) -> EncryptedFile:

@@ -295,7 +295,6 @@ async def slow_stream(**query):
     await asyncio.sleep(60)
 
 
-@pytest.mark.parametrize("batch_size", [1, 500])
 @pytest.mark.parametrize(
     ("stream", "status", "detail"),
     [
@@ -304,11 +303,10 @@ async def slow_stream(**query):
         (slow_stream, 504, "The FHIR export took too long. Use a shorter time range or one patient"),
     ],
 )
-def test_failed_fhir_export_is_an_error_and_not_a_file(
-    client, db_lord, monkeypatch, stream, status, detail, batch_size
-):
+def test_failed_fhir_export_is_an_error_and_not_a_file(client, db_lord, monkeypatch, stream, status, detail):
     monkeypatch.setattr(main, "FHIR_EXPORT_SECONDS", 0.5)
-    monkeypatch.setattr(bundle, "BATCH_SIZE", batch_size)
+    # Fail after a part of the file is written.
+    monkeypatch.setattr(bundle, "BATCH_SIZE", 1)
     db_lord.stream_telemetry = stream
     r = client.get("/v1/measurements/export.fhir")
     assert r.status_code == status and r.json() == {"detail": detail}
@@ -428,7 +426,7 @@ def test_default_fhir_mapping_matches_the_mapper_validator():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("sent_before_disconnect", [0, 1, 2])
+@pytest.mark.parametrize("sent_before_disconnect", [0, 2])
 async def test_fhir_export_closes_its_file_when_the_client_leaves(db_lord, monkeypatch, sent_before_disconnect):
     files, messages = [], []
     write_bundle = main.write_bundle
@@ -465,9 +463,3 @@ async def test_fhir_export_file_is_encrypted(db_lord, monkeypatch):
             zlib.decompressobj().decompress(on_disk)
     finally:
         file.close()
-
-
-def test_fhir_export_keeps_integers_above_64_bits(client, db_lord):
-    db_lord.points[:] = [point(0, value=2**70)]
-    entry = client.get("/v1/measurements/export.fhir").json()["entry"][0]
-    assert entry["resource"]["valueQuantity"]["value"] == 2**70

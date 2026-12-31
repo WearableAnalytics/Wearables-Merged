@@ -92,6 +92,7 @@ def test_reused_parts_match_a_full_build_with_the_real_mappings(version, categor
         {"value": 2, **source},
         {"value": 3.25, **source, "source_name": "Phone", "source_record_id": "r2"},
         {"value": 4, "period_start": "2026-11-12T09:00:00Z", "period_end": "2026-11-12T09:01:30Z"},
+        {"value": True},
         {},
     ]
     results = []
@@ -102,6 +103,9 @@ def test_reused_parts_match_a_full_build_with_the_real_mappings(version, categor
         built = shared.build_fhir_from_telemetry(fields=fields, tags=tags, measurement=measurement, timestamp=timestamp)
         raw = {**tags, **fields, "__measurement__": measurement, "__timestamp__": timestamp}
         results.append((built, full._build_from_raw(raw)))
+        # Changing a result must not reach the readings after it.
+        for result in results[-1]:
+            result.setdefault("valueQuantity", {})["unit"] = f"changed-{number}"
     # Compared at the end, so that a later reading must not have changed an earlier one.
     assert all(built == expected for built, expected in results)
     assert 0 < len(shared._templates) < len(results)
