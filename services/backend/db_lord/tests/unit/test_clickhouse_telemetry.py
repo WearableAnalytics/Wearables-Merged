@@ -22,16 +22,13 @@ END = datetime(2025, 6, 1, tzinfo=UTC)
 class FakeClickHouse(FakeClickHouseClient):
     """Answers db_lord's queries: point queries from `points`, probes from `latest`."""
 
-    def __init__(self, points=(), latest=None, fail=False):
+    def __init__(self, points=(), latest=None):
         self.points = list(points)
         self.latest = latest
-        self.fail = fail
         self.requests = []
 
     def select(self, sql, params):
         self.requests.append((sql, params))
-        if self.fail:
-            raise DatabaseError("Code: 241. DB::Exception: memory limit", code=241, name="MEMORY_LIMIT_EXCEEDED")
         return [p for p in self.points if params["lower"] <= p["storage_time_ns"] < params["upper"]]
 
     def rows(self, sql, params):
@@ -181,12 +178,6 @@ async def test_stream_reads_bounded_chunks_and_skips_empty_spans(repo_for):
     assert any(lower <= ns(old) < upper for lower, upper in chunks)
 
 
-async def test_failed_queries_raise_service_unavailable(repo_for):
-    with pytest.raises(TelemetryUnavailableError) as failure:
-        await repo_for(FakeClickHouse(fail=True)).read_window(None, END - timedelta(days=1), END)
-    assert "memory limit" not in "".join(traceback.format_exception(failure.value))
-
-
 @pytest.mark.parametrize("limit", [0, TELEMETRY_MAX_LIMIT + 1])
 async def test_window_rejects_invalid_limits(repo_for, limit):
     with pytest.raises(ValueError):
@@ -247,11 +238,11 @@ async def test_log_names_the_error_without_the_message(repo_for, caplog, midway)
 
     server = FakeClickHouse()
     server.lines = lines
-    with pytest.raises(TelemetryUnavailableError):
+    with pytest.raises(TelemetryUnavailableError) as failure:
         async for _ in repo_for(server).stream_lines(start=END):
             pass
     assert "code 241, MEMORY_LIMIT_EXCEEDED, query ID" in caplog.text
-    assert str(SCOPE) not in caplog.text
+    assert str(SCOPE) not in caplog.text + "".join(traceback.format_exception(failure.value))
 
 
 async def test_unreachable_clickhouse_is_logged(repo_for, caplog):
