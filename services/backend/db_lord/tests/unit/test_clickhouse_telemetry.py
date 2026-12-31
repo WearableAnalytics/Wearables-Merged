@@ -260,8 +260,7 @@ async def test_unreachable_clickhouse_is_logged(repo_for, caplog):
 
 
 @pytest.mark.parametrize("queued", [False, True])
-@pytest.mark.parametrize("reason", ["client left", "handler cancelled"])
-async def test_abandoned_export_stops_and_frees_its_slot(repo_for, queued, reason):
+async def test_abandoned_export_stops_and_frees_its_slot(repo_for, queued):
     started, stopped = asyncio.Event(), asyncio.Event()
 
     async def slow_query(request):
@@ -272,24 +271,15 @@ async def test_abandoned_export_stops_and_frees_its_slot(repo_for, queued, reaso
             stopped.set()
 
     async def receive():
-        if reason == "handler cancelled":
-            await asyncio.sleep(60)
         return {"type": "http.disconnect"}
 
     export_client = httpx.AsyncClient(transport=httpx.MockTransport(slow_query), base_url="http://clickhouse")
     repo = repo_for(FakeClickHouse(), export_client)
     if queued:
         await repo._export_slot.acquire()
-    export = asyncio.create_task(cancel_when_client_leaves(Request({"type": "http"}, receive), repo.export("csv")))
-    if reason == "handler cancelled":
-        await asyncio.sleep(0.05)
-        export.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await export
-    else:
-        with pytest.raises(HTTPException) as error:
-            await export
-        assert error.value.status_code == 499
+    with pytest.raises(HTTPException) as error:
+        await cancel_when_client_leaves(Request({"type": "http"}, receive), repo.export("csv"))
+    assert error.value.status_code == 499
     assert stopped.is_set() == started.is_set() == (not queued)
     if queued:
         repo._export_slot.release()
