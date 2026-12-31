@@ -13,6 +13,7 @@ import {
   auth,
   requestLogger,
   admitHttpRequest,
+  compressHealthData,
   requireCommandOrigin,
 } from './middleware.js';
 import { logger } from './logger.js';
@@ -430,7 +431,7 @@ function downsampleTelemetryMinMax(
   );
 }
 
-app.get(route('/cases/:caseId/telemetry'), async (req, res) => {
+app.get(route('/cases/:caseId/telemetry'), compressHealthData, async (req, res) => {
   const abortController = new AbortController();
   const handleClose = () => {
     if (!res.writableEnded) {
