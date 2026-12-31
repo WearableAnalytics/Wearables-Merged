@@ -3,6 +3,7 @@ import logging
 from collections.abc import AsyncGenerator
 from contextlib import AsyncExitStack, asynccontextmanager
 
+import httpx
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -18,6 +19,7 @@ from app.api.errors import (
     postgres_integrity_error_handler,
     postgres_unavailable_handler,
     sqlalchemy_invalid_request_handler,
+    telemetry_busy_handler,
     telemetry_unavailable_handler,
 )
 from app.api.legacy_boundary import LegacyBoundary
@@ -39,6 +41,7 @@ from app.core.exceptions import (
     ConflictError,
     DuplicateEntityError,
     EntityNotFoundError,
+    TelemetryBusyError,
     TelemetryUnavailableError,
 )
 from app.core.json_types import JsonObject
@@ -87,7 +90,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
                 settings.CLICKHOUSE_TIMEOUT_SECONDS,
             )
             resources.push_async_callback(client.close)
-            repo = ClickHouseTelemetryRepo(client, settings.TELEMETRY_SCOPE_ID)
+            export_client = await resources.enter_async_context(
+                httpx.AsyncClient(
+                    base_url=settings.CLICKHOUSE_URL,
+                    auth=(settings.CLICKHOUSE_USER, settings.CLICKHOUSE_PASSWORD),
+                    timeout=httpx.Timeout(settings.CLICKHOUSE_EXPORT_TIMEOUT_SECONDS + 10, connect=5),
+                )
+            )
+            repo = ClickHouseTelemetryRepo(client, export_client, settings.TELEMETRY_SCOPE_ID)
             app.state.telemetry_service = TelemetryService(repo)
             app.state.newest_values_repo = repo if settings.NEWEST_VALUES_ENABLED else None
         app.state.graphql_db_semaphore = asyncio.Semaphore(_max_graphql_db_concurrency())
@@ -153,6 +163,7 @@ def create_app() -> FastAPI:
         (OperationalError, postgres_unavailable_handler),
         (InvalidRequestError, sqlalchemy_invalid_request_handler),
         (TelemetryUnavailableError, telemetry_unavailable_handler),
+        (TelemetryBusyError, telemetry_busy_handler),
     )
 
     # exception handler: Pylance complains, but afaik FastAPI guarantees these are called with matching exception types.

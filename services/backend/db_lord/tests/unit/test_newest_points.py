@@ -52,7 +52,7 @@ class FakeClickHouse(FakeClickHouseClient):
 
 
 def repo_for(server):
-    repo = ClickHouseTelemetryRepo(server, SCOPE)
+    repo = ClickHouseTelemetryRepo(server, None, SCOPE)
     repo.dataset = AsyncMock(return_value=DATASET)
     return repo
 

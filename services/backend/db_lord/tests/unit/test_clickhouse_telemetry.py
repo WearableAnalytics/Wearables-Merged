@@ -1,11 +1,15 @@
+import asyncio
 import json
 import traceback
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+import httpx
 import pytest
 from clickhouse_connect.driver.exceptions import DatabaseError, OperationalError
+from fastapi import HTTPException, Request
 
+from app.api.streaming import cancel_when_client_leaves
 from app.core.exceptions import TelemetryUnavailableError
 from app.db.clickhouse import telemetry
 from app.db.clickhouse.telemetry import CHUNK_MAX_NS, ClickHouseTelemetryRepo, ns, timestamp
@@ -66,8 +70,8 @@ def reading_line(row):
 
 @pytest.fixture
 def repo_for():
-    def build(server):
-        repo = ClickHouseTelemetryRepo(server, SCOPE)
+    def build(server, export_client=None):
+        repo = ClickHouseTelemetryRepo(server, export_client, SCOPE)
 
         async def dataset(bucket):
             return DATASET
@@ -112,7 +116,7 @@ async def test_patient_id_filters_the_patient_column_only(repo_for):
     assert params["patients_0"] == [SCOPE]
 
 
-@pytest.mark.parametrize("tag", ["patient-id", "source-key"])
+@pytest.mark.parametrize("tag", ["patient-id", "source-device-id"])
 async def test_other_tags_keep_the_exact_tag_condition(repo_for, tag):
     server = FakeClickHouse()
     await repo_for(server).read_window("heart-rate", END - timedelta(days=1), END, {tag: ["value"]})
@@ -219,7 +223,7 @@ async def test_dataset_is_looked_up_again_after_the_cache_expires(monkeypatch):
     now = 100.0
     monkeypatch.setattr(telemetry, "AsyncSessionLocal", Session)
     monkeypatch.setattr(telemetry.time, "monotonic", lambda: now)
-    repo = ClickHouseTelemetryRepo(FakeClickHouse(), SCOPE)
+    repo = ClickHouseTelemetryRepo(FakeClickHouse(), None, SCOPE)
     assert [await repo.dataset(alias) for alias in ("a", "a", "b")] == [DATASET] * 3
     assert lookups == ["a", "b"]
     now += telemetry.DATASET_CACHE_SECONDS
@@ -253,3 +257,30 @@ async def test_unreachable_clickhouse_is_logged(repo_for, caplog):
     server.rows = refuse
     assert not await repo_for(server).ready()
     assert "ClickHouse connection failed: ConnectionRefusedError" in caplog.text
+
+
+@pytest.mark.parametrize("queued", [False, True])
+async def test_abandoned_export_stops_and_frees_its_slot(repo_for, queued):
+    started, stopped = asyncio.Event(), asyncio.Event()
+
+    async def slow_query(request):
+        started.set()
+        try:
+            await asyncio.sleep(60)
+        finally:
+            stopped.set()
+
+    async def receive():
+        return {"type": "http.disconnect"}
+
+    export_client = httpx.AsyncClient(transport=httpx.MockTransport(slow_query), base_url="http://clickhouse")
+    repo = repo_for(FakeClickHouse(), export_client)
+    if queued:
+        await repo._export_slot.acquire()
+    with pytest.raises(HTTPException) as error:
+        await cancel_when_client_leaves(Request({"type": "http"}, receive), repo.export("csv"))
+    assert error.value.status_code == 499
+    assert stopped.is_set() == started.is_set() == (not queued)
+    if queued:
+        repo._export_slot.release()
+    assert not repo._export_slot.locked()

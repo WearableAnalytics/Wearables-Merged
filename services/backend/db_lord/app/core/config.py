@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     CLICKHOUSE_USER: str = ""
     CLICKHOUSE_PASSWORD: str = ""
     CLICKHOUSE_TIMEOUT_SECONDS: float = 60.0
+    CLICKHOUSE_EXPORT_TIMEOUT_SECONDS: float = 240.0
+    # Memory of one export. Each replica can run one, and with all other reads of db_lord they must fit into
+    # max_memory_usage_for_user in the clickhouse-telemetry chart (sql/users.sql).
+    CLICKHOUSE_EXPORT_MEMORY_BYTES: int = 1_000_000_000
 
     # Turns on POST /telemetry/newest.
     NEWEST_VALUES_ENABLED: bool = False

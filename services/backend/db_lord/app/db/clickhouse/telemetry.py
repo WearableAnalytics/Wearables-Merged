@@ -11,14 +11,17 @@ from typing import cast
 from uuid import UUID, uuid4
 
 import aiohttp
+import httpx
 import orjson
+from clickhouse_connect.driver.binding import bind_query
 from clickhouse_connect.driver.exceptions import ClickHouseError, DatabaseError, error_name_from_body
 from sqlalchemy import text
 
 from app.core.config import settings
-from app.core.exceptions import BadRequestError, TelemetryUnavailableError
+from app.core.exceptions import BadRequestError, TelemetryBusyError, TelemetryUnavailableError
 from app.core.utils import to_utc
 from app.db.clickhouse.client import ClickHouseClient
+from app.db.clickhouse.export import MICROSECOND, SOURCE_KEY, ExportFormat, export_settings, export_sql
 from app.db.postgres.engine import AsyncSessionLocal
 from app.telemetry.constants import TELEMETRY_DEFAULT_LIMIT, TELEMETRY_MAX_LIMIT
 from app.telemetry.types import MeasurementSummary, NewestPoint, StructuredTelemetryItem, TelemetryWindowResult
@@ -26,14 +29,15 @@ from app.telemetry.types import MeasurementSummary, NewestPoint, StructuredTelem
 logger = logging.getLogger(__name__)
 
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
-# storage_time_ns floored to microseconds, the precision of the returned timestamps.
-MICROSECOND = "intDiv(storage_time_ns, 1000) - (storage_time_ns % 1000 < 0)"
 # Streams read one time chunk per query, starting small for windows near the end.
 CHUNK_INITIAL_NS = 86_400 * 10**9
 CHUNK_MAX_NS = 7 * 86_400 * 10**9
 CHUNK_GROWTH = 4
 # How long a bucket's dataset is kept before PostgreSQL is asked again.
 DATASET_CACHE_SECONDS = 60
+# How long an export waits for the one before it. With the export's own time limit this stays below
+# the 300 seconds that the BFF waits for a response.
+EXPORT_QUEUE_SECONDS = 30
 SELECTED_FIELDS = "mapFilter((k, v) -> has({fields:Array(String)}, k), fields)"
 LINE_SETTINGS = {
     "output_format_json_escape_forward_slashes": 0,
@@ -91,12 +95,18 @@ def clickhouse_errors(query_id: str) -> Generator[None]:
     """
     try:
         yield
-    except (ClickHouseError, aiohttp.ClientError) as error:
+    except (ClickHouseError, aiohttp.ClientError, httpx.HTTPError) as error:
         if isinstance(error, DatabaseError) and (error.code or error.name):
             logger.error("ClickHouse query failed: code %s, %s, query ID %s", error.code, error.name, query_id)
         else:
             logger.error("ClickHouse connection failed: %s", type(error.__cause__ or error).__name__)
         raise TelemetryUnavailableError("ClickHouse telemetry query failed") from None
+
+
+def reported_error(report: bytes) -> DatabaseError:
+    text = report.decode(errors="replace")
+    code = re.search(r"Code: (\d+)", text)
+    return DatabaseError(code=int(code[1]) if code else None, name=error_name_from_body(text))
 
 
 def parse_reading(line: bytes) -> StructuredTelemetryItem:
@@ -131,10 +141,14 @@ def time_bounds(start: datetime | None, end: datetime | None) -> tuple[datetime,
 
 
 class ClickHouseTelemetryRepo:
-    def __init__(self, client: ClickHouseClient, scope_id: UUID):
+    def __init__(self, client: ClickHouseClient, export_client: httpx.AsyncClient, scope_id: UUID):
         self.client = client
+        # ClickHouse Connect cannot stop an abandoned export over HTTPS: it leaves the connection open for a while.
+        self.export_client = export_client
         self.scope_id = scope_id
         self._datasets: dict[str, tuple[UUID, float]] = {}
+        # One export may use more than half of the memory that ClickHouse gives db_lord.
+        self._export_slot = asyncio.Semaphore(1)
 
     async def ready(self) -> bool:
         try:
@@ -175,9 +189,7 @@ class ClickHouseTelemetryRepo:
                         with suppress(aiohttp.ClientError):
                             async for more in received:
                                 data += more
-                        report = data.decode(errors="replace")
-                        code = re.search(r"Code: (\d+)", report)
-                        raise DatabaseError(code=int(code[1]) if code else None, name=error_name_from_body(report))
+                        raise reported_error(data)
                     lines, newline, tail = data.rpartition(b"\n")
                     if newline:
                         yield rest + lines + newline
@@ -226,6 +238,11 @@ class ClickHouseTelemetryRepo:
                 # Every reading has its patient in the column, whichever tags it carries.
                 continue
             name, allowed = f"tag_{index}", f"values_{index}"
+            if key == "source-key":
+                # Readings from before sources were recorded count as "legacy".
+                conditions.append(f"has({{{allowed}:Array(String)}}, {SOURCE_KEY})")
+                params[allowed] = values
+                continue
             conditions.append(
                 f"mapContains(point_tags, {{{name}:String}}) "
                 f"AND has({{{allowed}:Array(String)}}, point_tags[{{{name}:String}}])"
@@ -357,6 +374,68 @@ class ClickHouseTelemetryRepo:
         async with aclosing(blocks):
             async for block in blocks:
                 yield block
+
+    async def export(
+        self, file_format: ExportFormat, measurement=None, start=None, end=None, tags=None, bucket=None
+    ) -> AsyncGenerator[bytes]:
+        """Let ClickHouse write all matching readings to one file, then return the file's content.
+
+        Copies of a reading are left out. Rows are ordered by patient, measurement and time.
+        """
+        start, end = time_bounds(start, end)
+        conditions, params = self._filters(measurement, tags, None)
+        params |= {
+            "scope": self.scope_id,
+            "dataset": await self.dataset(bucket),
+            "lower": max(ns(start), -(2**63)),
+            "upper": min(ns(end), 2**63),
+        }
+        sql = export_sql(
+            file_format,
+            [
+                "scope_id = {scope:UUID}",
+                "dataset_id = {dataset:UUID}",
+                "storage_time_ns >= {lower:Int64}",
+                "storage_time_ns < {upper:Int128}",
+                *conditions,
+            ],
+        )
+        query_id = str(uuid4())
+        _, query_params = bind_query(sql, params)
+        request = self.export_client.build_request(
+            "POST",
+            "/",
+            params={
+                **export_settings(settings.CLICKHOUSE_EXPORT_MEMORY_BYTES),
+                "max_execution_time": str(settings.CLICKHOUSE_EXPORT_TIMEOUT_SECONDS),
+                "query_id": query_id,
+                **query_params,
+            },
+            content=sql,
+            # Parquet is compressed already, and httpx asks for gzip by default.
+            headers={"Accept-Encoding": "identity"} if file_format == "parquet" else None,
+        )
+        try:
+            async with asyncio.timeout(EXPORT_QUEUE_SECONDS):
+                await self._export_slot.acquire()
+        except TimeoutError as error:
+            raise TelemetryBusyError("Another export is still running. Try again in a few minutes.") from error
+        try:
+            # The response starts when the file is complete.
+            with clickhouse_errors(query_id):
+                response = await self.export_client.send(request, stream=True)
+                if not response.is_success:
+                    async with aclosing(response):
+                        raise reported_error(await response.aread())
+        finally:
+            self._export_slot.release()
+
+        async def content() -> AsyncGenerator[bytes]:
+            async with aclosing(response):
+                async for data in response.aiter_bytes():
+                    yield data
+
+        return content()
 
     async def read_lines(
         self, measurement=None, start=None, end=None, tags=None, fields=None, limit=TELEMETRY_DEFAULT_LIMIT, bucket=None

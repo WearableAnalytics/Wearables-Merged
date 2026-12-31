@@ -64,6 +64,8 @@ FROM analytics.telemetry_points FINAL;
 
 CREATE ROLE IF NOT EXISTS telemetry_db_lord;
 GRANT SELECT ON analytics.deduplicated_points TO telemetry_db_lord;
+-- Exports remove repeated points themselves, because FINAL in the view needs too much memory for large exports.
+GRANT SELECT ON analytics.telemetry_points TO telemetry_db_lord;
 
 -- What each patient has, per measurement: field and tag names, data sources and time range.
 -- Kept current by every insert, so listing measurements does not scan the readings. Rows

@@ -7,6 +7,9 @@ import httpx
 
 from .schemas import DotDependencyFileResponse, FhirMappingResponse, TelemetryPoint
 
+# db_lord answers when the file is complete, after at most 270 seconds.
+EXPORT_TIMEOUT_SECONDS = 290.0
+
 
 class DbLordApi:
     def __init__(self, client: httpx.AsyncClient):
@@ -46,6 +49,32 @@ class DbLordApi:
                     yield TelemetryPoint.model_validate_json(line)
             if rest:
                 yield TelemetryPoint.model_validate_json(rest)
+
+    async def open_export(
+        self,
+        file_format: str,
+        *,
+        measurement: str | None,
+        start: datetime,
+        end: datetime | None,
+        patient_id: str | None,
+        source_key: str | None,
+    ) -> httpx.Response:
+        """Request an export file. The caller reads and closes the response."""
+        params = {
+            "measurement": measurement,
+            "start": start.isoformat(),
+            "end": end and end.isoformat(),
+            "patient_id": patient_id,
+            "source-key": source_key,
+        }
+        request = self._client.build_request(
+            "GET",
+            f"/telemetry/export.{file_format}",
+            params={name: value for name, value in params.items() if value},
+            timeout=EXPORT_TIMEOUT_SECONDS,
+        )
+        return await self._client.send(request, stream=True)
 
     async def latest_timestamp(
         self, *, measurement: str | None, start: datetime, end: datetime, patient_id: str

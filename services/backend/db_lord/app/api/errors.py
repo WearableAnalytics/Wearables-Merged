@@ -15,6 +15,7 @@ from app.core.exceptions import (
     ConflictError,
     DuplicateEntityError,
     EntityNotFoundError,
+    TelemetryBusyError,
     TelemetryUnavailableError,
 )
 from app.core.json_types import JsonObject, JsonValue
@@ -165,3 +166,7 @@ async def telemetry_unavailable_handler(_: Request, exc: TelemetryUnavailableErr
         "Telemetry storage service is currently unavailable.",
         **extra,
     )
+
+
+async def telemetry_busy_handler(_: Request, exc: TelemetryBusyError) -> JSONResponse:
+    return _json_error(status.HTTP_503_SERVICE_UNAVAILABLE, "telemetry_busy", exc.detail)
