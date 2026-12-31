@@ -415,12 +415,13 @@ class Repository:
     async def recover_stalled(self):
         async with self.pool.connection() as conn:
             # Replay original input when a processing result was lost; replay the exact
-            # stored projection when the downstream point has not been observed.
+            # stored projection when the downstream point has not been observed. The wait doubles
+            # each time, because a record can also just wait in Kafka behind many others.
             await conn.execute(
                 "UPDATE ingestion.outbox o SET state=CASE WHEN attempts>=%s THEN 'blocked' ELSE 'pending' END,"
                 "available_at=clock_timestamp(),updated_at=clock_timestamp() FROM ingestion.records r "
                 "WHERE r.id=o.record_id AND r.generation=o.generation AND o.state='confirmed' "
-                "AND o.updated_at<clock_timestamp()-%s*interval '1 second' AND "
+                "AND o.updated_at<clock_timestamp()-%s*2^(o.attempts-1)*interval '1 second' AND "
                 "((o.stage='raw' AND r.outcome='pending') OR "
                 "(o.stage='projection' AND r.outcome='normalized' AND r.confirmed_at IS NULL))",
                 (self.settings.max_attempts, self.settings.replay_seconds),

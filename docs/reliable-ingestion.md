@@ -119,8 +119,9 @@ Lost acknowledgements can cause replay; retained identities and projection
 ownership make those replays safe. Result offsets are committed only after
 the database transaction; a database failure cannot skip a result by committing
 a later offset. Old lease holders and old processing generations are fenced.
-Delayed normalization and unobserved projections are replayed with bounded
-attempts; exhausted jobs stay blocked with their archive intact.
+Records without a mapper result and unobserved projections are replayed after 5,
+10, 20 minutes and so on. After 12 attempts, about two weeks, they are blocked
+with their archive intact.
 
 Storage confirmation is a separate read of the exact output fingerprint from
 InfluxDB, not a claim derived from Kafka publication. Observation is scheduled
