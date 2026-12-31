@@ -8,6 +8,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, TypeAdapter
 
 NDJSON_MEDIA_TYPE = "application/x-ndjson"
+# Lines are sent together up to this size, because each sent chunk has a fixed cost.
+CHUNK_BYTES = 64 * 1024
 STREAM_BATCH_SIZE_DEFAULT = 500
 STREAM_BATCH_SIZE_MAX = 10_000
 StreamBatchSizeParam = Annotated[int, Query(ge=1, le=STREAM_BATCH_SIZE_MAX)]
@@ -22,15 +24,18 @@ async def iter_ndjson(items: AsyncIterator[Any], schema: type[BaseModel] | None 
     """
     Convert an async iterator of items to an async iterator of NDJSON bytes. If a Pydantic schema is provided,
     each item will be validated and serialized using the schema. Otherwise it will fall back to orjson serialization"""
-    if schema is None:
-        async for item in items:
-            yield orjson.dumps(item, option=orjson.OPT_APPEND_NEWLINE)
-        return
-
-    adapter = _schema_adapter(schema)
+    adapter = _schema_adapter(schema) if schema is not None else None
+    chunk = bytearray()
     async for item in items:
-        validated = adapter.validate_python(item)
-        yield adapter.dump_json(validated) + b"\n"
+        if adapter is None:
+            chunk += orjson.dumps(item, option=orjson.OPT_APPEND_NEWLINE | orjson.OPT_UTC_Z)
+        else:
+            chunk += adapter.dump_json(adapter.validate_python(item)) + b"\n"
+        if len(chunk) >= CHUNK_BYTES:
+            yield bytes(chunk)
+            chunk.clear()
+    if chunk:
+        yield bytes(chunk)
 
 
 def stream_as_ndjson(items: AsyncIterator[Any], schema: type[BaseModel] | None = None) -> StreamingResponse:

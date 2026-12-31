@@ -35,27 +35,35 @@ def point(minutes_ago, measurement="steps", value=10.0, *, device_id=PATIENT, re
 
 
 class FakeDbLord:
-    """Mimics db_lord's tag filtering and newest-first ordering."""
+    """Mimics db_lord's patient filter and newest-first ordering."""
 
     def __init__(self, points):
         self.points = points
         self.calls = []
 
-    async def stream_telemetry(self, *, measurement, start, end=None, tags=None):
-        self.calls.append({"measurement": measurement, "start": start, "end": end, "tags": tags})
+    async def stream_telemetry(self, *, measurement, start, end=None, patient_id=None):
+        self.calls.append({"measurement": measurement, "start": start, "end": end, "patient_id": patient_id})
         matching = [
             p
             for p in self.points
             if (measurement is None or p.measurement == measurement)
             and p.timestamp >= start
             and (end is None or p.timestamp < end)
-            and all(p.tags.get(k) == v for k, v in (tags or {}).items())
+            and patient_id in (None, p.patient_id)
         ]
         for p in sorted(matching, key=lambda p: p.timestamp, reverse=True):
             yield p
 
+    async def latest_timestamp(self, *, measurement, start, end, patient_id):
+        times = [
+            p.timestamp
+            for p in self.points
+            if p.patient_id == patient_id and measurement in (None, p.measurement) and start <= p.timestamp < end
+        ]
+        return max(times, default=None)
+
     async def list_measurements(self):
-        return [{"measurement": "steps", "fieldKeys": ["t_ingested", "value"]}]
+        return [{"measurement": "steps", "field_keys": ["t_ingested", "value"]}]
 
     async def get_fhir_mapping(self, mapping_id):
         raise LookupError(mapping_id)
@@ -90,13 +98,24 @@ def client(db_lord):
     return TestClient(app)
 
 
-def test_patient_filter_finds_points_with_either_tag_without_duplicates(client):
+def test_patient_filter_reads_once_and_drops_copies(client, db_lord):
     r = client.get("/v1/measurements", params={"measurement": "steps", "patient_id": PATIENT})
     assert r.status_code == 200
     items = r.json()["items"]
     assert [i["value"] for i in items] == [5, 7, 9, 3]
     assert {i["patient_id"] for i in items} == {PATIENT}
+    assert {call["patient_id"] for call in db_lord.calls} == {PATIENT}
+    assert len({call["start"] for call in db_lord.calls}) == len(db_lord.calls)
     assert all("host" not in i["tags"] and "t_ingested" not in i["fields"] for i in items)
+
+
+def test_patient_export_skips_empty_periods(client, db_lord):
+    db_lord.points.append(point(3 * 365 * 24 * 60, value=1))
+    params = {"measurement": "steps", "patient_id": PATIENT, "end": "2026-10-20T00:00:00Z"}
+    items = client.get("/v1/measurements", params=params).json()["items"]
+    assert [i["value"] for i in items] == [5, 7, 9, 3, 1]
+    # Windows with the recent readings, the empty one before them, the old reading and the empty one before it.
+    assert len(db_lord.calls) == 4
 
 
 def test_without_start_all_data_is_read(client, db_lord):

@@ -11,6 +11,7 @@ import httpx
 import pytest
 from testcontainers.core.container import DockerContainer
 
+from app.db.clickhouse.client import ClickHouseClient
 from app.db.clickhouse.telemetry import ClickHouseTelemetryRepo, ns
 
 WORKSPACE = Path(__file__).resolve().parents[5]
@@ -50,15 +51,17 @@ def clickhouse_url():
 
 @pytest.fixture
 async def repo(clickhouse_url):
-    async with httpx.AsyncClient(base_url=clickhouse_url, auth=("telemetry_admin", "synthetic"), timeout=30) as client:
-        repo = ClickHouseTelemetryRepo(client, SCOPE)
-        repo.dataset = AsyncMock(return_value=DATASET)
-        yield repo
+    client = ClickHouseClient(clickhouse_url, "telemetry_admin", "synthetic", 30)
+    repo = ClickHouseTelemetryRepo(client, SCOPE)
+    repo.dataset = AsyncMock(return_value=DATASET)
+    yield repo
+    await client.close()
 
 
 async def store(repo, patient, measurement, *readings, source=POLAR, scope=SCOPE):
     """One insert per reading, like separate deliveries: (age, value, offset)."""
     tags, fields = source
+    client = await repo.client.get()
     for age, value, offset in readings:
         at = ns(NOW - age)
         row = {
@@ -74,12 +77,7 @@ async def store(repo, patient, measurement, *readings, source=POLAR, scope=SCOPE
             "value": value,
             "typed_offset": offset,
         }
-        reply = await repo.client.post(
-            "/",
-            params={"query": "INSERT INTO analytics.telemetry_points FORMAT JSONEachRow"},
-            content=json.dumps(row),
-        )
-        reply.raise_for_status()
+        await client.raw_insert("analytics.telemetry_points", insert_block=json.dumps(row), fmt="JSONEachRow")
 
 
 def minutes(value):
@@ -134,12 +132,11 @@ async def test_no_patients_still_asks_clickhouse(repo):
 
 
 async def test_the_reader_account_may_run_the_query(repo, clickhouse_url):
-    for statement in (
-        "CREATE USER reader IDENTIFIED BY 'synthetic'",
-        "GRANT telemetry_db_lord TO reader",
-    ):
-        (await repo.client.post("/", content=statement)).raise_for_status()
-    async with httpx.AsyncClient(base_url=clickhouse_url, auth=("reader", "synthetic")) as client:
-        reader = ClickHouseTelemetryRepo(client, SCOPE)
-        reader.dataset = AsyncMock(return_value=DATASET)
-        assert await reader.newest_points([UUID(int=1)], NOW) == {}
+    admin = await repo.client.get()
+    await admin.command("CREATE USER reader IDENTIFIED BY 'synthetic'")
+    await admin.command("GRANT telemetry_db_lord TO reader")
+    client = ClickHouseClient(clickhouse_url, "reader", "synthetic", 30)
+    reader = ClickHouseTelemetryRepo(client, SCOPE)
+    reader.dataset = AsyncMock(return_value=DATASET)
+    assert await reader.newest_points([UUID(int=1)], NOW) == {}
+    await client.close()

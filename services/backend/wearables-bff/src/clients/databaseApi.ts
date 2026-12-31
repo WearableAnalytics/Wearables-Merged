@@ -89,8 +89,8 @@ function pick<T>(values: Record<string, T>, names: string[]): Record<string, T> 
   return Object.fromEntries(names.filter((name) => name in values).map((name) => [name, values[name]]));
 }
 
-// Match extraction-service TelemetryPoint.patient_id. A legacy device tag may
-// still match the query after the explicit patient identity has changed.
+// Match extraction-service TelemetryPoint.patient_id. db_lord filters by the stored
+// patient; this also drops readings whose tags name another one.
 function belongsToPatient(tags: TelemetryPoint['tags'], patientId: string): boolean {
   const ref = tags['device-id-reference'];
   const owner = tags['patient-id'] || tags.patient_id ||
@@ -110,15 +110,10 @@ export class DatabaseApiError extends Error {
 
 const LIST_PAGE_SIZE = 100;
 const MAX_LIST_PAGES = 50;
-const ACTIVE_TAG_CACHE_TTL_MS = 5 * 60_000;
 
 class DatabaseApiClient {
   private baseUrl: string;
   private timeout: number;
-  private activeTagsByPatient = new Map<
-    string,
-    { keys: string[]; expiresAt: number }
-  >();
   private inFlightTelemetry = new Map<
     string,
     { promise: Promise<TelemetryPoint[]>; waiters: number; controller: AbortController }
@@ -368,157 +363,35 @@ class DatabaseApiClient {
     );
   }
 
-  private async queryLatestEndpoint(
-    tagKey: string,
-    tagValue: string,
-    end: string,
-    signal: AbortSignal,
-  ): Promise<{ supported: boolean; timestamp: string | null }> {
+  /** Finds the timestamp of the patient's most recent reading. */
+  async getLatestTelemetryTimestamp(patientId: string): Promise<string | null> {
     const params = new URLSearchParams({
-      start: '1970-01-01T00:00:00.000Z',
-      end,
-      [tagKey]: tagValue,
+      patient_id: patientId,
+      end: new Date(Date.now()).toISOString(),
     });
     const response = await fetch(`${this.baseUrl}/telemetry/latest?${params}`, {
-      signal,
+      signal: AbortSignal.timeout(Math.max(this.timeout, 30_000)),
       headers: {
         Accept: 'application/json',
         'X-Legacy-Operator-Token': config.databaseOperatorToken,
       },
     });
-    if (response.status === 404) {
-      return { supported: false, timestamp: null };
-    }
     if (!response.ok) {
       throw new DatabaseApiError('Telemetry lookup failed', response.status);
     }
-    const body = (await response.json()) as Record<string, unknown>;
-    if (!body || !('latest_timestamp' in body)) {
-      return { supported: false, timestamp: null };
-    }
-    const rawTs = body.latest_timestamp;
-    if (rawTs === null || rawTs === undefined) {
-      return { supported: true, timestamp: null };
-    }
-    if (typeof rawTs !== 'string' || !Number.isFinite(Date.parse(rawTs))) {
+    const { latest_timestamp: latest } = (await response.json()) as {
+      latest_timestamp?: unknown;
+    };
+    if (latest === null) return null;
+    if (typeof latest !== 'string' || !Number.isFinite(Date.parse(latest))) {
       throw new DatabaseApiError('Invalid telemetry time', 502);
-    }
-    return { supported: true, timestamp: rawTs };
-  }
-
-  private async queryLatestPaginated(
-    patientId: string,
-    tagKey: string,
-    tagValue: string,
-    end: string,
-    signal: AbortSignal,
-  ): Promise<string | null> {
-    const params = new URLSearchParams({
-      start: '1970-01-01T00:00:00.000Z',
-      end,
-      limit: '1',
-      [tagKey]: tagValue,
-    });
-    // A legacy device match may belong to a different patient. Continue
-    // to older pages in that case, within the same request deadline.
-    for (let page = 0; page < MAX_LIST_PAGES; page++) {
-      const response = await fetch(`${this.baseUrl}/telemetry/?${params}`, {
-        signal,
-        headers: {
-          Accept: 'application/json',
-          'X-Legacy-Operator-Token': config.databaseOperatorToken,
-        },
-      });
-      if (!response.ok) throw new DatabaseApiError('Telemetry lookup failed', response.status);
-      const body = (await response.json()) as {
-        items: TelemetryPoint[]; has_more?: boolean; next_end?: string;
-      };
-      const match = body.items.find(p => belongsToPatient(p.tags, patientId));
-      if (match) {
-        if (!Number.isFinite(Date.parse(match.timestamp))) {
-          throw new DatabaseApiError('Invalid telemetry time', 502);
-        }
-        return match.timestamp;
-      }
-      if (!body.has_more) return null;
-      if (!body.next_end || body.next_end === params.get('end')) {
-        throw new DatabaseApiError('Invalid telemetry cursor', 502);
-      }
-      params.set('end', body.next_end);
-      params.set('limit', String(LIST_PAGE_SIZE));
-    }
-    throw new DatabaseApiError('Latest telemetry lookup incomplete', 502);
-  }
-
-  /**
-   * Finds the most recent telemetry timestamp for a patient across all known tag keys
-   * Uses db_lords /telemetry/latest endpoint (index/aggregate) (with fallback)
-   */
-  async getLatestTelemetryTimestamp(patientId: string): Promise<string | null> {
-    const tagFilters: Array<[string, string]> = [
-      ['patient-id', patientId],
-      ['patient_id', patientId],
-      ['device-id', patientId],
-      ['device-id-reference', `Patient/${patientId}`],
-    ];
-
-    const end = new Date(Date.now()).toISOString();
-    const timestamps = await Promise.all(
-      tagFilters.map(async ([tagKey, tagValue]) => {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(
-          () => controller.abort(),
-          Math.max(this.timeout, 30_000),
-        );
-        try {
-          const fast = await this.queryLatestEndpoint(
-            tagKey,
-            tagValue,
-            end,
-            controller.signal,
-          );
-          if (fast.supported) {
-            if (!fast.timestamp) return null;
-            if (tagKey !== 'device-id') return fast.timestamp;
-            // For legacy device-id
-            const verifiedEnd = new Date(Date.parse(fast.timestamp) + 1).toISOString();
-            return await this.queryLatestPaginated(
-              patientId,
-              tagKey,
-              tagValue,
-              verifiedEnd,
-              controller.signal,
-            );
-          }
-          return await this.queryLatestPaginated(
-            patientId,
-            tagKey,
-            tagValue,
-            end,
-            controller.signal,
-          );
-        } finally {
-          clearTimeout(timeoutId);
-        }
-      }),
-    );
-
-    let latest: string | null = null;
-    let latestMs = -Infinity;
-    for (const ts of timestamps) {
-      if (!ts) continue;
-      const ms = new Date(ts).getTime();
-      if (ms > latestMs) {
-        latestMs = ms;
-        latest = ts;
-      }
     }
     return latest;
   }
 
   /**
    * Streams telemetry for one patient directly from db_lord (/telemetry/stream) and deduplicates.
-   * Supports AbortSignal forwarding, patient active tag key caching and in-flight deduplication
+   * Supports AbortSignal forwarding and in-flight deduplication.
    */
   async getPatientTelemetry(
     patientId: string,
@@ -577,119 +450,71 @@ class DatabaseApiClient {
     signal: AbortSignal,
     maxPoints?: number | null,
   ): Promise<TelemetryPoint[]> {
-    const allTagFilters: Array<[string, string]> = [
-      ['patient-id', patientId],
-      ['patient_id', patientId],
-      ['device-id', patientId],
-      ['device-id-reference', `Patient/${patientId}`],
-    ];
+    const params = new URLSearchParams({
+      patient_id: patientId,
+      start: startIso,
+      end: endIso,
+    });
+    if (typeof maxPoints === 'number' && maxPoints > 0) {
+      params.set('max_points', String(Math.round(maxPoints)));
+    }
+    const response = await fetch(`${this.baseUrl}/telemetry/stream?${params}`, {
+      signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(this.timeout, 30_000))]),
+      headers: {
+        Accept: 'application/x-ndjson, application/json',
+        'X-Legacy-Operator-Token': config.databaseOperatorToken,
+      },
+    });
+    if (!response.ok) {
+      throw new DatabaseApiError('Telemetry request failed', response.status);
+    }
 
-    const cachedTags = this.activeTagsByPatient.get(patientId);
-    const now = Date.now();
-    const tagFilters =
-      cachedTags && cachedTags.expiresAt > now && cachedTags.keys.length > 0
-        ? allTagFilters.filter(([k]) => cachedTags.keys.includes(k))
-        : allTagFilters;
-
-    const results = await Promise.all(
-      tagFilters.map(async ([tagKey, tagValue]) => {
-        const params = new URLSearchParams({
-          start: startIso,
-          end: endIso,
-          [tagKey]: tagValue,
-        });
-        if (typeof maxPoints === 'number' && maxPoints > 0) {
-          params.set('max_points', String(Math.round(maxPoints)));
-        }
-        const url = `${this.baseUrl}/telemetry/stream?${params.toString()}`;
-        const controller = new AbortController();
-        const onUpstreamAbort = () => controller.abort();
-        signal.addEventListener('abort', onUpstreamAbort, { once: true });
-        const timeoutId = setTimeout(
-          () => controller.abort(),
-          Math.max(this.timeout, 30_000),
-        );
-
-        try {
-          const response = await fetch(url, {
-            signal: controller.signal,
-            headers: {
-              Accept: 'application/x-ndjson, application/json',
-              'X-Legacy-Operator-Token': config.databaseOperatorToken,
-            },
-          });
-          if (!response.ok) {
-            throw new DatabaseApiError('Telemetry request failed', response.status);
-          }
-
-          const text = await response.text();
-          const points: TelemetryPoint[] = [];
-          for (const line of text.split('\n')) {
-            const trimmed = line.trim();
-            if (!trimmed) continue;
-            // A partial response would look like a valid but smaller daily total.
-            let parsed: TelemetryPoint;
-            try {
-              parsed = JSON.parse(trimmed) as TelemetryPoint;
-            } catch {
-              throw new DatabaseApiError('Unreadable telemetry row', 502);
-            }
-            if (!parsed?.measurement || !Number.isFinite(Date.parse(parsed.timestamp)) ||
-              !parsed.tags || !parsed.fields) {
-              throw new DatabaseApiError('Incomplete telemetry row', 502);
-            }
-            if (belongsToPatient(parsed.tags, patientId)) points.push(parsed);
-          }
-          return { tagKey, points };
-        } finally {
-          clearTimeout(timeoutId);
-          signal.removeEventListener('abort', onUpstreamAbort);
-        }
-      }),
-    );
-
-    // Remember which tag keys actually hold data for this patient
-    if (tagFilters.length === allTagFilters.length) {
-      const nonEmptyKeys = results
-        .filter((r) => r.points.length > 0)
-        .map((r) => r.tagKey);
-      if (nonEmptyKeys.length > 0) {
-        this.activeTagsByPatient.set(patientId, {
-          keys: nonEmptyKeys,
-          expiresAt: Date.now() + ACTIVE_TAG_CACHE_TTL_MS,
-        });
+    const text = await response.text();
+    const points: TelemetryPoint[] = [];
+    for (const line of text.split('\n')) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      // A partial response would look like a valid but smaller daily total.
+      let parsed: TelemetryPoint;
+      try {
+        parsed = JSON.parse(trimmed) as TelemetryPoint;
+      } catch {
+        throw new DatabaseApiError('Unreadable telemetry row', 502);
       }
+      if (!parsed?.measurement || !Number.isFinite(Date.parse(parsed.timestamp)) ||
+        !parsed.tags || !parsed.fields) {
+        throw new DatabaseApiError('Incomplete telemetry row', 502);
+      }
+      if (belongsToPatient(parsed.tags, patientId)) points.push(parsed);
     }
 
     const seen = new Set<string>();
     const merged: TelemetryPoint[] = [];
-    for (const { points: batch } of results) {
-      for (const pt of batch) {
-        const cleanFields: Record<string, unknown> = {};
-        for (const [k, v] of Object.entries(pt.fields)) {
-          if (k !== 't_ingested') cleanFields[k] = v;
-        }
-        const cleanTags: Record<string, string> = {};
-        for (const [k, v] of Object.entries(pt.tags)) {
-          if (k !== 'host') cleanTags[k] = v;
-        }
-        // Collapse copies returned by multiple tag queries without hiding a
-        // unit change, distinct writer or conflicting native record.
-        const dedupeKey = JSON.stringify([
-          pt.measurement, pt.timestamp, cleanTags['source-key'] ?? cleanTags.source_key,
-          cleanTags.provider, cleanTags.source, cleanTags['source-device-id'],
-          cleanTags.valueUnit ?? cleanTags.unit,
-          Object.entries(cleanFields).sort(([a], [b]) => a.localeCompare(b)),
-        ]);
-        if (seen.has(dedupeKey)) continue;
-        seen.add(dedupeKey);
-        merged.push({
-          measurement: pt.measurement,
-          timestamp: pt.timestamp,
-          tags: cleanTags,
-          fields: cleanFields,
-        });
+    for (const pt of points) {
+      const cleanFields: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(pt.fields)) {
+        if (k !== 't_ingested') cleanFields[k] = v;
       }
+      const cleanTags: Record<string, string> = {};
+      for (const [k, v] of Object.entries(pt.tags)) {
+        if (k !== 'host') cleanTags[k] = v;
+      }
+      // Collapse repeated copies of a reading without hiding a
+      // unit change, distinct writer or conflicting native record.
+      const dedupeKey = JSON.stringify([
+        pt.measurement, pt.timestamp, cleanTags['source-key'] ?? cleanTags.source_key,
+        cleanTags.provider, cleanTags.source, cleanTags['source-device-id'],
+        cleanTags.valueUnit ?? cleanTags.unit,
+        Object.entries(cleanFields).sort(([a], [b]) => a.localeCompare(b)),
+      ]);
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      merged.push({
+        measurement: pt.measurement,
+        timestamp: pt.timestamp,
+        tags: cleanTags,
+        fields: cleanFields,
+      });
     }
 
     merged.sort(

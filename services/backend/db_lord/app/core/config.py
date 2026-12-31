@@ -1,4 +1,3 @@
-from typing import Literal
 from uuid import UUID
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -25,49 +24,33 @@ class Settings(BaseSettings):
     DB_POOL_PRE_PING: bool = True
     DB_POOL_WARN_THRESHOLD: int = 80
 
-    # Influx
-    INFLUX_URL: str = "http://influxdb-service.influx.svc.cluster.local:8086"
-    INFLUX_ORG: str = "my-org"
-    INFLUX_BUCKET: str = "medical_data"
-    INFLUX_TOKEN: str = ""
-    INFLUX_ENABLE_GZIP: bool = True
-    INFLUX_TIMEOUT_MS: int | None = 60_000
-    INFLUX_CONNECTION_POOL_MAXSIZE: int | None = None
-    INFLUX_SCHEMA_CACHE_TTL_SECONDS: int = 300
-    INFLUX_SCHEMA_CACHE_MAX_MEASUREMENTS: int = 1_000
-    INFLUX_SCHEMA_LOOKBACK: int = 0
-    INFLUX_STRUCTURED_READ_INITIAL_WINDOW_SECONDS: int = 3_600
-    INFLUX_STRUCTURED_READ_MAX_WINDOW_SECONDS: int = 86_400
-    INFLUX_STRUCTURED_READ_WINDOW_GROWTH_FACTOR: float = 4.0
-
-    TELEMETRY_STORAGE_BACKEND: Literal["influxdb", "clickhouse"] = "influxdb"
-    # Also for the access rules of the patient dashboards, with either backend.
+    # Telemetry (ClickHouse)
+    # Alias in telemetry.bucket_alias of the dataset that is read when a request names none.
+    TELEMETRY_DEFAULT_BUCKET: str = "measurements"
+    # Also for the access rules of the patient dashboards.
     TELEMETRY_SCOPE_ID: UUID | None = None
     CLICKHOUSE_URL: str = ""
     CLICKHOUSE_USER: str = ""
     CLICKHOUSE_PASSWORD: str = ""
+    CLICKHOUSE_TIMEOUT_SECONDS: float = 60.0
     # How long startup waits for ClickHouse to answer before failing.
     CLICKHOUSE_STARTUP_WAIT_SECONDS: float = 60.0
 
-    # POST /telemetry/newest reads ClickHouse, also while everything else reads InfluxDB.
+    # Turns on POST /telemetry/newest.
     NEWEST_VALUES_ENABLED: bool = False
-    # CA certificate for this connection only. Empty: the usual CAs.
-    CLICKHOUSE_CA_FILE: str = ""
 
     # Runtime / concurrency
     WEB_CONCURRENCY: int = 4
     GRAPHQL_DB_MAX_CONCURRENCY: int = 8
     GRAPHQL_DATALOADER_MAX_BATCH_SIZE: int = 500
-    GRAPHQL_WS_KEEP_ALIVE_INTERVAL_SECONDS: int = 15
     GRAPHQL_RELAY_MAX_RESULTS: int = 100
     GRAPHQL_MAX_DEPTH: int = 12
     GRAPHQL_MAX_TOKENS: int = 5_000
     GRAPHQL_MAX_ALIASES: int = 15
-    GRAPHQL_INFLUX_INTROSPECTION_MAX_CONCURRENCY: int = 8
 
     # Health
     HEALTHCHECK_DB_TIMEOUT_MS: int = 5_000
-    HEALTHCHECK_INFLUX_TIMEOUT_MS: int = 5_000
+    HEALTHCHECK_CLICKHOUSE_TIMEOUT_MS: int = 5_000
 
     # Telemetry GraphQL fanout guards
     TELEMETRY_MAX_IDS_PER_TAG: int = 5_000

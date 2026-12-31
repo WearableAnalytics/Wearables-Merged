@@ -10,7 +10,7 @@ from fastapi import HTTPException
 
 from .db_lord_api import DbLordApi
 from .fhir import default_mapping
-from .points import patient_tag_filters, reading_key
+from .points import reading_key
 from .schemas import TelemetryPoint
 
 POLICY_VERSION = "source-selection/1"
@@ -41,24 +41,20 @@ async def bounded_readings(
         raise HTTPException(422, "Use a nonempty source policy window of at most 31 days")
     records = {}
     scanned = 0
-    filters = patient_tag_filters(patient_id)
-    for tags in filters:
-        stream: AsyncIterator[TelemetryPoint] = api.stream_telemetry(
-            measurement=measurement,
-            start=start,
-            end=end,
-            tags=tags,
-        )
-        async with aclosing(stream):
-            async for point in stream:
-                scanned += 1
-                if scanned > MAX_RECORDS * len(filters):
-                    raise HTTPException(413, "Too many readings. Use a smaller time range")
-                if point.patient_id != patient_id:
-                    continue
-                records.setdefault((point.timestamp, reading_key(point)), point)
-                if len(records) > MAX_RECORDS:
-                    raise HTTPException(413, "Too many readings. Use a smaller time range")
+    stream: AsyncIterator[TelemetryPoint] = api.stream_telemetry(
+        measurement=measurement, start=start, end=end, patient_id=patient_id
+    )
+    async with aclosing(stream):
+        async for point in stream:
+            scanned += 1
+            # Repeated copies of a reading do not count as records, but are limited too.
+            if scanned > 4 * MAX_RECORDS:
+                raise HTTPException(413, "Too many readings. Use a smaller time range")
+            if point.patient_id != patient_id:
+                continue
+            records.setdefault((point.timestamp, reading_key(point)), point)
+            if len(records) > MAX_RECORDS:
+                raise HTTPException(413, "Too many readings. Use a smaller time range")
     return sorted(records.values(), key=lambda point: point.timestamp)
 
 

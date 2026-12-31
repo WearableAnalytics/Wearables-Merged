@@ -19,6 +19,7 @@ TIMEOUT="10m"
 # Pinned versions (see README): Strimzi 0.49.0-1.0.0 support Kafka 4.1.0 and the
 # kafka.strimzi.io/v1 API; Traefik chart v28.0.0 matches the traefik:v3.0 image.
 STRIMZI_VERSION="1.0.0"
+CERT_MANAGER_VERSION="v1.20.0"
 TRAEFIK_CRDS="https://github.com/traefik/traefik-helm-chart/traefik/crds?ref=v28.0.0"
 ARGOCD_VERSION="v3.5.7"
 ARGOCD_MANIFEST="https://raw.githubusercontent.com/argoproj/argo-cd/${ARGOCD_VERSION}/manifests/install.yaml"
@@ -30,6 +31,7 @@ ARGOCD_APPS=(
   "prod-postgres:prod-postgres:prod-postgres"
   "influxdb:influxdb:influx"
   "kafka:kafka:kafka"
+  "clickhouse-telemetry:clickhouse-telemetry:clickhouse"
   "db-lord:db-lord:db-lord"
   "extraction-service:extraction-service:extraction-service"
   "cloud-connector:cloud-connector:cloud-connector"
@@ -59,8 +61,9 @@ Options:
   --skip-build          do not rebuild the service images
   --argocd              let Argo CD deploy the applications from GitHub, as in
                         production (gitops/setup/argocd/apps), including the
-                        Dev Secrets; the script only installs Strimzi,
-                        Traefik, Telegraf, Prometheus and db-stats-exporter
+                        Dev Secrets; the script only installs cert-manager, the
+                        internal CA, Strimzi, Traefik, Telegraf, Prometheus and
+                        db-stats-exporter
   --revision <branch>   the branch Argo CD reads from (default: main); it must
                         be pushed, Argo CD does not see local changes
   -h, --help            show this help
@@ -130,6 +133,38 @@ install_dev_secrets() {
   create_secret_namespaces
   adopt_dev_secrets
   install_chart secrets "$SECRETS" default
+}
+
+# cert-manager and the private CA (platform/internal-ca), which issue the certificates of
+# Kafka, Postgres and ClickHouse.
+install_internal_ca() {
+  local chart attempt
+  h upgrade --install cert-manager oci://quay.io/jetstack/charts/cert-manager \
+    --version "$CERT_MANAGER_VERSION" --namespace cert-manager --create-namespace \
+    --set crds.enabled=true --wait --timeout "$TIMEOUT"
+
+  # A copy, so the downloaded sub-chart does not end up in the checkout.
+  chart="$(mktemp -d)"
+  cp -R "${APPS}/platform/internal-ca/." "$chart"
+  helm dependency build "$chart"
+  # cert-manager issues the webhook certificate here: Helm would create a new one on every retry.
+  local args=("$chart" --namespace cert-manager --set trust-manager.app.webhook.tls.helmCert.enabled=false)
+  # Helm needs the Bundle CRD before it creates the Bundle; the annotations let the release adopt both.
+  h template wearables-internal-ca "${args[@]}" \
+    --show-only charts/trust-manager/templates/crd-trust.cert-manager.io_bundles.yaml \
+    --show-only charts/trust-manager/templates/certificate.yaml >"$chart/prerequisites.yaml"
+  k apply -n cert-manager -f "$chart/prerequisites.yaml"
+  k annotate -n cert-manager --overwrite -f "$chart/prerequisites.yaml" \
+    meta.helm.sh/release-name=wearables-internal-ca meta.helm.sh/release-namespace=cert-manager
+  # The Bundle's admission webhook is in the same release: retry once it serves.
+  for attempt in 1 2 3; do
+    h upgrade --install wearables-internal-ca "${args[@]}" --wait --timeout "$TIMEOUT" && break
+    [[ "$attempt" -lt 3 ]] || die "installing the internal CA failed"
+    k rollout status -n cert-manager deployment/trust-manager --timeout="$TIMEOUT"
+  done
+  rm -rf "$chart"
+  k wait clusterissuer/wearables-internal-ca --for=condition=Ready --timeout="$TIMEOUT"
+  k wait bundle/wearables-internal-ca --for=condition=Synced --timeout="$TIMEOUT"
 }
 
 install_strimzi() {
@@ -257,6 +292,9 @@ fi
 if $USE_ARGOCD; then
   # As in production: the script only installs what the applications need
   # beforehand, Argo CD deploys the applications.
+  step "cert-manager ${CERT_MANAGER_VERSION} and the internal CA"
+  install_internal_ca
+
   step "Kafka operator (Strimzi ${STRIMZI_VERSION})"
   install_strimzi
 
@@ -281,6 +319,9 @@ else
   step "Dev Secrets (gitops/secrets/local)"
   install_dev_secrets
 
+  step "cert-manager ${CERT_MANAGER_VERSION} and the internal CA"
+  install_internal_ca
+
   step "Kafka (Strimzi ${STRIMZI_VERSION})"
   install_strimzi
   install_chart kafka "${APPS}/platform/kafka" kafka
@@ -294,9 +335,20 @@ else
   install_chart influxdb "${APPS}/monitoring/influxdb" influx
   install_chart telegraf "${APPS}/monitoring/telegraf" telegraf
 
-  step "Postgres and db_lord"
-  install_chart prod-postgres "${APPS}/platform/prod-postgres" prod-postgres
+  # ClickHouse needs the telemetry logins and catalog, which a hook of prod-postgres creates
+  # after the db_lord migration. db_lord itself needs ClickHouse. So Postgres first runs
+  # without its hook, and db_lord only runs its migration.
+  step "Postgres and the db_lord migration"
+  install_chart prod-postgres "${APPS}/platform/prod-postgres" prod-postgres --no-hooks
   ensure_databases
+  install_chart db-lord "${APPS}/services/db-lord" db-lord --set replicaCount=0
+  install_chart prod-postgres "${APPS}/platform/prod-postgres" prod-postgres
+
+  step "ClickHouse and db_lord"
+  h upgrade --install clickhouse-telemetry "${APPS}/platform/clickhouse-telemetry" \
+    -f "${APPS}/platform/clickhouse-telemetry/values-server.yaml" \
+    -f "${APPS}/platform/clickhouse-telemetry/values-local.yaml" \
+    --namespace clickhouse --create-namespace --wait --timeout "$TIMEOUT"
   install_chart db-lord "${APPS}/services/db-lord" db-lord
 
   step "Traefik"

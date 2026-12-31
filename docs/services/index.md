@@ -12,7 +12,7 @@ Overview of the services in the **Wearables** repository:
 | **FHIR Mapper + Validator** | Kafka Streams mapper converting `wearables-raw` into FHIR and Line Protocol (`wearables-lp` for ClickHouse/InfluxDB) | [FHIR Mapper Docs](fhir-mapper-validator/index.md) |
 | **Wearables BFF** (`wearables-bff`) | Backend-for-Frontend managing accounts, study cases and QR JWTs | [Wearables BFF Docs](wearables-bff/index.md) |
 | **Web Frontend** (`web`) | React + Vite portal for clinical staff and participants | [Web Frontend Docs](web/index.md) |
-| **db_lord** | Storage API (InfluxDB & PostgreSQL) | *Coming soon* |
+| **db_lord** | Storage API (ClickHouse & PostgreSQL) | *Coming soon* |
 | **Extraction Service** | Research data export API | *Coming soon* |
 | **Grafana Proxy** (`grafana-proxy`) | Authenticated reverse proxy for embedded dashboards | *Coming soon* |
 | **ML Pipeline** (`gitops/apps/ml-pipeline`) | Spark Structured Streaming (`wearables-lp` → SeaweedFS/LakeFS), Feast Feature Store, MLflow & KServe | *Coming soon* |

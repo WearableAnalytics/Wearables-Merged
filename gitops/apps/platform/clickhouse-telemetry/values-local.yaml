@@ -1,0 +1,20 @@
+# Local minikube: small volume and footprint, on top of values-server.yaml.
+storage:
+  size: 2Gi                    # Prod: 100Gi
+  className: standard          # Prod: cinder-csi
+backup:
+  enabled: false               # Prod: true
+
+resources:
+  requests:
+    cpu: 100m                  # Prod: 500m
+    memory: 512Mi              # Prod: 2Gi
+  limits:
+    cpu: "1"                   # Prod: 4
+    memory: 2Gi                # Prod: 8Gi
+
+adapter:
+  image:
+    repository: wearables-local/importservice
+    tag: dev
+  imagePullPolicy: Never       # use the image built into minikube

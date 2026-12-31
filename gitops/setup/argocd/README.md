@@ -38,8 +38,8 @@ Open `https://localhost:8080` (Username: `admin`).
 * `llm-worker`: chat and scheduler APIs behind the clinician pages, and the worker that runs their tasks with a model
 * `argocd-image-updater`: Updates the images built by `publish-images.yml` (production only, see below)
 * `sealed-secrets`: Sealed Secrets controller in `kube-system` (production only, `prune: false`). It decrypts the SealedSecrets of the runtime secrets with the cluster's single key (`keyrenewperiod: "0"`, no automatic key renewal)
-* `internal-ca`: private CA (cert-manager) and trust-manager in `cert-manager` (production only, `prune: false`). Every namespace gets the CA certificate as the `wearables-internal-ca` ConfigMap
-* `clickhouse-telemetry`: ClickHouse telemetry store in `clickhouse` (production only, `prune: false`); see `gitops/setup/clickhouse-rollout/README.md`
+* `internal-ca`: private CA (cert-manager) and trust-manager in `cert-manager` (production only, `prune: false`; locally `setup-local.sh` installs it). Every namespace gets the CA certificate as the `wearables-internal-ca` ConfigMap
+* `clickhouse-telemetry`: ClickHouse telemetry store in `clickhouse` (`prune: false`); see `gitops/setup/clickhouse-rollout/README.md`
 * `grafana-telemetry`: patient-dashboard Grafana in `grafana-telemetry` (production only); see `gitops/setup/clickhouse-rollout/README.md`
 * `ml-*`: the ML pipeline (Argo Workflows, Postgres setup, SeaweedFS, lakeFS, Spark operator and jobs) in the `ml-pipeline-*` namespaces (production only; `prune: false` for SeaweedFS and lakeFS); see `gitops/apps/ml-pipeline/README.md`
 

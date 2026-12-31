@@ -300,17 +300,11 @@ app.get(route('/cases/:caseId/telemetry/live'), async (req, res) => {
   }
 });
 
-function isNonDownsampledMetric(metricKey: string): boolean {
+// Same rule as db_lord: dropping steps or energy readings would change their totals.
+function isThinnable(pt: TelemetryPoint): boolean {
   return (
-    metricKey.startsWith('SLEEP') ||
-    metricKey === 'BLOOD_PRESSURE' ||
-    metricKey.startsWith('STEP') ||
-    metricKey.includes('CALORIE') ||
-    metricKey.startsWith('ACTIVE_ENERGY') ||
-    metricKey.startsWith('DISTANCE') ||
-    metricKey.startsWith('FLOOR') ||
-    metricKey.startsWith('WORKOUT') ||
-    metricKey.startsWith('EXERCISE')
+    pt.tags?.category === 'measurements.instantaneous' &&
+    !['distance-delta', 'sleep-session'].includes(pt.measurement)
   );
 }
 
@@ -353,7 +347,7 @@ function downsampleTelemetryMinMax(
 
   for (const pt of items) {
     const metricKey = pt.measurement.trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_');
-    if (isNonDownsampledMetric(metricKey)) {
+    if (!isThinnable(pt)) {
       passthrough.push(pt);
       continue;
     }

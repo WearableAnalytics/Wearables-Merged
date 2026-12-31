@@ -48,9 +48,10 @@ async def _create_context(client: AsyncClient, group_name: str) -> ContextRespon
 
 
 class TestGraphQLWorkflowIntegration:
-    async def test_graphql_real_postgres_and_influx(
+    async def test_graphql_real_postgres_and_clickhouse(
         self,
         integration_client: AsyncClient,
+        write_telemetry,
     ):
         patient = await _create_patient(integration_client, "GraphQL Integration Patient")
         case = await _create_case(integration_client, str(patient.id), status="ONGOING")
@@ -86,7 +87,7 @@ class TestGraphQLWorkflowIntegration:
         measurement = f"it_graphql_{uuid7().hex[:10]}"
         dot_dependency_file_id = str(uuid7())
         await _record_telemetry(
-            integration_client,
+            write_telemetry,
             measurement=measurement,
             patient_id=patient.id,
             case_id=case.id,
@@ -127,7 +128,7 @@ class TestGraphQLWorkflowIntegration:
 
         telemetry_page = await _eventually(
             fetch_graphql_telemetry,
-            message="GraphQL telemetry query did not return the written REST telemetry point",
+            message="GraphQL telemetry query did not return the written telemetry point",
         )
         assert telemetry_page is not None, "GraphQL telemetry query did not return newly written data"
         assert len(telemetry_page["items"]) == 1

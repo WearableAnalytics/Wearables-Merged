@@ -1,14 +1,11 @@
 from __future__ import annotations
 
-import json
 from collections.abc import AsyncIterator
 from datetime import datetime
 
 import httpx
 
 from .schemas import DotDependencyFileResponse, FhirMappingResponse, TelemetryPoint
-
-MEASUREMENTS_QUERY = "{ influxDbIntrospection(includeTagValues: false) { measurements { measurement fieldKeys } } }"
 
 
 class DbLordApi:
@@ -28,7 +25,7 @@ class DbLordApi:
         measurement: str | None,
         start: datetime,
         end: datetime | None = None,
-        tags: dict[str, str] | None = None,
+        patient_id: str | None = None,
     ) -> AsyncIterator[TelemetryPoint]:
         """Stream structured telemetry from db_lord, newest first, for the whole time range."""
         params: dict[str, str] = {"start": start.isoformat()}
@@ -36,22 +33,35 @@ class DbLordApi:
             params["measurement"] = measurement
         if end:
             params["end"] = end.isoformat()
-        # db_lord treats unknown query params as Influx tag filters (e.g. ?device-id=...).
-        params.update(tags or {})
+        if patient_id:
+            params["patient_id"] = patient_id
 
         async with self._client.stream("GET", "/telemetry/stream", params=params) as r:
             r.raise_for_status()
-            async for line in r.aiter_lines():
-                if line.strip():
-                    yield TelemetryPoint.model_validate(json.loads(line))
+            # Not aiter_lines(): it also splits at characters such as U+2028, which JSON allows in strings.
+            rest = b""
+            async for data in r.aiter_bytes():
+                *lines, rest = (rest + data).split(b"\n")
+                for line in lines:
+                    yield TelemetryPoint.model_validate_json(line)
+            if rest:
+                yield TelemetryPoint.model_validate_json(rest)
+
+    async def latest_timestamp(
+        self, *, measurement: str | None, start: datetime, end: datetime, patient_id: str
+    ) -> datetime | None:
+        params = {"start": start.isoformat(), "end": end.isoformat(), "patient_id": patient_id}
+        if measurement:
+            params["measurement"] = measurement
+        r = await self._client.get("/telemetry/latest", params=params)
+        r.raise_for_status()
+        latest = r.json()["latest_timestamp"]
+        return datetime.fromisoformat(latest) if latest else None
 
     async def list_measurements(self) -> list[dict]:
-        r = await self._client.post("/graphql", json={"query": MEASUREMENTS_QUERY})
+        r = await self._client.get("/telemetry/measurements")
         r.raise_for_status()
-        body = r.json()
-        if body.get("errors"):
-            raise RuntimeError(f"db_lord GraphQL error: {body['errors']}")
-        return body["data"]["influxDbIntrospection"]["measurements"]
+        return r.json()
 
     async def get_fhir_mapping(self, mapping_id: str) -> FhirMappingResponse:
         r = await self._client.get(f"/fhir-mappings/{mapping_id}")

@@ -1,60 +1,58 @@
 import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 from uuid import UUID
 
-import httpx
 import pytest
+from clickhouse_connect.driver.exceptions import OperationalError
 from fastapi.testclient import TestClient
-from influxdb_client.rest import ApiException
 
 import app.main as main_module
+from app.core.exceptions import TelemetryUnavailableError
 from app.db.clickhouse.telemetry import ClickHouseTelemetryRepo, ns
 from app.main import create_app
 from tests.fixtures.app import LEGACY_HEADERS
+from tests.helpers.clickhouse import FakeClickHouseClient
 
 SCOPE = UUID("50000000-0000-0000-0000-000000000000")
 DATASET = UUID("da000000-0000-0000-0000-000000000000")
 ANNA = UUID("5b000000-0000-0000-0000-000000000001")
 MAX = UUID("5b000000-0000-0000-0000-000000000002")
 NOW = datetime(2026, 12, 24, 13, 32, 10, tzinfo=UTC)
-POLAR = ["key", "", '"bluetooth-le"', "", '"Polar 360"']
-WITHINGS = ["key", "cloud-connector:withings", '"withings"', "", ""]
+POLAR = ("key", "", '"bluetooth-le"', "", '"Polar 360"')
+WITHINGS = ("key", "cloud-connector:withings", '"withings"', "", "")
 
 
 def newest_row(patient, measurement, value, age, source=POLAR):
     return {
-        "patient_id": str(patient),
+        "patient_id": patient,
         "measurement": measurement,
         "source": source,
-        "newest_ns": str(ns(NOW - age)),
+        "newest_ns": ns(NOW - age),
         "newest_tags": {"source-key": source[0]},
         "newest_fields": {"value": json.dumps(value), "source_platform": source[2]},
     }
 
 
 def reading_row(patient, value, age, source=POLAR):
-    return {"patient_id": str(patient), "source": source, "storage_time_ns": str(ns(NOW - age)), "value": value}
+    return {"patient_id": patient, "source": source, "storage_time_ns": ns(NOW - age), "value": value}
 
 
-class FakeClickHouse:
+class FakeClickHouse(FakeClickHouseClient):
     def __init__(self, newest=(), last_hour=(), fail=False):
         self.newest, self.last_hour, self.fail = newest, last_hour, fail
         self.requests = []
 
-    def __call__(self, request: httpx.Request) -> httpx.Response:
-        sql = request.content.decode()
-        self.requests.append((sql, dict(request.url.params)))
+    def rows(self, sql, params):
+        self.requests.append((sql, params))
         if self.fail:
-            raise httpx.ConnectError("connection refused")
-        rows = self.newest if "argMax(fields" in sql else self.last_hour
-        return httpx.Response(200, text="".join(json.dumps(row) + "\n" for row in rows))
+            raise OperationalError("connection refused")
+        return self.newest if "argMax(fields" in sql else self.last_hour
 
 
 def repo_for(server):
-    client = httpx.AsyncClient(transport=httpx.MockTransport(server), base_url="http://clickhouse")
-    repo = ClickHouseTelemetryRepo(client, SCOPE)
+    repo = ClickHouseTelemetryRepo(server, SCOPE)
     repo.dataset = AsyncMock(return_value=DATASET)
     return repo
 
@@ -92,12 +90,12 @@ async def test_asks_for_seven_days_and_one_hour_and_never_for_the_future():
     server = FakeClickHouse()
     assert await repo_for(server).newest_points([ANNA], NOW) == {}
     (_, newest), (_, last_hour) = sorted(server.requests, key=lambda request: "argMax(fields" not in request[0])
-    assert int(newest["param_upper"]) == int(last_hour["param_upper"]) == ns(NOW)
-    assert int(newest["param_lower"]) == ns(NOW - timedelta(days=7))
-    assert int(last_hour["param_lower"]) == ns(NOW - timedelta(hours=1))
-    assert json.loads(newest["param_patients"]) == [str(ANNA)]
-    assert newest["param_scope"] == str(SCOPE) and newest["param_dataset"] == str(DATASET)
-    assert "body-temperature" in newest["param_measurements"]
+    assert newest["upper"] == last_hour["upper"] == ns(NOW)
+    assert newest["lower"] == ns(NOW - timedelta(days=7))
+    assert last_hour["lower"] == ns(NOW - timedelta(hours=1))
+    assert newest["patients"] == [ANNA]
+    assert newest["scope"] == SCOPE and newest["dataset"] == DATASET
+    assert "body-temperature" in newest["measurements"]
 
 
 def client_for(repo):
@@ -143,10 +141,9 @@ def test_route_needs_the_operator_token():
 
 
 @pytest.fixture
-def influx_app(monkeypatch):
-    """db_lord on InfluxDB, with PostgreSQL and InfluxDB replaced."""
+def started_app(monkeypatch):
+    """db_lord with PostgreSQL replaced and a ClickHouse that stops answering after startup."""
     settings = main_module.settings
-    monkeypatch.setattr(settings, "TELEMETRY_STORAGE_BACKEND", "influxdb")
     monkeypatch.setattr(settings, "TELEMETRY_SCOPE_ID", SCOPE)
     monkeypatch.setattr(settings, "CLICKHOUSE_URL", "http://127.0.0.1:9")  # nobody listens there
     monkeypatch.setattr(settings, "CLICKHOUSE_USER", "reader")
@@ -155,32 +152,23 @@ def influx_app(monkeypatch):
     connection.__aenter__.return_value = connection
     engine = SimpleNamespace(begin=lambda: connection, connect=lambda: connection, dispose=AsyncMock())
     monkeypatch.setattr(main_module, "pg_engine", engine)
-    monkeypatch.setattr(main_module, "create_influx_client", lambda: MagicMock(close=AsyncMock()))
-    monkeypatch.setattr(main_module, "_probe_influx_http", AsyncMock(return_value=True))
+    monkeypatch.setattr(ClickHouseTelemetryRepo, "ready", AsyncMock(return_value=True))
     monkeypatch.setattr(ClickHouseTelemetryRepo, "dataset", AsyncMock(return_value=DATASET))
     return create_app()
 
 
-def test_starts_and_stays_ready_while_clickhouse_is_down(influx_app, monkeypatch):
+def test_setting_turns_the_route_on(started_app, monkeypatch):
     monkeypatch.setattr(main_module.settings, "NEWEST_VALUES_ENABLED", True)
-    with TestClient(influx_app, headers=LEGACY_HEADERS) as client:
-        assert client.get("/readyz").status_code == 200
+    with TestClient(started_app, headers=LEGACY_HEADERS) as client:
         assert client.post("/telemetry/newest", json={"patient_ids": []}).status_code == 503
 
 
-def test_does_not_connect_while_switched_off(influx_app):
-    with TestClient(influx_app, headers=LEGACY_HEADERS) as client:
+def test_route_stays_off_without_the_setting(started_app):
+    with TestClient(started_app, headers=LEGACY_HEADERS) as client:
         assert client.post("/telemetry/newest", json={"patient_ids": []}).status_code == 404
-
-
-def test_needs_the_login_when_switched_on(influx_app, monkeypatch):
-    monkeypatch.setattr(main_module.settings, "NEWEST_VALUES_ENABLED", True)
-    monkeypatch.setattr(main_module.settings, "CLICKHOUSE_PASSWORD", "")
-    with pytest.raises(ValueError, match="NEWEST_VALUES_ENABLED"), TestClient(influx_app):
-        pass
 
 
 @pytest.mark.asyncio
 async def test_failed_query_raises_the_error_that_becomes_503():
-    with pytest.raises(ApiException):
+    with pytest.raises(TelemetryUnavailableError):
         await repo_for(FakeClickHouse(fail=True)).newest_points([ANNA], NOW)

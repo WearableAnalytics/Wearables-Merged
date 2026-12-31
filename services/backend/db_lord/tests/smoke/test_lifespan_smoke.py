@@ -1,8 +1,7 @@
-from typing import Any
 from unittest.mock import AsyncMock
+from uuid import uuid7
 
 import pytest
-from influxdb_client.client.influxdb_client_async import InfluxDBClientAsync
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.testclient import TestClient
 
@@ -11,42 +10,11 @@ import app.main as main_module
 pytestmark = pytest.mark.smoke
 
 
-class _EmptyAsyncIterator:
-    def __aiter__(self):
-        return self
-
-    async def __anext__(self):
-        raise StopAsyncIteration
-
-
-class _QueryApiStub:
-    async def query_stream(self, *args, **kwargs):
-        return _EmptyAsyncIterator()
-
-
-class _WriteApiStub:
-    async def write(self, *args, **kwargs):
-        return None
-
-
-class _InfluxClientStub(InfluxDBClientAsync):
-    def __init__(self) -> None:
-        self._ping_mock = AsyncMock(return_value=True)
-        self._close_mock = AsyncMock()
-        self._write_api = _WriteApiStub()
-        self._query_api = _QueryApiStub()
-
-    async def ping(self) -> bool:
-        return bool(await self._ping_mock())
-
-    async def close(self):
-        return await self._close_mock()
-
-    def write_api(self, point_settings: Any = None) -> Any:
-        return self._write_api
-
-    def query_api(self, query_options: Any = None) -> Any:
-        return self._query_api
+@pytest.fixture(autouse=True)
+def clickhouse_settings(monkeypatch) -> None:
+    monkeypatch.setattr(main_module.settings, "TELEMETRY_SCOPE_ID", uuid7())
+    for name in ("CLICKHOUSE_URL", "CLICKHOUSE_USER", "CLICKHOUSE_PASSWORD"):
+        monkeypatch.setattr(main_module.settings, name, "http://clickhouse.invalid")
 
 
 class _PgConnectionStub:
@@ -109,12 +77,10 @@ def test_lifespan_startup_shutdown_and_probes_without_dependency_overrides(monke
     assert main_app.dependency_overrides == {}
 
     pg_engine_stub = _PgEngineStub()
-    influx_client_stub = _InfluxClientStub()
-    influx_probe = AsyncMock(return_value=True)
+    clickhouse_probe = AsyncMock(return_value=True)
 
     monkeypatch.setattr(main_module, "pg_engine", pg_engine_stub)
-    monkeypatch.setattr(main_module, "create_influx_client", lambda: influx_client_stub)
-    monkeypatch.setattr(main_module, "_probe_influx_http", influx_probe)
+    monkeypatch.setattr(main_module.ClickHouseTelemetryRepo, "ready", clickhouse_probe)
 
     with TestClient(main_app) as test_client:
         assert main_app.dependency_overrides == {}
@@ -128,11 +94,10 @@ def test_lifespan_startup_shutdown_and_probes_without_dependency_overrides(monke
         assert ready_response.json() == {
             "status": "healthy",
             "postgres": True,
-            "influx": True,
+            "clickhouse": True,
         }
 
     pg_engine_stub.dispose.assert_awaited_once()
-    influx_client_stub._close_mock.assert_awaited_once()
 
     assert main_app.dependency_overrides == {}
 
@@ -140,12 +105,10 @@ def test_lifespan_startup_shutdown_and_probes_without_dependency_overrides(monke
 def test_readyz_returns_503_when_postgres_is_unavailable(monkeypatch) -> None:
     main_app = main_module.create_app()
     pg_engine_stub = _PgEngineStub(fail_connect=True)
-    influx_client_stub = _InfluxClientStub()
-    influx_probe = AsyncMock(return_value=True)
+    clickhouse_probe = AsyncMock(return_value=True)
 
     monkeypatch.setattr(main_module, "pg_engine", pg_engine_stub)
-    monkeypatch.setattr(main_module, "create_influx_client", lambda: influx_client_stub)
-    monkeypatch.setattr(main_module, "_probe_influx_http", influx_probe)
+    monkeypatch.setattr(main_module.ClickHouseTelemetryRepo, "ready", clickhouse_probe)
 
     with TestClient(main_app) as test_client:
         response = test_client.get("/readyz")
@@ -153,19 +116,17 @@ def test_readyz_returns_503_when_postgres_is_unavailable(monkeypatch) -> None:
         assert response.json() == {
             "status": "unhealthy",
             "postgres": False,
-            "influx": True,
+            "clickhouse": True,
         }
 
 
 def test_readyz_returns_503_when_postgres_connect_raises_oserror(monkeypatch) -> None:
     main_app = main_module.create_app()
     pg_engine_stub = _PgEngineStub(fail_connect=True, connect_failure=OSError("connection refused"))
-    influx_client_stub = _InfluxClientStub()
-    influx_probe = AsyncMock(return_value=True)
+    clickhouse_probe = AsyncMock(return_value=True)
 
     monkeypatch.setattr(main_module, "pg_engine", pg_engine_stub)
-    monkeypatch.setattr(main_module, "create_influx_client", lambda: influx_client_stub)
-    monkeypatch.setattr(main_module, "_probe_influx_http", influx_probe)
+    monkeypatch.setattr(main_module.ClickHouseTelemetryRepo, "ready", clickhouse_probe)
 
     with TestClient(main_app) as test_client:
         response = test_client.get("/readyz")
@@ -173,19 +134,17 @@ def test_readyz_returns_503_when_postgres_connect_raises_oserror(monkeypatch) ->
         assert response.json() == {
             "status": "unhealthy",
             "postgres": False,
-            "influx": True,
+            "clickhouse": True,
         }
 
 
-def test_readyz_returns_503_when_influx_probe_fails(monkeypatch) -> None:
+def test_readyz_returns_503_when_clickhouse_probe_fails(monkeypatch) -> None:
     main_app = main_module.create_app()
     pg_engine_stub = _PgEngineStub()
-    influx_client_stub = _InfluxClientStub()
-    influx_probe = AsyncMock(side_effect=[True, False])
+    clickhouse_probe = AsyncMock(side_effect=[True, False])
 
     monkeypatch.setattr(main_module, "pg_engine", pg_engine_stub)
-    monkeypatch.setattr(main_module, "create_influx_client", lambda: influx_client_stub)
-    monkeypatch.setattr(main_module, "_probe_influx_http", influx_probe)
+    monkeypatch.setattr(main_module.ClickHouseTelemetryRepo, "ready", clickhouse_probe)
 
     with TestClient(main_app) as test_client:
         response = test_client.get("/readyz")
@@ -193,19 +152,17 @@ def test_readyz_returns_503_when_influx_probe_fails(monkeypatch) -> None:
         assert response.json() == {
             "status": "unhealthy",
             "postgres": True,
-            "influx": False,
+            "clickhouse": False,
         }
 
 
 def test_readyz_returns_503_when_both_backends_are_unavailable(monkeypatch) -> None:
     main_app = main_module.create_app()
     pg_engine_stub = _PgEngineStub(fail_connect=True, connect_failure=OSError("connection refused"))
-    influx_client_stub = _InfluxClientStub()
-    influx_probe = AsyncMock(side_effect=[True, False])
+    clickhouse_probe = AsyncMock(side_effect=[True, False])
 
     monkeypatch.setattr(main_module, "pg_engine", pg_engine_stub)
-    monkeypatch.setattr(main_module, "create_influx_client", lambda: influx_client_stub)
-    monkeypatch.setattr(main_module, "_probe_influx_http", influx_probe)
+    monkeypatch.setattr(main_module.ClickHouseTelemetryRepo, "ready", clickhouse_probe)
 
     with TestClient(main_app) as test_client:
         response = test_client.get("/readyz")
@@ -213,5 +170,13 @@ def test_readyz_returns_503_when_both_backends_are_unavailable(monkeypatch) -> N
         assert response.json() == {
             "status": "unhealthy",
             "postgres": False,
-            "influx": False,
+            "clickhouse": False,
         }
+
+
+def test_startup_requires_clickhouse_credentials(monkeypatch) -> None:
+    monkeypatch.setattr(main_module.settings, "CLICKHOUSE_PASSWORD", "")
+    monkeypatch.setattr(main_module, "pg_engine", _PgEngineStub())
+
+    with pytest.raises(ValueError, match="requires a scope"), TestClient(main_module.create_app()):
+        pass

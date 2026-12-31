@@ -1,6 +1,6 @@
-import asyncio
 from collections import defaultdict
-from collections.abc import AsyncGenerator, Iterable
+from collections.abc import Iterable
+from dataclasses import asdict
 from typing import Any
 from uuid import UUID
 
@@ -13,7 +13,7 @@ from strawberry.types.maybe import Some
 
 from app.core.config import settings
 from app.core.utils import ordered_unique
-from app.db.influx.telemetry.queries import resolve_bucket
+from app.db.clickhouse.telemetry import resolve_bucket
 from app.db.postgres.orm import Case as CaseModel
 from app.db.postgres.orm import Context as ContextModel
 from app.db.postgres.orm import Device as DeviceModel
@@ -29,12 +29,8 @@ from app.graphql.types import (
     Case,
     Context,
     Device,
-    InfluxDbIntrospection,
-    InfluxMeasurementIntrospection,
-    InfluxTagIntrospection,
+    Measurement,
     Patient,
-    RawTelemetryPoint,
-    RawTelemetryWindow,
     TelemetryPoint,
     TelemetryResolvedMetadata,
     TelemetryWindow,
@@ -145,7 +141,7 @@ async def _build_resolved_metadata(db: AsyncSession, ids_by_key: dict[str, list[
 async def _prepare_telemetry_filters(
     db: AsyncSession, query: TelemetryQueryInput
 ) -> tuple[TelemetryTags, dict[str, list[UUID]], bool]:
-    """Build Influx tag filters from direct tags and entity filters -> return whether filters match any results."""
+    """Build tag filters from direct tags and entity filters -> return whether filters match any results."""
     tags: TelemetryTags = {}
 
     if query.tags:
@@ -194,7 +190,7 @@ async def _resolve_telemetry_query_context(
 ) -> tuple[TelemetryService, str, TelemetryTags, bool, TelemetryResolvedMetadata | None]:
     """Resolve telemetry repo, bucket, tags, result feasibility, and optional resolved metadata."""
     telemetry_service: TelemetryService = context_from_info(info).telemetry_service
-    bucket_name = resolve_bucket(settings.INFLUX_BUCKET, query.bucket)
+    bucket_name = resolve_bucket(query.bucket)
 
     async with context_from_info(info).db_session() as db:
         tags, ids_by_key, has_results = await _prepare_telemetry_filters(db, query)
@@ -238,57 +234,26 @@ class Query:
     ) -> Iterable[DotDependencyFileType]:
         return _keyset_source(info, DotDependencyFileModel, DotDependencyFileType, filter)
 
-    @strawberry.field(description="Introspect InfluxDB measurements, tag keys, field keys, and optional tag values.")
-    async def influx_db_introspection(
+    @strawberry.field(description="List measurements with their fields, tags, data sources and time range.")
+    async def telemetry_measurements(
         self,
         info: strawberry.Info,
         measurement: str | None = None,
+        patient_id: UUID | None = None,
         bucket: str | None = None,
-        include_tag_values: bool = True,
-        tag_value_limit: int | None = 500,
-    ) -> InfluxDbIntrospection:
-        telemetry_service: TelemetryService = context_from_info(info).telemetry_service
-        bucket_name = resolve_bucket(settings.INFLUX_BUCKET, bucket)
-        if measurement is not None and measurement.strip() == "":
-            raise ValueError("measurement must be a non-empty string when provided.")
-        if tag_value_limit is not None and tag_value_limit < 1:
-            raise ValueError("tag_value_limit must be >= 1 when provided.")
+    ) -> list[Measurement]:
+        summaries = await context_from_info(info).telemetry_service.measurements(bucket, measurement, patient_id)
+        return [Measurement(**asdict(summary)) for summary in summaries]
 
-        measurement_names = (
-            [measurement] if measurement is not None else await telemetry_service.list_measurements(bucket=bucket_name)
-        )
-        introspection_semaphore = asyncio.Semaphore(max(1, settings.GRAPHQL_INFLUX_INTROSPECTION_MAX_CONCURRENCY))
+    @strawberry.field(description="List the values of one tag. Scans all readings of the measurement.")
+    async def telemetry_tag_values(
+        self, info: strawberry.Info, measurement: str, tag_key: str, limit: int = 500, bucket: str | None = None
+    ) -> list[str]:
+        if limit < 1:
+            raise ValueError("limit must be >= 1.")
+        return await context_from_info(info).telemetry_service.tag_values(measurement, tag_key, limit, bucket)
 
-        async def build_measurement(measurement_name: str) -> InfluxMeasurementIntrospection:
-            async with introspection_semaphore:
-                schema = await telemetry_service.describe_measurement(measurement_name, bucket=bucket_name)
-                tags: list[InfluxTagIntrospection] = []
-                for tag_key in schema.tag_keys:
-                    tag_values = (
-                        await telemetry_service.get_measurement_tag_values(
-                            measurement_name,
-                            tag_key,
-                            tag_value_limit,
-                            bucket_name,
-                        )
-                        if include_tag_values
-                        else []
-                    )
-                    tags.append(InfluxTagIntrospection(key=tag_key, values=tag_values))
-
-                return InfluxMeasurementIntrospection(
-                    measurement=measurement_name,
-                    tag_keys=list(schema.tag_keys),
-                    field_keys=sorted(schema.field_keys),
-                    tags=tags,
-                )
-
-        measurements = await asyncio.gather(
-            *(build_measurement(measurement_name) for measurement_name in measurement_names),
-        )
-        return InfluxDbIntrospection(bucket=bucket_name, measurements=list(measurements))
-
-    @strawberry.field(description="Query telemetry data from InfluxDB.")
+    @strawberry.field(description="Query telemetry data.")
     async def telemetry(self, info: strawberry.Info, query: TelemetryQueryInput) -> TelemetryWindow:
         telemetry_service, bucket_name, tags, has_results, resolved_metadata = await _resolve_telemetry_query_context(
             info, query, query.include_resolved_metadata
@@ -327,100 +292,3 @@ class Query:
             next_end=result.next_end,
             resolved=resolved_metadata,
         )
-
-    @strawberry.field(description="Query raw telemetry rows from InfluxDB.")
-    async def telemetry_raw(self, info: strawberry.Info, query: TelemetryQueryInput) -> RawTelemetryWindow:
-        telemetry_service, bucket_name, tags, has_results, resolved_metadata = await _resolve_telemetry_query_context(
-            info, query, query.include_resolved_metadata
-        )
-        limit = query.limit or TELEMETRY_DEFAULT_LIMIT
-        if not has_results:
-            return RawTelemetryWindow(
-                items=[],
-                has_more=False,
-                next_end=None,
-                resolved=resolved_metadata,
-            )
-
-        result = await telemetry_service.read_raw_window(
-            query.measurement,
-            query.start,
-            query.end,
-            tags or None,
-            query.fields,
-            limit,
-            bucket_name,
-        )
-
-        items = [
-            RawTelemetryPoint(
-                timestamp=item["timestamp"],
-                measurement=item["measurement"],
-                field=item["field"],
-                value=item["value"],
-                tags=item["tags"],
-            )
-            for item in result.items
-        ]
-        return RawTelemetryWindow(
-            items=items,
-            has_more=result.has_more,
-            next_end=result.next_end,
-            resolved=resolved_metadata,
-        )
-
-
-@strawberry.type
-class Subscription:
-    @strawberry.subscription(description=("Stream telemetry points one by one from InfluxDB."))
-    async def telemetry_stream(
-        self, info: strawberry.Info, query: TelemetryQueryInput
-    ) -> AsyncGenerator[TelemetryPoint]:
-        telemetry_service, bucket_name, tags, has_results, _ = await _resolve_telemetry_query_context(
-            info, query, False
-        )
-        if not has_results:
-            return
-
-        async for item in telemetry_service.stream_structured(
-            query.measurement,
-            query.start,
-            query.end,
-            tags or None,
-            query.fields,
-            query.limit,
-            bucket_name,
-        ):
-            yield TelemetryPoint(
-                timestamp=item["timestamp"],
-                measurement=item["measurement"],
-                tags=item["tags"],
-                fields=item.get("fields", {}),
-            )
-
-    @strawberry.subscription(description=("Stream raw telemetry rows one by one from InfluxDB."))
-    async def telemetry_raw_stream(
-        self, info: strawberry.Info, query: TelemetryQueryInput
-    ) -> AsyncGenerator[RawTelemetryPoint]:
-        telemetry_service, bucket_name, tags, has_results, _ = await _resolve_telemetry_query_context(
-            info, query, False
-        )
-        if not has_results:
-            return
-
-        async for item in telemetry_service.stream_raw(
-            query.measurement,
-            query.start,
-            query.end,
-            tags or None,
-            query.fields,
-            query.limit,
-            bucket_name,
-        ):
-            yield RawTelemetryPoint(
-                timestamp=item["timestamp"],
-                measurement=item["measurement"],
-                field=item["field"],
-                value=item["value"],
-                tags=item["tags"],
-            )
