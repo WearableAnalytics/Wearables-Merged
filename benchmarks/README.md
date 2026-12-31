@@ -36,7 +36,11 @@ benchmarks/
     ├── mapper/              # Mapper throughput
     ├── end-to-end/          # ingestion-service → InfluxDB pipeline
     └── ml-pipeline/         # 'wearables-lp' → InfluxDB (through the ML Pipeline)
+└── storage/                 # Persona generator and local load tests of the ClickHouse platform
 ```
+
+[`storage/wearables_bench`](storage/wearables_bench/README.md) needs no cluster: it starts the platform with Docker Compose and measures
+reads, exports and uploads. The rest of this document is about the Kubernetes benchmarks.
 
 ---
 
