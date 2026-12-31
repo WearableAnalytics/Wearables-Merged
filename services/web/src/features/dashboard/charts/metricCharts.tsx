@@ -465,11 +465,13 @@ export function buildChartOption(
     }
   } else {
     const combined = combineSeriesPoints(series);
-    const primaryColor = '#0A66C2';
+    const combinedData = config.chartKind === 'line' ? insertGapsForLine(combined) : combined;
+    const primaryColor = isDark ? '#cbd5e1' : '#334155';
     echartsSeries.push({
       name: 'Combined',
       type: config.chartKind === 'bar' ? 'bar' : 'line',
       smooth: config.chartKind === 'line' ? 0.25 : undefined,
+      connectNulls: false,
       barMaxWidth: 24,
       showSymbol: combined.length <= 20,
       itemStyle: {
@@ -478,7 +480,7 @@ export function buildChartOption(
       },
       lineStyle: config.chartKind === 'line' ? { width: 2.2, color: primaryColor } : undefined,
       areaStyle: config.chartKind === 'line' ? { color: primaryColor, opacity: 0.09 } : undefined,
-      data: combined,
+      data: combinedData,
     });
   }
 
