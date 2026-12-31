@@ -1,3 +1,4 @@
+-- Last, because importing starts here and every table and view that it fills must exist by then.
 CREATE TABLE IF NOT EXISTS analytics.telemetry_kafka
 (
     schema_version UInt16,
@@ -44,18 +45,6 @@ SETTINGS
     -- lower values create more small parts.
     kafka_flush_interval_ms = 7500;
 
-CREATE TABLE IF NOT EXISTS analytics.telemetry_sink_rejects
-(
-    topic LowCardinality(String),
-    partition UInt32,
-    offset UInt64,
-    reason LowCardinality(String),
-    recorded_at DateTime64(6, 'UTC') DEFAULT now64(6, 'UTC')
-)
-ENGINE = MergeTree
-ORDER BY (topic, partition, offset)
-SETTINGS fsync_after_insert = 1, fsync_part_directory = 1;
-
 CREATE MATERIALIZED VIEW IF NOT EXISTS analytics.telemetry_kafka_rejects
 TO analytics.telemetry_sink_rejects
 AS SELECT
@@ -71,6 +60,19 @@ WHERE _error != '' OR schema_version != 1 OR source_row >= source_row_count
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS analytics.telemetry_kafka_landing
 TO analytics.telemetry_events
+AS SELECT
+    * REPLACE (unhex(output_sha256) AS output_sha256),
+    _partition AS typed_partition,
+    _offset AS typed_offset
+FROM analytics.telemetry_kafka AS k
+-- Qualified, because the REPLACE above shadows the hex column.
+WHERE _error = '' AND k.schema_version = 1 AND k.source_row < k.source_row_count
+    AND k.patient_id != toUUID('00000000-0000-0000-0000-000000000000')
+    AND k.delivery_id != toUUID('00000000-0000-0000-0000-000000000000')
+    AND (k.output_sha256 IS NULL OR match(k.output_sha256, '^[0-9a-f]{64}$'));
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS analytics.telemetry_kafka_messages
+TO analytics.telemetry_messages
 AS SELECT
     * REPLACE (unhex(output_sha256) AS output_sha256),
     _partition AS typed_partition,

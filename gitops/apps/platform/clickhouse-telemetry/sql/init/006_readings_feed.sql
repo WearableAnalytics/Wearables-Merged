@@ -1,0 +1,56 @@
+-- Tags that the FHIR mapping sets per type. The others describe a single reading.
+CREATE OR REPLACE FUNCTION is_code_tag AS k -> match(k, '^(code|category|metaProfile|resourceType|valueCode|valueSystem)');
+
+-- Fills the readings with every message.
+CREATE MATERIALIZED VIEW IF NOT EXISTS analytics.readings_feed
+TO analytics.readings AS
+SELECT
+    patient_id, measurement,
+    fromUnixTimestamp64Micro(intDiv(storage_time_ns, 1000), 'UTC') AS started_at,
+    fromUnixTimestamp64Micro(intDiv(ifNull(interval_end_ns, storage_time_ns), 1000), 'UTC') AS ended_at,
+    if(mapContains(numbers, 'value'), numbers['value'], nan) AS value,
+    tags['valueUnit'] AS unit,
+    if(mapContains(numbers, 'input_value'), numbers['input_value'], nan) AS input_value,
+    string_fields['input_unit'] AS input_unit,
+    if(match(tags['source-key'], '^[0-9a-f]{64}$'), unhex(tags['source-key']), '') AS source_key,
+    string_fields['source_platform'] AS source_platform,
+    string_fields['source_id'] AS source_id,
+    string_fields['source_name'] AS source_name,
+    string_fields['source_device_id'] AS source_device_id,
+    ifNull(e.collector_id, '') AS collector_id,
+    string_fields['source_record_id'] AS source_record_id,
+    observation_id AS record_id,
+    if(match(utc_offset, '^[+-][0-9]{2}:[0-9]{2}$'), if(startsWith(utc_offset, '-'), -1, 1) * (
+        toInt16(substring(utc_offset, 2, 2)) * 60 + toInt16(substring(utc_offset, 5, 2))), NULL) AS utc_offset_minutes,
+    string_fields['timestamp_policy'] AS timestamp_policy,
+    tags['version'] AS mapping_version,
+    mapConcat(
+        mapApply((k, v) -> (k, toJSONString(v)), mapFilter((k, v) -> NOT is_code_tag(k) AND k NOT IN (
+            'device-id', 'device-id-reference', 'source-device-id', 'source-key', 'ingestion-source', 'valueUnit',
+            'version'), tags)),
+        mapApply((k, v) -> (k, toJSONString(v)), mapFilter((k, v) -> NOT startsWith(k, 'ingestion_') AND k NOT IN (
+            'input_unit', 'source_platform', 'source_id', 'source_name', 'source_device_id', 'collector_id',
+            'source_record_id', 'local_utc_offset', 'timestamp_policy', 'period_start', 'period_end'),
+            string_fields)),
+        mapApply((k, v) -> (k, toJSONString(v)), mapFilter((k, v) -> k NOT IN ('value', 'input_value'), integer_fields)),
+        mapApply((k, v) -> (k, toJSONString(v)), mapFilter((k, v) -> k NOT IN ('value', 'input_value'), unsigned_fields)),
+        mapApply((k, v) -> (k, toJSONString(v)), mapFilter((k, v) -> k NOT IN ('value', 'input_value'), float_fields)),
+        mapApply((k, v) -> (k, toJSONString(v)), boolean_fields)
+    ) AS attributes,
+    -- The latest copy is kept, but one that names its device before one that does not.
+    typed_offset + if(source_device_id = '', 0, bitShiftLeft(toUInt64(1), 63)) AS version
+FROM (
+    SELECT *, string_fields['local_utc_offset'] AS utc_offset, mapConcat(float_fields,
+        mapApply((k, v) -> (k, toFloat64(v)), integer_fields),
+        mapApply((k, v) -> (k, toFloat64(v)), unsigned_fields)) AS numbers
+    FROM analytics.telemetry_messages
+) AS e;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS analytics.measurement_types_feed
+TO analytics.measurement_types AS
+SELECT
+    measurement, tags['version'] AS mapping_version, ifNull(interval_end_ns > storage_time_ns, false) AS lasting,
+    argMax(mapFilter((k, v) -> is_code_tag(k), tags), typed_offset) AS codes,
+    max(typed_offset) AS version
+FROM analytics.telemetry_messages
+GROUP BY measurement, mapping_version, lasting;
