@@ -1,6 +1,7 @@
 import asyncio
 import json
 import textwrap
+import zlib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,9 +10,11 @@ import httpx
 import pytest
 import yaml
 from fastapi.testclient import TestClient
+from starlette.requests import ClientDisconnect
 
+from src.app import bundle, main
 from src.app.db_lord_api import DbLordApi
-from src.app.fhir import category_for, default_mapping
+from src.app.fhir import ObservationBuilder, category_for, default_mapping
 from src.app.main import app, get_db_lord_api
 from src.app.schemas import TelemetryPoint
 from src.app.settings import settings
@@ -202,14 +205,9 @@ def test_failed_export_is_an_error_and_not_a_file(export_upstream, answer, detai
     assert r.status_code == 503 and r.json() == {"detail": detail}
 
 
-def test_export_stops_when_the_client_leaves(export_upstream):
-    stopped, sent = [], []
-
-    async def slow_file():
-        try:
-            await asyncio.sleep(60)
-        finally:
-            stopped.append(True)
+async def leave_during_export(file_format):
+    """Request an export as a client that closes the connection at once, and return the status."""
+    sent = []
 
     async def receive():
         return {"type": "http.disconnect"}
@@ -217,14 +215,44 @@ def test_export_stops_when_the_client_leaves(export_upstream):
     async def send(message):
         sent.append(message)
 
+    path = f"/v1/measurements/export.{file_format}"
+    scope = {"type": "http", "method": "GET", "path": path, "query_string": b"", "headers": []}
+    await app(scope, receive, send)
+    return sent[0]["status"]
+
+
+def test_export_stops_when_the_client_leaves(export_upstream):
+    stopped = []
+
+    async def slow_file():
+        try:
+            await asyncio.sleep(60)
+        finally:
+            stopped.append(True)
+
     async def request():
         export_upstream.answer = slow_file()
-        path = "/v1/measurements/export.csv"
-        scope = {"type": "http", "method": "GET", "path": path, "query_string": b"", "headers": []}
-        await app(scope, receive, send)
+        assert await leave_during_export("csv") == 499
 
     asyncio.run(request())
-    assert stopped and sent[0]["status"] == 499
+    assert stopped
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("waiting", [True, False])
+async def test_fhir_export_stops_when_the_client_leaves(db_lord, monkeypatch, waiting):
+    monkeypatch.setattr(main, "fhir_export_slot", asyncio.Semaphore(0 if waiting else 1))
+    started = []
+
+    async def slow_stream(**query):
+        started.append(True)
+        await asyncio.sleep(60)
+        yield
+
+    db_lord.stream_telemetry = slow_stream
+    assert await leave_during_export("fhir") == 499
+    assert bool(started) != waiting
+    assert main.fhir_export_slot.locked() == waiting
 
 
 def test_fhir_category_falls_back_to_the_mapping_that_knows_the_measurement():
@@ -249,6 +277,106 @@ def test_fhir_export_uses_default_mapping(client):
     assert heart_rate["code"]["coding"][0]["code"] == "8867-4"
     assert heart_rate["effectiveDateTime"] == "2026-10-08T11:55:00Z"
     assert len({e["fullUrl"] for e in bundle["entry"]}) == 5
+
+
+async def broken_stream(**query):
+    yield point(0)
+    raise httpx.RemoteProtocolError("peer closed connection without sending complete message body")
+
+
+async def rejected_stream(**query):
+    request = httpx.Request("GET", "http://db-lord/telemetry/stream")
+    raise httpx.HTTPStatusError("503", request=request, response=httpx.Response(503, request=request))
+    yield
+
+
+async def slow_stream(**query):
+    yield point(0)
+    await asyncio.sleep(60)
+
+
+@pytest.mark.parametrize(
+    ("stream", "status", "detail"),
+    [
+        (broken_stream, 503, "Telemetry export unavailable"),
+        (rejected_stream, 503, "Telemetry export unavailable"),
+        (slow_stream, 504, "The FHIR export took too long. Use a shorter time range or one patient"),
+    ],
+)
+def test_failed_fhir_export_is_an_error_and_not_a_file(client, db_lord, monkeypatch, stream, status, detail):
+    monkeypatch.setattr(main, "FHIR_EXPORT_SECONDS", 0.5)
+    # Fail after a part of the file is written.
+    monkeypatch.setattr(bundle, "BATCH_SIZE", 1)
+    db_lord.stream_telemetry = stream
+    r = client.get("/v1/measurements/export.fhir")
+    assert r.status_code == status and r.json() == {"detail": detail}
+    assert "content-disposition" not in r.headers
+
+
+@pytest.mark.asyncio
+async def test_one_fhir_export_runs_at_a_time(db_lord, monkeypatch):
+    monkeypatch.setattr(main, "fhir_export_slot", asyncio.Semaphore(1))
+    real, running, most = db_lord.stream_telemetry, 0, 0
+
+    async def counted(**query):
+        nonlocal running, most
+        running += 1
+        most = max(most, running)
+        try:
+            await asyncio.sleep(0.01)
+            async for p in real(**query):
+                yield p
+        finally:
+            running -= 1
+
+    db_lord.stream_telemetry = counted
+    url = "/v1/measurements/export.fhir"
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://test") as client:
+        answers = await asyncio.gather(*(client.get(url) for _ in range(3)))
+        assert [r.status_code for r in answers] == [200] * 3
+        assert most == 1
+
+        monkeypatch.setattr(main, "FHIR_QUEUE_SECONDS", 0.05)
+        async with main.fhir_export_slot:
+            busy = await client.get(url)
+            assert (await client.get("/v1/measurements/types")).status_code == 200
+        assert busy.status_code == 503
+        assert busy.json() == {"detail": "Another export is still running. Try again in a few minutes."}
+        assert (await client.get(url)).status_code == 200
+
+
+def test_failed_fhir_export_frees_the_slot(client, db_lord):
+    real, db_lord.stream_telemetry = db_lord.stream_telemetry, rejected_stream
+    assert client.get("/v1/measurements/export.fhir").status_code == 503
+    db_lord.stream_telemetry = real
+    assert client.get("/v1/measurements/export.fhir").status_code == 200
+
+
+def test_unavailable_mapping_fails_the_fhir_export(client, db_lord):
+    async def unavailable(mapping_id):
+        raise httpx.ConnectError("refused")
+
+    db_lord.get_fhir_mapping = unavailable
+    db_lord.points[-1].tags["mapping_id"] = "saved-mapping"
+    assert client.get("/v1/measurements/export.fhir").status_code == 503
+
+
+def test_fhir_export_is_complete_across_batches(client, monkeypatch):
+    whole = client.get("/v1/measurements/export.fhir").text
+    monkeypatch.setattr(bundle, "BATCH_SIZE", 2)
+    assert client.get("/v1/measurements/export.fhir").text == whole
+    assert len(json.loads(whole)["entry"]) == 6
+
+
+def test_empty_fhir_export_is_a_valid_bundle(client):
+    r = client.get("/v1/measurements/export.fhir", params={"measurement": "none"})
+    assert r.json() == {"resourceType": "Bundle", "type": "collection", "entry": []}
+
+
+def test_fhir_resource_ids_stay_the_same(client):
+    """Researchers match repeated exports by these IDs."""
+    entries = client.get("/v1/measurements/export.fhir", params={"measurement": "heart-rate"}).json()["entry"]
+    assert [entry["resource"]["id"] for entry in entries] == ["52453562-613c-593f-bd2f-d7b8ea385401"]
 
 
 def test_measurement_types(client):
@@ -295,3 +423,43 @@ def test_default_fhir_mapping_matches_the_mapper_validator():
     mapper = yaml.safe_load(CANONICAL_MAPPING.read_text())
     ours = yaml.safe_load(settings.fhir_default_mapping_path.read_text())
     assert ours == mapper
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sent_before_disconnect", [0, 2])
+async def test_fhir_export_closes_its_file_when_the_client_leaves(db_lord, monkeypatch, sent_before_disconnect):
+    files, messages = [], []
+    write_bundle = main.write_bundle
+
+    async def keep_file(*args):
+        files.append(await write_bundle(*args))
+        return files[0]
+
+    async def receive():
+        await asyncio.Event().wait()
+
+    async def send(message):
+        if len(messages) == sent_before_disconnect:
+            raise OSError
+        messages.append(message)
+
+    monkeypatch.setattr(main, "write_bundle", keep_file)
+    scope = {"type": "http", "asgi": {"spec_version": "2.4"}, "method": "GET", "headers": [], "query_string": b""}
+    with pytest.raises(ClientDisconnect):
+        await app({**scope, "path": "/v1/measurements/export.fhir"}, receive, send)
+    assert files[0].closed
+
+
+@pytest.mark.asyncio
+async def test_fhir_export_file_is_encrypted(db_lord, monkeypatch):
+    monkeypatch.setattr(bundle, "BATCH_SIZE", 2)
+    readings = db_lord.stream_telemetry(measurement=None, start=T0 - timedelta(days=1))
+    file = await bundle.write_bundle(readings, ObservationBuilder(db_lord))
+    try:
+        assert PATIENT in b"".join(bundle.read_bundle(file)).decode()
+        file._file.seek(0)
+        on_disk = file._file.read()
+        with pytest.raises(zlib.error):
+            zlib.decompressobj().decompress(on_disk)
+    finally:
+        file.close()

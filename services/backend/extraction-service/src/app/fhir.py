@@ -107,17 +107,27 @@ class ObservationBuilder:
         self._api = api
         self._mappings: dict[str, FhirYamlConfig | None] = {}
         self._graphs: dict[str, dict[str, Graph]] = {}
-        self._parsers: dict[tuple[str | None, str | None, str], FhirParser] = {}
+        self._parsers: dict[tuple[int, str | None, str], FhirParser] = {}
+        self._categories: dict[tuple[int, str, str | None], str | None] = {}
 
-    async def build(self, point: TelemetryPoint) -> dict | None:
+    async def parser_for(self, point: TelemetryPoint) -> FhirParser | None:
+        """The parser for the point's mapping, or None if the mapping does not cover the point."""
         config = await self._mapping_for(point)
-        category = category_for(config, point)
+        # The mappings stay loaded while this builder exists, so their id() is unique.
+        category_key = (id(config), point.measurement, point.tags.get("category"))
+        if category_key not in self._categories:
+            self._categories[category_key] = category_for(config, point)
+        category = self._categories[category_key]
         if category is None:
             return None
-        key = (point.mapping_id, point.dot_dependency_file_id, category)
+        key = (id(config), point.dot_dependency_file_id, category)
         if key not in self._parsers:
             self._parsers[key] = make_parser(config, category, await self._graphs_for(point))
-        return build_observation(self._parsers[key], point)
+        return self._parsers[key]
+
+    async def build(self, point: TelemetryPoint) -> dict | None:
+        parser = await self.parser_for(point)
+        return build_observation(parser, point) if parser else None
 
     async def _mapping_for(self, point: TelemetryPoint) -> FhirYamlConfig:
         mapping_id = point.mapping_id

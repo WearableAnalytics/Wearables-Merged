@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime
+from functools import cached_property
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -47,6 +49,23 @@ class TelemetryPoint(BaseModel):
     @property
     def dot_dependency_file_id(self) -> str | None:
         return self.tags.get("dot_dependency_file_id")
+
+    @cached_property
+    def reading_key(self) -> tuple:
+        """Identity of a reading, ignoring how it was ingested.
+
+        The same reading re-sent by the app is stored once per Telegraf pod that ingested it
+        (different `host` tag and `t_ingested`), so those are left out of the key.
+        """
+        fields = {k: v for k, v in self.fields.items() if k not in INGESTION_FIELDS}
+        record = fields.get("source_record_id")
+        source = self.tags.get("source-key", "legacy")
+        if record and source != "legacy":
+            identity = json.dumps([source, record, self.fields.get("value"), self.tags.get("valueUnit"),
+                                   self.fields.get("period_start"), self.fields.get("period_end")], default=str)
+            return (self.measurement, self.patient_id, identity)
+        source = (source, fields.get("source_platform"), fields.get("source_id"), fields.get("source_device_id"))
+        return (self.measurement, self.patient_id, source, json.dumps(fields, sort_keys=True, default=str))
 
 
 class MeasurementPoint(BaseModel):

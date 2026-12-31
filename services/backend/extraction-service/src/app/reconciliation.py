@@ -10,7 +10,6 @@ from fastapi import HTTPException
 
 from .db_lord_api import DbLordApi
 from .fhir import default_mapping
-from .points import reading_key
 from .schemas import TelemetryPoint
 
 POLICY_VERSION = "source-selection/1"
@@ -52,7 +51,7 @@ async def bounded_readings(
                 raise HTTPException(413, "Too many readings. Use a smaller time range")
             if point.patient_id != patient_id:
                 continue
-            records.setdefault((point.timestamp, reading_key(point)), point)
+            records.setdefault((point.timestamp, point.reading_key), point)
             if len(records) > MAX_RECORDS:
                 raise HTTPException(413, "Too many readings. Use a smaller time range")
     return sorted(records.values(), key=lambda point: point.timestamp)
