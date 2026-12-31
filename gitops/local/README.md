@@ -18,7 +18,7 @@ Then log in as `admin@example.com`: run `./gitops/local/login-link.sh` and open 
 
 `setup-local.sh` runs the steps below in order and can be run again at any time: Helm upgrades the releases, and the secrets are applied from `gitops/secrets/local` on every run (step 2a). Use `--skip-build` to keep the current images. Every `kubectl` and `helm` call in the script is pinned to the `minikube` context. The sections below explain each step and how to check it.
 
-With `--argocd`, Argo CD deploys the applications from GitHub instead of Helm, as in production (step 16, needs a 12 GB cluster).
+With `--argocd`, Argo CD deploys the applications from GitHub instead of Helm, as in production (step 16, 12 GB cluster recommended).
 
 ## How local development works
 
@@ -621,7 +621,7 @@ minikube start --driver=docker --cpus=4 --memory=12g --disk-size=40g
 ./gitops/local/setup-local.sh --argocd --revision feat/my-branch   # default revision: main
 ```
 
-Argo CD mode needs 12 GB. An existing cluster keeps its size, so delete it first to change this (`minikube delete` also deletes its data).
+12 GB is recommended for Argo CD mode. 8 GB works but is tight: in a test, repeated updates ran out of memory once and the cluster recovered by itself. An existing cluster keeps its size, so delete it first to change this (`minikube delete` also deletes its data).
 
 The script then installs Argo CD (pinned to v3.5.7) and applies `gitops/local/argocd/root-app.yaml`. This root application deploys the same chart as production, `gitops/setup/argocd/apps`, with its `values-local.yaml`. The chart creates the same applications as in production, but they pass `values.yaml` plus `values-local.yaml` to the charts, and deleting one also deletes its resources. The release names are the same as in Helm mode and production (the web frontend's release is `web`).
 
