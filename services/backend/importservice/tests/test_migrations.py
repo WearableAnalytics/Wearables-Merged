@@ -145,7 +145,7 @@ async def test_runtime_can_accept_and_claim_but_cannot_change_archive_or_schema(
         await repository.check_ready()
         upload_id, _ = await repository.accept(parse_upload(json.dumps(batch).encode(), claims, None, settings))
         assert (await repository.receipt(upload_id, claims))["recordCount"] == 1
-        assert (await repository.claim())["stage"] == "raw"
+        assert [job["stage"] for job in await repository.claim_batch(1)] == ["raw"]
     finally:
         await repository.close()
     async with await AsyncConnection.connect(runtime_url, autocommit=True) as runtime:
