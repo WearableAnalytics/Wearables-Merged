@@ -1,0 +1,18 @@
+description = "Reads for patients whose watch stores heart rate every five seconds."
+
+[[data]]
+profile = "dense_watch"
+personas = 5
+copies = 2
+
+[[step]]
+name = "dashboard-week"
+load = [{ operation = "dashboard", rate = [0.5, 1, 2] }]
+
+[[step]]
+name = "stream-week"
+load = [{ operation = "stream", rate = [0.5, 1] }]
+
+[[step]]
+name = "page"
+load = [{ operation = "page", rate = [2, 8] }]

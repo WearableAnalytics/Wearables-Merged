@@ -1,0 +1,12 @@
+description = "Uploads: rising steady load, then as many as the platform takes from parallel phones."
+
+[[step]]
+name = "steady"
+seconds = 30
+warmup = 0
+load = [{ operation = "upload", rate = [0.2, 0.5, 1, 2], data = { profile = "typical", personas = 40, days = 7 } }]
+
+[[step]]
+name = "saturation"
+warmup = 0
+load = [{ operation = "upload", clients = 8, data = { profile = "typical", personas = 40, days = 7 } }]

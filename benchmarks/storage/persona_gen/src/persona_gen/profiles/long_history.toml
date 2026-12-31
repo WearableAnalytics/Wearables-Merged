@@ -1,0 +1,10 @@
+[meta]
+version = "1"
+description = "Few personas with three years of data each: long time ranges, many monthly partitions."
+
+[recipe]
+start = 2024-01-01
+days = 1096
+personas = 8
+seed = 42
+everyday_events = true

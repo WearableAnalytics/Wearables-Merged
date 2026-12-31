@@ -1,0 +1,24 @@
+description = "Dashboard reads alone, then the same reads while uploads and an export run."
+
+[[data]]
+profile = "typical"
+personas = 40
+
+[[step]]
+name = "reads-alone"
+load = [{ operation = "dashboard", rate = 1 }]
+
+[[step]]
+name = "reads-with-uploads"
+load = [
+    { operation = "dashboard", rate = 1 },
+    { operation = "upload", rate = 1, data = { profile = "typical", personas = 40, days = 7 } },
+]
+
+[[step]]
+name = "reads-with-uploads-and-export"
+load = [
+    { operation = "dashboard", rate = 1 },
+    { operation = "upload", rate = 1, data = { profile = "typical", personas = 40, days = 7 } },
+    { operation = "export_csv", clients = 1, scope = "all" },
+]

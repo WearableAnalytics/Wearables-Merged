@@ -1,0 +1,19 @@
+description = "A thousand patients with one week each."
+
+[[data]]
+profile = "large_cohort"
+personas = 500
+copies = 2
+
+[[step]]
+name = "dashboard-week"
+load = [{ operation = "dashboard", rate = [2, 8] }]
+
+[[step]]
+name = "cases"
+load = [{ operation = "cases", rate = [1, 4] }]
+
+[[step]]
+name = "sql-cohort"
+seconds = 10
+load = [{ operation = "sql", clients = 1, query = "cohort_daily_steps" }]

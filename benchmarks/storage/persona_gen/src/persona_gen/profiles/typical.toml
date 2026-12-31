@@ -1,0 +1,10 @@
+[meta]
+version = "1"
+description = "Default device mix with everyday events for four weeks."
+
+[recipe]
+start = 2026-01-05
+days = 28
+personas = 100
+seed = 42
+everyday_events = true

@@ -36,6 +36,7 @@ jobs:
       ingestion: ${{ steps.filter.outputs.ingestion }}
       ml-pipeline: ${{ steps.filter.outputs.ml-pipeline }}
       llm: ${{ steps.filter.outputs.llm }}
+      benchmarks: ${{ steps.filter.outputs.benchmarks }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -72,6 +73,11 @@ jobs:
               - 'services/analytics/llm-worker/**'
               - 'services/web/src/features/clinical/**'   # checked against the API in tests/test_web_pages.py
               - 'gitops/apps/analytics/llm-worker/**'
+            benchmarks:
+              - 'benchmarks/storage/**'
+              - 'deploy/local/**'
+              - 'services/backend/fhir-mapper-validator/config/mapping.yaml'
+              - 'gitops/apps/platform/clickhouse-telemetry/sql/**'
 
   ml-pipeline:
     name: ML pipeline secrets and local overlay
@@ -140,6 +146,20 @@ jobs:
       - name: Unit, startup and real PostgreSQL/two-BFF checks
         run: uv run --frozen --group dev pytest -q tests/unit tests/smoke tests/integration/test_account_flow_postgres.py
         working-directory: services/backend/db_lord
+
+  benchmarks:
+    name: Storage benchmarks and test data
+    needs: changes
+    if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.benchmarks == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.9.28"
+      - name: Tests
+        run: uv run --locked --all-packages --all-extras python -m pytest -q persona_gen/tests wearables_bench/tests
+        working-directory: benchmarks/storage
 
   applications:
     name: Web, Grafana authority, exports and provider contracts

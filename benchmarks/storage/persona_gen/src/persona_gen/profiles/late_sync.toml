@@ -1,0 +1,24 @@
+[meta]
+version = "1"
+description = "Data arrives late and in bulk: companion-app wearables, and an app that is opened every few days."
+
+[recipe]
+start = 2026-01-05
+days = 56
+personas = 50
+seed = 42
+
+[params.devices.ownership]
+source = "spec: benchmark load with wearables that write through a companion app"
+wearable_by_age = [[18, 1.0], [90, 1.0]]
+ios_wearables = { apple_watch = 0.0, garmin = 0.7, oura = 0.3, withings_watch = 0.0 }
+android_wearables = { samsung_watch = 0.0, pixel_watch = 0.0, fitbit = 0.0, garmin_android = 1.0 }
+
+[params.delivery.app]
+source = "spec: benchmark load with rare app syncs"
+sync_style = { background = 0.0, daily_open = 0.0, occasional = 1.0 }
+occasional_open_every_days = [7.0, 0.5]
+
+[params.delivery.upload]
+source = "spec: also upload what the app would miss, because late data is the point of this profile"
+mode = "complete"
