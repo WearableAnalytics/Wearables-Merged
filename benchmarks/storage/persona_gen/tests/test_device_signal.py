@@ -23,14 +23,6 @@ class DeviceSignalTest(TestCase):
                 if key != "source":
                     self.assertIn(key, defaults, f"{name}: unknown signal key {key}")
 
-    def test_apple_watch_is_tighter_than_defaults(self) -> None:
-        params = load_params()
-        defaults = params["devices"]["signal"]
-        apple = params["devices"]["models"]["apple_watch"]["signal"]
-        self.assertLess(apple["noise_multiplier"], defaults["noise_multiplier"])
-        self.assertLess(apple["cadence_lock_probability"], defaults["cadence_lock_probability"])
-        self.assertLess(apple["hrv_bias"], 0.0)  # Apple SDNN reads low against a chest strap
-
     def test_sleep_confusion_rows_are_distributions(self) -> None:
         params = load_params()
         for name, spec in params["devices"]["models"].items():

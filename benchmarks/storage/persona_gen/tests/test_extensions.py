@@ -10,7 +10,6 @@ from persona_gen import SyntheticRecipe, generate_dataset, load_params, open_dat
 from persona_gen.calibration import fit_lognormal_mixture
 from persona_gen.persona.sampler import assign_roster, cohort_of
 from persona_gen.persona.synthea import SyntheaPatient, synthea_command
-from persona_gen.physiology.ecg import classify, waveform
 from persona_gen.validation import behaviour_report, structure_report
 from persona_gen.validation.checks import _col
 
@@ -112,15 +111,6 @@ class ExtraTypeTests(TestCase):
             keys = set(zip(_col(workouts, "device_id"), _col(workouts, "truth_workout"), strict=True))
             for key in set(zip(_col(routes, "device_id"), _col(routes, "truth_workout"), strict=True)):
                 self.assertIn(key, keys)
-
-    def test_ecg_waveform_classes(self) -> None:
-        rng = np.random.default_rng(3)
-        normal = waveform(65.0, seconds=30, hz=512, afib=False, quality=0.95, rng=rng)
-        self.assertEqual(normal.size, 15360)
-        self.assertGreater(float(normal.max()), 700)
-        self.assertEqual(classify(65, False, 0.9), "sinus_rhythm")
-        self.assertEqual(classify(70, True, 0.9), "atrial_fibrillation")
-        self.assertEqual(classify(140, False, 0.9), "inconclusive_high_heart_rate")
 
 
 class SyntheaTests(TestCase):

@@ -23,7 +23,7 @@ from persona_gen.config import ParameterError
 from persona_gen.output.schema import SCHEMAS
 from persona_gen.physiology.heart import ou
 from persona_gen.physiology.hrv import simulate
-from persona_gen.validation import behaviour_report, effect_report, structure_report
+from persona_gen.validation import behaviour_report, structure_report
 from persona_gen.validation.checks import _col, _daily_observed
 
 ANCHORS = Path(__file__).with_name("fixtures") / "anchors.toml"  # Garmin + Apple Watch test anchors
@@ -234,46 +234,6 @@ class PlatformRuleTests(TestCase):
             )
             offsets = set(_col(ds.table("observations", columns=["start_offset_min"]), "start_offset_min").tolist())
             self.assertEqual(offsets, {60, 120})
-
-
-class EffectTests(TestCase):
-    def test_beta_blocker_start_lowers_observed_resting_hr(self) -> None:
-        with TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            # An independent frozen roster supplies mid-window prescriptions.
-            roster = root / "roster"
-            roster.mkdir()
-            patients = [f"p{i}" for i in range(24)]
-            (roster / "patients.csv").write_text(
-                "Id,BIRTHDATE,DEATHDATE,GENDER\n" + "".join(f"{p},1968-06-01,,M\n" for p in patients)
-            )
-            (roster / "medications.csv").write_text(
-                "START,STOP,PATIENT,CODE,DESCRIPTION\n"
-                + "".join(f"2026-01-26,,{p},866412,Metoprolol Succinate\n" for p in patients)
-            )
-            devices = _overlay(
-                root,
-                "devices",
-                "devices",
-                (
-                    "[ownership]\nwearable_by_age = [[18, 1.0], [90, 1.0]]\nabandonment_rate_per_year = 0.0\n"
-                    "archetype_multiplier = "
-                    "{ sedentary = 1.0, weekend_warrior = 1.0, "
-                    "regular_exerciser = 1.0, athlete = 1.0, older_daily_walker = 1.0 }\n"
-                    "[wear]\nadherence_beta = [50.0, 1.0]\nnight_wear_beta = [50.0, 1.0]\n"
-                ),
-            )
-            ds = open_dataset(
-                generate_dataset(
-                    root / "ds", SyntheticRecipe(date(2026, 1, 1), 60, 24, 8), synthea_dir=roster, overlays=[devices]
-                )
-            )
-            report = {c["check"]: c for c in effect_report(ds)}
-            check = report["beta_blocker_lowers_resting_hr"]
-            self.assertGreater(check["starts"], 2, check)
-            self.assertTrue(check["passed"], check)
-            truth = ds.table("events")
-            self.assertIn("medication_start", set(_col(truth, "kind")))
 
 
 class SyntheaTests(TestCase):

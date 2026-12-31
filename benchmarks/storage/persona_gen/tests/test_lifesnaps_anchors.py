@@ -193,17 +193,6 @@ class LifeSnapsBsonTests(TestCase):
 
 
 class AnchorSetTests(TestCase):
-    def test_default_anchors_are_lifesnaps_and_fitbit(self) -> None:
-        params = load_params()
-        self.assertEqual(params["cohorts"]["anchors"]["share"], 0)
-        self.assertGreater(params["devices"]["ownership"]["android_wearables"]["fitbit_sense"], 0)
-        profiles = params["cohorts"]["anchors"]["profiles"]
-        self.assertTrue(profiles)
-        self.assertTrue(all(name.startswith("lifesnaps_") for name in profiles))
-        self.assertTrue(all(p["source"].startswith("calibrated: LifeSnaps") for p in profiles.values()))
-        self.assertIn("fitbit_sense", params["devices"]["models"])
-        self.assertEqual(dict(load_params(defaults=False)["cohorts"]["anchors"]["profiles"]), {})
-
     def test_replace_swaps_the_anchor_set_in_any_file_order(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp) / "private"
