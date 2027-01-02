@@ -18,7 +18,7 @@ export type AdminUser = {
   requestedAt?: string;
 };
 
-export type ViewMode = 'users' | 'requests' | 'denied';
+export type ViewMode = 'users' | 'requests' | 'denied' | 'access';
 export type AccessProfile =
   | 'admin'
   | 'practitioner'

@@ -781,6 +781,155 @@ export class DefaultApi {
     return Array.isArray(data.results) ? data.results : [];
   };
 
+  // Admin Access Policy, Grants & Groups
+  private adminAccessJson = async <T>(
+    path: string,
+    init: RequestInit = {},
+    fallbackError = 'Access management request failed.',
+  ): Promise<T> => {
+    const response = await fetchWithAuthHandling(
+      `${API_BASE_PATH}/admin/access${path}`,
+      {
+        credentials: 'include',
+        ...init,
+      },
+    );
+    const data = (await response.json().catch(() => ({}))) as T & {
+      message?: string;
+      error?: string;
+    };
+    if (!response.ok) {
+      const error = new Error(
+        data.message ?? data.error ?? fallbackError,
+      ) as Error & { status?: number };
+      error.status = response.status;
+      throw error;
+    }
+    return data;
+  };
+
+  getAccessPolicy = () =>
+    this.adminAccessJson<{ mode: AccessPolicyMode }>(
+      '/policy',
+      { method: 'GET' },
+      'Unable to load access policy.',
+    );
+
+  updateAccessPolicy = (mode: AccessPolicyMode) =>
+    this.adminAccessJson<{ mode: AccessPolicyMode }>(
+      '/policy',
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode }),
+      },
+      'Unable to update access policy.',
+    );
+
+  listPatientGrants = () =>
+    this.adminAccessJson<{ grants: PatientGrantItem[] }>(
+      '/grants',
+      { method: 'GET' },
+      'Unable to load patient grants.',
+    );
+
+  createPatientGrant = (
+    userId: string,
+    patientId: string,
+    expiresAt?: string | null,
+  ) =>
+    this.adminAccessJson<PatientGrantItem>(
+      '/grants',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId, patientId, expiresAt: expiresAt ?? null }),
+      },
+      'Unable to create patient grant.',
+    );
+
+  revokePatientGrant = (userId: string, patientId: string) =>
+    this.adminAccessJson<{ ok: boolean }>(
+      `/grants/${encodeURIComponent(userId)}/${encodeURIComponent(patientId)}`,
+      { method: 'DELETE' },
+      'Unable to revoke patient grant.',
+    );
+
+  listAccessGroups = () =>
+    this.adminAccessJson<{ groups: AccessGroupItem[] }>(
+      '/groups',
+      { method: 'GET' },
+      'Unable to load access groups.',
+    );
+
+  createAccessGroup = (name: string, description = '') =>
+    this.adminAccessJson<AccessGroupItem>(
+      '/groups',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, description }),
+      },
+      'Unable to create access group.',
+    );
+
+  updateAccessGroup = (
+    groupId: string,
+    updates: { name?: string; description?: string },
+  ) =>
+    this.adminAccessJson<AccessGroupItem>(
+      `/groups/${encodeURIComponent(groupId)}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updates),
+      },
+      'Unable to update access group.',
+    );
+
+  deleteAccessGroup = (groupId: string) =>
+    this.adminAccessJson<{ ok: boolean }>(
+      `/groups/${encodeURIComponent(groupId)}`,
+      { method: 'DELETE' },
+      'Unable to delete access group.',
+    );
+
+  addAccessGroupMember = (groupId: string, userId: string) =>
+    this.adminAccessJson<{ ok: boolean }>(
+      `/groups/${encodeURIComponent(groupId)}/members`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId }),
+      },
+      'Unable to add group member.',
+    );
+
+  removeAccessGroupMember = (groupId: string, userId: string) =>
+    this.adminAccessJson<{ ok: boolean }>(
+      `/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}`,
+      { method: 'DELETE' },
+      'Unable to remove group member.',
+    );
+
+  addAccessGroupPatient = (groupId: string, patientId: string) =>
+    this.adminAccessJson<{ ok: boolean }>(
+      `/groups/${encodeURIComponent(groupId)}/patients`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ patientId }),
+      },
+      'Unable to assign patient to group.',
+    );
+
+  removeAccessGroupPatient = (groupId: string, patientId: string) =>
+    this.adminAccessJson<{ ok: boolean }>(
+      `/groups/${encodeURIComponent(groupId)}/patients/${encodeURIComponent(patientId)}`,
+      { method: 'DELETE' },
+      'Unable to remove patient from group.',
+    );
+
   // Patients
   patientsGet = this.patientsApi.patientsGet.bind(this.patientsApi);
   patientsPatientIdCasesGet = this.patientsApi.patientsPatientIdCasesGet.bind(
@@ -792,6 +941,44 @@ export class DefaultApi {
   patientsPatientIdGet = this.patientsApi.patientsPatientIdGet.bind(
     this.patientsApi,
   );
+}
+
+export type AccessPolicyMode = 'approved_staff' | 'patient_grants';
+
+export interface PatientGrantItem {
+  user_id: string;
+  user_email: string;
+  user_name?: string | null;
+  patient_id: string;
+  patient_name: string;
+  granted_by: string;
+  created_at: string;
+  expires_at?: string | null;
+}
+
+export interface AccessGroupMemberItem {
+  user_id: string;
+  email: string;
+  name?: string | null;
+  is_admin: boolean;
+  roles: string[];
+  status?: string;
+  added_at: string;
+}
+
+export interface AccessGroupPatientItem {
+  patient_id: string;
+  name: string;
+  added_at: string;
+}
+
+export interface AccessGroupItem {
+  id: string;
+  name: string;
+  description: string;
+  created_at: string;
+  members: AccessGroupMemberItem[];
+  patients: AccessGroupPatientItem[];
 }
 
 // Singleton instance that mirrors the prior "defaultApi" pattern.

@@ -29,6 +29,8 @@ export function getDocumentTitle(pathname: string): string {
       ? 'Patient dashboard preview'
       : pathname === '/dev/fhir-mappings'
         ? 'FHIR mappings preview'
-        : PAGE_TITLES[pathname] ?? 'Page not found';
+        : pathname === '/dev/admin-access'
+          ? 'Admin access preview'
+          : PAGE_TITLES[pathname] ?? 'Page not found';
   return `${page} | ${PLATFORM_NAME}`;
 }

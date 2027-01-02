@@ -51,18 +51,27 @@ export function AdminApprovalsViewControls({
           >
             Denied users
           </Button>
+          <Button
+            size="sm"
+            variant={view === 'access' ? 'default' : 'outline'}
+            onClick={() => onViewChange('access')}
+          >
+            Access &amp; groups
+          </Button>
         </div>
       </div>
 
-      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <input
-          type="search"
-          placeholder="Search by email or name"
-          value={search}
-          onChange={(event) => onSearchChange(event.target.value)}
-          className="field-input w-full md:max-w-xs"
-        />
-      </div>
+      {view !== 'access' ? (
+        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <input
+            type="search"
+            placeholder="Search by email or name"
+            value={search}
+            onChange={(event) => onSearchChange(event.target.value)}
+            className="field-input w-full md:max-w-xs"
+          />
+        </div>
+      ) : null}
     </>
   );
 }

@@ -7,6 +7,7 @@ import { useAuth } from '@/context/AuthContext';
 import { dispatchAdminApprovalsUpdatedEvent } from '@/lib/adminApprovalsEvents';
 import { isAdminUser } from '@/lib/userAccess';
 import { AdminApprovalsDeniedTable } from './admin-approvals/components/AdminApprovalsDeniedTable';
+import { AdminAccessManagementView } from './admin-approvals/components/AdminAccessManagementView';
 import { AdminApprovalsRequestsView } from './admin-approvals/components/AdminApprovalsRequestsView';
 import { AdminApprovalsUsersTable } from './admin-approvals/components/AdminApprovalsUsersTable';
 import { AdminApprovalsViewControls } from './admin-approvals/components/AdminApprovalsViewControls';
@@ -334,6 +335,8 @@ export function AdminApprovalsPage() {
               void handleAccessRequest(userId, requestType, decision);
             }}
           />
+        ) : view === 'access' ? (
+          <AdminAccessManagementView approvedUsers={approvedUsers} />
         ) : (
           <AdminApprovalsDeniedTable
             users={filteredDeniedUsers}

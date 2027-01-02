@@ -16,6 +16,7 @@ import { LoginPage } from './pages/Login';
 import { RegisterPage } from './pages/Register';
 import { ResearcherApiAccessPage } from './pages/ResearcherApiAccess';
 import { DashboardPreviewPage } from './features/dashboard/DashboardPreviewPage';
+import { AdminAccessPreviewPage } from './pages/AdminAccessPreviewPage';
 import { CaseDashboardPage } from './features/dashboard/CaseDashboardPage';
 import { AskPage } from './features/clinical/pages/AskPage';
 import { HandoverPage } from './features/clinical/pages/HandoverPage';
@@ -135,6 +136,7 @@ export function Routing() {
         <>
           <Route path="/dev/dashboard" element={<DashboardPreviewPage />} />
           <Route path="/dev/fhir-mappings" element={<AdminFhirMappingsPage />} />
+          <Route path="/dev/admin-access" element={<AdminAccessPreviewPage />} />
         </>
       ) : null}
       <Route
