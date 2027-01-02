@@ -3,6 +3,8 @@
 How a service gets from the repository to the local minikube cluster and to the production cluster (de.NBI), and
 every file a new service has to be added to. `llm-worker` (`gitops/apps/analytics/llm-worker`) is a complete example.
 
+An analysis that lives in its own repository is a plugin and needs only one entry: [ADDING-A-PLUGIN.md](ADDING-A-PLUGIN.md).
+
 ## 1. The three ways a service is deployed
 
 | Target | Who deploys | Image | Values |

@@ -1,0 +1,5 @@
+apiVersion: v2
+name: plugin-base
+description: What the platform provides for one plugin (topics, Kafka user, network rules, quota)
+type: application
+version: 0.1.0
