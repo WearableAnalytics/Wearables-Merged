@@ -50,6 +50,39 @@ WHERE
             ))
     );
 
+-- Plugin results of the dashboard's patient, with the access rules of grafana_telemetry:
+-- analytics.grafana_derived(patient = '<uuid>'). Filter on kind = 'result' for values.
+CREATE OR REPLACE VIEW analytics.grafana_derived
+DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+WITH toUUIDOrNull(getClientHTTPHeader('X-Grafana-User')) AS viewer
+SELECT
+    d.patient_id AS patient_id,
+    d.plugin AS plugin,
+    d.plugin_version AS plugin_version,
+    d.kind AS kind,
+    d.analysis_id AS analysis_id,
+    d.metric AS metric,
+    d.label AS label,
+    fromUnixTimestamp64Nano(d.window_start_ns, 'UTC') AS window_start,
+    fromUnixTimestamp64Nano(d.window_end_ns, 'UTC') AS window_end,
+    fromUnixTimestamp64Nano(d.computed_at_ns, 'UTC') AS computed_at,
+    d.value AS value,
+    d.unit AS unit,
+    d.attributes AS attributes
+FROM analytics.derived_metrics AS d FINAL
+WHERE
+    d.scope_id = toUUID('__SCOPE_UUID__')
+    AND d.dataset_id = toUUID('__DATASET_UUID__')
+    AND viewer IN (SELECT user_id FROM analytics.grafana_staff WHERE user_id = viewer)
+    AND d.patient_id IN (
+        SELECT patient_id FROM analytics.grafana_patients
+        WHERE scope_id = toUUID('__SCOPE_UUID__') AND patient_id = toUUIDOrNull({patient:String})
+            AND (access_mode = 'approved_staff' OR subject_key IN (
+                SELECT subject_key FROM analytics.grafana_grants
+                WHERE scope_id = toUUID('__SCOPE_UUID__') AND user_id = viewer
+            ))
+    );
+
 -- The patients that the viewer can select in the dashboards.
 CREATE OR REPLACE VIEW analytics.grafana_viewable_patients
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
@@ -65,6 +98,7 @@ WHERE scope_id = toUUID('__SCOPE_UUID__')
 
 CREATE ROLE IF NOT EXISTS telemetry_grafana_read;
 GRANT SELECT ON analytics.grafana_telemetry TO telemetry_grafana_read;
+GRANT SELECT ON analytics.grafana_derived TO telemetry_grafana_read;
 GRANT SELECT ON analytics.grafana_viewable_patients TO telemetry_grafana_read;
 CREATE SETTINGS PROFILE IF NOT EXISTS telemetry_grafana_readonly
 SETTINGS readonly = 1 CONST, allow_get_client_http_header = 1 CONST,

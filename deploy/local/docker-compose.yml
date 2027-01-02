@@ -95,7 +95,7 @@ services:
     command:
       - |
         set -eu
-        for t in wearables-raw wearables-ingestion-results wearables-lp dlq wearables-telemetry-v1 wearables-telemetry-rejected-v1; do
+        for t in wearables-raw wearables-ingestion-results wearables-lp dlq wearables-telemetry-v1 wearables-telemetry-rejected-v1 wearables-derived-v1; do
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 \
             --create --if-not-exists --topic "$$t" --partitions 8 --replication-factor 1
         done

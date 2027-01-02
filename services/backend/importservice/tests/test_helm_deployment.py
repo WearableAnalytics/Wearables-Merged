@@ -273,11 +273,38 @@ def test_clickhouse_migrations_need_ids_and_ordered_names(tmp_path):
     assert 'invalid migration name "later"' in bad_name
 
 
-def test_clickhouse_migration_job_renders_without_migration_files():
-    documents = render_clickhouse()
-    data = resource(documents, "ConfigMap", "review-migrations")["data"]
-    assert not [name for name in data if name.endswith(".sql")]
-    assert resource(documents, "Job", "review-migrate")
+def test_clickhouse_migrations_read_the_configured_kafka_broker():
+    documents = render_clickhouse("--set", "kafkaBroker=broker.example:9095")
+    migrations = resource(documents, "ConfigMap", "review-migrations")["data"]
+    assert "kafka_broker_list = 'broker.example:9095'" in migrations["001_derived.sql"]
+    assert "kafka:9092" not in "".join(migrations.values())
+
+
+def test_clickhouse_plugin_results_have_one_schema_for_new_and_existing_volumes():
+    sql = ROOT / "gitops/apps/platform/clickhouse-telemetry/sql"
+    assert (sql / "init/004_derived.sql").read_text() == (sql / "migrations/001_derived.sql").read_text()
+
+
+def test_grafana_shows_plugin_results_with_the_access_rules_of_telemetry():
+    sql = (ROOT / "gitops/apps/platform/clickhouse-telemetry/sql/grafana.sql").read_text()
+    rules = {}
+    for view, alias in (("grafana_telemetry", "p"), ("grafana_derived", "d")):
+        body = sql.split(f"VIEW analytics.{view}\n")[1].split(";")[0]
+        assert body.startswith("DEFINER = CURRENT_USER SQL SECURITY DEFINER AS")
+        rules[view] = body.split("WHERE", 1)[1].replace(f" {alias}.", " ")
+        assert f"GRANT SELECT ON analytics.{view} TO telemetry_grafana_read" in sql
+    assert rules["grafana_derived"] == rules["grafana_telemetry"]
+
+
+def test_plugin_results_topic_matches_the_clickhouse_reader():
+    sql = (ROOT / "gitops/apps/platform/clickhouse-telemetry/sql/init/004_derived.sql").read_text()
+    documents = render("platform/kafka", "--set", "kafka.authorization.type=simple", image=False)
+    assert resource(documents, "KafkaTopic", "wearables-derived-v1")["spec"]["replicas"] == 3
+    acls = resource(documents, "KafkaUser", "telemetry-sink")["spec"]["authorization"]["acls"]
+    readable = {(acl["resource"]["type"], acl["resource"]["name"]) for acl in acls}
+    for kind, setting in (("topic", "kafka_topic_list"), ("group", "kafka_group_name")):
+        name = sql.split(f"{setting} = '")[1].split("'")[0]
+        assert (kind, name) in readable
 
 
 def test_clickhouse_compose_and_helm_share_the_initial_schema():
@@ -285,7 +312,7 @@ def test_clickhouse_compose_and_helm_share_the_initial_schema():
     volumes = yaml.safe_load(compose.read_text())["services"]["clickhouse"]["volumes"]
     source = next(volume.split(":")[0] for volume in volumes if ":/docker-entrypoint-initdb.d:" in volume)
     expected = {path.name: path.read_text().strip() for path in (compose.parent / source).glob("*.sql")}
-    assert set(expected) == {"001_telemetry.sql", "002_kafka.sql", "003_readers.sql"}
+    assert set(expected) == {"001_telemetry.sql", "002_kafka.sql", "003_readers.sql", "004_derived.sql"}
     documents = render_clickhouse("--set", "kafkaBroker=kafka:9092")
     data = resource(documents, "ConfigMap", "review-sql")["data"]
     assert {name: sql.strip() for name, sql in data.items() if name.endswith(".sql")} == expected
@@ -568,7 +595,7 @@ def test_minikube_renders_telemetry_resources_from_the_kafka_chart():
         secret = yaml.safe_load((ROOT / f"gitops/secrets/local/kafka/{secret_name}.yaml").read_text())
         assert secret["metadata"] == {"name": f"{name}-password", "namespace": "kafka"}
         assert "authorization" not in user
-    for name, partitions in (("wearables-telemetry-v1", 9), ("wearables-telemetry-rejected-v1", 3)):
+    for name, partitions in (("wearables-telemetry-v1", 9), ("wearables-telemetry-rejected-v1", 3), ("wearables-derived-v1", 3)):
         topic = resource(documents, "KafkaTopic", name)["spec"]
         assert (topic["partitions"], topic["replicas"]) == (partitions, 1)
 
@@ -754,7 +781,8 @@ def test_argocd_passes_one_backend_switch_outside_the_ignored_parameters(backend
     switched = {
         app["metadata"]["name"]: app["spec"]["source"]["helm"]["valuesObject"]
         for app in applications
-        if "valuesObject" in app["spec"]["source"].get("helm", {})
+        if app["kind"] == "Application"
+        and "telemetryBackend" in app["spec"]["source"].get("helm", {}).get("valuesObject", {})
     }
     assert switched == dict.fromkeys(["db-lord", "importservice", "grafana-proxy"], {"telemetryBackend": backend})
     root = yaml.safe_load((ROOT / "gitops/setup/argocd/root-app.yaml").read_text())
