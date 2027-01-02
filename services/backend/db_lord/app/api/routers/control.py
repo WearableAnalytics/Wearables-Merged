@@ -15,6 +15,7 @@ from app.schemas.control import (
     UserCreate,
     UserDecision,
     UserDecisionResponse,
+    UserDelete,
     UserPage,
     UserPatch,
     UserResponse,
@@ -66,6 +67,12 @@ async def get_user(user_id: UUID, control: Service):
 @router.patch("/users/{user_id:uuid}", response_model=UserResponse, dependencies=write)
 async def patch_user(user_id: UUID, item: UserPatch, control: Service):
     return await control.patch_user(user_id, item)
+
+
+@router.post("/users/{user_id:uuid}/delete", dependencies=write)
+async def delete_user(user_id: UUID, item: UserDelete, control: Service):
+    await control.delete_user(user_id, item)
+    return {"ok": True}
 
 
 @router.post("/users/{user_id:uuid}/revoke-sessions", response_model=UserResponse, dependencies=write)

@@ -17,6 +17,7 @@ import {
 import { logger } from '../../logger.js';
 import {
   countActiveAdmins,
+  deleteDeniedUser,
   revokeUserSessions,
   createUser,
   getUserByEmail,
@@ -508,6 +509,22 @@ router.post(
   ...auth.adminOnly,
   asyncRoute(async (req: Request, res: Response) => {
     await updateUserStatus(req, res, 'pending');
+  }),
+);
+router.post(
+  '/admin/users/:userId/delete',
+  ...auth.adminOnly,
+  asyncRoute(async (req: Request, res: Response) => {
+    const { userId } = req.params;
+    const deleted = await deleteDeniedUser(userId, {
+      ...req.user!,
+      expectedRevision: req.body?.expectedRevision,
+    });
+    if (!deleted) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+    res.json({ success: true });
   }),
 );
 router.post(

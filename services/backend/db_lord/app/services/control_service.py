@@ -3,7 +3,7 @@ from typing import Never
 from uuid import UUID, uuid7
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +17,7 @@ from app.schemas.control import (
     UserCreate,
     UserDecision,
     UserDecisionResponse,
+    UserDelete,
     UserPage,
     UserPatch,
     UserResponse,
@@ -242,6 +243,51 @@ class ControlService:
             )
             await self.db.flush()
             return user
+
+    async def delete_user(self, user_id: UUID, item: UserDelete) -> None:
+        async with authority_transaction(self.db):
+            await self._authority_lock()
+            actor = await self._actor(item.actor_id, item.actor_auth_version, admin=True)
+            user = await self.db.scalar(
+                select(ControlUser)
+                .where(ControlUser.id == user_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if user is None:
+                raise EntityNotFoundError("ControlUser", user_id)
+            if user.id == actor.id:
+                raise ConflictError("CANNOT_DELETE_SELF")
+            if user.revision != item.expected_revision:
+                raise ConflictError("STALE_REVISION")
+            if user.status != "denied":
+                raise ConflictError("USER_NOT_DENIED")
+
+            # Clean up dead grants owned by the denied user and protect grant audit history on Postgres
+            bind = self.db.get_bind()
+            if bind is not None and bind.dialect.name == "postgresql":
+                has_grant_table = await self.db.scalar(
+                    text("SELECT to_regclass('telemetry.dashboard_grant') IS NOT NULL")
+                )
+                if has_grant_table:
+                    granted_others = await self.db.scalar(
+                        text(
+                            "SELECT 1 FROM telemetry.dashboard_grant "
+                            "WHERE granted_by = :uid AND user_id != :uid LIMIT 1"
+                        ),
+                        {"uid": user_id},
+                    )
+                    if granted_others is not None:
+                        raise ConflictError("USER_HAS_GRANT_HISTORY")
+                    await self.db.execute(
+                        text("DELETE FROM telemetry.dashboard_grant WHERE user_id = :uid"),
+                        {"uid": user_id},
+                    )
+
+            revision = user.revision
+            await self.db.delete(user)
+            audit(self.db, actor.id, "user.delete", user_id, revision)
+            await self.db.flush()
 
     async def revoke_sessions(self, user_id: UUID, item: RevokeSessions) -> ControlUser:
         async with authority_transaction(self.db):

@@ -352,3 +352,57 @@ test('a truncated export fails the response and leaves the BFF serving requests'
     server.close();
   }
 });
+
+test('deleteDeniedUser enforces denied status, revision and calls control delete endpoint', async () => {
+  const { deleteDeniedUser } = await import('../src/services/userStore.js');
+  const adminActor = {
+    userId: '01800000-0000-7000-8000-000000000099',
+    sessionVersion: 1,
+    expectedRevision: 3,
+  };
+  const calls: Array<{ url: string; method: string; body?: unknown }> = [];
+  let stored = { ...user, status: 'approved' as 'approved' | 'denied' };
+  globalThis.fetch = async (target, init) => {
+    const urlStr = String(target);
+    const method = init?.method ?? 'GET';
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    calls.push({ url: urlStr, method, body });
+    if (method === 'GET' && urlStr.endsWith(`/control/users/${id}`)) {
+      return Response.json(stored);
+    }
+    if (method === 'POST' && urlStr.endsWith(`/control/users/${id}/delete`)) {
+      return Response.json({ ok: true });
+    }
+    return new Response(null, { status: 404 });
+  };
+  try {
+    // Approved user cannot be deleted
+    await assert.rejects(
+      () => deleteDeniedUser(id, adminActor),
+      (err: unknown) => err instanceof ControlApiError && err.status === 409 && err.code === 'USER_NOT_DENIED',
+    );
+    // Stale revision rejected
+    stored = { ...user, status: 'denied' };
+    await assert.rejects(
+      () => deleteDeniedUser(id, { ...adminActor, expectedRevision: 2 }),
+      (err: unknown) => err instanceof ControlApiError && err.status === 409 && err.code === 'STALE_REVISION',
+    );
+    // Self-delete rejected
+    await assert.rejects(
+      () => deleteDeniedUser(id, { ...adminActor, userId: id }),
+      (err: unknown) => err instanceof ControlApiError && err.status === 409 && err.code === 'CANNOT_DELETE_SELF',
+    );
+    // Denied user with matching revision succeeds
+    const deleted = await deleteDeniedUser(id, adminActor);
+    assert.equal(deleted, true);
+    const deleteCall = calls.find((c) => c.method === 'POST' && c.url.endsWith(`/control/users/${id}/delete`));
+    assert.ok(deleteCall);
+    assert.deepEqual(deleteCall.body, {
+      expected_revision: 3,
+      actor_id: adminActor.userId,
+      actor_auth_version: 1,
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

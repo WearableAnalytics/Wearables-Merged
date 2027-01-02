@@ -361,6 +361,32 @@ export const setUserStatus = (
     }
     user.status = status;
   });
+
+export const deleteDeniedUser = async (
+  id: string,
+  actor: ActorIdentity,
+): Promise<boolean> => {
+  const user = await getUserById(id);
+  if (!user) return false;
+  if (id === actor.userId)
+    throw new ControlApiError(409, 'CANNOT_DELETE_SELF');
+  if (!Number.isInteger(actor.expectedRevision))
+    throw new ControlApiError(428, 'EXPECTED_REVISION_REQUIRED');
+  if (actor.expectedRevision !== user.revision)
+    throw new ControlApiError(409, 'STALE_REVISION');
+  if (user.status !== 'denied')
+    throw new ControlApiError(409, 'USER_NOT_DENIED');
+  await controlRequest<{ ok: boolean }>(
+    `/users/${encodeURIComponent(id)}/delete`,
+    'POST',
+    {
+      expected_revision: user.revision,
+      actor_id: actor.userId,
+      actor_auth_version: actor.sessionVersion,
+    },
+  );
+  return true;
+};
 export const updateUserAccess = (
   id: string,
   updates: { isAdmin?: boolean; roles?: NonAdminRole[]; status?: UserStatus },

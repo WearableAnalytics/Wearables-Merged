@@ -561,6 +561,32 @@ export class DefaultApi {
     return data;
   };
 
+  deleteDeniedUser = async (userId: string, expectedRevision: number) => {
+    const response = await fetchWithAuthHandling(
+      `${API_BASE_PATH}/admin/users/${userId}/delete`,
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ expectedRevision }),
+      },
+    );
+    const data = await response
+      .json()
+      .catch(() => ({}) as Record<string, unknown>);
+
+    if (!response.ok) {
+      const message =
+        (data && (data.message ?? data.error)) ??
+        'Unable to delete denied user.';
+      const error = new Error(message) as Error & { status?: number };
+      error.status = response.status;
+      throw error;
+    }
+
+    return data;
+  };
+
   reviewAccessRequest = async (
     userId: string,
     requestType: AccessRequestType,

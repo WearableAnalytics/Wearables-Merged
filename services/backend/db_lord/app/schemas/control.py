@@ -85,6 +85,12 @@ class UserPatch(TunedBase):
     request_state: RequestState | None = None
 
 
+class UserDelete(TunedBase):
+    expected_revision: int = Field(ge=1)
+    actor_id: UUID
+    actor_auth_version: int = Field(strict=True, ge=1)
+
+
 class UserResponse(TunedBase):
     id: UUID
     email: str

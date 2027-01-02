@@ -225,6 +225,21 @@ export function AdminApprovalsPage() {
     }
   };
 
+  const handleDeleteDenied = async (userId: string) => {
+    setActionUserId(userId);
+    setError(null);
+    try {
+      await defaultApi.deleteDeniedUser(userId, revisionOf(userId));
+      await loadData();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to delete denied user.',
+      );
+    } finally {
+      setActionUserId(null);
+    }
+  };
+
   const handleAccessRequest = async (
     userId: string,
     requestType: AccessRequestType,
@@ -396,6 +411,9 @@ export function AdminApprovalsPage() {
             actionUserId={actionUserId}
             onUnblock={(userId) => {
               void handleUnblock(userId);
+            }}
+            onDelete={(userId) => {
+              void handleDeleteDenied(userId);
             }}
           />
         )}

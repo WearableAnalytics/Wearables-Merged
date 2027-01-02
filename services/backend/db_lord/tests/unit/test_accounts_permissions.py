@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import select
 
 from app.core.config import settings
-from app.db.postgres.orm import LoginChallenge
+from app.db.postgres.orm import ControlAudit, LoginChallenge
 
 pytestmark = pytest.mark.anyio
 
@@ -192,3 +192,54 @@ async def test_telemetry_readiness_uses_existing_operator_authority(client):
     assert (await client.head("/telemetry/ready")).status_code == 204
     denied = await client.head("/telemetry/ready", headers={"X-Legacy-Operator-Token": "incorrect-test-token"})
     assert denied.status_code == 401
+
+
+async def test_delete_denied_user_only_allows_denied_status_and_audits(client, admin, approved, db_session):
+    pending = await create(client, "pending-delete@example.test", roles=["practitioner"])
+
+    # Pending, approved and self cannot be deleted
+    for target in (pending, approved, admin):
+        res = await client.post(
+            f"/control/users/{target['id']}/delete",
+            headers=HEADERS,
+            json={**actor(admin), "expected_revision": target["revision"]},
+        )
+        assert res.status_code == 409, (target["status"], res.text)
+
+    # Deny the pending user first
+    denied = (await patch(client, pending, admin, status="denied")).json()
+    assert denied["status"] == "denied"
+
+    # Stale revision is rejected
+    stale = await client.post(
+        f"/control/users/{denied['id']}/delete",
+        headers=HEADERS,
+        json={**actor(admin), "expected_revision": pending["revision"]},
+    )
+    assert stale.status_code == 409
+
+    # Non-admin actor is rejected
+    non_admin = await client.post(
+        f"/control/users/{denied['id']}/delete",
+        headers=HEADERS,
+        json={**actor(approved), "expected_revision": denied["revision"]},
+    )
+    assert non_admin.status_code == 403
+
+    # Admin deleting the denied user succeeds
+    deleted = await client.post(
+        f"/control/users/{denied['id']}/delete",
+        headers=HEADERS,
+        json={**actor(admin), "expected_revision": denied["revision"]},
+    )
+    assert deleted.status_code == 200 and deleted.json() == {"ok": True}
+    assert (await client.get(f"/control/users/{denied['id']}", headers=HEADERS)).status_code == 404
+
+    audit_row = await db_session.scalar(
+        select(ControlAudit).where(ControlAudit.operation == "user.delete", ControlAudit.target_id == denied["id"])
+    )
+    assert audit_row is not None and str(audit_row.actor_id) == admin["id"]
+
+    # The email can register again afterwards
+    recreated = await create(client, "pending-delete@example.test", roles=["practitioner"])
+    assert recreated["status"] == "pending" and recreated["id"] != denied["id"]

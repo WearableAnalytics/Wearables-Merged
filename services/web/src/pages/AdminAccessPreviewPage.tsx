@@ -706,15 +706,22 @@ export function AdminAccessPreviewPage() {
     const target = deniedUsers.find((u) => u.id === userId);
     if (!target) return;
     setDeniedUsers((prev) => prev.filter((u) => u.id !== userId));
-    const unblocked: AdminUser = {
+    const reopened: AdminUser = {
       ...target,
       revision: target.revision + 1,
-      status: 'approved',
+      status: 'pending',
       deniedAt: undefined,
+      createdAt: target.createdAt ?? new Date().toISOString(),
     };
-    setApprovedUsers((prev) => [...prev, unblocked]);
-    syncUserInGroups(unblocked);
-    toast.success(`Unblocked ${target.name || target.email}`);
+    setPendingUsers((prev) => [reopened, ...prev]);
+    toast.info(`Unblocked ${target.name || target.email} (moved back to Requests)`);
+  };
+
+  const handleDeleteDenied = (userId: string) => {
+    const target = deniedUsers.find((u) => u.id === userId);
+    if (!target) return;
+    setDeniedUsers((prev) => prev.filter((u) => u.id !== userId));
+    toast.info(`Deleted ${target.name || target.email}`);
   };
 
   const handleAccessSummaryChange = useCallback(
@@ -824,6 +831,7 @@ export function AdminAccessPreviewPage() {
             users={filteredDeniedUsers}
             actionUserId={null}
             onUnblock={handleUnblock}
+            onDelete={handleDeleteDenied}
           />
         )}
       </section>

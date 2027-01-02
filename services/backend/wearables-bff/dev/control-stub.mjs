@@ -72,6 +72,11 @@ createServer(async (req, res) => {
     const email = ids.get(decodeURIComponent(url.pathname.split('/').pop()));
     return email ? send(res, 200, user(email)) : send(res, 404, { detail: 'unknown user' });
   }
+  const deleteUserMatch = url.pathname.match(/^\/control\/users\/([^/]+)\/delete$/);
+  if (req.method === 'POST' && deleteUserMatch) {
+    ids.delete(decodeURIComponent(deleteUserMatch[1]));
+    return send(res, 200, { ok: true });
+  }
   if (req.method === 'POST' && url.pathname === '/control/users/bootstrap') {
     const { email } = await readJson(req);
     return send(res, 200, remember(user(email, true)));
