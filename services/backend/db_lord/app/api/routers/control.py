@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query
 
 from app.api.control_auth import require_control_read, require_control_write
 from app.api.dependencies import PgSessionDep
+from app.api.routers.access import router as access_router
 from app.schemas.control import (
     AuthAttemptCreate,
     HospitalCaseLookupCreate,
@@ -96,3 +97,6 @@ async def admit_auth_attempt(item: AuthAttemptCreate, db: PgSessionDep):
 @router.post("/hospital-case-lookups", dependencies=write)
 async def admit_hospital_case_lookup(item: HospitalCaseLookupCreate, db: PgSessionDep):
     return await HospitalCaseLookups(db).admit(item.user_hash, item.case_hash)
+
+
+router.include_router(access_router, prefix="/access")
