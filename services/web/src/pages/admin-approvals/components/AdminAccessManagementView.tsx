@@ -420,7 +420,9 @@ export function AdminAccessManagementView({
   const [error, setError] = useState<string | null>(null);
   const [patientsWarning, setPatientsWarning] = useState<string | null>(null);
 
-  const [pendingPolicyConfirm, setPendingPolicyConfirm] = useState(false);
+  const [showPolicyPicker, setShowPolicyPicker] = useState(false);
+  const [pendingPolicyTarget, setPendingPolicyTarget] =
+    useState<AccessPolicyMode | null>(null);
   const [confirmDeleteGroupId, setConfirmDeleteGroupId] = useState<string | null>(
     null,
   );
@@ -662,16 +664,19 @@ export function AdminAccessManagementView({
     });
   }, [effectiveUserRows, overviewSearch, roleFilter, onlyZeroAccess]);
 
+  const nonAdminUserCount = useMemo(
+    () => staffUsers.filter((u) => !u.isAdmin).length,
+    [staffUsers],
+  );
+
   const todayIso = getTodayIsoDate();
 
   const handlePolicyClick = (mode: AccessPolicyMode) => {
-    if (mode === policyMode) return;
-    if (mode === 'patient_grants') {
-      setPendingPolicyConfirm(true);
+    if (mode === policyMode) {
+      setPendingPolicyTarget(null);
       return;
     }
-    setPendingPolicyConfirm(false);
-    void handlePolicyChange(mode);
+    setPendingPolicyTarget(mode);
   };
 
   const handlePolicyChange = async (mode: AccessPolicyMode) => {
@@ -681,7 +686,8 @@ export function AdminAccessManagementView({
     try {
       const res = await api.updateAccessPolicy(mode);
       setPolicyMode(res.mode);
-      setPendingPolicyConfirm(false);
+      setPendingPolicyTarget(null);
+      setShowPolicyPicker(false);
       toast.success(
         res.mode === 'patient_grants'
           ? 'Switched to patient & group grants mode'
@@ -900,104 +906,184 @@ export function AdminAccessManagementView({
 
       {/* Section 1: Global access policy */}
       <div className="rounded-xl border border-border/70 bg-muted/20 p-4">
-        <div className="mb-3 flex items-center gap-2">
-          <Shield className="h-4 w-4 text-primary" />
-          <h3 className="text-sm font-semibold text-foreground">
-            Patient access policy
-          </h3>
-        </div>
-        <div className="grid gap-3 md:grid-cols-2">
-          <button
-            type="button"
-            disabled={busyKey === 'policy'}
-            onClick={() => handlePolicyClick('approved_staff')}
-            className={`rounded-lg border p-3 text-left transition ${
-              policyMode === 'approved_staff'
-                ? 'border-primary bg-primary/10'
-                : 'border-border/70 bg-background/60 hover:border-border'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-semibold text-foreground">
-                All approved users (unrestricted)
-              </span>
-              {policyMode === 'approved_staff' ? (
-                <span className="rounded-full bg-primary/20 px-2 py-0.5 text-[11px] font-semibold text-primary">
-                  Active
-                </span>
-              ) : null}
-            </div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Every approved user (practitioners and researchers) can access all patients across web dashboards, Grafana, APIs and exports.
-            </p>
-          </button>
-
-          <button
-            type="button"
-            disabled={busyKey === 'policy'}
-            onClick={() => handlePolicyClick('patient_grants')}
-            className={`rounded-lg border p-3 text-left transition ${
-              policyMode === 'patient_grants'
-                ? 'border-primary bg-primary/10'
-                : 'border-border/70 bg-background/60 hover:border-border'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-semibold text-foreground">
-                Patient &amp; group grants
-              </span>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <Shield className="h-4 w-4 shrink-0 text-primary" />
+              <h3 className="text-sm font-semibold text-foreground">
+                Patient access policy
+              </h3>
               {policyMode === 'patient_grants' ? (
-                <span className="rounded-full bg-primary/20 px-2 py-0.5 text-[11px] font-semibold text-primary">
-                  Active
+                <span className="inline-flex items-center rounded-full border border-sky-500/35 bg-sky-500/15 px-2 py-0.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300">
+                  Patient &amp; group grants
                 </span>
-              ) : null}
+              ) : (
+                <span className="inline-flex items-center rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                  All approved users (unrestricted)
+                </span>
+              )}
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
-              Non-admin users only see patients granted directly or via a shared group (e.g. ICU). Admins always keep full access.
+              {policyMode === 'patient_grants'
+                ? 'Non-admin users only see patients granted directly or via a shared group (e.g. ICU). Admins always keep full access.'
+                : 'Every approved user (practitioners and researchers) can access all patients across web dashboards, Grafana, APIs and exports.'}
             </p>
-          </button>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busyKey === 'policy'}
+            className="shrink-0 self-start sm:self-center"
+            onClick={() => {
+              setShowPolicyPicker((prev) => {
+                const next = !prev;
+                if (!next) setPendingPolicyTarget(null);
+                return next;
+              });
+            }}
+          >
+            {showPolicyPicker ? 'Close' : 'Change policy'}
+          </Button>
         </div>
 
-        {pendingPolicyConfirm && policyMode !== 'patient_grants' ? (
-          <div className="mt-3 flex flex-col gap-2.5 rounded-lg border border-amber-500/45 bg-amber-500/10 p-3 text-xs sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-2 text-amber-800 dark:text-amber-200">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>
-                {zeroAssignedNonAdminCount > 0 ? (
-                  <>
-                    Switching to <strong>Patient &amp; group grants</strong> will immediately leave{' '}
+        {showPolicyPicker ? (
+          <div className="mt-3 border-t border-border/60 pt-3">
+            <div className="grid gap-3 md:grid-cols-2">
+              <button
+                type="button"
+                disabled={busyKey === 'policy'}
+                onClick={() => handlePolicyClick('patient_grants')}
+                className={`rounded-lg border p-3 text-left transition ${
+                  policyMode === 'patient_grants'
+                    ? 'border-primary bg-primary/10'
+                    : pendingPolicyTarget === 'patient_grants'
+                      ? 'border-amber-500/60 bg-amber-500/10'
+                      : 'border-border/70 bg-background/60 hover:border-border'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-foreground">
+                    Patient &amp; group grants
+                  </span>
+                  {policyMode === 'patient_grants' ? (
+                    <span className="rounded-full bg-primary/20 px-2 py-0.5 text-[11px] font-semibold text-primary">
+                      Active
+                    </span>
+                  ) : null}
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Non-admin users only see patients granted directly or via a shared group (e.g. ICU). Admins always keep full access.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                disabled={busyKey === 'policy'}
+                onClick={() => handlePolicyClick('approved_staff')}
+                className={`rounded-lg border p-3 text-left transition ${
+                  policyMode === 'approved_staff'
+                    ? 'border-primary bg-primary/10'
+                    : pendingPolicyTarget === 'approved_staff'
+                      ? 'border-destructive/60 bg-destructive/10'
+                      : 'border-border/70 bg-background/60 hover:border-border'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-foreground">
+                    All approved users (unrestricted)
+                  </span>
+                  {policyMode === 'approved_staff' ? (
+                    <span className="rounded-full bg-primary/20 px-2 py-0.5 text-[11px] font-semibold text-primary">
+                      Active
+                    </span>
+                  ) : null}
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Every approved user (practitioners and researchers) can access all patients across web dashboards, Grafana, APIs and exports.
+                </p>
+              </button>
+            </div>
+
+            {pendingPolicyTarget === 'patient_grants' &&
+            policyMode !== 'patient_grants' ? (
+              <div className="mt-3 flex flex-col gap-2.5 rounded-lg border border-amber-500/45 bg-amber-500/10 p-3 text-xs sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-2 text-amber-800 dark:text-amber-200">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>
+                    {zeroAssignedNonAdminCount > 0 ? (
+                      <>
+                        Switching to <strong>Patient &amp; group grants</strong> will immediately leave{' '}
+                        <strong>
+                          {zeroAssignedNonAdminCount}{' '}
+                          {zeroAssignedNonAdminCount === 1
+                            ? 'approved non-admin user'
+                            : 'approved non-admin users'}
+                        </strong>{' '}
+                        with 0 accessible patients until granted via a group or direct grant.
+                      </>
+                    ) : (
+                      <>
+                        Confirm switching to <strong>Patient &amp; group grants</strong>? Non-admin users will only see patients assigned via groups or direct grants.
+                      </>
+                    )}
+                  </span>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button
+                    size="sm"
+                    disabled={busyKey === 'policy'}
+                    onClick={() => void handlePolicyChange('patient_grants')}
+                  >
+                    Confirm switch
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busyKey === 'policy'}
+                    onClick={() => setPendingPolicyTarget(null)}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+
+            {pendingPolicyTarget === 'approved_staff' &&
+            policyMode !== 'approved_staff' ? (
+              <div className="mt-3 flex flex-col gap-2.5 rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-xs sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-2 text-destructive dark:text-rose-200">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>
+                    Switching to <strong>All approved users (unrestricted)</strong> will immediately grant{' '}
                     <strong>
-                      {zeroAssignedNonAdminCount}{' '}
-                      {zeroAssignedNonAdminCount === 1
+                      all {nonAdminUserCount}{' '}
+                      {nonAdminUserCount === 1
                         ? 'approved non-admin user'
                         : 'approved non-admin users'}
                     </strong>{' '}
-                    with 0 accessible patients until granted via a group or direct grant.
-                  </>
-                ) : (
-                  <>
-                    Confirm switching to <strong>Patient &amp; group grants</strong>? Non-admin users will only see patients assigned via groups or direct grants.
-                  </>
-                )}
-              </span>
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <Button
-                size="sm"
-                disabled={busyKey === 'policy'}
-                onClick={() => void handlePolicyChange('patient_grants')}
-              >
-                Confirm switch
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busyKey === 'policy'}
-                onClick={() => setPendingPolicyConfirm(false)}
-              >
-                Cancel
-              </Button>
-            </div>
+                    access to every patient across web dashboards, Grafana, APIs and exports.
+                  </span>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    disabled={busyKey === 'policy'}
+                    onClick={() => void handlePolicyChange('approved_staff')}
+                  >
+                    Confirm unrestricted access
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busyKey === 'policy'}
+                    onClick={() => setPendingPolicyTarget(null)}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            ) : null}
           </div>
         ) : null}
       </div>

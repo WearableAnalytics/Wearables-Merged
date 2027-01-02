@@ -67,9 +67,11 @@ def upgrade() -> None:
         ON telemetry.access_group_patient (patient_id)
     """)
     op.execute(f"CREATE OR REPLACE VIEW telemetry.grafana_grants AS {GRAFANA_GRANTS_WITH_GROUPS}")
+    op.execute("ALTER TABLE telemetry.grafana_access_policy ALTER COLUMN mode SET DEFAULT 'patient_grants'")
 
 
 def downgrade() -> None:
+    op.execute("ALTER TABLE telemetry.grafana_access_policy ALTER COLUMN mode SET DEFAULT 'approved_staff'")
     op.execute(f"CREATE OR REPLACE VIEW telemetry.grafana_grants AS {GRAFANA_GRANTS_DIRECT_ONLY}")
     op.execute("DROP TABLE telemetry.access_group_patient")
     op.execute("DROP TABLE telemetry.access_group_member")

@@ -118,7 +118,7 @@ async def access_session() -> AsyncSession:
                 """
                 CREATE TABLE telemetry.grafana_access_policy (
                     scope_id TEXT PRIMARY KEY,
-                    mode TEXT NOT NULL DEFAULT 'approved_staff'
+                    mode TEXT NOT NULL DEFAULT 'patient_grants'
                 )
                 """
             )
@@ -241,7 +241,7 @@ async def test_configured_telemetry_scope_id_scopes_policy_and_grants(access_ses
     patient_a = await _seed_patient(access_session, name="Zara Patient")
     patient_b = await _seed_patient(access_session, name="Alpha Patient")
 
-    # Seed another scope with patient_grants mode and a grant to prove isolation
+    # Seed another scope with approved_staff mode and a grant to prove isolation
     other_subject = uuid4()
     async with access_session.begin():
         await access_session.execute(
@@ -249,7 +249,7 @@ async def test_configured_telemetry_scope_id_scopes_policy_and_grants(access_ses
             {"id": str(other_scope)},
         )
         await access_session.execute(
-            text("INSERT INTO telemetry.grafana_access_policy (scope_id, mode) VALUES (:id, 'patient_grants')"),
+            text("INSERT INTO telemetry.grafana_access_policy (scope_id, mode) VALUES (:id, 'approved_staff')"),
             {"id": str(other_scope)},
         )
         await access_session.execute(
@@ -274,12 +274,15 @@ async def test_configured_telemetry_scope_id_scopes_policy_and_grants(access_ses
 
     svc = AccessService(access_session)
 
-    # Configured scope does not yet have a policy row -> defaults to approved_staff (ignores other_scope)
+    # Configured scope does not yet have a policy row -> defaults to patient_grants (ignores other_scope)
     policy = await svc.get_policy()
-    assert policy.mode == "approved_staff"
+    assert policy.mode == "patient_grants"
     assert (await svc.list_grants()).grants == []
 
     # Setting policy creates scope/policy for configured_scope without touching other_scope
+    updated = await svc.set_policy("approved_staff", actor_id=admin_id)
+    assert updated.mode == "approved_staff"
+    assert (await svc.get_policy()).mode == "approved_staff"
     updated = await svc.set_policy("patient_grants", actor_id=admin_id)
     assert updated.mode == "patient_grants"
     assert (await svc.get_policy()).mode == "patient_grants"

@@ -73,7 +73,7 @@ class AccessService:
                 text(
                     """
                     INSERT INTO telemetry.grafana_access_policy (scope_id, mode)
-                    VALUES (:scope_id, 'approved_staff')
+                    VALUES (:scope_id, 'patient_grants')
                     ON CONFLICT (scope_id) DO NOTHING
                     """
                 ),
@@ -117,7 +117,7 @@ class AccessService:
         await self.db.execute(
             text(
                 "INSERT INTO telemetry.grafana_access_policy (scope_id, mode) "
-                "VALUES (:scope_id, 'approved_staff') ON CONFLICT (scope_id) DO NOTHING"
+                "VALUES (:scope_id, 'patient_grants') ON CONFLICT (scope_id) DO NOTHING"
             ),
             {"scope_id": scope_id},
         )
@@ -125,14 +125,14 @@ class AccessService:
 
     async def _read_policy_mode(self, scope_id: UUID | None) -> AccessPolicyMode:
         if scope_id is None:
-            return "approved_staff"
+            return "patient_grants"
         row = (
             await self.db.execute(
                 text("SELECT mode FROM telemetry.grafana_access_policy WHERE scope_id = :scope_id"),
                 {"scope_id": scope_id},
             )
         ).first()
-        return "patient_grants" if row and row[0] == "patient_grants" else "approved_staff"
+        return "approved_staff" if row and row[0] == "approved_staff" else "patient_grants"
 
     async def _ensure_subject_key(self, scope_id: UUID, patient_id: UUID) -> UUID:
         existing = (
