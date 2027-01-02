@@ -204,6 +204,7 @@ function buildMiniChartOption(
       axisLabel: {
         color: textColor,
         fontSize: 10,
+        hideOverlap: true,
         formatter: (value: number) =>
           new Date(value).toLocaleTimeString('en-GB', {
             hour: '2-digit',

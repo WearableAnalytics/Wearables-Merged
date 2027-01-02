@@ -223,7 +223,7 @@ export function buildChartOption(
       grid: { top: 14, right: 16, bottom: 26, left: 56 },
       xAxis: {
         type: 'time',
-        axisLabel: { color: axisColor, fontSize: 11 },
+        axisLabel: { color: axisColor, fontSize: 11, hideOverlap: true },
         axisLine: { lineStyle: { color: splitLineColor } },
       },
       yAxis: {
@@ -345,10 +345,15 @@ export function buildChartOption(
         textStyle: { color: tooltipText, fontSize: 12 },
       },
       legend: {
+        type: 'scroll',
         top: 0,
         right: 8,
         itemWidth: 14,
         itemHeight: 8,
+        pageIconSize: 10,
+        pageIconColor: axisColor,
+        pageIconInactiveColor: splitLineColor,
+        pageTextStyle: { color: axisColor, fontSize: 10 },
         textStyle: { color: axisColor, fontSize: 11 },
       },
       grid: { top: 28, right: 16, bottom: 26, left: 42 },
@@ -356,7 +361,7 @@ export function buildChartOption(
         type: 'time',
         min: timeWindow[0],
         max: timeWindow[1],
-        axisLabel: { color: axisColor, fontSize: 11 },
+        axisLabel: { color: axisColor, fontSize: 11, hideOverlap: true },
         axisLine: { lineStyle: { color: splitLineColor } },
       },
       yAxis: {
@@ -827,10 +832,15 @@ export function buildChartOption(
     legend:
       echartsSeries.filter((s) => s.name !== '__workout_markers__').length >= 1
         ? {
+          type: 'scroll',
           top: 0,
           right: 8,
           itemWidth: 12,
           itemHeight: 8,
+          pageIconSize: 10,
+          pageIconColor: axisColor,
+          pageIconInactiveColor: splitLineColor,
+          pageTextStyle: { color: axisColor, fontSize: 10 },
           textStyle: { color: axisColor, fontSize: 11 },
           data: echartsSeries
             .map((s) => s.name)
@@ -847,7 +857,7 @@ export function buildChartOption(
       type: 'time',
       min: timeWindow[0],
       max: timeWindow[1],
-      axisLabel: { color: axisColor, fontSize: 11 },
+      axisLabel: { color: axisColor, fontSize: 11, hideOverlap: true },
       axisLine: { lineStyle: { color: splitLineColor } },
     },
     yAxis: {
@@ -1026,7 +1036,7 @@ export function buildCumulativeBarOption(
         name: 'Combined',
         type: 'bar',
         barMaxWidth: 22,
-        itemStyle: { color: '#0A66C2', borderRadius: [4, 4, 0, 0] },
+        itemStyle: { color: isDark ? '#cbd5e1' : '#334155', borderRadius: [4, 4, 0, 0] },
         data: sortedHours.map((k) => {
           const vals: number[] = [];
           for (const hm of hourMapBySource.values()) {
@@ -1074,10 +1084,15 @@ export function buildCumulativeBarOption(
         legend:
           echartsSeries.length >= 1
             ? {
+              type: 'scroll',
               top: 0,
               right: 8,
               itemWidth: 10,
               itemHeight: 8,
+              pageIconSize: 10,
+              pageIconColor: axisColor,
+              pageIconInactiveColor: splitLineColor,
+              pageTextStyle: { color: axisColor, fontSize: 10 },
               textStyle: { color: axisColor, fontSize: 11 },
             }
             : undefined,
@@ -1085,7 +1100,7 @@ export function buildCumulativeBarOption(
         xAxis: {
           type: 'category',
           data: xLabels,
-          axisLabel: { color: axisColor, fontSize: 11 },
+          axisLabel: { color: axisColor, fontSize: 11, hideOverlap: true },
           axisLine: { lineStyle: { color: splitLineColor } },
         },
         yAxis: {
@@ -1123,7 +1138,7 @@ export function buildCumulativeBarOption(
       name: 'Combined',
       type: 'bar',
       barMaxWidth: 26,
-      itemStyle: { color: '#0A66C2', borderRadius: [4, 4, 0, 0] },
+      itemStyle: { color: isDark ? '#cbd5e1' : '#334155', borderRadius: [4, 4, 0, 0] },
       data: allDayKeys.map((dayKey) => {
         const vals = perSourceDays
           .map((entry) => entry.dayAgg.get(dayKey)?.total)
@@ -1169,10 +1184,15 @@ export function buildCumulativeBarOption(
       legend:
         echartsSeries.length >= 1
           ? {
+            type: 'scroll',
             top: 0,
             right: 8,
             itemWidth: 10,
             itemHeight: 8,
+            pageIconSize: 10,
+            pageIconColor: axisColor,
+            pageIconInactiveColor: splitLineColor,
+            pageTextStyle: { color: axisColor, fontSize: 10 },
             textStyle: { color: axisColor, fontSize: 11 },
           }
           : undefined,
@@ -1180,7 +1200,7 @@ export function buildCumulativeBarOption(
       xAxis: {
         type: 'category',
         data: xLabels,
-        axisLabel: { color: axisColor, fontSize: 11 },
+        axisLabel: { color: axisColor, fontSize: 11, hideOverlap: true },
         axisLine: { lineStyle: { color: splitLineColor } },
       },
       yAxis: {

@@ -249,17 +249,22 @@ export function buildSleepStagesStackedOption(
       },
     },
     legend: {
+      type: 'scroll',
       top: 0,
       right: 0,
       itemWidth: 10,
       itemHeight: 10,
+      pageIconSize: 10,
+      pageIconColor: axisColor,
+      pageIconInactiveColor: splitLineColor,
+      pageTextStyle: { color: axisColor, fontSize: 10 },
       textStyle: { color: axisColor, fontSize: 11 },
     },
     grid: { top: 28, right: 14, bottom: 26, left: 42 },
     xAxis: {
       type: 'category',
       data: nights.map((n) => n.label),
-      axisLabel: { color: axisColor, fontSize: 11 },
+      axisLabel: { color: axisColor, fontSize: 11, hideOverlap: true },
       axisLine: { lineStyle: { color: splitLineColor } },
     },
     yAxis: {
@@ -510,10 +515,15 @@ export function buildSleepScheduleOption(
     },
     legend: multi
       ? {
+        type: 'scroll',
         top: 0,
         right: 0,
         itemWidth: 10,
         itemHeight: 10,
+        pageIconSize: 10,
+        pageIconColor: axisColor,
+        pageIconInactiveColor: splitLineColor,
+        pageTextStyle: { color: axisColor, fontSize: 10 },
         textStyle: { color: axisColor, fontSize: 11 },
       }
       : undefined,
@@ -521,7 +531,7 @@ export function buildSleepScheduleOption(
     xAxis: {
       type: 'category',
       data: labels,
-      axisLabel: { color: axisColor, fontSize: 11 },
+      axisLabel: { color: axisColor, fontSize: 11, hideOverlap: true },
       axisLine: { lineStyle: { color: splitLineColor } },
     },
     yAxis: {
@@ -738,10 +748,15 @@ export function buildSleepNightlyBarOption(
       legend:
         echartsSeries.length >= 1
           ? {
+            type: 'scroll',
             top: 0,
             right: 8,
             itemWidth: 10,
             itemHeight: 8,
+            pageIconSize: 10,
+            pageIconColor: axisColor,
+            pageIconInactiveColor: splitLineColor,
+            pageTextStyle: { color: axisColor, fontSize: 10 },
             textStyle: { color: axisColor, fontSize: 11 },
           }
           : undefined,
@@ -749,7 +764,7 @@ export function buildSleepNightlyBarOption(
       xAxis: {
         type: 'category',
         data: xLabels,
-        axisLabel: { color: axisColor, fontSize: 11 },
+        axisLabel: { color: axisColor, fontSize: 11, hideOverlap: true },
         axisLine: { lineStyle: { color: splitLineColor } },
       },
       yAxis: {
