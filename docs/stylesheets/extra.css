@@ -84,6 +84,23 @@
   body.nav-collapsed .nav-reopen-btn {
     display: inline-flex;
   }
+
+  /* Visual hierarchy for navigation.sections children */
+  .md-nav--primary > .md-nav__list > .md-nav__item--section {
+    margin-top: 1rem;
+  }
+
+  .md-nav--primary > .md-nav__list > .md-nav__item--section > .md-nav {
+    margin-left: 0.65rem;
+    padding-left: 0.55rem;
+    border-left: 1px solid var(--md-default-fg-color--lightest);
+  }
+
+  .md-nav--primary .md-nav__item--section .md-nav[data-md-level="2"] {
+    margin-left: 0.45rem;
+    padding-left: 0.55rem;
+    border-left: 1px solid var(--md-default-fg-color--lightest);
+  }
 }
 
 @media screen and (min-width: 60em) {
@@ -107,7 +124,7 @@
   }
 }
 
-/* Keep short headers on one line */
+/* Keep short headers and first-column code keys on one line */
 .md-typeset th:first-child,
 .md-typeset td:first-child code {
   white-space: nowrap;

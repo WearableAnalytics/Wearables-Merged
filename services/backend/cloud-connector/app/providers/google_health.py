@@ -148,6 +148,9 @@ def _extract_google_app_label(data_source: Mapping[str, Any]) -> Optional[str]:
     pkg = app.get("packageName") or app.get("id")
     if isinstance(pkg, str) and pkg.strip():
         lower = pkg.strip().lower()
+        # Google Health Android app kept the legacy Fitbit package ID after rebranding
+        if lower in ("com.fitbit.fitbitmobile", "com.android.healthconnect.controller"):
+            return None
         for token, label in (
             ("garmin", "Garmin"),
             ("ouraring", "Oura"),
@@ -189,13 +192,28 @@ def _extract_google_device_model(data_source: Any) -> Optional[str]:
             and manufacturer.strip().lower() != "unknown"
             else None
         )
+        model = device.get("model")
+        model_clean = (
+            model.strip()
+            if isinstance(model, str)
+            and model.strip()
+            and model.strip().lower() not in ("unknown", "unspecified")
+            else None
+        )
+        if model_clean:
+            if manuf_clean and manuf_clean.lower() not in model_clean.lower():
+                return f"{manuf_clean} {model_clean}"
+            return model_clean
         form_factor = _format_google_form_factor(device.get("formFactor"))
         if manuf_clean and form_factor:
             return f"{manuf_clean} {form_factor}"
         if manuf_clean:
             return manuf_clean
         if app_label and form_factor:
-            return f"{app_label} {form_factor}" if form_factor.lower() not in app_label.lower() else app_label
+            # Avoid combining third-party fitness app brands with Phone (e.g. "Garmin Phone")
+            if form_factor.lower() == "phone" or form_factor.lower() in app_label.lower():
+                return app_label
+            return f"{app_label} {form_factor}"
         if app_label:
             return app_label
         if form_factor:
@@ -869,7 +887,7 @@ class GoogleHealthProvider(BaseCloudProvider):
                 meta, dev = self._point_meta(pt)
                 cum.append(
                     CumulativeMeasurement(
-                        type="FLOORS_CLIMBED",
+                        type="FLIGHTS_CLIMBED",
                         value=count,
                         unit="count",
                         periodStart=start_dt,

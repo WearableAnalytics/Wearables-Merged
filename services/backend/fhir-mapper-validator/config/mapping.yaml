@@ -419,6 +419,8 @@ measurement:
               value: mg/dL
             - key: "8310-5"
               value: Cel
+            - key: "11524-6"
+              value: /min
             - key: recovery-score
               value: "1"
             - key: sleep-score
@@ -499,6 +501,8 @@ measurement:
               value: "29463-7"
             - key: body-mass-index
               value: "39156-5"
+            - key: electrocardiogram
+              value: "11524-6"
             - key: recovery-score
               value: recovery-score
             - key: sleep-score
@@ -547,11 +551,11 @@ measurement:
             - key: "94122-9"
               value: "http://loinc.org/"
             - key: stress-level
-              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
             - key: body-battery
-              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
             - key: distance-delta
-              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
             - key: "2708-6"
               value: "http://loinc.org/"
             - key: "29463-7"
@@ -564,12 +568,14 @@ measurement:
               value: "http://loinc.org/"
             - key: "8310-5"
               value: "http://loinc.org/"
+            - key: "11524-6"
+              value: "http://loinc.org/"
             - key: recovery-score
-              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
             - key: sleep-score
-              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
             - key: sleep-session
-              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
         - fieldName: codeCodingDisplayZero
           valueType: string
           map:
@@ -619,6 +625,8 @@ measurement:
               value: Glucose [Mass/volume] in Blood
             - key: "8310-5"
               value: Body temperature
+            - key: "11524-6"
+              value: EKG study
             - key: recovery-score
               value: Recovery score
             - key: sleep-score
@@ -674,6 +682,8 @@ measurement:
               value: "2339-0"
             - key: "8310-5"
               value: "8310-5"
+            - key: "11524-6"
+              value: "11524-6"
             - key: recovery-score
               value: recovery-score
             - key: sleep-score
@@ -708,11 +718,11 @@ measurement:
             - key: "94122-9"
               value: "http://loinc.org/"
             - key: stress-level
-              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
             - key: body-battery
-              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
             - key: distance-delta
-              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
             - key: "2708-6"
               value: "http://loinc.org/"
             - key: "29463-7"
@@ -725,12 +735,14 @@ measurement:
               value: "http://loinc.org/"
             - key: "8310-5"
               value: "http://loinc.org/"
+            - key: "11524-6"
+              value: "http://loinc.org/"
             - key: recovery-score
-              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
             - key: sleep-score
-              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
             - key: sleep-session
-              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
         - fieldName: codeCodingDisplayOne
           valueType: string
           map:
@@ -776,6 +788,8 @@ measurement:
               value: Glucose [Mass/volume] in Blood
             - key: "8310-5"
               value: Body temperature
+            - key: "11524-6"
+              value: EKG study
             - key: recovery-score
               value: Recovery score
             - key: sleep-score
@@ -1203,7 +1217,7 @@ measurement:
             - key: 93817-5
               value: http://loinc.org/
             - key: distance-cycling
-              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
         - fieldName: codeCodingDisplayZero
           valueType: string
           map:
@@ -1262,7 +1276,7 @@ measurement:
             - key: 55412-1
               value: http://loinc.org/
             - key: distance-cycling
-              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement-types
+              value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
         - fieldName: codeCodingDisplayOne
           valueType: string
           map:
@@ -1762,7 +1776,7 @@ measurement:
             - key: 93829-0
               value: http://loinc.org/
             - key: 93830-8
-              value: http://loinc.org
+              value: http://loinc.org/
             - key: workout-elapsed-time
               value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
             - key: workout-active-time
@@ -1817,7 +1831,7 @@ measurement:
             - key: 107145-5
               value: http://loinc.org/
             - key: 93830-8
-              value: http://loinc.org
+              value: http://loinc.org/
             - key: workout-elapsed-time
               value: https://wearableanalytics.github.io/fhir/CodeSystem/measurement
             - key: workout-active-time

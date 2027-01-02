@@ -273,7 +273,9 @@ class WhoopProvider(BaseCloudProvider):
                         params=params,
                     )
                     if rec_resp.status_code == 200:
-                        inst = self._parse_recovery(rec_resp.json())
+                        rec_json = rec_resp.json()
+                        inst = self._parse_recovery(rec_json)
+                        attach_source_device_id((inst,), extract_device_model(rec_json))
                         instantaneous_list.extend(inst)
                 except Exception as e:
                     logger.warning("Failed to fetch Whoop recovery: %s", e)
@@ -286,7 +288,9 @@ class WhoopProvider(BaseCloudProvider):
                         params=params,
                     )
                     if sleep_resp.status_code == 200:
-                        inst, dur = self._parse_sleep(sleep_resp.json())
+                        sleep_json = sleep_resp.json()
+                        inst, dur = self._parse_sleep(sleep_json)
+                        attach_source_device_id((inst, dur), extract_device_model(sleep_json))
                         instantaneous_list.extend(inst)
                         duration_list.extend(dur)
                 except Exception as e:
@@ -730,6 +734,7 @@ class WhoopProvider(BaseCloudProvider):
             embedded = event.get("data") or event.get("record") or event.get("payload")
             if embedded and isinstance(embedded, dict):
                 inst, cum, dur = self._parse_whoop_bundle(embedded)
+                attach_source_device_id((inst, cum, dur), extract_device_model(embedded))
                 if inst or cum or dur:
                     now = datetime.now(timezone.utc)
                     payloads.append(

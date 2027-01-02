@@ -80,6 +80,11 @@ class Settings:
             1, int(os.getenv("CLOUD_CONNECTOR_PERIODIC_SYNC_GAP_FILL_THRESHOLD_MINUTES", "30"))
         )
     )
+    periodic_sync_gap_probe_interval_minutes: int = field(
+        default_factory=lambda: max(
+            15, int(os.getenv("CLOUD_CONNECTOR_PERIODIC_SYNC_GAP_PROBE_INTERVAL_MINUTES", "60"))
+        )
+    )
     periodic_sync_reconcile_interval_hours: float = field(
         default_factory=lambda: max(
             0.0, float(os.getenv("CLOUD_CONNECTOR_PERIODIC_SYNC_RECONCILE_INTERVAL_HOURS", "12.0"))

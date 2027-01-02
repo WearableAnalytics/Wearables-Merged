@@ -94,6 +94,7 @@ export function renderSingleReadingView(
                   style={{ backgroundColor: row.color }}
                 />
                 <span className="truncate text-xs font-medium text-foreground">{row.label}</span>
+                <span className="h-2.5 w-px bg-border" />
                 <span className="text-[11px] text-muted-foreground">{row.tsLabel}</span>
               </div>
               <div className="text-right">
@@ -124,6 +125,7 @@ export function renderSingleReadingView(
                     <span>
                       Ref {refBand[0]}-{refBand[1]} {config.unit}
                     </span>
+                    <span className="h-2.5 w-px bg-border" />
                     <span
                       className={`font-medium ${inRef ? 'text-emerald-500' : 'text-amber-500'
                         }`}
@@ -221,7 +223,7 @@ export function buildChartOption(
       grid: { top: 14, right: 16, bottom: 26, left: 56 },
       xAxis: {
         type: 'time',
-        axisLabel: { color: axisColor, fontSize: 11 },
+        axisLabel: { color: axisColor, fontSize: 11, hideOverlap: true },
         axisLine: { lineStyle: { color: splitLineColor } },
       },
       yAxis: {
@@ -235,11 +237,21 @@ export function buildChartOption(
       series: [
         {
           type: 'custom',
-          renderItem: (_params, api) => {
+          clip: true,
+          renderItem: (params, api) => {
+            const coordSys = params.coordSys as unknown as {
+              x: number;
+              y: number;
+              width: number;
+              height: number;
+            };
             const rowIndex = api.value(0) as number;
             const nextRowIndex = api.value(4) as number;
             const start = api.coord([api.value(1), rowIndex]);
             const end = api.coord([api.value(2), rowIndex]);
+            if (end[0] < coordSys.x || start[0] > coordSys.x + coordSys.width) {
+              return null;
+            }
             const bandHeight = ((api.size?.([0, 1]) as number[] | undefined)?.[1] ?? 28) * 0.56;
             const rectWidth = Math.max(3, end[0] - start[0]);
             const rectNode = {
@@ -307,6 +319,9 @@ export function buildChartOption(
 
   if (config.chartKind === 'blood_pressure') {
     const primary = series[0];
+    const primarySrc = sourceMap.get(primary.sourceId);
+    const primaryLabel = primarySrc?.label ?? primary.sourceId;
+    const primaryColor = getSourceColor(primary.sourceId, primarySrc?.color);
     const sysPts = primary.points.map((pt) => [new Date(pt.ts).getTime(), pt.value]);
     const diaPts = primary.points
       .filter((pt) => typeof pt.valueSecondary === 'number')
@@ -330,10 +345,15 @@ export function buildChartOption(
         textStyle: { color: tooltipText, fontSize: 12 },
       },
       legend: {
+        type: 'scroll',
         top: 0,
         right: 8,
-        itemWidth: 12,
+        itemWidth: 14,
         itemHeight: 8,
+        pageIconSize: 10,
+        pageIconColor: axisColor,
+        pageIconInactiveColor: splitLineColor,
+        pageTextStyle: { color: axisColor, fontSize: 10 },
         textStyle: { color: axisColor, fontSize: 11 },
       },
       grid: { top: 28, right: 16, bottom: 26, left: 42 },
@@ -341,7 +361,7 @@ export function buildChartOption(
         type: 'time',
         min: timeWindow[0],
         max: timeWindow[1],
-        axisLabel: { color: axisColor, fontSize: 11 },
+        axisLabel: { color: axisColor, fontSize: 11, hideOverlap: true },
         axisLine: { lineStyle: { color: splitLineColor } },
       },
       yAxis: {
@@ -352,21 +372,21 @@ export function buildChartOption(
       },
       series: [
         {
-          name: 'Systolic',
+          name: `${primaryLabel} (Sys)`,
           type: 'line',
           smooth: 0.2,
           symbolSize: 5,
-          itemStyle: { color: '#DC2626' },
-          lineStyle: { width: 2, color: '#DC2626' },
+          itemStyle: { color: primaryColor },
+          lineStyle: { width: 2, color: primaryColor },
           data: sysPts,
         },
         {
-          name: 'Diastolic',
+          name: `${primaryLabel} (Dia)`,
           type: 'line',
           smooth: 0.2,
           symbolSize: 5,
-          itemStyle: { color: '#0A66C2' },
-          lineStyle: { width: 2, color: '#0A66C2' },
+          itemStyle: { color: primaryColor, opacity: 0.65 },
+          lineStyle: { width: 2, type: 'dashed', color: primaryColor, opacity: 0.7 },
           data: diaPts,
         },
       ],
@@ -375,13 +395,29 @@ export function buildChartOption(
 
   const useCompare = compareSources || series.length === 1;
   const echartsSeries: SeriesOption[] = [];
+  const lineSeriesLookup: Array<{
+    name: string;
+    color: string;
+    gappedPts: Array<[number, number | null]>;
+    deviceByTs: Map<number, string>;
+    showDeviceInTooltip: boolean;
+  }> = [];
 
   if (useCompare) {
     for (const s of series) {
       const src = sourceMap.get(s.sourceId);
       const color = getSourceColor(s.sourceId, src?.color);
+      const deviceByTs = new Map<number, string>();
+      const distinctDevices = new Set<string>();
       const rawPts: Array<[number, number]> = s.points
-        .map((pt): [number, number] => [new Date(pt.ts).getTime(), pt.value])
+        .map((pt): [number, number] => {
+          const ms = new Date(pt.ts).getTime();
+          if (pt.deviceHint && Number.isFinite(ms)) {
+            deviceByTs.set(ms, pt.deviceHint);
+            distinctDevices.add(pt.deviceHint);
+          }
+          return [ms, pt.value];
+        })
         .sort((a, b) => a[0] - b[0]);
 
       if (config.chartKind === 'bar') {
@@ -393,8 +429,23 @@ export function buildChartOption(
           data: rawPts,
         });
       } else {
+        const seriesName = src?.label ?? s.sourceId;
+        const gappedPts = insertGapsForLine(rawPts);
+        const sourceOrigins = (src?.deviceHint ?? '')
+          .split('\n')
+          .map((l) => l.trim())
+          .filter((l) => Boolean(l) && !/^via\s+/i.test(l))
+          .flatMap((l) => l.split(',').map((part) => part.trim()).filter(Boolean));
+        const showDeviceInTooltip = distinctDevices.size > 1 || sourceOrigins.length > 1;
+        lineSeriesLookup.push({
+          name: seriesName,
+          color,
+          gappedPts,
+          deviceByTs,
+          showDeviceInTooltip,
+        });
         echartsSeries.push({
-          name: src?.label ?? s.sourceId,
+          name: seriesName,
           type: 'line',
           smooth: 0.25,
           connectNulls: false,
@@ -403,7 +454,7 @@ export function buildChartOption(
           itemStyle: { color },
           lineStyle: { width: 2, color },
           areaStyle: series.length === 1 ? { color, opacity: 0.08 } : undefined,
-          data: insertGapsForLine(rawPts),
+          data: gappedPts,
           markArea:
             config.referenceBand && series.indexOf(s) === 0
               ? {
@@ -419,11 +470,13 @@ export function buildChartOption(
     }
   } else {
     const combined = combineSeriesPoints(series);
-    const primaryColor = '#0A66C2';
+    const combinedData = config.chartKind === 'line' ? insertGapsForLine(combined) : combined;
+    const primaryColor = isDark ? '#cbd5e1' : '#334155';
     echartsSeries.push({
       name: 'Combined',
       type: config.chartKind === 'bar' ? 'bar' : 'line',
       smooth: config.chartKind === 'line' ? 0.25 : undefined,
+      connectNulls: false,
       barMaxWidth: 24,
       showSymbol: combined.length <= 20,
       itemStyle: {
@@ -432,7 +485,7 @@ export function buildChartOption(
       },
       lineStyle: config.chartKind === 'line' ? { width: 2.2, color: primaryColor } : undefined,
       areaStyle: config.chartKind === 'line' ? { color: primaryColor, opacity: 0.09 } : undefined,
-      data: combined,
+      data: combinedData,
     });
   }
 
@@ -470,7 +523,7 @@ export function buildChartOption(
     const markerData = relevantWorkouts.map(({ marker, origIdx }) => [marker.startMs, marker.endMs, origIdx]);
     const labels = workoutMarkers!.map((w) => w.label);
     const glyphs = workoutMarkers!.map((w) => getWorkoutGlyph(w.label));
-    let lastGlyphX = -Infinity;
+    const badgeLanes: Array<Array<[number, number]>> = [];
 
     echartsSeries.push({
       name: '__workout_markers__',
@@ -483,7 +536,7 @@ export function buildChartOption(
       clip: false,
       encode: { x: [0, 1], y: -1 },
       renderItem: (params, api) => {
-        if (params.dataIndex === 0) lastGlyphX = -Infinity;
+        if (params.dataIndex === 0) badgeLanes.length = 0;
         const startMs = api.value(0) as number;
         const endMs = api.value(1) as number;
         const idx = api.value(2) as number;
@@ -530,17 +583,32 @@ export function buildChartOption(
         const glyph = glyphs[idx] ?? '⚡';
         const label = labels[idx] ?? 'Workout';
 
-        // Draw sport symbol badge along the x-axis
-        if (centerX - lastGlyphX >= 18) {
-          lastGlyphX = centerX;
-          if (width >= 60) {
-            const pillW = Math.min(width, 96);
+        // Draw sport symbol badge along the x-axis; stack overlapping parallel workouts into up to 3 lanes
+        const usePill = width >= 60;
+        const pillW = usePill ? Math.min(width, 96) : 16;
+        const badgeHalfW = pillW / 2;
+        const bLeft = centerX - badgeHalfW - 2;
+        const bRight = centerX + badgeHalfW + 2;
+        let lane = -1;
+        for (let l = 0; l < 3; l += 1) {
+          const occupied = badgeLanes[l] ?? [];
+          const collides = occupied.some(([oL, oR]) => bLeft < oR && bRight > oL);
+          if (!collides) {
+            lane = l;
+            if (!badgeLanes[l]) badgeLanes[l] = [];
+            badgeLanes[l].push([bLeft, bRight]);
+            break;
+          }
+        }
+        if (lane >= 0) {
+          const yOffset = lane * 19;
+          if (usePill) {
             children.push(
               {
                 type: 'rect',
                 shape: {
                   x: centerX - pillW / 2,
-                  y: bottomY - 21,
+                  y: bottomY - 21 - yOffset,
                   width: pillW,
                   height: 15,
                   r: 7,
@@ -552,7 +620,7 @@ export function buildChartOption(
                 style: {
                   text: `${glyph} ${label}`,
                   x: centerX,
-                  y: bottomY - 13.5,
+                  y: bottomY - 13.5 - yOffset,
                   fill: labelColor,
                   font: '500 10px sans-serif',
                   textAlign: 'center',
@@ -568,7 +636,7 @@ export function buildChartOption(
                 type: 'circle',
                 shape: {
                   cx: centerX,
-                  cy: bottomY - 13,
+                  cy: bottomY - 13 - yOffset,
                   r: 8,
                 },
                 style: { fill: badgeBg, stroke: badgeBorder, lineWidth: 1 },
@@ -578,7 +646,7 @@ export function buildChartOption(
                 style: {
                   text: glyph,
                   x: centerX,
-                  y: bottomY - 12.5,
+                  y: bottomY - 12.5 - yOffset,
                   font: '10px sans-serif',
                   textAlign: 'center',
                   textVerticalAlign: 'middle',
@@ -615,7 +683,7 @@ export function buildChartOption(
       textStyle: { color: tooltipText, fontSize: 12 },
       extraCssText: 'box-shadow: 0 8px 24px rgba(0,0,0,0.35);',
       formatter:
-        config.chartKind === 'line' && workoutMarkers && workoutMarkers.length > 0
+        config.chartKind === 'line'
           ? (params: unknown) => {
             const items = (Array.isArray(params) ? params : [params]) as Array<{
               seriesName?: string;
@@ -633,27 +701,100 @@ export function buildChartOption(
             const header = Number.isFinite(tsMs)
               ? new Date(tsMs).toLocaleString('sv-SE', { hour12: false }).slice(0, 19)
               : '';
-            const rows = dataItems.flatMap((it) => {
-              const rawVal = Array.isArray(it.value) ? it.value[1] : it.value;
-              if (typeof rawVal !== 'number' || !Number.isFinite(rawVal)) {
-                return [];
-              }
-              let formatted: string;
+            const formatReading = (rawVal: number): string => {
               if (config.unit === 'min' && rawVal >= 60) {
-                formatted = formatMinutes(rawVal);
-              } else {
-                const dec = config.decimals ?? 1;
-                const unit = config.unit ? ` ${config.unit}` : '';
-                formatted = `${formatNum(rawVal, dec)}${unit}`;
+                return formatMinutes(rawVal);
               }
-              return [
-                `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span>${it.marker ?? ''}${it.seriesName ?? ''}</span><strong>${formatted}</strong></div>`,
-              ];
-            });
-            const activeWorkout = Number.isFinite(tsMs)
-              ? relevantWorkouts.find(({ marker: w }) => tsMs >= w.startMs && tsMs <= w.endMs)?.marker
-              : undefined;
-            const workoutFooter = activeWorkout
+              const dec = config.decimals ?? 1;
+              const unit = config.unit ? ` ${config.unit}` : '';
+              return `${formatNum(rawVal, dec)}${unit}`;
+            };
+            const seriesByName = new Map(lineSeriesLookup.map((e) => [e.name, e]));
+            const formatMetaSuffix = (deviceLabel?: string, timeLabel?: string): string => {
+              const parts = [deviceLabel, timeLabel].filter(Boolean);
+              if (parts.length === 0) return '';
+              return ` <span style="opacity:0.6;font-size:10px">(${parts.join(', ')})</span>`;
+            };
+            const presentNames = new Set<string>();
+            const rows: string[] = [];
+            for (const it of dataItems) {
+              const rawVal = Array.isArray(it.value) ? it.value[1] : it.value;
+              if (typeof rawVal !== 'number' || !Number.isFinite(rawVal)) continue;
+              if (it.seriesName) presentNames.add(it.seriesName);
+              const pointTs = Array.isArray(it.value) ? it.value[0] : tsMs;
+              const lookupEntry = it.seriesName ? seriesByName.get(it.seriesName) : undefined;
+              const devLabel =
+                lookupEntry?.showDeviceInTooltip && Number.isFinite(pointTs)
+                  ? lookupEntry.deviceByTs.get(pointTs)
+                  : undefined;
+              rows.push(
+                `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span>${it.marker ?? ''}${it.seriesName ?? ''}${formatMetaSuffix(devLabel)}</span><strong>${formatReading(rawVal)}</strong></div>`,
+              );
+            }
+            // Include other providers whose drawn line spans the hovered timestamp 
+            if (Number.isFinite(tsMs) && lineSeriesLookup.length > 1) {
+              for (const entry of lineSeriesLookup) {
+                const pts = entry.gappedPts;
+                if (presentNames.has(entry.name) || pts.length === 0) continue;
+                if (tsMs < pts[0][0] || tsMs > pts[pts.length - 1][0]) continue;
+                let lo = 0;
+                let hi = pts.length - 1;
+                while (lo < hi) {
+                  const mid = (lo + hi) >> 1;
+                  if (pts[mid][0] < tsMs) lo = mid + 1;
+                  else hi = mid;
+                }
+                const right = pts[lo];
+                let picked: [number, number] | null = null;
+                if (right[0] === tsMs && right[1] !== null) {
+                  picked = [right[0], right[1]];
+                } else if (lo > 0) {
+                  const left = pts[lo - 1];
+                  // Only match when left and right are connected by a real line segment
+                  if (left[1] !== null && right[1] !== null) {
+                    const useLeft = Math.abs(tsMs - left[0]) <= Math.abs(right[0] - tsMs);
+                    picked = useLeft ? [left[0], left[1]] : [right[0], right[1]];
+                  }
+                }
+                if (picked) {
+                  const dot = `<span style="display:inline-block;margin-right:4px;border-radius:10px;width:10px;height:10px;background-color:${entry.color};"></span>`;
+                  let timeHint: string | undefined;
+                  if (Math.abs(picked[0] - tsMs) >= 60_000) {
+                    const pDt = new Date(picked[0]);
+                    const hDt = new Date(tsMs);
+                    const sameDay =
+                      pDt.getFullYear() === hDt.getFullYear() &&
+                      pDt.getMonth() === hDt.getMonth() &&
+                      pDt.getDate() === hDt.getDate();
+                    timeHint = sameDay
+                      ? pDt.toLocaleTimeString('en-GB', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        hour12: false,
+                      })
+                      : pDt.toLocaleDateString('en-GB', {
+                        day: '2-digit',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        hour12: false,
+                      });
+                  }
+                  const devLabel = entry.showDeviceInTooltip
+                    ? entry.deviceByTs.get(picked[0])
+                    : undefined;
+                  rows.push(
+                    `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span>${dot}${entry.name}${formatMetaSuffix(devLabel, timeHint)}</span><strong>${formatReading(picked[1])}</strong></div>`,
+                  );
+                }
+              }
+            }
+            const activeWorkouts = Number.isFinite(tsMs)
+              ? relevantWorkouts
+                .filter(({ marker: w }) => tsMs >= w.startMs && tsMs <= w.endMs)
+                .map(({ marker: w }) => w)
+              : [];
+            const workoutFooter = activeWorkouts.length > 0
               ? (() => {
                 const fmtT = (ms: number) =>
                   new Date(ms).toLocaleTimeString('en-GB', {
@@ -661,12 +802,15 @@ export function buildChartOption(
                     minute: '2-digit',
                     hour12: false,
                   });
-                const durMins = Math.max(1, (activeWorkout.endMs - activeWorkout.startMs) / 60_000);
-                const srcText =
-                  activeWorkout.sources.length > 0
-                    ? `<div style="opacity:0.75">${activeWorkout.sources.join(', ')}</div>`
-                    : '';
-                return `<div style="margin-top:6px;padding-top:5px;border-top:1px solid ${tooltipBorder};color:${isDark ? '#38bdf8' : '#0284c7'};font-size:11px">${getWorkoutGlyph(activeWorkout.label)} <strong>${activeWorkout.label}</strong>, ${fmtT(activeWorkout.startMs)}-${fmtT(activeWorkout.endMs)} (${formatMinutes(durMins)})${srcText}<div style="opacity:0.75;font-size:10px">Click marker to open in Activity</div></div>`;
+                const entries = activeWorkouts.map((w) => {
+                  const durMins = Math.max(1, (w.endMs - w.startMs) / 60_000);
+                  const srcText =
+                    w.sources.length > 0
+                      ? `<div style="opacity:0.75">${w.sources.join(', ')}</div>`
+                      : '';
+                  return `<div style="margin-bottom:3px">${getWorkoutGlyph(w.label)} <strong>${w.label}</strong>, ${fmtT(w.startMs)}-${fmtT(w.endMs)} (${formatMinutes(durMins)})${srcText}</div>`;
+                });
+                return `<div style="margin-top:6px;padding-top:5px;border-top:1px solid ${tooltipBorder};color:${isDark ? '#38bdf8' : '#0284c7'};font-size:11px">${entries.join('')}<div style="opacity:0.75;font-size:10px">Click marker to open in Activity</div></div>`;
               })()
               : '';
             if (rows.length === 0 && !workoutFooter) {
@@ -686,12 +830,17 @@ export function buildChartOption(
       },
     },
     legend:
-      echartsSeries.filter((s) => s.name !== '__workout_markers__').length > 1
+      echartsSeries.filter((s) => s.name !== '__workout_markers__').length >= 1
         ? {
+          type: 'scroll',
           top: 0,
           right: 8,
           itemWidth: 12,
           itemHeight: 8,
+          pageIconSize: 10,
+          pageIconColor: axisColor,
+          pageIconInactiveColor: splitLineColor,
+          pageTextStyle: { color: axisColor, fontSize: 10 },
           textStyle: { color: axisColor, fontSize: 11 },
           data: echartsSeries
             .map((s) => s.name)
@@ -699,7 +848,7 @@ export function buildChartOption(
         }
         : undefined,
     grid: {
-      top: echartsSeries.filter((s) => s.name !== '__workout_markers__').length > 1 ? 28 : 14,
+      top: echartsSeries.filter((s) => s.name !== '__workout_markers__').length >= 1 ? 28 : 14,
       right: 16,
       bottom: 26,
       left: 44,
@@ -708,7 +857,7 @@ export function buildChartOption(
       type: 'time',
       min: timeWindow[0],
       max: timeWindow[1],
-      axisLabel: { color: axisColor, fontSize: 11 },
+      axisLabel: { color: axisColor, fontSize: 11, hideOverlap: true },
       axisLine: { lineStyle: { color: splitLineColor } },
     },
     yAxis: {
@@ -887,7 +1036,7 @@ export function buildCumulativeBarOption(
         name: 'Combined',
         type: 'bar',
         barMaxWidth: 22,
-        itemStyle: { color: '#0A66C2', borderRadius: [4, 4, 0, 0] },
+        itemStyle: { color: isDark ? '#cbd5e1' : '#334155', borderRadius: [4, 4, 0, 0] },
         data: sortedHours.map((k) => {
           const vals: number[] = [];
           for (const hm of hourMapBySource.values()) {
@@ -906,6 +1055,21 @@ export function buildCumulativeBarOption(
       hasAnyIntraday: true,
       dailyOnlyBadges,
       option: {
+        ...(xLabels.length > 1
+          ? {
+            dataZoom: [
+              {
+                type: 'inside' as const,
+                xAxisIndex: 0,
+                filterMode: 'none' as const,
+                zoomOnMouseWheel: 'ctrl',
+                moveOnMouseMove: true,
+                moveOnMouseWheel: false,
+                minValueSpan: 1,
+              },
+            ],
+          }
+          : {}),
         tooltip: {
           trigger: 'axis',
           axisPointer: { type: 'shadow' },
@@ -918,20 +1082,25 @@ export function buildCumulativeBarOption(
               : '—',
         },
         legend:
-          echartsSeries.length > 1
+          echartsSeries.length >= 1
             ? {
+              type: 'scroll',
               top: 0,
               right: 8,
               itemWidth: 10,
               itemHeight: 8,
+              pageIconSize: 10,
+              pageIconColor: axisColor,
+              pageIconInactiveColor: splitLineColor,
+              pageTextStyle: { color: axisColor, fontSize: 10 },
               textStyle: { color: axisColor, fontSize: 11 },
             }
             : undefined,
-        grid: { top: echartsSeries.length > 1 ? 30 : 14, right: 16, bottom: 26, left: 48 },
+        grid: { top: echartsSeries.length >= 1 ? 30 : 14, right: 16, bottom: 26, left: 48 },
         xAxis: {
           type: 'category',
           data: xLabels,
-          axisLabel: { color: axisColor, fontSize: 11 },
+          axisLabel: { color: axisColor, fontSize: 11, hideOverlap: true },
           axisLine: { lineStyle: { color: splitLineColor } },
         },
         yAxis: {
@@ -969,7 +1138,7 @@ export function buildCumulativeBarOption(
       name: 'Combined',
       type: 'bar',
       barMaxWidth: 26,
-      itemStyle: { color: '#0A66C2', borderRadius: [4, 4, 0, 0] },
+      itemStyle: { color: isDark ? '#cbd5e1' : '#334155', borderRadius: [4, 4, 0, 0] },
       data: allDayKeys.map((dayKey) => {
         const vals = perSourceDays
           .map((entry) => entry.dayAgg.get(dayKey)?.total)
@@ -986,6 +1155,21 @@ export function buildCumulativeBarOption(
     hasAnyIntraday,
     dailyOnlyBadges: [],
     option: {
+      ...(xLabels.length > 1
+        ? {
+          dataZoom: [
+            {
+              type: 'inside' as const,
+              xAxisIndex: 0,
+              filterMode: 'none' as const,
+              zoomOnMouseWheel: 'ctrl',
+              moveOnMouseMove: true,
+              moveOnMouseWheel: false,
+              minValueSpan: 1,
+            },
+          ],
+        }
+        : {}),
       tooltip: {
         trigger: 'axis',
         axisPointer: { type: 'shadow' },
@@ -998,20 +1182,25 @@ export function buildCumulativeBarOption(
             : '—',
       },
       legend:
-        echartsSeries.length > 1
+        echartsSeries.length >= 1
           ? {
+            type: 'scroll',
             top: 0,
             right: 8,
             itemWidth: 10,
             itemHeight: 8,
+            pageIconSize: 10,
+            pageIconColor: axisColor,
+            pageIconInactiveColor: splitLineColor,
+            pageTextStyle: { color: axisColor, fontSize: 10 },
             textStyle: { color: axisColor, fontSize: 11 },
           }
           : undefined,
-      grid: { top: echartsSeries.length > 1 ? 30 : 14, right: 16, bottom: 26, left: 52 },
+      grid: { top: echartsSeries.length >= 1 ? 30 : 14, right: 16, bottom: 26, left: 52 },
       xAxis: {
         type: 'category',
         data: xLabels,
-        axisLabel: { color: axisColor, fontSize: 11 },
+        axisLabel: { color: axisColor, fontSize: 11, hideOverlap: true },
         axisLine: { lineStyle: { color: splitLineColor } },
       },
       yAxis: {

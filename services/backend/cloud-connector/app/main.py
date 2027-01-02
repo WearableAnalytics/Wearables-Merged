@@ -163,6 +163,16 @@ async def run_periodic_sync_once(
 
         min_allowed = effective_now - timedelta(days=max(1, int(provider.max_backfill_days)))
         effective_start = max(since_dt - overlap, min_allowed)
+        pending_catchup_dt = _parse_utc_iso(conn.get("pending_catchup_from"))
+        pending_not_before_dt = _parse_utc_iso(conn.get("pending_catchup_not_before"))
+        used_pending_catchup = False
+        if pending_catchup_dt is not None and (
+            pending_not_before_dt is None or effective_now >= pending_not_before_dt
+        ):
+            widened_start = max(pending_catchup_dt, min_allowed)
+            if widened_start < effective_start:
+                effective_start = widened_start
+            used_pending_catchup = True
         if provider_name == "polar":
             effective_start = max(effective_start, datetime.fromisoformat(conn["linked_at"]))
         if effective_start >= effective_now:
@@ -224,6 +234,8 @@ async def run_periodic_sync_once(
                     _check_polar_link(active_store, patient_id, conn)
                 active_store.clear_auth_failed(provider_name, patient_id)
                 active_store.update_last_synced_at(provider_name, patient_id, effective_now)
+                if used_pending_catchup:
+                    active_store.set_pending_catchup_from(provider_name, patient_id, None)
 
                 active_token = (
                     refreshed["access_token"]
@@ -231,10 +243,10 @@ async def run_periodic_sync_once(
                     else fresh_conn["access_token"]
                 )
                 last_data_dt = _parse_utc_iso(fresh_conn.get("last_data_at") or conn.get("last_data_at"))
+                threshold = timedelta(minutes=runtime_settings.periodic_sync_gap_fill_threshold_minutes)
                 gap_filled = False
 
                 if result.get("records_published", 0) > 0:
-                    threshold = timedelta(minutes=runtime_settings.periodic_sync_gap_fill_threshold_minutes)
                     if last_data_dt is not None and (effective_start - last_data_dt) > threshold:
                         gap_start = max(last_data_dt - overlap, min_allowed)
                         if gap_start < effective_start:
@@ -248,10 +260,53 @@ async def run_periodic_sync_once(
                                 max_attempts=runtime_settings.garmin_sync_max_attempts,
                                 publish_payload=_publish_one,
                             )
+                            # Schedule one follow-up pass after a short indexing cooldown in case slow BLE streams (like 48h continuous HR) were still indexing when the device first woke up
+                            active_store.set_pending_catchup_from(
+                                provider_name,
+                                patient_id,
+                                gap_start,
+                                not_before=effective_now + timedelta(minutes=10),
+                            )
                             gap_filled = True
                     latest_ts = _parse_utc_iso(result.get("latest_data_at"))
                     if latest_ts is not None:
                         active_store.update_last_data_at(provider_name, patient_id, latest_ts)
+                elif (
+                    last_data_dt is not None
+                    and threshold < (effective_now - last_data_dt) <= timedelta(hours=48)
+                ):
+                    # Device went quiet recently (<= 48h): once per gap_probe_interval, check only the unfilled gap (1 chunk max, avoids polling long-idle accounts)
+                    probe_interval = timedelta(
+                        minutes=runtime_settings.periodic_sync_gap_probe_interval_minutes
+                    )
+                    last_probed_dt = _parse_utc_iso(
+                        fresh_conn.get("last_gap_probed_at") or conn.get("last_gap_probed_at")
+                    )
+                    if last_probed_dt is None or (effective_now - last_probed_dt) >= probe_interval:
+                        gap_start = max(last_data_dt - overlap, min_allowed)
+                        if gap_start < effective_start:
+                            probe_result = await provider.request_backfill(
+                                patient_id=patient_id,
+                                access_token=active_token,
+                                start_time=gap_start,
+                                end_time=effective_start,
+                                chunk_days=provider.backfill_chunk_days,
+                                delay_seconds=runtime_settings.garmin_backfill_delay_seconds,
+                                max_attempts=runtime_settings.garmin_sync_max_attempts,
+                                publish_payload=_publish_one,
+                            )
+                            if probe_result.get("records_published", 0) > 0:
+                                probe_ts = _parse_utc_iso(probe_result.get("latest_data_at"))
+                                if probe_ts is not None:
+                                    active_store.update_last_data_at(provider_name, patient_id, probe_ts)
+                                active_store.set_pending_catchup_from(
+                                    provider_name,
+                                    patient_id,
+                                    gap_start,
+                                    not_before=effective_now + timedelta(minutes=10),
+                                )
+                            gap_filled = True
+                        active_store.update_last_gap_probed_at(provider_name, patient_id, effective_now)
 
                 reconcile_hours = runtime_settings.periodic_sync_reconcile_interval_hours
                 if reconcile_hours > 0:
@@ -262,8 +317,7 @@ async def run_periodic_sync_once(
                     if last_reconciled_dt is None:
                         linked_dt = _parse_utc_iso(conn.get("linked_at"))
                         if linked_dt is not None:
-                            # Deterministically stagger the first reconcile across the interval per patient
-                            # so large deployments do not burst all reconciliations in the same cycle.
+                            # Deterministically stagger the first reconcile across the interval per patient so large deployments do not burst all reconciliations in the same cycle
                             stagger_span = max(1, int(reconcile_hours * 3600))
                             offset_sec = zlib.crc32(f"{provider_name}:{patient_id}".encode("utf-8")) % stagger_span
                             last_reconciled_dt = linked_dt - timedelta(seconds=offset_sec)
@@ -292,6 +346,13 @@ async def run_periodic_sync_once(
                                 rec_ts = _parse_utc_iso(reconcile_result.get("latest_data_at"))
                                 if rec_ts is not None:
                                     active_store.update_last_data_at(provider_name, patient_id, rec_ts)
+                                if last_data_dt is None or (effective_start - last_data_dt) > threshold:
+                                    active_store.set_pending_catchup_from(
+                                        provider_name,
+                                        patient_id,
+                                        reconcile_start,
+                                        not_before=effective_now + timedelta(minutes=10),
+                                    )
                         active_store.update_last_reconciled_at(provider_name, patient_id, effective_now)
 
                 synced += 1
@@ -1038,6 +1099,9 @@ async def sync_provider(
     if published and polar_connection is None:
         now_synced = _to_utc_datetime(request.end_time, datetime.now(timezone.utc))
         store.update_last_synced_at(provider_name, request.patient_id, now_synced)
+        latest_ts = payload_latest_timestamp(payload)
+        if latest_ts is not None:
+            store.update_last_data_at(provider_name, request.patient_id, latest_ts)
 
     return SyncResponse(
         provider=provider_name,
@@ -1352,6 +1416,20 @@ async def _process_webhook_pull_targets(
 
             count = _payload_measurement_count(payload)
             if count > 0:
+                prev_last_data_dt = _parse_utc_iso(
+                    fresh_conn.get("last_data_at") or conn.get("last_data_at")
+                )
+                threshold = timedelta(
+                    minutes=get_settings().periodic_sync_gap_fill_threshold_minutes
+                )
+                # When a webhook wakes a connection after a >30m silence, schedule one follow-up catch-up after a 10m indexing cooldown
+                if prev_last_data_dt is not None and (effective_end - prev_last_data_dt) > threshold:
+                    store.set_pending_catchup_from(
+                        stored_provider,
+                        patient_id,
+                        effective_start,
+                        not_before=effective_end + timedelta(minutes=10),
+                    )
                 await _publish_or_enqueue_payload(payload, publisher, outbox)
                 store.update_last_data_at(
                     stored_provider,

@@ -166,16 +166,36 @@ class OuraProvider(BaseCloudProvider):
             return False
         return len(token.strip()) > 0
 
+    async def fetch_webhook_telemetry(
+        self,
+        *,
+        patient_id: str,
+        credentials: Dict[str, Any],
+        target: WebhookPullTarget,
+    ) -> IngestPayload:
+        return await self.fetch_telemetry(
+            patient_id=patient_id,
+            credentials=credentials,
+            start_time=target.start_time,
+            end_time=target.end_time,
+            data_types=target.data_types,
+        )
+
     async def fetch_telemetry(
         self,
         patient_id: str,
         credentials: Dict[str, Any],
         start_time: Optional[datetime] = None,
         end_time: Optional[datetime] = None,
+        data_types: Optional[List[str]] = None,
     ) -> IngestPayload:
         now = datetime.now(timezone.utc)
         start = start_time or (now - timedelta(days=1))
         end = end_time or now
+        if start.tzinfo is None:
+            start = start.replace(tzinfo=timezone.utc)
+        if end.tzinfo is None:
+            end = end.replace(tzinfo=timezone.utc)
 
         token = credentials.get("token") or credentials.get("access_token") or credentials.get("personal_token", "")
         mock_data = credentials.get("mock_data")
@@ -192,57 +212,64 @@ class OuraProvider(BaseCloudProvider):
             duration_list.extend(dur)
         else:
             headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
-            start_date_str = start.strftime("%Y-%m-%d")
-            end_date_str = end.strftime("%Y-%m-%d")
+            # Oura API v2 end_date is exclusive; only add +1d to end_date (plus timezone margin near midnight)
+            start_date_str = (start - timedelta(hours=12)).date().isoformat()
+            end_date_str = ((end + timedelta(hours=14)).date() + timedelta(days=1)).isoformat()
             start_dt_str = start.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             end_dt_str = end.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            wanted = {dt.strip().lower() for dt in (data_types or []) if dt and dt.strip()}
+
+            def _should_fetch(*names: str) -> bool:
+                return not wanted or bool(wanted.intersection(names))
 
             async with httpx.AsyncClient(timeout=15.0) as client:
                 # Track whether the access token already succeeded on any endpoint in this sync
                 any_endpoint_succeeded = False
 
                 # Sleep data (sleep periods & stages)
-                try:
-                    sleep_data = await self._fetch_paginated(
-                        client,
-                        f"{self.base_url.rstrip('/')}/usercollection/sleep",
-                        {"start_date": start_date_str, "end_date": end_date_str},
-                        headers,
-                    )
-                    if sleep_data is not None:
-                        any_endpoint_succeeded = True
-                        inst, dur = self._parse_sleep(sleep_data)
-                        instantaneous_list.extend(inst)
-                        duration_list.extend(dur)
-                except httpx.HTTPStatusError as e:
-                    status = e.response.status_code if e.response is not None else None
-                    if status == 429 or (status == 401 and not any_endpoint_succeeded):
-                        raise
-                    logger.warning("Failed to fetch Oura sleep: %s", e)
-                except Exception as e:
-                    logger.warning("Failed to fetch Oura sleep: %s", e)
+                if _should_fetch("sleep", "daily_sleep"):
+                    try:
+                        sleep_data = await self._fetch_paginated(
+                            client,
+                            f"{self.base_url.rstrip('/')}/usercollection/sleep",
+                            {"start_date": start_date_str, "end_date": end_date_str},
+                            headers,
+                        )
+                        if sleep_data is not None:
+                            any_endpoint_succeeded = True
+                            inst, dur = self._parse_sleep(sleep_data)
+                            instantaneous_list.extend(inst)
+                            duration_list.extend(dur)
+                    except httpx.HTTPStatusError as e:
+                        status = e.response.status_code if e.response is not None else None
+                        if status == 429 or (status == 401 and not any_endpoint_succeeded):
+                            raise
+                        logger.warning("Failed to fetch Oura sleep: %s", e)
+                    except Exception as e:
+                        logger.warning("Failed to fetch Oura sleep: %s", e)
 
                 # Daily Readiness & Daily Sleep score
-                try:
-                    readiness_data = await self._fetch_paginated(
-                        client,
-                        f"{self.base_url.rstrip('/')}/usercollection/daily_readiness",
-                        {"start_date": start_date_str, "end_date": end_date_str},
-                        headers,
-                    )
-                    if readiness_data is not None:
-                        any_endpoint_succeeded = True
-                        inst = self._parse_daily_readiness(readiness_data)
-                        instantaneous_list.extend(inst)
-                except httpx.HTTPStatusError as e:
-                    status = e.response.status_code if e.response is not None else None
-                    if status == 429 or (status == 401 and not any_endpoint_succeeded):
-                        raise
-                    logger.warning("Failed to fetch Oura readiness: %s", e)
-                except Exception as e:
-                    logger.warning("Failed to fetch Oura readiness: %s", e)
+                if _should_fetch("daily_readiness", "sleep", "daily_sleep"):
+                    try:
+                        readiness_data = await self._fetch_paginated(
+                            client,
+                            f"{self.base_url.rstrip('/')}/usercollection/daily_readiness",
+                            {"start_date": start_date_str, "end_date": end_date_str},
+                            headers,
+                        )
+                        if readiness_data is not None:
+                            any_endpoint_succeeded = True
+                            inst = self._parse_daily_readiness(readiness_data)
+                            instantaneous_list.extend(inst)
+                    except httpx.HTTPStatusError as e:
+                        status = e.response.status_code if e.response is not None else None
+                        if status == 429 or (status == 401 and not any_endpoint_succeeded):
+                            raise
+                        logger.warning("Failed to fetch Oura readiness: %s", e)
+                    except Exception as e:
+                        logger.warning("Failed to fetch Oura readiness: %s", e)
 
-                # Continuous Heart Rate
+                # Continuous Heart Rate (always included on webhook pulls)
                 try:
                     hr_data = await self._fetch_paginated(
                         client,
@@ -263,83 +290,87 @@ class OuraProvider(BaseCloudProvider):
                     logger.warning("Failed to fetch Oura heart rate: %s", e)
 
                 # Workouts
-                try:
-                    workout_data = await self._fetch_paginated(
-                        client,
-                        f"{self.base_url.rstrip('/')}/usercollection/workout",
-                        {"start_date": start_date_str, "end_date": end_date_str},
-                        headers,
-                    )
-                    if workout_data is not None:
-                        any_endpoint_succeeded = True
-                        cum, dur = self._parse_workouts(workout_data)
-                        cumulative_list.extend(cum)
-                        duration_list.extend(dur)
-                except httpx.HTTPStatusError as e:
-                    status = e.response.status_code if e.response is not None else None
-                    if status == 429 or (status == 401 and not any_endpoint_succeeded):
-                        raise
-                    logger.warning("Failed to fetch Oura workouts: %s", e)
-                except Exception as e:
-                    logger.warning("Failed to fetch Oura workouts: %s", e)
+                if _should_fetch("workout", "session"):
+                    try:
+                        workout_data = await self._fetch_paginated(
+                            client,
+                            f"{self.base_url.rstrip('/')}/usercollection/workout",
+                            {"start_date": start_date_str, "end_date": end_date_str},
+                            headers,
+                        )
+                        if workout_data is not None:
+                            any_endpoint_succeeded = True
+                            cum, dur = self._parse_workouts(workout_data)
+                            cumulative_list.extend(cum)
+                            duration_list.extend(dur)
+                    except httpx.HTTPStatusError as e:
+                        status = e.response.status_code if e.response is not None else None
+                        if status == 429 or (status == 401 and not any_endpoint_succeeded):
+                            raise
+                        logger.warning("Failed to fetch Oura workouts: %s", e)
+                    except Exception as e:
+                        logger.warning("Failed to fetch Oura workouts: %s", e)
 
                 # SpO2
-                try:
-                    spo2_data = await self._fetch_paginated(
-                        client,
-                        f"{self.base_url.rstrip('/')}/usercollection/daily_spo2",
-                        {"start_date": start_date_str, "end_date": end_date_str},
-                        headers,
-                    )
-                    if spo2_data is not None:
-                        any_endpoint_succeeded = True
-                        inst = self._parse_spo2(spo2_data)
-                        instantaneous_list.extend(inst)
-                except httpx.HTTPStatusError as e:
-                    status = e.response.status_code if e.response is not None else None
-                    if status == 429 or (status == 401 and not any_endpoint_succeeded):
-                        raise
-                    logger.info("Skipping Oura SpO2 (HTTP %s, likely missing scope)", status)
-                except Exception as e:
-                    logger.warning("Failed to fetch Oura SpO2: %s", e)
+                if _should_fetch("daily_spo2", "sleep"):
+                    try:
+                        spo2_data = await self._fetch_paginated(
+                            client,
+                            f"{self.base_url.rstrip('/')}/usercollection/daily_spo2",
+                            {"start_date": start_date_str, "end_date": end_date_str},
+                            headers,
+                        )
+                        if spo2_data is not None:
+                            any_endpoint_succeeded = True
+                            inst = self._parse_spo2(spo2_data)
+                            instantaneous_list.extend(inst)
+                    except httpx.HTTPStatusError as e:
+                        status = e.response.status_code if e.response is not None else None
+                        if status == 429 or (status == 401 and not any_endpoint_succeeded):
+                            raise
+                        logger.info("Skipping Oura SpO2 (HTTP %s, likely missing scope)", status)
+                    except Exception as e:
+                        logger.warning("Failed to fetch Oura SpO2: %s", e)
 
                 # Daily Activity (Steps)
-                try:
-                    activity_data = await self._fetch_paginated(
-                        client,
-                        f"{self.base_url.rstrip('/')}/usercollection/daily_activity",
-                        {"start_date": start_date_str, "end_date": end_date_str},
-                        headers,
-                    )
-                    if activity_data is not None:
-                        any_endpoint_succeeded = True
-                        cumulative_list.extend(self._parse_daily_activity(activity_data))
-                except httpx.HTTPStatusError as e:
-                    status = e.response.status_code if e.response is not None else None
-                    if status == 429 or (status == 401 and not any_endpoint_succeeded):
-                        raise
-                    logger.warning("Failed to fetch Oura daily activity: %s", e)
-                except Exception as e:
-                    logger.warning("Failed to fetch Oura daily activity: %s", e)
+                if _should_fetch("daily_activity"):
+                    try:
+                        activity_data = await self._fetch_paginated(
+                            client,
+                            f"{self.base_url.rstrip('/')}/usercollection/daily_activity",
+                            {"start_date": start_date_str, "end_date": end_date_str},
+                            headers,
+                        )
+                        if activity_data is not None:
+                            any_endpoint_succeeded = True
+                            cumulative_list.extend(self._parse_daily_activity(activity_data))
+                    except httpx.HTTPStatusError as e:
+                        status = e.response.status_code if e.response is not None else None
+                        if status == 429 or (status == 401 and not any_endpoint_succeeded):
+                            raise
+                        logger.warning("Failed to fetch Oura daily activity: %s", e)
+                    except Exception as e:
+                        logger.warning("Failed to fetch Oura daily activity: %s", e)
 
                 # VO2 Max
-                try:
-                    vo2_data = await self._fetch_paginated(
-                        client,
-                        f"{self.base_url.rstrip('/')}/usercollection/vO2_max",
-                        {"start_date": start_date_str, "end_date": end_date_str},
-                        headers,
-                    )
-                    if vo2_data is not None:
-                        any_endpoint_succeeded = True
-                        instantaneous_list.extend(self._parse_vo2_max(vo2_data))
-                except httpx.HTTPStatusError as e:
-                    status = e.response.status_code if e.response is not None else None
-                    if status == 429 or (status == 401 and not any_endpoint_succeeded):
-                        raise
-                    logger.info("Skipping Oura VO2 max (HTTP %s, likely missing scope)", status)
-                except Exception as e:
-                    logger.warning("Failed to fetch Oura VO2 max: %s", e)
+                if _should_fetch("vo2_max", "vO2_max"):
+                    try:
+                        vo2_data = await self._fetch_paginated(
+                            client,
+                            f"{self.base_url.rstrip('/')}/usercollection/vO2_max",
+                            {"start_date": start_date_str, "end_date": end_date_str},
+                            headers,
+                        )
+                        if vo2_data is not None:
+                            any_endpoint_succeeded = True
+                            instantaneous_list.extend(self._parse_vo2_max(vo2_data))
+                    except httpx.HTTPStatusError as e:
+                        status = e.response.status_code if e.response is not None else None
+                        if status == 429 or (status == 401 and not any_endpoint_succeeded):
+                            raise
+                        logger.info("Skipping Oura VO2 max (HTTP %s, likely missing scope)", status)
+                    except Exception as e:
+                        logger.warning("Failed to fetch Oura VO2 max: %s", e)
 
                 # Ring Configuration
                 try:
@@ -395,16 +426,29 @@ class OuraProvider(BaseCloudProvider):
             hw = ring.get("hardware_type")
             design = ring.get("design")
             hw_label: Optional[str] = None
+            hw_num: Optional[str] = None
             if isinstance(hw, str) and hw.strip():
                 cleaned_hw = hw.strip()
-                m = re.match(r"^gen\s*(\d+)$", cleaned_hw, flags=re.IGNORECASE)
-                hw_label = f"Gen {m.group(1)}" if m else cleaned_hw
+                m = re.match(r"^(?:gen|or|ring)\s*(\d+)$", cleaned_hw, flags=re.IGNORECASE)
+                if m:
+                    hw_num = m.group(1)
+                    hw_label = f"Gen {hw_num}"
+                else:
+                    hw_label = cleaned_hw
             design_label: Optional[str] = None
             if isinstance(design, str) and design.strip():
                 cleaned_design = design.strip().replace("_", " ").replace("-", " ")
                 if cleaned_design.lower() not in ("unknown", "other", "none"):
-                    # Avoid redundant 'Gen 4 Ring4'
-                    if not (hw_label and cleaned_design.lower().replace(" ", "") in (hw_label.lower().replace(" ", ""), f"ring{hw_label[-1]}")):
+                    compact_design = cleaned_design.lower().replace(" ", "")
+                    redundant = (
+                        {f"gen{hw_num}", f"ring{hw_num}", f"or{hw_num}"}
+                        if hw_num
+                        else set()
+                    )
+                    if hw_label:
+                        redundant.add(hw_label.lower().replace(" ", ""))
+                    # Avoid redundant
+                    if compact_design not in redundant:
                         design_label = " ".join(w.capitalize() for w in cleaned_design.split())
             parts = [p for p in (hw_label, design_label) if p]
             if parts:

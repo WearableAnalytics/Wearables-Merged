@@ -36,7 +36,13 @@ type WorkoutTimelineCardProps = {
   sourceMap: Map<string, SourceInfo>;
   isDark: boolean;
   onInspectRange?: (range: [number, number]) => void;
-  focusedWorkout?: { startMs: number; sourceId?: string; label?: string; nonce: number } | null;
+  focusedWorkout?: {
+    startMs: number;
+    endMs?: number;
+    sourceId?: string;
+    label?: string;
+    nonce: number;
+  } | null;
 };
 
 /**
@@ -198,6 +204,7 @@ function buildMiniChartOption(
       axisLabel: {
         color: textColor,
         fontSize: 10,
+        hideOverlap: true,
         formatter: (value: number) =>
           new Date(value).toLocaleTimeString('en-GB', {
             hour: '2-digit',
@@ -593,12 +600,22 @@ function WorkoutDetailPanel({
                   {activeChart.unit ? ` (${activeChart.unit})` : ''}
                 </span>
               )}
-              <span>{activeChart.sourceLabel}</span>
+              <span className="inline-flex items-center gap-1.5">
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: activeChart.color }}
+                />
+                <span>{activeChart.sourceLabel}</span>
+              </span>
             </div>
             {activeChart.min !== null && activeChart.max !== null ? (
-              <span className="tabular-nums">
-                Min {Math.round(activeChart.min)}, max {Math.round(activeChart.max)}
-                {activeChart.unit ? ` ${activeChart.unit}` : ''}
+              <span className="inline-flex items-center gap-2 tabular-nums">
+                <span>Min {Math.round(activeChart.min)}</span>
+                <span className="h-2.5 w-px bg-border" />
+                <span>
+                  Max {Math.round(activeChart.max)}
+                  {activeChart.unit ? ` ${activeChart.unit}` : ''}
+                </span>
               </span>
             ) : null}
           </div>
@@ -649,10 +666,15 @@ export function WorkoutTimelineCard({
         if (dur <= 0) continue;
         const startMs = new Date(pt.ts).getTime();
         if (!Number.isFinite(startMs)) continue;
+        const startDt = new Date(startMs);
+        const isLocalMidnight =
+          startDt.getHours() === 0 &&
+          startDt.getMinutes() === 0 &&
+          startDt.getSeconds() === 0;
         const isUntypedMidnightSummary =
           s.sourceId === 'garmin' &&
           !pt.activityType &&
-          startMs % 86_400_000 === 0;
+          (startMs % 86_400_000 === 0 || isLocalMidnight);
         if (isUntypedMidnightSummary) continue;
 
         const activityLabel = formatWorkoutType(pt.activityType);
@@ -727,22 +749,38 @@ export function WorkoutTimelineCard({
 
   useEffect(() => {
     if (!focusedWorkout || sessions.length === 0) return;
-    const { startMs } = focusedWorkout;
-    const overlapping = sessions.filter(
-      (s) => Math.abs(s.startMs - startMs) <= 5 * 60_000 || (startMs >= s.startMs && startMs <= s.endMs),
-    );
-    if (overlapping.length === 0) return;
+    const { startMs, endMs, label } = focusedWorkout;
+    const overlapping = sessions.filter((s) => {
+      const labelsCompatible =
+        !label ||
+        s.activityLabel === label ||
+        s.activityLabel === 'Workout' ||
+        label === 'Workout';
+      if (!labelsCompatible) return false;
+      if (typeof endMs === 'number' && endMs > startMs) {
+        const overlapMs = Math.min(s.endMs, endMs) - Math.max(s.startMs, startMs);
+        if (overlapMs <= 0) return false;
+        const unionMs = Math.max(s.endMs, endMs) - Math.min(s.startMs, startMs);
+        return unionMs > 0 && overlapMs / unionMs >= 0.7;
+      }
+      return Math.abs(s.startMs - startMs) <= 2 * 60_000;
+    });
+    const matched =
+      overlapping.length > 0
+        ? overlapping
+        : sessions.filter((s) => Math.abs(s.startMs - startMs) <= 2 * 60_000);
+    if (matched.length === 0) return;
     setSelectedSport(null);
-    const maxIdx = Math.max(...overlapping.map((s) => sessions.indexOf(s)));
+    const maxIdx = Math.max(...matched.map((s) => sessions.indexOf(s)));
     if (maxIdx >= INITIAL_VISIBLE_SESSIONS) {
       setShowAllSessions(true);
     }
-    const targetKeys = new Set(overlapping.map((s) => s.key));
+    const targetKeys = new Set(matched.map((s) => s.key));
     setExpandedKeys(targetKeys);
     setHighlightedKeys(targetKeys);
-    const first = overlapping[0];
-    const minStart = Math.min(...overlapping.map((s) => s.startMs));
-    const maxEnd = Math.max(...overlapping.map((s) => s.endMs));
+    const first = matched[0];
+    const minStart = Math.min(...matched.map((s) => s.startMs));
+    const maxEnd = Math.max(...matched.map((s) => s.endMs));
     if (onInspectRange) {
       onInspectRange([minStart - 5 * 60_000, maxEnd + 5 * 60_000]);
     }
@@ -761,14 +799,22 @@ export function WorkoutTimelineCard({
   return (
     <div className="space-y-3 pt-1">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-        <span>
-          <strong className="text-foreground">{filteredSessions.length}</strong>{' '}
-          {filteredSessions.length === 1 ? 'session' : 'sessions'},{' '}
-          <strong className="text-foreground">{formatMinutes(totalMins)}</strong> total
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span>
+            <strong className="text-foreground">{filteredSessions.length}</strong>{' '}
+            {filteredSessions.length === 1 ? 'session' : 'sessions'}
+          </span>
+          <span className="h-3 w-px bg-border" />
+          <span>
+            <strong className="text-foreground">{formatMinutes(totalMins)}</strong> total
+          </span>
           {filteredSessions.length > 0 ? (
-            <span className="ml-2 text-[11px] opacity-75">Click a session for details</span>
+            <>
+              <span className="h-3 w-px bg-border" />
+              <span className="text-[11px] opacity-75">Click a session for details</span>
+            </>
           ) : null}
-        </span>
+        </div>
         {bySport.length > 0 ? (
           <div className="flex flex-wrap items-center gap-1.5">
             {activeSport ? (
@@ -842,8 +888,12 @@ export function WorkoutTimelineCard({
                   )}
                   <div className="min-w-0">
                     <div className="truncate font-medium text-foreground">{s.activityLabel}</div>
-                    <div className="text-[11px] text-muted-foreground">
-                      {fmtDate(s.startMs)}, {fmtTime(s.startMs)} - {fmtTime(s.endMs)}
+                    <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                      <span>{fmtDate(s.startMs)}</span>
+                      <span className="h-2.5 w-px bg-border" />
+                      <span className="tabular-nums">
+                        {fmtTime(s.startMs)} - {fmtTime(s.endMs)}
+                      </span>
                     </div>
                   </div>
                 </div>

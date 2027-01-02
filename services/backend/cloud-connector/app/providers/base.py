@@ -66,13 +66,35 @@ class WebhookPullTarget:
 _DEVICE_MODEL_KEYS = (
     "deviceName",
     "device_name",
+    "deviceNames",
+    "device_names",
     "deviceModel",
     "device_model",
+    "modelName",
+    "model_name",
+    "productName",
+    "product_name",
     "device",
     "model",
     "hardware_type",
     "generation",
 )
+
+_IGNORED_DEVICE_STRINGS = frozenset({"unknown", "none", "null", "n/a", "manual", "other"})
+
+
+def _clean_device_str(val: Any) -> Optional[str]:
+    if not isinstance(val, str):
+        return None
+    cleaned = val.strip()
+    if (
+        not cleaned
+        or len(cleaned) > 128
+        or cleaned.isdigit()
+        or cleaned.lower() in _IGNORED_DEVICE_STRINGS
+    ):
+        return None
+    return cleaned
 
 
 def extract_device_model(obj: Any, _depth: int = 0) -> Optional[str]:
@@ -82,10 +104,19 @@ def extract_device_model(obj: Any, _depth: int = 0) -> Optional[str]:
     if isinstance(obj, dict):
         for key in _DEVICE_MODEL_KEYS:
             val = obj.get(key)
-            if isinstance(val, str):
-                cleaned = val.strip()
-                if cleaned and len(cleaned) <= 128 and not cleaned.isdigit():
-                    return cleaned
+            cleaned = _clean_device_str(val)
+            if cleaned:
+                return cleaned
+            if isinstance(val, list):
+                names: List[str] = []
+                for entry in val[:10]:
+                    name = _clean_device_str(entry) or (
+                        extract_device_model(entry, _depth + 1) if isinstance(entry, dict) else None
+                    )
+                    if name and name not in names:
+                        names.append(name)
+                if names:
+                    return ", ".join(names)
             elif isinstance(val, dict):
                 nested = extract_device_model(val, _depth + 1)
                 if nested:

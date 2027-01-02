@@ -90,7 +90,7 @@ export function EChartBox({
           startValue?: number;
           endValue?: number;
         }>;
-        xAxis?: Array<{ min?: number; max?: number }>;
+        xAxis?: Array<{ type?: string; min?: number; max?: number }>;
       };
       const dz = opt.dataZoom?.[0];
       const zoomed = (opt.dataZoom ?? []).some(
@@ -111,6 +111,10 @@ export function EChartBox({
       zoomDebounceRef.current = setTimeout(() => {
         if (!zoomed) {
           onZoomRangeRef.current?.(null);
+          return;
+        }
+        // Only time-range zoom callbacks for time axes
+        if (opt.xAxis?.[0]?.type !== 'time') {
           return;
         }
         let sVal = typeof dz?.startValue === 'number' ? dz.startValue : Number.NaN;
@@ -262,9 +266,13 @@ export function EChartBox({
     instance.dispatchAction({ type: 'dataZoom', start: nextStart, end: nextEnd });
   };
 
+  const hasDataZoom = Array.isArray(option.dataZoom)
+    ? option.dataZoom.length > 0
+    : Boolean(option.dataZoom);
+
   return (
     <div className={`relative w-full select-none ${className}`}>
-      {isZoomed || showZoomControls ? (
+      {hasDataZoom && (isZoomed || showZoomControls) ? (
         <div className="absolute left-11 top-0 z-10 inline-flex items-center gap-0.5 rounded border border-border/60 bg-background/80 px-0.5 py-0.5 text-[10px] font-medium text-muted-foreground backdrop-blur-sm">
           <button
             type="button"

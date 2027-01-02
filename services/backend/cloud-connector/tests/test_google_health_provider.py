@@ -733,7 +733,7 @@ def test_google_health_parses_protobuf_int64_string_values():
     )
     assert [m.value for m in cum if m.type == "STEPS"] == [42.0]
     assert [m.value for m in cum if m.type == "DISTANCE_WALKING_RUNNING"] == [1.5]
-    assert [m.value for m in cum if m.type == "FLOORS_CLIMBED"] == [3.0]
+    assert [m.value for m in cum if m.type == "FLIGHTS_CLIMBED"] == [3.0]
     assert [m.value for m in inst if m.type == "HEART_RATE"] == [62.0]
     assert [m.value for m in inst if m.type == "RESTING_HEART_RATE"] == [58.0]
     assert [m.value for m in inst if m.type == "WEIGHT"] == [75.2]

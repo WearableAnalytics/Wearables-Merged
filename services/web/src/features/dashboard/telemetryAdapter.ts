@@ -47,6 +47,7 @@ const METRIC_ALIASES: Record<string, string> = {
   SLEEP_SESSION: 'SLEEP_ASLEEP',
   STEPS: 'STEPS',
   STEP_COUNT: 'STEPS',
+  FLOORS_CLIMBED: 'FLIGHTS_CLIMBED',
   CALORIES: 'CALORIES',
   ACTIVE_CALORIES: 'CALORIES',
   ACTIVE_ENERGY: 'CALORIES',
@@ -122,8 +123,6 @@ function asNonEmptyString(val: unknown): string | undefined {
   return typeof val === 'string' && val.trim() ? val.trim() : undefined;
 }
 
-const lastKnownDeviceHintByPatient = new Map<string, Map<string, string>>();
-
 const GENERIC_FORM_FACTORS = new Set([
   'watch',
   'phone',
@@ -147,23 +146,11 @@ function isPhoneHintLine(val: string): boolean {
   return /^via\s+/i.test(trimmed) || /\((android|ios)\b/i.test(trimmed);
 }
 
-function isGenericDeviceHint(val?: string): boolean {
-  if (!val) return true;
-  const trimmed = val.trim();
-  if (!trimmed) return true;
-  if (GENERIC_FORM_FACTORS.has(trimmed.toLowerCase())) return true;
-  return (
-    trimmed === 'Cloud Connector' ||
-    /\b(cloud|api)\b/i.test(trimmed) ||
-    isPhoneHintLine(trimmed)
-  );
-}
-
 function formatReadableDeviceHint(raw: string, sourceId: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return trimmed;
   if (sourceId === 'oura') {
-    const genMatch = /^gen\s*(\d+)(?:\s+(.+))?$/i.exec(trimmed);
+    const genMatch = /^(?:gen|or|ring)\s*(\d+)(?:\s+(.+))?$/i.exec(trimmed);
     if (genMatch) {
       const rest = genMatch[2]
         ? ' ' +
@@ -175,6 +162,9 @@ function formatReadableDeviceHint(raw: string, sourceId: string): string {
         : '';
       return `Gen ${genMatch[1]}${rest}`;
     }
+  }
+  if (sourceId === 'google_health' && /\s+phone$/i.test(trimmed)) {
+    return trimmed.replace(/\s+phone$/i, '').trim();
   }
   if (GENERIC_FORM_FACTORS.has(trimmed.toLowerCase())) {
     return trimmed
@@ -226,9 +216,13 @@ function formatAppOrVendorLabel(raw: string): string | undefined {
   if (!trimmed || looksLikeOpaqueId(trimmed)) return undefined;
   if (GENERIC_PLATFORM_TOKENS.has(lower.replace(/[^a-z0-9]+/g, '_'))) return undefined;
   if (lower.startsWith('cloud-connector:')) return undefined;
-  // Built in OS health store 
+  // Built in OS health store
   if (lower.startsWith('com.android.healthconnect') || lower === 'com.apple.health' || lower.startsWith('com.apple.health.')) {
     return 'Phone';
+  }
+  // Google Health Android app kept the legacy Fitbit package ID after rebranding
+  if (lower === 'com.fitbit.fitbitmobile' || lower.startsWith('com.fitbit.fitbitmobile.')) {
+    return 'Google Health';
   }
 
   if (lower.includes('garmin')) return 'Garmin';
@@ -328,9 +322,19 @@ function extractSource(
 
     let originPart = wearableModel ? formatReadableDeviceHint(wearableModel, id) : undefined;
     if (vendorLabel) {
-      if (!originPart) {
+      // Avoid repeating the phone model on the origin line when it is already shown on the "via <Phone>" line
+      const repeatsPhone =
+        (vendorLabel === 'Phone' || vendorLabel === 'Google Health') &&
+        Boolean(originPart) &&
+        Boolean(phoneHint) &&
+        phoneHint!.toLowerCase().includes(originPart!.toLowerCase());
+      if (!originPart || repeatsPhone) {
         originPart = vendorLabel;
-      } else if (!originPart.toLowerCase().includes(vendorLabel.toLowerCase()) && !isPackageName(vendorLabel)) {
+      } else if (
+        vendorLabel !== 'Google Health' &&
+        !originPart.toLowerCase().includes(vendorLabel.toLowerCase()) &&
+        !isPackageName(vendorLabel)
+      ) {
         originPart = `${vendorLabel} ${originPart}`;
       }
     }
@@ -786,10 +790,15 @@ function buildDashboardPayloadFromItems(
         }
         const isHealthHub = sourceId === 'health_connect' || sourceId === 'apple_health';
         // Drop generic form factors (e.g. "Watch") when concrete model is known
-        const cleanedOrigins =
+        const withoutGeneric =
           !isHealthHub && hasConcreteOrigin(mergedOrigins)
             ? mergedOrigins.filter((o) => !GENERIC_FORM_FACTORS.has(o.toLowerCase()))
             : mergedOrigins;
+        // Drop brand name when a more specific label with the same brand prefix exists (e.g. "Garmin" + "Garmin Watch")
+        const cleanedOrigins = withoutGeneric.filter((o) => {
+          const prefix = `${o.toLowerCase()} `;
+          return !withoutGeneric.some((other) => other.toLowerCase().startsWith(prefix));
+        });
         const phone = nxt.phone ?? cur.phone;
         const parts = [cleanedOrigins.join(', '), phone].filter(Boolean);
         if (parts.length > 0) existingSource.deviceHint = parts.join('\n');
@@ -832,12 +841,24 @@ function buildDashboardPayloadFromItems(
         ? rawActivityType.trim()
         : undefined;
 
+    const pointDeviceHint = (() => {
+      if (!deviceHint) return undefined;
+      const origins = deviceHint
+        .split('\n')
+        .map((l) => l.trim())
+        .filter((l) => Boolean(l) && !isPhoneHintLine(l))
+        .flatMap((l) => l.split(',').map((s) => s.trim()).filter(Boolean))
+        .filter((o) => o !== 'Cloud Connector' && !/\b(cloud|api)\b/i.test(o));
+      return origins.length > 0 ? origins.join(', ') : undefined;
+    })();
+
     const point: DataPoint = {
       ts: item.timestamp,
       value: primaryVal ?? 0,
       ...(secondaryVal !== undefined ? { valueSecondary: secondaryVal } : {}),
       ...(sleepStage ? { sleepStage } : {}),
       ...(activityType ? { activityType } : {}),
+      ...(pointDeviceHint ? { deviceHint: pointDeviceHint } : {}),
       ...(parseNumeric(item.fields?.duration_minutes ?? item.fields?.duration) !== null
         ? {
           durationMinutes:
@@ -990,28 +1011,11 @@ function buildDashboardPayloadFromItems(
     seriesMap.delete(key);
   }
 
-  let remembered = lastKnownDeviceHintByPatient.get(patientId);
-  if (!remembered) {
-    remembered = new Map<string, string>();
-    lastKnownDeviceHintByPatient.set(patientId, remembered);
-  }
-  const finalizedSources = Array.from(sourcesMap.values()).map((src) => {
-    if (src.deviceHint && !isGenericDeviceHint(src.deviceHint)) {
-      remembered!.set(src.id, src.deviceHint);
-      return src;
-    }
-    const cachedHint = remembered!.get(src.id);
-    if (cachedHint) {
-      return { ...src, deviceHint: cachedHint };
-    }
-    return src;
-  });
-
   return {
     patientId,
     rangeDays,
     generatedAt: generatedAtIso ?? new Date().toISOString(),
-    sources: finalizedSources,
+    sources: Array.from(sourcesMap.values()),
     series: Array.from(seriesMap.values()),
   };
 }

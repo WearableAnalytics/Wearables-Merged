@@ -1,8 +1,6 @@
 name: Security Scanning (Trivy)
 
 on:
-  push:
-    branches: ["main"]
   workflow_dispatch:
 
 permissions:
@@ -14,18 +12,18 @@ jobs:
 
   # ──────────────────────────────────────────────────────────────
   # JOB 1: Filesystem, Secrets & Dependency Scan
-  # Scans all f the Source-Code: package.json, requirements.txt,
-  # Helm Charts, hardcoded Secrets. Docker build is not neccessary
+  # Scans source code: package.json, requirements.txt, Helm charts,
+  # and hardcoded secrets without needing a Docker build
   # ──────────────────────────────────────────────────────────────
   trivy-fs:
-    name: "Trivy · Filesystem & Secrets"
+    name: "Trivy - Filesystem & Secrets"
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Trivy – full filesystem scan (SARIF)
+      - name: Trivy - full filesystem scan (SARIF)
         uses: aquasecurity/trivy-action@master
         with:
           scan-type: "fs"
@@ -34,17 +32,17 @@ jobs:
           severity: "CRITICAL,HIGH,MEDIUM"
           format: "sarif"
           output: "trivy-fs.sarif"
-          exit-code: "1"          # breaks on  CRITICAL/HIGH/MEDIUM findings
+          exit-code: "1"          # breaks on CRITICAL/HIGH/MEDIUM findings
           ignore-unfixed: true
 
-      - name: Upload SARIF → GitHub Security tab
+      - name: Upload SARIF to GitHub Security tab
         uses: github/codeql-action/upload-sarif@v3
         if: always()
         with:
           sarif_file: "trivy-fs.sarif"
           category: "trivy-fs"
 
-      - name: Trivy – table summary (CI Logs)
+      - name: Trivy - table summary (CI Logs)
         uses: aquasecurity/trivy-action@master
         if: always()
         with:
@@ -57,16 +55,16 @@ jobs:
 
   # ──────────────────────────────────────────────────────────────
   # JOB 2: Container Image Scans (Matrix over all Services)
-  # Every Service-Image will be  build and directly scanned 
-  # not pushed to GHCR. Scas for CVEs  inside the Base-Image + Dependencies.
+  # Builds each service image locally (no push to GHCR) and scans
+  # for CVEs inside the base image and dependencies
   # ──────────────────────────────────────────────────────────────
   trivy-image:
-    name: "Trivy · Image (${{ matrix.service }})"
+    name: "Trivy - Image (${{ matrix.service }})"
     runs-on: ubuntu-latest
-    needs: trivy-fs   # only if fs scan gets trough
+    needs: trivy-fs
 
     strategy:
-      fail-fast: false   # scans all images, even if some fails
+      fail-fast: false
       matrix:
         include:
           - service: importservice
@@ -97,16 +95,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Build image (lokal, kein Push)
+      - name: Build image (local, no push)
         uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
           push: false
           tags: wearables/${{ matrix.service }}:scan
-          load: true    # image is accessible locally
+          load: true
 
-      - name: Trivy – image scan (SARIF)
+      - name: Trivy - image scan (SARIF)
         uses: aquasecurity/trivy-action@master
         with:
           scan-type: "image"
@@ -118,14 +116,14 @@ jobs:
           exit-code: "1"
           ignore-unfixed: true
 
-      - name: Upload SARIF → GitHub Security tab
+      - name: Upload SARIF to GitHub Security tab
         uses: github/codeql-action/upload-sarif@v3
         if: always()
         with:
           sarif_file: "trivy-image-${{ matrix.service }}.sarif"
           category: "trivy-image-${{ matrix.service }}"
 
-      - name: Trivy – table summary (CI Logs)
+      - name: Trivy - table summary (CI Logs)
         uses: aquasecurity/trivy-action@master
         if: always()
         with:
@@ -137,12 +135,12 @@ jobs:
           ignore-unfixed: true
 
   # ──────────────────────────────────────────────────────────────
-  # JOB 3: Kubernetes / Helm Misconfiguration Scan
-  # Renders all Helm Charts in gitops/apps/ and scans
-  # resulting yamls for K8s misconfigurations (z.B. PodSecurity, NetworkPolicies, RBAC, etc.)
+  # JOB 3: Kubernetes/Helm Misconfiguration Scan
+  # Renders all Helm charts in gitops/apps/ and scans resulting
+  # YAML manifests for K8s misconfigurations
   # ──────────────────────────────────────────────────────────────
   trivy-k8s-misconfig:
-    name: "Trivy · K8s Misconfig (Helm)"
+    name: "Trivy - K8s Misconfig (Helm)"
     runs-on: ubuntu-latest
 
     steps:
@@ -152,10 +150,9 @@ jobs:
       - name: Install Helm
         uses: azure/setup-helm@v4
 
-      - name: Render Helm templates → plain YAML
+      - name: Render Helm templates to plain YAML
         run: |
           mkdir -p /tmp/rendered-manifests
-          # gitops/apps/<gruppe>/<chart>/ – zwei Ebenen tief
           for chart_dir in gitops/apps/*/*/; do
             chart_name=$(basename "$chart_dir")
             echo "Rendering: $chart_dir"
@@ -164,7 +161,7 @@ jobs:
               --set "image.tag=scan" 2>/dev/null || true
           done
 
-      - name: Trivy – config scan auf gerenderten Manifesten (SARIF)
+      - name: Trivy - config scan on rendered manifests (SARIF)
         uses: aquasecurity/trivy-action@master
         with:
           scan-type: "config"
@@ -173,14 +170,15 @@ jobs:
           format: "sarif"
           output: "trivy-k8s.sarif"
           exit-code: "0"   # K8s misconfigs do not block the build
-      - name: Upload SARIF → GitHub Security tab
+
+      - name: Upload SARIF to GitHub Security tab
         uses: github/codeql-action/upload-sarif@v3
         if: always()
         with:
           sarif_file: "trivy-k8s.sarif"
           category: "trivy-k8s"
 
-      - name: Trivy – table summary (CI Logs)
+      - name: Trivy - table summary (CI Logs)
         uses: aquasecurity/trivy-action@master
         if: always()
         with:

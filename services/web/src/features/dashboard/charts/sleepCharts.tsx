@@ -197,6 +197,21 @@ export function buildSleepStagesStackedOption(
   const stageOrder: SleepStage[] = ['deep', 'light', 'rem', 'awake'];
 
   return {
+    ...(nights.length > 1
+      ? {
+        dataZoom: [
+          {
+            type: 'inside' as const,
+            xAxisIndex: 0,
+            filterMode: 'none' as const,
+            zoomOnMouseWheel: 'ctrl',
+            moveOnMouseMove: true,
+            moveOnMouseWheel: false,
+            minValueSpan: 1,
+          },
+        ],
+      }
+      : {}),
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
@@ -226,31 +241,34 @@ export function buildSleepStagesStackedOption(
             </div>`;
           })
           .join('');
-        return `<div style="min-width:170px">
-          <div style="font-weight:600;margin-bottom:2px">${night.label}, ${fmt(night.startMs)}-${fmt(night.endMs)}</div>
-          <div style="font-size:11px;opacity:0.75;margin-bottom:6px">Asleep: ${formatMinutes(night.asleepMins)}, in bed: ${formatMinutes(night.totalBedMins)}</div>
+        return `<div style="min-width:190px">
+          <div style="display:flex;justify-content:space-between;gap:12px;font-weight:600;margin-bottom:2px"><span>${night.label}</span><span>${fmt(night.startMs)}-${fmt(night.endMs)}</span></div>
+          <div style="display:flex;justify-content:space-between;gap:12px;font-size:11px;opacity:0.75;margin-bottom:6px"><span>Asleep ${formatMinutes(night.asleepMins)}</span><span>In bed ${formatMinutes(night.totalBedMins)}</span></div>
           ${rows}
         </div>`;
       },
     },
     legend: {
+      type: 'scroll',
       top: 0,
       right: 0,
       itemWidth: 10,
       itemHeight: 10,
+      pageIconSize: 10,
+      pageIconColor: axisColor,
+      pageIconInactiveColor: splitLineColor,
+      pageTextStyle: { color: axisColor, fontSize: 10 },
       textStyle: { color: axisColor, fontSize: 11 },
     },
     grid: { top: 28, right: 14, bottom: 26, left: 42 },
     xAxis: {
       type: 'category',
       data: nights.map((n) => n.label),
-      axisLabel: { color: axisColor, fontSize: 11 },
+      axisLabel: { color: axisColor, fontSize: 11, hideOverlap: true },
       axisLine: { lineStyle: { color: splitLineColor } },
     },
     yAxis: {
       type: 'value',
-      name: 'h',
-      nameTextStyle: { color: axisColor, fontSize: 10 },
       axisLabel: { color: axisColor, fontSize: 11 },
       splitLine: { lineStyle: { color: splitLineColor } },
     },
@@ -453,6 +471,21 @@ export function buildSleepScheduleOption(
   const multi = entries.length > 1;
 
   return {
+    ...(labels.length > 1
+      ? {
+        dataZoom: [
+          {
+            type: 'inside' as const,
+            xAxisIndex: 0,
+            filterMode: 'none' as const,
+            zoomOnMouseWheel: 'ctrl',
+            moveOnMouseMove: true,
+            moveOnMouseWheel: false,
+            minValueSpan: 1,
+          },
+        ],
+      }
+      : {}),
     tooltip: {
       trigger: 'item',
       backgroundColor: tooltipBg,
@@ -482,10 +515,15 @@ export function buildSleepScheduleOption(
     },
     legend: multi
       ? {
+        type: 'scroll',
         top: 0,
         right: 0,
         itemWidth: 10,
         itemHeight: 10,
+        pageIconSize: 10,
+        pageIconColor: axisColor,
+        pageIconInactiveColor: splitLineColor,
+        pageTextStyle: { color: axisColor, fontSize: 10 },
         textStyle: { color: axisColor, fontSize: 11 },
       }
       : undefined,
@@ -493,7 +531,7 @@ export function buildSleepScheduleOption(
     xAxis: {
       type: 'category',
       data: labels,
-      axisLabel: { color: axisColor, fontSize: 11 },
+      axisLabel: { color: axisColor, fontSize: 11, hideOverlap: true },
       axisLine: { lineStyle: { color: splitLineColor } },
     },
     yAxis: {
@@ -514,6 +552,7 @@ export function buildSleepScheduleOption(
       return {
         name: entry.label,
         type: 'custom' as const,
+        clip: true,
         itemStyle: { color },
         renderItem: (_params, api) => {
           const catIndex = api.value(0) as number;
@@ -682,6 +721,21 @@ export function buildSleepNightlyBarOption(
   return {
     hasRawSegments,
     option: {
+      ...(xLabels.length > 1
+        ? {
+          dataZoom: [
+            {
+              type: 'inside' as const,
+              xAxisIndex: 0,
+              filterMode: 'none' as const,
+              zoomOnMouseWheel: 'ctrl',
+              moveOnMouseMove: true,
+              moveOnMouseWheel: false,
+              minValueSpan: 1,
+            },
+          ],
+        }
+        : {}),
       tooltip: {
         trigger: 'axis',
         axisPointer: { type: 'shadow' },
@@ -692,26 +746,29 @@ export function buildSleepNightlyBarOption(
           typeof val === 'number' ? `${formatNum(val, 1)} h` : '—',
       },
       legend:
-        echartsSeries.length > 1
+        echartsSeries.length >= 1
           ? {
+            type: 'scroll',
             top: 0,
             right: 8,
             itemWidth: 10,
             itemHeight: 8,
+            pageIconSize: 10,
+            pageIconColor: axisColor,
+            pageIconInactiveColor: splitLineColor,
+            pageTextStyle: { color: axisColor, fontSize: 10 },
             textStyle: { color: axisColor, fontSize: 11 },
           }
           : undefined,
-      grid: { top: echartsSeries.length > 1 ? 30 : 14, right: 16, bottom: 26, left: 46 },
+      grid: { top: echartsSeries.length >= 1 ? 30 : 14, right: 16, bottom: 26, left: 46 },
       xAxis: {
         type: 'category',
         data: xLabels,
-        axisLabel: { color: axisColor, fontSize: 11 },
+        axisLabel: { color: axisColor, fontSize: 11, hideOverlap: true },
         axisLine: { lineStyle: { color: splitLineColor } },
       },
       yAxis: {
         type: 'value',
-        name: 'h',
-        nameTextStyle: { color: axisColor, fontSize: 11 },
         axisLabel: { color: axisColor, fontSize: 11 },
         splitLine: { lineStyle: { color: splitLineColor } },
       },
