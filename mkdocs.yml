@@ -78,10 +78,13 @@ nav:
           - Active Mappings: services/fhir-mapper-validator/mappings.md
       - Wearables BFF:
           - services/wearables-bff/index.md
+          - Access Control: services/wearables-bff/access-control.md
           - Hospital FHIR Server: services/wearables-bff/hospital-fhir.md
           - Demo Patients: services/wearables-bff/demo-patients.md
       - Web Frontend:
           - services/web/index.md
+          - Patient Dashboard: services/web/dashboard.md
+          - User Access: services/web/user-access.md
   - Benchmarking:
       - benchmarking/index.md
       - Data sets:

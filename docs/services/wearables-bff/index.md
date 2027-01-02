@@ -1,6 +1,12 @@
 # Wearables BFF (`wearables-bff`)
 
-Node.js/Express Backend-for-Frontend for accounts, magic-link login, study cases, QR JWTs and live telemetry SSE streams.
+Node.js/Express Backend-for-Frontend for accounts, magic-link login, patient/group access control, study cases, QR JWTs and live telemetry SSE streams.
+
+## Sections
+
+- **[Access Control](access-control.md):** Roles, global policy modes, access groups, direct patient access and enforcement across BFF/Grafana
+- **[Hospital FHIR Server](hospital-fhir.md):** Case lookup and hospital FHIR integration
+- **[Demo Patients](demo-patients.md):** Demo/mock patient setup
 
 ## Email Delivery (SMTP)
 
@@ -26,4 +32,5 @@ No code changes are needed to switch to Charité SMTP:
 2. Update `SMTP_USER` and `SMTP_PASS`, or remove both with `./gitops/secrets/seal.sh delete ...` if the Charité relay does not require auth
 3. Delete the temporary `MAILER_FROM_EMAIL` (and `BREVO_API_KEY` if unused) from `wearables-bff-secrets` so `noreply@wearables.charite.de` from `gitops/apps/services/wearables-bff/values.yaml` is used again
 4. Push for Argo CD to sync, optional restart the deployment
+
 
