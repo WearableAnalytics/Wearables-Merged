@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Check,
   ChevronDown,
+  ChevronRight,
   Clock,
   Pencil,
   Plus,
@@ -432,7 +433,17 @@ export function AdminAccessManagementView({
     'all' | 'admin' | 'practitioner' | 'researcher'
   >('all');
   const [onlyZeroAccess, setOnlyZeroAccess] = useState(false);
+  const [expandedOverviewCells, setExpandedOverviewCells] = useState<
+    Record<string, boolean>
+  >({});
 
+  const [groupSearch, setGroupSearch] = useState('');
+  const [expandedGroupIds, setExpandedGroupIds] = useState<Record<string, boolean>>({});
+  const [groupItemFilter, setGroupItemFilter] = useState<Record<string, string>>({});
+  const [groupChipsExpanded, setGroupChipsExpanded] = useState<Record<string, boolean>>({});
+  const [groupPickerOpen, setGroupPickerOpen] = useState<Record<string, boolean>>({});
+
+  const [showCreateGroupForm, setShowCreateGroupForm] = useState(false);
   const [newGroupName, setNewGroupName] = useState('');
   const [newGroupDescription, setNewGroupDescription] = useState('');
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
@@ -441,6 +452,8 @@ export function AdminAccessManagementView({
   const [groupMemberPick, setGroupMemberPick] = useState<Record<string, string>>({});
   const [groupPatientPick, setGroupPatientPick] = useState<Record<string, string>>({});
 
+  const [showCreateGrantForm, setShowCreateGrantForm] = useState(false);
+  const [grantSearch, setGrantSearch] = useState('');
   const [grantUserId, setGrantUserId] = useState('');
   const [grantPatientId, setGrantPatientId] = useState('');
   const [grantExpiresDate, setGrantExpiresDate] = useState('');
@@ -669,6 +682,64 @@ export function AdminAccessManagementView({
     [staffUsers],
   );
 
+  const filteredGroups = useMemo(() => {
+    const query = groupSearch.trim().toLowerCase();
+    if (!query) return groups;
+    return groups.filter((group) => {
+      if (
+        group.name.toLowerCase().includes(query) ||
+        (group.description ?? '').toLowerCase().includes(query)
+      ) {
+        return true;
+      }
+      if (
+        group.members.some(
+          (m) =>
+            (m.name ?? '').toLowerCase().includes(query) ||
+            (m.email ?? '').toLowerCase().includes(query),
+        )
+      ) {
+        return true;
+      }
+      return group.patients.some(
+        (p) =>
+          p.name.toLowerCase().includes(query) ||
+          p.patient_id.toLowerCase().includes(query),
+      );
+    });
+  }, [groups, groupSearch]);
+
+  const filteredGrants = useMemo(() => {
+    const query = grantSearch.trim().toLowerCase();
+    if (!query) return grants;
+    return grants.filter(
+      (g) =>
+        (g.user_name ?? '').toLowerCase().includes(query) ||
+        (g.user_email ?? '').toLowerCase().includes(query) ||
+        g.patient_name.toLowerCase().includes(query) ||
+        g.patient_id.toLowerCase().includes(query),
+    );
+  }, [grants, grantSearch]);
+
+  const allVisibleGroupsExpanded =
+    filteredGroups.length > 0 &&
+    filteredGroups.every((g) => Boolean(expandedGroupIds[g.id]));
+
+  const toggleGroupExpanded = (groupId: string) => {
+    setExpandedGroupIds((prev) => ({ ...prev, [groupId]: !prev[groupId] }));
+  };
+
+  const toggleAllGroupsExpanded = () => {
+    const nextValue = !allVisibleGroupsExpanded;
+    setExpandedGroupIds((prev) => {
+      const next = { ...prev };
+      for (const g of filteredGroups) {
+        next[g.id] = nextValue;
+      }
+      return next;
+    });
+  };
+
   const todayIso = getTodayIsoDate();
 
   const handlePolicyClick = (mode: AccessPolicyMode) => {
@@ -709,9 +780,13 @@ export function AdminAccessManagementView({
     setBusyKey('create-group');
     setError(null);
     try {
-      await api.createAccessGroup(name, newGroupDescription.trim());
+      const created = await api.createAccessGroup(name, newGroupDescription.trim());
       setNewGroupName('');
       setNewGroupDescription('');
+      setShowCreateGroupForm(false);
+      if (created?.id) {
+        setExpandedGroupIds((prev) => ({ ...prev, [created.id]: true }));
+      }
       toast.success(`Group "${name}" created`);
       await loadAll(true);
     } catch (err) {
@@ -862,6 +937,7 @@ export function AdminAccessManagementView({
       setGrantUserId('');
       setGrantPatientId('');
       setGrantExpiresDate('');
+      setShowCreateGrantForm(false);
       toast.success('Patient grant saved');
       await loadAll(true);
     } catch (err) {
@@ -1166,10 +1242,10 @@ export function AdminAccessManagementView({
             No approved users match this filter.
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-border/70 bg-background/70">
+          <div className="max-h-[420px] overflow-auto rounded-lg border border-border/70 bg-background/70">
             <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-border/70 bg-muted/30 text-muted-foreground">
+              <thead className="sticky top-0 z-10 bg-card/95 backdrop-blur">
+                <tr className="border-b border-border/70 text-muted-foreground">
                   <th className="px-3 py-2.5 font-semibold">User</th>
                   <th className="px-3 py-2.5 font-semibold">Role</th>
                   <th className="px-3 py-2.5 font-semibold">Effective access</th>
@@ -1187,140 +1263,223 @@ export function AdminAccessManagementView({
                     effectivePatientNames,
                     effectiveCount,
                     hasZeroAccessInRestrictedMode,
-                  }) => (
-                    <tr
-                      key={user.id}
-                      className="border-b border-border/40 align-top last:border-b-0"
-                    >
-                      <td className="px-3 py-2.5">
-                        <div className="font-medium text-foreground">
-                          {user.name || user.email}
-                        </div>
-                        {user.name ? (
-                          <div className="text-[11px] text-muted-foreground">
-                            {user.email}
+                  }) => {
+                    const groupsCellKey = `groups:${user.id}`;
+                    const grantsCellKey = `grants:${user.id}`;
+                    const groupsExpanded = Boolean(
+                      expandedOverviewCells[groupsCellKey],
+                    );
+                    const grantsExpanded = Boolean(
+                      expandedOverviewCells[grantsCellKey],
+                    );
+                    const visibleUserGroups = groupsExpanded
+                      ? userGroups
+                      : userGroups.slice(0, 3);
+                    const hiddenGroupsCount =
+                      userGroups.length - visibleUserGroups.length;
+                    const visibleUserGrants = grantsExpanded
+                      ? userDirectGrants
+                      : userDirectGrants.slice(0, 3);
+                    const hiddenGrantsCount =
+                      userDirectGrants.length - visibleUserGrants.length;
+
+                    return (
+                      <tr
+                        key={user.id}
+                        className="border-b border-border/40 align-top last:border-b-0"
+                      >
+                        <td className="px-3 py-2.5">
+                          <div className="font-medium text-foreground">
+                            {user.name || user.email}
                           </div>
-                        ) : null}
-                      </td>
+                          {user.name ? (
+                            <div className="text-[11px] text-muted-foreground">
+                              {user.email}
+                            </div>
+                          ) : null}
+                        </td>
 
-                      <td className="px-3 py-2.5">
-                        <span
-                          className={`inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${roleBadge.className}`}
-                        >
-                          {roleBadge.label}
-                        </span>
-                      </td>
-
-                      <td className="px-3 py-2.5">
-                        {user.isAdmin ? (
-                          <span className="inline-flex whitespace-nowrap rounded-full border border-primary/35 bg-primary/12 px-2 py-0.5 text-[11px] font-semibold text-primary">
-                            All patients (Admin)
-                          </span>
-                        ) : policyMode === 'approved_staff' ? (
-                          <span className="inline-flex whitespace-nowrap rounded-full border border-border/70 bg-muted/50 px-2 py-0.5 text-[11px] font-medium text-foreground">
-                            All patients (unrestricted policy)
-                          </span>
-                        ) : hasZeroAccessInRestrictedMode ? (
+                        <td className="px-3 py-2.5">
                           <span
-                            title="This user cannot view any patients while patient & group grants mode is active."
-                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-500/45 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300"
+                            className={`inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${roleBadge.className}`}
                           >
-                            <AlertTriangle className="h-3 w-3" />
-                            0 patients
+                            {roleBadge.label}
                           </span>
-                        ) : (
-                          <span
-                            title={effectivePatientNames.join(', ')}
-                            className="inline-flex whitespace-nowrap rounded-full border border-emerald-500/35 bg-emerald-500/12 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"
-                          >
-                            {effectiveCount}{' '}
-                            {effectiveCount === 1 ? 'patient' : 'patients'}
-                          </span>
-                        )}
-                      </td>
+                        </td>
 
-                      <td className="px-3 py-2.5">
-                        {userGroups.length === 0 ? (
-                          user.isAdmin ? (
-                            <span className="text-[11px] italic text-muted-foreground">
-                              Not needed (Admin)
+                        <td className="px-3 py-2.5">
+                          {user.isAdmin ? (
+                            <span className="inline-flex whitespace-nowrap rounded-full border border-primary/35 bg-primary/12 px-2 py-0.5 text-[11px] font-semibold text-primary">
+                              All patients (Admin)
+                            </span>
+                          ) : policyMode === 'approved_staff' ? (
+                            <span className="inline-flex whitespace-nowrap rounded-full border border-border/70 bg-muted/50 px-2 py-0.5 text-[11px] font-medium text-foreground">
+                              All patients (unrestricted policy)
+                            </span>
+                          ) : hasZeroAccessInRestrictedMode ? (
+                            <span
+                              title="This user cannot view any patients while patient & group grants mode is active."
+                              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-500/45 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300"
+                            >
+                              <AlertTriangle className="h-3 w-3" />
+                              0 patients
                             </span>
                           ) : (
-                            <span className="text-muted-foreground">-</span>
-                          )
-                        ) : (
-                          <div className="flex flex-wrap gap-1">
-                            {userGroups.map((group) => (
-                              <span
-                                key={group.id}
-                                title={
-                                  group.patients.length > 0
-                                    ? `Patients: ${group.patients.map((p) => p.name).join(', ')}`
-                                    : 'No patients assigned to this group yet'
-                                }
-                                className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-muted/40 px-2 py-0.5 text-[11px] text-foreground"
-                              >
-                                {group.name}
-                                <span className="text-[10px] text-muted-foreground">
-                                  ({group.patients.length})
-                                </span>
+                            <span
+                              title={effectivePatientNames.join(', ')}
+                              className="inline-flex whitespace-nowrap rounded-full border border-emerald-500/35 bg-emerald-500/12 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"
+                            >
+                              {effectiveCount}{' '}
+                              {effectiveCount === 1 ? 'patient' : 'patients'}
+                            </span>
+                          )}
+                        </td>
+
+                        <td className="px-3 py-2.5">
+                          {userGroups.length === 0 ? (
+                            user.isAdmin ? (
+                              <span className="text-[11px] italic text-muted-foreground">
+                                Not needed (Admin)
                               </span>
-                            ))}
-                          </div>
-                        )}
-                      </td>
-
-                      <td className="px-3 py-2.5">
-                        {userDirectGrants.length === 0 ? (
-                          user.isAdmin ? (
-                            <span className="text-[11px] italic text-muted-foreground">
-                              Not needed (Admin)
-                            </span>
+                            ) : (
+                              <span className="text-muted-foreground">-</span>
+                            )
                           ) : (
-                            <span className="text-muted-foreground">-</span>
-                          )
-                        ) : (
-                          <div className="flex flex-wrap gap-1">
-                            {userDirectGrants.map((grant) => {
-                              const expired = isGrantExpired(grant.expires_at);
-                              const expiryTitle = grant.expires_at
-                                ? expired
-                                  ? `Expired on ${formatDate(grant.expires_at)}`
-                                  : `Expires ${formatDate(grant.expires_at)}`
-                                : 'No expiry';
-                              return (
+                            <div className="flex flex-wrap gap-1">
+                              {visibleUserGroups.map((group) => (
                                 <span
-                                  key={`${grant.user_id}:${grant.patient_id}`}
-                                  title={expiryTitle}
-                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] ${
-                                    expired
-                                      ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 line-through dark:text-amber-300'
-                                      : 'border-border/70 bg-muted/40 text-foreground'
-                                  }`}
+                                  key={group.id}
+                                  title={
+                                    group.patients.length > 0
+                                      ? `Patients: ${group.patients.map((p) => p.name).join(', ')}`
+                                      : 'No patients assigned to this group yet'
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-muted/40 px-2 py-0.5 text-[11px] text-foreground"
                                 >
-                                  <span>{grant.patient_name}</span>
-                                  {grant.expires_at ? (
-                                    <span
-                                      className={`inline-flex items-center gap-0.5 text-[10px] ${
-                                        expired
-                                          ? 'text-amber-700 dark:text-amber-300'
-                                          : 'text-muted-foreground'
-                                      }`}
-                                    >
-                                      <Clock className="h-2.5 w-2.5" />
-                                      {expired
-                                        ? 'Expired'
-                                        : formatDate(grant.expires_at)}
-                                    </span>
-                                  ) : null}
+                                  {group.name}
+                                  <span className="text-[10px] text-muted-foreground">
+                                    ({group.patients.length})
+                                  </span>
                                 </span>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  ),
+                              ))}
+                              {hiddenGroupsCount > 0 ? (
+                                <button
+                                  type="button"
+                                  title={userGroups
+                                    .slice(3)
+                                    .map((g) => `${g.name} (${g.patients.length})`)
+                                    .join(', ')}
+                                  onClick={() =>
+                                    setExpandedOverviewCells((prev) => ({
+                                      ...prev,
+                                      [groupsCellKey]: true,
+                                    }))
+                                  }
+                                  className="inline-flex items-center rounded-full border border-primary/35 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-primary/15"
+                                >
+                                  +{hiddenGroupsCount} more
+                                </button>
+                              ) : groupsExpanded && userGroups.length > 3 ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedOverviewCells((prev) => ({
+                                      ...prev,
+                                      [groupsCellKey]: false,
+                                    }))
+                                  }
+                                  className="inline-flex items-center rounded-full border border-border/70 px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground"
+                                >
+                                  Show less
+                                </button>
+                              ) : null}
+                            </div>
+                          )}
+                        </td>
+
+                        <td className="px-3 py-2.5">
+                          {userDirectGrants.length === 0 ? (
+                            user.isAdmin ? (
+                              <span className="text-[11px] italic text-muted-foreground">
+                                Not needed (Admin)
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground">-</span>
+                            )
+                          ) : (
+                            <div className="flex flex-wrap gap-1">
+                              {visibleUserGrants.map((grant) => {
+                                const expired = isGrantExpired(grant.expires_at);
+                                const expiryTitle = grant.expires_at
+                                  ? expired
+                                    ? `Expired on ${formatDate(grant.expires_at)}`
+                                    : `Expires ${formatDate(grant.expires_at)}`
+                                  : 'No expiry';
+                                return (
+                                  <span
+                                    key={`${grant.user_id}:${grant.patient_id}`}
+                                    title={expiryTitle}
+                                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] ${
+                                      expired
+                                        ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 line-through dark:text-amber-300'
+                                        : 'border-border/70 bg-muted/40 text-foreground'
+                                    }`}
+                                  >
+                                    <span>{grant.patient_name}</span>
+                                    {grant.expires_at ? (
+                                      <span
+                                        className={`inline-flex items-center gap-0.5 text-[10px] ${
+                                          expired
+                                            ? 'text-amber-700 dark:text-amber-300'
+                                            : 'text-muted-foreground'
+                                        }`}
+                                      >
+                                        <Clock className="h-2.5 w-2.5" />
+                                        {expired
+                                          ? 'Expired'
+                                          : formatDate(grant.expires_at)}
+                                      </span>
+                                    ) : null}
+                                  </span>
+                                );
+                              })}
+                              {hiddenGrantsCount > 0 ? (
+                                <button
+                                  type="button"
+                                  title={userDirectGrants
+                                    .slice(3)
+                                    .map((g) => g.patient_name)
+                                    .join(', ')}
+                                  onClick={() =>
+                                    setExpandedOverviewCells((prev) => ({
+                                      ...prev,
+                                      [grantsCellKey]: true,
+                                    }))
+                                  }
+                                  className="inline-flex items-center rounded-full border border-primary/35 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-primary/15"
+                                >
+                                  +{hiddenGrantsCount} more
+                                </button>
+                              ) : grantsExpanded && userDirectGrants.length > 3 ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedOverviewCells((prev) => ({
+                                      ...prev,
+                                      [grantsCellKey]: false,
+                                    }))
+                                  }
+                                  className="inline-flex items-center rounded-full border border-border/70 px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground"
+                                >
+                                  Show less
+                                </button>
+                              ) : null}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  },
                 )}
               </tbody>
             </table>
@@ -1330,66 +1489,175 @@ export function AdminAccessManagementView({
 
       {/* Section 3: Groups */}
       <div className="rounded-xl border border-border/70 bg-muted/20 p-4">
-        <div className="mb-3 flex items-center gap-2">
-          <Users className="h-4 w-4 text-primary" />
-          <h3 className="text-sm font-semibold text-foreground">
-            Access groups ({groups.length})
-          </h3>
+        <div className="mb-3">
+          <div className="flex items-center gap-2">
+            <Users className="h-4 w-4 shrink-0 text-primary" />
+            <h3 className="text-sm font-semibold text-foreground">
+              Access groups (
+              {groupSearch.trim()
+                ? `${filteredGroups.length}/${groups.length}`
+                : groups.length}
+              )
+            </h3>
+          </div>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Users in a group automatically receive access to all patients assigned to that group.
+          </p>
         </div>
-        <p className="mb-3 text-xs text-muted-foreground">
-          Users in a group automatically receive access to all patients assigned to that group.
-        </p>
 
-        <form
-          onSubmit={(e) => void handleCreateGroup(e)}
-          className="mb-4 flex flex-col gap-2 sm:flex-row"
-        >
-          <input
-            type="text"
-            value={newGroupName}
-            onChange={(e) => setNewGroupName(e.target.value)}
-            placeholder="Group name (e.g. ICU, Cardiology)"
-            className="field-input flex-1"
-            maxLength={120}
-            required
-          />
-          <input
-            type="text"
-            value={newGroupDescription}
-            onChange={(e) => setNewGroupDescription(e.target.value)}
-            placeholder="Description (optional)"
-            className="field-input flex-1"
-            maxLength={500}
-          />
-          <Button
-            type="submit"
-            size="sm"
-            disabled={busyKey === 'create-group' || !newGroupName.trim()}
+        <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          {groups.length > 0 ? (
+            <div className="relative w-full sm:w-72">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <input
+                type="search"
+                value={groupSearch}
+                onChange={(e) => setGroupSearch(e.target.value)}
+                placeholder="Filter groups, users or patients..."
+                aria-label="Filter access groups"
+                className="field-input w-full pl-8 text-xs"
+              />
+            </div>
+          ) : (
+            <div />
+          )}
+          <div className="flex shrink-0 items-center gap-2 self-start sm:self-center">
+            {filteredGroups.length > 0 ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={toggleAllGroupsExpanded}
+              >
+                {allVisibleGroupsExpanded ? 'Collapse all' : 'Expand all'}
+              </Button>
+            ) : null}
+            {!showCreateGroupForm ? (
+              <Button
+                size="sm"
+                onClick={() => setShowCreateGroupForm(true)}
+              >
+                <Plus className="mr-1 h-4 w-4" />
+                Create group
+              </Button>
+            ) : null}
+          </div>
+        </div>
+
+        {showCreateGroupForm ? (
+          <form
+            onSubmit={(e) => void handleCreateGroup(e)}
+            className="mb-3 flex flex-col gap-2 rounded-lg border border-primary/35 bg-primary/[0.04] p-3 sm:flex-row sm:items-center"
           >
-            <Plus className="mr-1 h-4 w-4" />
-            Create group
-          </Button>
-        </form>
+            <input
+              type="text"
+              value={newGroupName}
+              onChange={(e) => setNewGroupName(e.target.value)}
+              placeholder="Group name (e.g. ICU, Cardiology)"
+              className="field-input flex-1 text-xs"
+              maxLength={120}
+              required
+              autoFocus
+            />
+            <input
+              type="text"
+              value={newGroupDescription}
+              onChange={(e) => setNewGroupDescription(e.target.value)}
+              placeholder="Description (optional)"
+              className="field-input flex-1 text-xs"
+              maxLength={500}
+            />
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                type="submit"
+                size="sm"
+                disabled={busyKey === 'create-group' || !newGroupName.trim()}
+              >
+                <Plus className="mr-1 h-4 w-4" />
+                Create
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setShowCreateGroupForm(false);
+                  setNewGroupName('');
+                  setNewGroupDescription('');
+                }}
+              >
+                Cancel
+              </Button>
+            </div>
+          </form>
+        ) : null}
 
         {groups.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border/70 px-3 py-4 text-xs text-muted-foreground">
             No access groups created yet.
           </div>
+        ) : filteredGroups.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-border/70 px-3 py-4 text-xs text-muted-foreground">
+            No access groups match this filter.
+          </div>
         ) : (
-          <div className="space-y-3">
-            {groups.map((group) => {
+          <div className="space-y-2">
+            {filteredGroups.map((group) => {
               const memberIds = new Set(group.members.map((m) => m.user_id));
               const patientIds = new Set(group.patients.map((p) => p.patient_id));
               const availableStaff = staffUsers.filter((u) => !memberIds.has(u.id));
               const availablePatients = patients.filter((p) => !patientIds.has(p.id));
               const isEditing = editingGroupId === group.id;
+              const isExpanded =
+                Boolean(expandedGroupIds[group.id]) || isEditing;
+
+              const memberFilterKey = `members:${group.id}`;
+              const patientFilterKey = `patients:${group.id}`;
+              const memberFilterQuery = (groupItemFilter[memberFilterKey] ?? '')
+                .trim()
+                .toLowerCase();
+              const patientFilterQuery = (groupItemFilter[patientFilterKey] ?? '')
+                .trim()
+                .toLowerCase();
+
+              const filteredMembers = memberFilterQuery
+                ? group.members.filter(
+                    (m) =>
+                      (m.name ?? '').toLowerCase().includes(memberFilterQuery) ||
+                      (m.email ?? '').toLowerCase().includes(memberFilterQuery),
+                  )
+                : group.members;
+              const filteredPatients = patientFilterQuery
+                ? group.patients.filter(
+                    (p) =>
+                      p.name.toLowerCase().includes(patientFilterQuery) ||
+                      p.patient_id.toLowerCase().includes(patientFilterQuery),
+                  )
+                : group.patients;
+
+              const membersListExpanded =
+                Boolean(groupChipsExpanded[memberFilterKey]) ||
+                Boolean(memberFilterQuery);
+              const patientsListExpanded =
+                Boolean(groupChipsExpanded[patientFilterKey]) ||
+                Boolean(patientFilterQuery);
+
+              const visibleMembers = membersListExpanded
+                ? filteredMembers
+                : filteredMembers.slice(0, 8);
+              const hiddenMembersCount =
+                filteredMembers.length - visibleMembers.length;
+              const visiblePatients = patientsListExpanded
+                ? filteredPatients
+                : filteredPatients.slice(0, 8);
+              const hiddenPatientsCount =
+                filteredPatients.length - visiblePatients.length;
 
               return (
                 <div
                   key={group.id}
-                  className="rounded-lg border border-border/70 bg-background/70 p-3.5"
+                  className="rounded-lg border border-border/70 bg-background/70"
                 >
-                  <div className="mb-3 flex items-start justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
                     {isEditing ? (
                       <form
                         onSubmit={(e) => void handleSaveGroupEdit(e, group.id)}
@@ -1445,17 +1713,39 @@ export function AdminAccessManagementView({
                       </form>
                     ) : (
                       <>
-                        <div>
-                          <div className="text-sm font-semibold text-foreground">
-                            {group.name}
-                          </div>
-                          {group.description ? (
-                            <div className="text-xs text-muted-foreground">
-                              {group.description}
+                        <button
+                          type="button"
+                          aria-expanded={isExpanded}
+                          onClick={() => toggleGroupExpanded(group.id)}
+                          className="group flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                        >
+                          {isExpanded ? (
+                            <ChevronDown className="h-4 w-4 shrink-0 text-primary" />
+                          ) : (
+                            <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground group-hover:text-foreground" />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-semibold text-foreground">
+                                {group.name}
+                              </span>
+                              <span className="inline-flex items-center rounded-full border border-border/70 bg-muted/40 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                                {group.members.length}{' '}
+                                {group.members.length === 1 ? 'member' : 'members'}
+                              </span>
+                              <span className="inline-flex items-center rounded-full border border-border/70 bg-muted/40 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                                {group.patients.length}{' '}
+                                {group.patients.length === 1 ? 'patient' : 'patients'}
+                              </span>
                             </div>
-                          ) : null}
-                        </div>
-                        <div className="flex items-center gap-1.5">
+                            {group.description ? (
+                              <div className="truncate text-xs text-muted-foreground">
+                                {group.description}
+                              </div>
+                            ) : null}
+                          </div>
+                        </button>
+                        <div className="flex shrink-0 items-center gap-1.5">
                           <Button
                             size="sm"
                             variant="outline"
@@ -1482,7 +1772,7 @@ export function AdminAccessManagementView({
                   </div>
 
                   {confirmDeleteGroupId === group.id ? (
-                    <div className="mb-3 flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-2.5 text-xs sm:flex-row sm:items-center sm:justify-between">
+                    <div className="mx-3.5 mb-3 flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-2.5 text-xs sm:flex-row sm:items-center sm:justify-between">
                       <span className="text-destructive">
                         Delete group <strong>{group.name}</strong>? Its{' '}
                         {group.members.length}{' '}
@@ -1511,135 +1801,330 @@ export function AdminAccessManagementView({
                     </div>
                   ) : null}
 
-                  <div className="grid gap-4 md:grid-cols-2">
-                    {/* Members column */}
-                    <div>
-                      <div className="mb-1.5 text-xs font-semibold text-muted-foreground">
-                        Members ({group.members.length})
-                      </div>
-                      <div className="mb-2 flex flex-wrap gap-1.5">
-                        {group.members.length === 0 ? (
-                          <span className="text-xs text-muted-foreground">None assigned</span>
-                        ) : (
-                          group.members.map((m) => (
-                            <span
-                              key={m.user_id}
-                              className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-muted/40 px-2.5 py-0.5 text-xs text-foreground"
+                  {isExpanded ? (
+                    <div className="grid gap-4 border-t border-border/60 px-3.5 pb-3.5 pt-3 md:grid-cols-2">
+                      {/* Members column */}
+                      <div>
+                        <div className="mb-1.5 flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-muted-foreground">
+                            Members ({group.members.length})
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            {group.members.length > 8 ? (
+                              <input
+                                type="search"
+                                value={groupItemFilter[memberFilterKey] ?? ''}
+                                onChange={(e) =>
+                                  setGroupItemFilter((prev) => ({
+                                    ...prev,
+                                    [memberFilterKey]: e.target.value,
+                                  }))
+                                }
+                                placeholder={`Filter ${group.members.length}...`}
+                                aria-label={`Filter members in ${group.name}`}
+                                className="h-6 w-32 rounded-md border border-border/70 bg-background px-2 text-[11px] text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+                              />
+                            ) : null}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setGroupPickerOpen((prev) => ({
+                                  ...prev,
+                                  [memberFilterKey]: !prev[memberFilterKey],
+                                }))
+                              }
+                              className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition ${
+                                groupPickerOpen[memberFilterKey]
+                                  ? 'border-border bg-muted/60 text-foreground'
+                                  : 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/15'
+                              }`}
                             >
-                              <span>
-                                {m.name ? `${m.name} (${m.email})` : m.email}
-                              </span>
-                              {m.status && m.status !== 'approved' ? (
+                              {groupPickerOpen[memberFilterKey] ? (
+                                'Done'
+                              ) : (
+                                <>
+                                  <Plus className="h-3 w-3" />
+                                  Add
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                        <div
+                          className={`flex flex-wrap gap-1.5 ${
+                            groupPickerOpen[memberFilterKey] ? 'mb-2' : ''
+                          } ${
+                            membersListExpanded && filteredMembers.length > 8
+                              ? 'max-h-36 overflow-y-auto pr-1'
+                              : ''
+                          }`}
+                        >
+                          {group.members.length === 0 ? (
+                            <span className="text-xs text-muted-foreground">
+                              None assigned
+                            </span>
+                          ) : filteredMembers.length === 0 ? (
+                            <span className="text-xs text-muted-foreground">
+                              No members match this filter
+                            </span>
+                          ) : (
+                            <>
+                              {visibleMembers.map((m) => (
                                 <span
-                                  title={`User account status: ${m.status}`}
-                                  className="rounded-full border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.2 text-[10px] font-semibold capitalize text-amber-700 dark:text-amber-300"
+                                  key={m.user_id}
+                                  title={
+                                    m.name ? `${m.name} (${m.email})` : m.email
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-muted/40 px-2.5 py-0.5 text-xs text-foreground"
                                 >
-                                  {m.status}
+                                  <span>{m.name || m.email}</span>
+                                  {m.status && m.status !== 'approved' ? (
+                                    <span
+                                      title={`User account status: ${m.status}`}
+                                      className="rounded-full border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.2 text-[10px] font-semibold capitalize text-amber-700 dark:text-amber-300"
+                                    >
+                                      {m.status}
+                                    </span>
+                                  ) : null}
+                                  <button
+                                    type="button"
+                                    aria-label={`Remove ${m.email}`}
+                                    disabled={
+                                      busyKey ===
+                                      `rm-member:${group.id}:${m.user_id}`
+                                    }
+                                    onClick={() =>
+                                      void handleRemoveGroupMember(
+                                        group.id,
+                                        m.user_id,
+                                      )
+                                    }
+                                    className="ml-0.5 text-muted-foreground hover:text-destructive"
+                                  >
+                                    <X className="h-3 w-3" />
+                                  </button>
                                 </span>
+                              ))}
+                              {hiddenMembersCount > 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setGroupChipsExpanded((prev) => ({
+                                      ...prev,
+                                      [memberFilterKey]: true,
+                                    }))
+                                  }
+                                  className="inline-flex items-center rounded-full border border-primary/35 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary hover:bg-primary/15"
+                                >
+                                  +{hiddenMembersCount} more
+                                </button>
+                              ) : membersListExpanded &&
+                                !memberFilterQuery &&
+                                filteredMembers.length > 8 ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setGroupChipsExpanded((prev) => ({
+                                      ...prev,
+                                      [memberFilterKey]: false,
+                                    }))
+                                  }
+                                  className="inline-flex items-center rounded-full border border-border/70 px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground"
+                                >
+                                  Show less
+                                </button>
                               ) : null}
-                              <button
-                                type="button"
-                                aria-label={`Remove ${m.email}`}
-                                disabled={busyKey === `rm-member:${group.id}:${m.user_id}`}
-                                onClick={() =>
-                                  void handleRemoveGroupMember(group.id, m.user_id)
-                                }
-                                className="ml-0.5 text-muted-foreground hover:text-destructive"
-                              >
-                                <X className="h-3 w-3" />
-                              </button>
-                            </span>
-                          ))
-                        )}
-                      </div>
-                      <div className="flex gap-1.5">
-                        <SearchableSelect
-                          className="flex-1"
-                          options={availableStaff.map(toUserComboboxOption)}
-                          value={groupMemberPick[group.id] ?? ''}
-                          onChange={(nextUserId) =>
-                            setGroupMemberPick((prev) => ({
-                              ...prev,
-                              [group.id]: nextUserId,
-                            }))
-                          }
-                          placeholder="Search and add user…"
-                          emptyText="All approved users are already in this group"
-                          ariaLabel={`Add user to ${group.name}`}
-                        />
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={
-                            !groupMemberPick[group.id] ||
-                            busyKey === `add-member:${group.id}`
-                          }
-                          onClick={() => void handleAddGroupMember(group.id)}
-                        >
-                          Add
-                        </Button>
-                      </div>
-                    </div>
-
-                    {/* Patients column */}
-                    <div>
-                      <div className="mb-1.5 text-xs font-semibold text-muted-foreground">
-                        Assigned patients ({group.patients.length})
-                      </div>
-                      <div className="mb-2 flex flex-wrap gap-1.5">
-                        {group.patients.length === 0 ? (
-                          <span className="text-xs text-muted-foreground">None assigned</span>
-                        ) : (
-                          group.patients.map((p) => (
-                            <span
-                              key={p.patient_id}
-                              className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-muted/40 px-2.5 py-0.5 text-xs text-foreground"
+                            </>
+                          )}
+                        </div>
+                        {groupPickerOpen[memberFilterKey] ? (
+                          <div className="flex gap-1.5">
+                            <SearchableSelect
+                              className="flex-1"
+                              options={availableStaff.map(toUserComboboxOption)}
+                              value={groupMemberPick[group.id] ?? ''}
+                              onChange={(nextUserId) =>
+                                setGroupMemberPick((prev) => ({
+                                  ...prev,
+                                  [group.id]: nextUserId,
+                                }))
+                              }
+                              placeholder="Search and add user..."
+                              emptyText="All approved users are already in this group"
+                              ariaLabel={`Add user to ${group.name}`}
+                            />
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={
+                                !groupMemberPick[group.id] ||
+                                busyKey === `add-member:${group.id}`
+                              }
+                              onClick={() => void handleAddGroupMember(group.id)}
                             >
-                              {p.name}
-                              <button
-                                type="button"
-                                aria-label={`Remove ${p.name}`}
-                                disabled={busyKey === `rm-patient:${group.id}:${p.patient_id}`}
-                                onClick={() =>
-                                  void handleRemoveGroupPatient(group.id, p.patient_id)
-                                }
-                                className="ml-0.5 text-muted-foreground hover:text-destructive"
-                              >
-                                <X className="h-3 w-3" />
-                              </button>
-                            </span>
-                          ))
-                        )}
+                              Add
+                            </Button>
+                          </div>
+                        ) : null}
                       </div>
-                      <div className="flex gap-1.5">
-                        <SearchableSelect
-                          className="flex-1"
-                          options={availablePatients.map(toPatientComboboxOption)}
-                          value={groupPatientPick[group.id] ?? ''}
-                          onChange={(nextPatientId) =>
-                            setGroupPatientPick((prev) => ({
-                              ...prev,
-                              [group.id]: nextPatientId,
-                            }))
-                          }
-                          placeholder="Search and assign patient…"
-                          emptyText="All patients are already assigned to this group"
-                          ariaLabel={`Assign patient to ${group.name}`}
-                        />
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={
-                            !groupPatientPick[group.id] ||
-                            busyKey === `add-patient:${group.id}`
-                          }
-                          onClick={() => void handleAddGroupPatient(group.id)}
+
+                      {/* Patients column */}
+                      <div>
+                        <div className="mb-1.5 flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-muted-foreground">
+                            Assigned patients ({group.patients.length})
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            {group.patients.length > 8 ? (
+                              <input
+                                type="search"
+                                value={groupItemFilter[patientFilterKey] ?? ''}
+                                onChange={(e) =>
+                                  setGroupItemFilter((prev) => ({
+                                    ...prev,
+                                    [patientFilterKey]: e.target.value,
+                                  }))
+                                }
+                                placeholder={`Filter ${group.patients.length}...`}
+                                aria-label={`Filter patients in ${group.name}`}
+                                className="h-6 w-32 rounded-md border border-border/70 bg-background px-2 text-[11px] text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+                              />
+                            ) : null}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setGroupPickerOpen((prev) => ({
+                                  ...prev,
+                                  [patientFilterKey]: !prev[patientFilterKey],
+                                }))
+                              }
+                              className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition ${
+                                groupPickerOpen[patientFilterKey]
+                                  ? 'border-border bg-muted/60 text-foreground'
+                                  : 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/15'
+                              }`}
+                            >
+                              {groupPickerOpen[patientFilterKey] ? (
+                                'Done'
+                              ) : (
+                                <>
+                                  <Plus className="h-3 w-3" />
+                                  Add
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                        <div
+                          className={`flex flex-wrap gap-1.5 ${
+                            groupPickerOpen[patientFilterKey] ? 'mb-2' : ''
+                          } ${
+                            patientsListExpanded && filteredPatients.length > 8
+                              ? 'max-h-36 overflow-y-auto pr-1'
+                              : ''
+                          }`}
                         >
-                          Add
-                        </Button>
+                          {group.patients.length === 0 ? (
+                            <span className="text-xs text-muted-foreground">
+                              None assigned
+                            </span>
+                          ) : filteredPatients.length === 0 ? (
+                            <span className="text-xs text-muted-foreground">
+                              No patients match this filter
+                            </span>
+                          ) : (
+                            <>
+                              {visiblePatients.map((p) => (
+                                <span
+                                  key={p.patient_id}
+                                  className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-muted/40 px-2.5 py-0.5 text-xs text-foreground"
+                                >
+                                  {p.name}
+                                  <button
+                                    type="button"
+                                    aria-label={`Remove ${p.name}`}
+                                    disabled={
+                                      busyKey ===
+                                      `rm-patient:${group.id}:${p.patient_id}`
+                                    }
+                                    onClick={() =>
+                                      void handleRemoveGroupPatient(
+                                        group.id,
+                                        p.patient_id,
+                                      )
+                                    }
+                                    className="ml-0.5 text-muted-foreground hover:text-destructive"
+                                  >
+                                    <X className="h-3 w-3" />
+                                  </button>
+                                </span>
+                              ))}
+                              {hiddenPatientsCount > 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setGroupChipsExpanded((prev) => ({
+                                      ...prev,
+                                      [patientFilterKey]: true,
+                                    }))
+                                  }
+                                  className="inline-flex items-center rounded-full border border-primary/35 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary hover:bg-primary/15"
+                                >
+                                  +{hiddenPatientsCount} more
+                                </button>
+                              ) : patientsListExpanded &&
+                                !patientFilterQuery &&
+                                filteredPatients.length > 8 ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setGroupChipsExpanded((prev) => ({
+                                      ...prev,
+                                      [patientFilterKey]: false,
+                                    }))
+                                  }
+                                  className="inline-flex items-center rounded-full border border-border/70 px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground"
+                                >
+                                  Show less
+                                </button>
+                              ) : null}
+                            </>
+                          )}
+                        </div>
+                        {groupPickerOpen[patientFilterKey] ? (
+                          <div className="flex gap-1.5">
+                            <SearchableSelect
+                              className="flex-1"
+                              options={availablePatients.map(
+                                toPatientComboboxOption,
+                              )}
+                              value={groupPatientPick[group.id] ?? ''}
+                              onChange={(nextPatientId) =>
+                                setGroupPatientPick((prev) => ({
+                                  ...prev,
+                                  [group.id]: nextPatientId,
+                                }))
+                              }
+                              placeholder="Search and assign patient..."
+                              emptyText="All patients are already assigned to this group"
+                              ariaLabel={`Assign patient to ${group.name}`}
+                            />
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={
+                                !groupPatientPick[group.id] ||
+                                busyKey === `add-patient:${group.id}`
+                              }
+                              onClick={() => void handleAddGroupPatient(group.id)}
+                            >
+                              Add
+                            </Button>
+                          </div>
+                        ) : null}
                       </div>
                     </div>
-                  </div>
+                  ) : null}
                 </div>
               );
             })}
@@ -1649,90 +2134,164 @@ export function AdminAccessManagementView({
 
       {/* Section 4: Direct patient grants */}
       <div className="rounded-xl border border-border/70 bg-muted/20 p-4">
-        <h3 className="mb-1 text-sm font-semibold text-foreground">
-          Direct patient grants ({grants.length})
-        </h3>
-        <p className="mb-3 text-xs text-muted-foreground">
-          Grant an individual user access to a specific patient (independent of groups).
-        </p>
+        <div className="mb-3">
+          <h3 className="text-sm font-semibold text-foreground">
+            Direct patient grants (
+            {grantSearch.trim()
+              ? `${filteredGrants.length}/${grants.length}`
+              : grants.length}
+            )
+          </h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Grant an individual user access to a specific patient (independent of groups).
+          </p>
+        </div>
 
-        <form
-          onSubmit={(e) => void handleCreateGrant(e)}
-          className="mb-1.5 grid gap-2 md:grid-cols-[1fr_1fr_auto_auto]"
-        >
-          <SearchableSelect
-            options={userPickerOptions}
-            value={grantUserId}
-            onChange={setGrantUserId}
-            placeholder="Search user…"
-            emptyText="No approved users available"
-            ariaLabel="Select user for direct grant"
-          />
+        <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          {grants.length > 0 ? (
+            <div className="relative w-full sm:w-72">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <input
+                type="search"
+                value={grantSearch}
+                onChange={(e) => setGrantSearch(e.target.value)}
+                placeholder="Filter by user or patient..."
+                aria-label="Filter direct patient grants"
+                className="field-input w-full pl-8 text-xs"
+              />
+            </div>
+          ) : (
+            <div />
+          )}
+          {!showCreateGrantForm ? (
+            <Button
+              size="sm"
+              className="shrink-0 self-start sm:self-center"
+              onClick={() => setShowCreateGrantForm(true)}
+            >
+              <Plus className="mr-1 h-4 w-4" />
+              Grant access
+            </Button>
+          ) : null}
+        </div>
 
-          <SearchableSelect
-            options={patientPickerOptions}
-            value={grantPatientId}
-            onChange={setGrantPatientId}
-            placeholder="Search patient…"
-            emptyText="No patients available"
-            ariaLabel="Select patient for direct grant"
-          />
+        {showCreateGrantForm ? (
+          <div className="mb-3 rounded-lg border border-primary/35 bg-primary/[0.04] p-3">
+            <form
+              onSubmit={(e) => void handleCreateGrant(e)}
+              className="grid gap-2 md:grid-cols-[1fr_1fr_auto_auto]"
+            >
+              <SearchableSelect
+                options={userPickerOptions}
+                value={grantUserId}
+                onChange={setGrantUserId}
+                placeholder="Search user..."
+                emptyText="No approved users available"
+                ariaLabel="Select user for direct grant"
+              />
 
-          <input
-            type="date"
-            min={todayIso}
-            value={grantExpiresDate}
-            onChange={(e) => setGrantExpiresDate(e.target.value)}
-            aria-label="Optional expiry date (23:59 UTC)"
-            title="Optional expiry date (expires at 23:59 UTC on the selected date)"
-            className="field-input text-xs"
-          />
+              <SearchableSelect
+                options={patientPickerOptions}
+                value={grantPatientId}
+                onChange={setGrantPatientId}
+                placeholder="Search patient..."
+                emptyText="No patients available"
+                ariaLabel="Select patient for direct grant"
+              />
 
-          <Button
-            type="submit"
-            size="sm"
-            disabled={busyKey === 'create-grant' || !grantUserId || !grantPatientId}
-          >
-            <Plus className="mr-1 h-4 w-4" />
-            Grant
-          </Button>
-        </form>
-        <p className="mb-4 text-[11px] text-muted-foreground">
-          Optional expiry dates take effect at 23:59 UTC on the selected day (leave blank for no expiry).
-        </p>
+              <input
+                type="date"
+                min={todayIso}
+                value={grantExpiresDate}
+                onChange={(e) => setGrantExpiresDate(e.target.value)}
+                aria-label="Optional expiry date (23:59 UTC)"
+                title="Optional expiry date (expires at 23:59 UTC on the selected date)"
+                className="field-input text-xs"
+              />
+
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={
+                    busyKey === 'create-grant' ||
+                    !grantUserId ||
+                    !grantPatientId
+                  }
+                >
+                  <Plus className="mr-1 h-4 w-4" />
+                  Grant
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setShowCreateGrantForm(false);
+                    setGrantUserId('');
+                    setGrantPatientId('');
+                    setGrantExpiresDate('');
+                  }}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </form>
+            <p className="mt-1.5 text-[11px] text-muted-foreground">
+              Optional expiry dates take effect at 23:59 UTC on the selected day (leave blank for no expiry).
+            </p>
+          </div>
+        ) : null}
 
         {grants.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border/70 px-3 py-4 text-xs text-muted-foreground">
             No active direct patient grants.
           </div>
+        ) : filteredGrants.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-border/70 px-3 py-4 text-xs text-muted-foreground">
+            No direct patient grants match this filter.
+          </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="max-h-80 overflow-auto rounded-lg border border-border/70 bg-background/70">
             <table className="w-full text-left text-xs">
-              <thead>
+              <thead className="sticky top-0 z-10 bg-card/95 backdrop-blur">
                 <tr className="border-b border-border/70 text-muted-foreground">
-                  <th className="py-2 pr-3 font-semibold">User</th>
-                  <th className="py-2 pr-3 font-semibold">Patient</th>
-                  <th className="py-2 pr-3 font-semibold">Granted</th>
-                  <th className="py-2 pr-3 font-semibold">Expires</th>
-                  <th className="py-2 text-right font-semibold">Action</th>
+                  <th className="px-3 py-2 font-semibold">User</th>
+                  <th className="px-3 py-2 font-semibold">Patient</th>
+                  <th className="px-3 py-2 font-semibold">Granted</th>
+                  <th className="px-3 py-2 font-semibold">Expires</th>
+                  <th className="px-3 py-2 text-right font-semibold">Action</th>
                 </tr>
               </thead>
               <tbody>
-                {grants.map((g) => {
+                {filteredGrants.map((g) => {
                   const expired = isGrantExpired(g.expires_at);
                   return (
                     <tr
                       key={`${g.user_id}:${g.patient_id}`}
                       className="border-b border-border/40 last:border-b-0"
                     >
-                      <td className="py-2 pr-3 text-foreground">
-                        {g.user_name ? `${g.user_name} (${g.user_email})` : g.user_email}
+                      <td className="px-3 py-2">
+                        {g.user_name ? (
+                          <>
+                            <div className="font-medium text-foreground">
+                              {g.user_name}
+                            </div>
+                            <div className="text-[11px] text-muted-foreground">
+                              {g.user_email}
+                            </div>
+                          </>
+                        ) : (
+                          <span className="font-medium text-foreground">
+                            {g.user_email}
+                          </span>
+                        )}
                       </td>
-                      <td className="py-2 pr-3 text-foreground">{g.patient_name}</td>
-                      <td className="py-2 pr-3 text-muted-foreground">
+                      <td className="px-3 py-2 text-foreground">{g.patient_name}</td>
+                      <td className="px-3 py-2 text-muted-foreground">
                         {formatDate(g.created_at)}
                       </td>
-                      <td className="py-2 pr-3 text-muted-foreground">
+                      <td className="px-3 py-2 text-muted-foreground">
                         <span className="inline-flex items-center gap-1.5">
                           <span>{formatDate(g.expires_at)}</span>
                           {expired ? (
@@ -1742,7 +2301,7 @@ export function AdminAccessManagementView({
                           ) : null}
                         </span>
                       </td>
-                      <td className="py-2 text-right">
+                      <td className="px-3 py-2 text-right">
                         <Button
                           size="sm"
                           variant="outline"

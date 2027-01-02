@@ -191,6 +191,12 @@ const MOCK_PATIENTS: MockPatient[] = [
   { id: '01a1c042-630a-7991-c31e-5b77d2109c88', name: 'Maria Hoffmann' },
   { id: '01a1c042-784e-7120-a11c-3d40f8892b51', name: 'Felix Wagner' },
   { id: '01a1c042-901f-7833-b44d-6e11c0027d90', name: 'Sofia Braun' },
+  { id: '01a1c042-910a-7211-a011-112233445501', name: 'Paul Fischer' },
+  { id: '01a1c042-910a-7211-a011-112233445502', name: 'Laura Schulz' },
+  { id: '01a1c042-910a-7211-a011-112233445503', name: 'Markus Meyer' },
+  { id: '01a1c042-910a-7211-a011-112233445504', name: 'Nina Hartmann' },
+  { id: '01a1c042-910a-7211-a011-112233445505', name: 'Stefan Krueger' },
+  { id: '01a1c042-910a-7211-a011-112233445506', name: 'Julia Wolf' },
 ];
 
 const MOCK_PATIENT_OPTIONS: PatientOption[] = MOCK_PATIENTS.map((p) => ({
@@ -267,6 +273,13 @@ function buildInitialStore(initialApprovedUsers: AdminUser[]): MockStore {
           toPatient(MOCK_PATIENTS[0].id),
           toPatient(MOCK_PATIENTS[1].id),
           toPatient(MOCK_PATIENTS[2].id),
+          toPatient(MOCK_PATIENTS[6].id),
+          toPatient(MOCK_PATIENTS[7].id),
+          toPatient(MOCK_PATIENTS[8].id),
+          toPatient(MOCK_PATIENTS[9].id),
+          toPatient(MOCK_PATIENTS[10].id),
+          toPatient(MOCK_PATIENTS[11].id),
+          toPatient(MOCK_PATIENTS[4].id),
         ],
       },
       {
