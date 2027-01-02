@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { AccessRequestType, NonAdminRole } from '@/api/defaultApi';
+import type {
+  AccessPolicyMode,
+  AccessRequestType,
+  NonAdminRole,
+} from '@/api/defaultApi';
 import { PageHeader } from '@/components/custom/PageHeader';
 import { StatusCallout } from '@/components/custom/StatusCallout';
 import { defaultApi } from '@/api/defaultApi';
@@ -61,6 +65,11 @@ export function AdminApprovalsPage() {
   const [view, setView] = useState<ViewMode>('requests');
   const [search, setSearch] = useState('');
   const [draftEdits, setDraftEdits] = useState<UserDraftEdits>({});
+  const [accessPolicyMode, setAccessPolicyMode] =
+    useState<AccessPolicyMode | null>(null);
+  const [accessGroupsCount, setAccessGroupsCount] = useState<number | null>(
+    null,
+  );
   const permissionMessage =
     user && !isAdminUser(user)
       ? 'You do not have permission to view this page.'
@@ -70,11 +79,20 @@ export function AdminApprovalsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [approved, pending, denied, accessRequests] = await Promise.all([
+      const [
+        approved,
+        pending,
+        denied,
+        accessRequests,
+        accessPolicy,
+        accessGroups,
+      ] = await Promise.all([
         defaultApi.listApprovedUsers(),
         defaultApi.listPendingUsers(),
         defaultApi.listDeniedUsers(),
         defaultApi.listPendingAccessRequests(),
+        defaultApi.getAccessPolicy().catch(() => null),
+        defaultApi.listAccessGroups().catch(() => null),
       ]);
       setApprovedUsers((approved as { users?: AdminUser[] }).users ?? []);
       const nextPendingUsers = (pending as { users?: AdminUser[] }).users ?? [];
@@ -83,6 +101,12 @@ export function AdminApprovalsPage() {
       const nextPendingAccessRequests =
         (accessRequests as { users?: AdminUser[] }).users ?? [];
       setPendingAccessRequests(nextPendingAccessRequests);
+      if (accessPolicy?.mode) {
+        setAccessPolicyMode(accessPolicy.mode);
+      }
+      if (accessGroups?.groups) {
+        setAccessGroupsCount(accessGroups.groups.length);
+      }
       dispatchAdminApprovalsUpdatedEvent({
         openRequestsCount:
           nextPendingUsers.length + nextPendingAccessRequests.length,
@@ -263,6 +287,28 @@ export function AdminApprovalsPage() {
     }
   };
 
+  const handleAccessSummaryChange = useCallback(
+    (summary: { policyMode: AccessPolicyMode; groupCount: number }) => {
+      setAccessPolicyMode(summary.policyMode);
+      setAccessGroupsCount(summary.groupCount);
+    },
+    [],
+  );
+
+  const pendingRequestsCount = pendingUsers.length + pendingAccessRequests.length;
+  const activeTabFilteredCount =
+    view === 'users'
+      ? filteredApprovedUsers.length
+      : view === 'denied'
+        ? filteredDeniedUsers.length
+        : filteredPendingUsers.length + filteredAccessRequests.length;
+  const activeTabTotalCount =
+    view === 'users'
+      ? approvedUsers.length
+      : view === 'denied'
+        ? deniedUsers.length
+        : pendingRequestsCount;
+
   if (!isAdminUser(user)) {
     return (
       <>
@@ -289,7 +335,7 @@ export function AdminApprovalsPage() {
       <PageHeader
         label="Admin"
         title="User access"
-        description="Manage users, access requests, and denied accounts."
+        description="Manage access requests, active users, denied accounts and patient access groups."
       />
 
       <section className="surface-card mt-6 p-4 md:p-5">
@@ -299,18 +345,22 @@ export function AdminApprovalsPage() {
 
         <AdminApprovalsViewControls
           loading={loading}
+          pendingRequestsCount={pendingRequestsCount}
           approvedUsersCount={approvedUsers.length}
+          deniedUsersCount={deniedUsers.length}
+          accessPolicyMode={accessPolicyMode}
+          accessGroupsCount={accessGroupsCount}
           view={view}
           onViewChange={setView}
           search={search}
           onSearchChange={setSearch}
+          filteredCount={activeTabFilteredCount}
+          totalCount={activeTabTotalCount}
         />
-
-        <div className="mt-4" />
 
         {loading ? (
           <div className="surface-subtle mt-4 px-3 py-3 font-semibold text-foreground">
-            Loading data…
+            Loading data...
           </div>
         ) : view === 'users' ? (
           <AdminApprovalsUsersTable
@@ -336,7 +386,10 @@ export function AdminApprovalsPage() {
             }}
           />
         ) : view === 'access' ? (
-          <AdminAccessManagementView approvedUsers={approvedUsers} />
+          <AdminAccessManagementView
+            approvedUsers={approvedUsers}
+            onSummaryChange={handleAccessSummaryChange}
+          />
         ) : (
           <AdminApprovalsDeniedTable
             users={filteredDeniedUsers}

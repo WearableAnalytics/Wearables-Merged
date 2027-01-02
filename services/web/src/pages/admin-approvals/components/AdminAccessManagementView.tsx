@@ -52,6 +52,10 @@ export type AdminAccessManagementViewProps = {
   approvedUsers: AdminUser[];
   apiAdapter?: AdminAccessApiAdapter;
   initialPatients?: PatientOption[];
+  onSummaryChange?: (summary: {
+    policyMode: AccessPolicyMode;
+    groupCount: number;
+  }) => void;
 };
 
 type RoleBadgeMeta = {
@@ -395,8 +399,13 @@ export function AdminAccessManagementView({
   approvedUsers,
   apiAdapter,
   initialPatients,
+  onSummaryChange,
 }: AdminAccessManagementViewProps) {
   const api = apiAdapter ?? defaultApi;
+  const onSummaryChangeRef = useRef(onSummaryChange);
+  useEffect(() => {
+    onSummaryChangeRef.current = onSummaryChange;
+  }, [onSummaryChange]);
 
   const [policyMode, setPolicyMode] = useState<AccessPolicyMode>('approved_staff');
   const [groups, setGroups] = useState<AccessGroupItem[]>([]);
@@ -508,6 +517,15 @@ export function AdminAccessManagementView({
   useEffect(() => {
     void loadAll(false);
   }, [loadAll]);
+
+  useEffect(() => {
+    if (!loading) {
+      onSummaryChangeRef.current?.({
+        policyMode,
+        groupCount: groups.length,
+      });
+    }
+  }, [loading, policyMode, groups.length]);
 
   const staffUsers = useMemo(() => {
     const roleRank = (u: AdminUser): number => {

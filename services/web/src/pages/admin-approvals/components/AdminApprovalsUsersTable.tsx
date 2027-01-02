@@ -64,7 +64,7 @@ export function AdminApprovalsUsersTable({
         <table className="table-grid">
           <thead className="table-head">
             <tr className="table-row">
-              <th className="px-3 py-3">Email</th>
+              <th className="px-3 py-3">User</th>
               <th className="px-3 py-3">
                 <span className="inline-flex items-center gap-1">
                   Access profile
@@ -91,8 +91,21 @@ export function AdminApprovalsUsersTable({
 
               return (
                 <tr key={entry.id} className="table-row last:border-b-0">
-                  <td className="px-3 py-3 font-medium text-foreground">
-                    {entry.email}
+                  <td className="px-3 py-3">
+                    {entry.name ? (
+                      <>
+                        <div className="font-medium text-foreground">
+                          {entry.name}
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          {entry.email}
+                        </div>
+                      </>
+                    ) : (
+                      <span className="font-medium text-foreground">
+                        {entry.email}
+                      </span>
+                    )}
                   </td>
                   <td className="px-3 py-3">
                     <Select

@@ -49,7 +49,7 @@ export function AdminApprovalsRequestsView({
             <table className="table-grid">
               <thead className="table-head">
                 <tr className="table-row">
-                  <th className="px-3 py-3">Email</th>
+                  <th className="px-3 py-3">User</th>
                   <th className="px-3 py-3">Initial role</th>
                   <th className="px-3 py-3">Requested</th>
                   <th className="px-3 py-3 text-right">Action</th>
@@ -70,8 +70,21 @@ export function AdminApprovalsRequestsView({
                       key={pendingUser.id}
                       className="table-row last:border-b-0"
                     >
-                      <td className="px-3 py-3 font-medium text-foreground">
-                        {pendingUser.email}
+                      <td className="px-3 py-3">
+                        {pendingUser.name ? (
+                          <>
+                            <div className="font-medium text-foreground">
+                              {pendingUser.name}
+                            </div>
+                            <div className="text-xs text-muted-foreground">
+                              {pendingUser.email}
+                            </div>
+                          </>
+                        ) : (
+                          <span className="font-medium text-foreground">
+                            {pendingUser.email}
+                          </span>
+                        )}
                       </td>
                       <td className="px-3 py-3">
                         <span className={badgeClassName}>{initialRole}</span>
@@ -120,7 +133,7 @@ export function AdminApprovalsRequestsView({
             <table className="table-grid">
               <thead className="table-head">
                 <tr className="table-row">
-                  <th className="px-3 py-3">Email</th>
+                  <th className="px-3 py-3">User</th>
                   <th className="px-3 py-3">Request</th>
                   <th className="px-3 py-3">Requested</th>
                   <th className="px-3 py-3 text-right">Action</th>
@@ -143,8 +156,21 @@ export function AdminApprovalsRequestsView({
                       key={`${pendingUser.id}-${requestType}`}
                       className="table-row last:border-b-0"
                     >
-                      <td className="px-3 py-3 font-medium text-foreground">
-                        {pendingUser.email}
+                      <td className="px-3 py-3">
+                        {pendingUser.name ? (
+                          <>
+                            <div className="font-medium text-foreground">
+                              {pendingUser.name}
+                            </div>
+                            <div className="text-xs text-muted-foreground">
+                              {pendingUser.email}
+                            </div>
+                          </>
+                        ) : (
+                          <span className="font-medium text-foreground">
+                            {pendingUser.email}
+                          </span>
+                        )}
                       </td>
                       <td className="px-3 py-3">
                         <span className={badgeClassName}>
