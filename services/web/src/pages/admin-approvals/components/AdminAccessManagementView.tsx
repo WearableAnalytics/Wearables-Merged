@@ -501,7 +501,7 @@ export function AdminAccessManagementView({
           );
         } else if (!patientResult.ok) {
           setPatientsWarning(
-            `Unable to load patients for assignment pickers (${patientResult.message}). Existing groups and grants are still shown.`,
+            `Unable to load patients for assignment pickers (${patientResult.message}). Existing groups and direct access entries are still shown.`,
           );
         } else if (patientResult.items !== null) {
           setPatientsWarning(null);
@@ -761,7 +761,7 @@ export function AdminAccessManagementView({
       setShowPolicyPicker(false);
       toast.success(
         res.mode === 'patient_grants'
-          ? 'Switched to patient & group grants mode'
+          ? 'Switched to groups & direct access mode'
           : 'Switched to unrestricted approved users mode',
       );
     } catch (err) {
@@ -938,11 +938,11 @@ export function AdminAccessManagementView({
       setGrantPatientId('');
       setGrantExpiresDate('');
       setShowCreateGrantForm(false);
-      toast.success('Patient grant saved');
+      toast.success('Direct patient access saved');
       await loadAll(true);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Unable to create patient grant.',
+        err instanceof Error ? err.message : 'Unable to save direct patient access.',
       );
     } finally {
       setBusyKey(null);
@@ -954,11 +954,11 @@ export function AdminAccessManagementView({
     setError(null);
     try {
       await api.revokePatientGrant(userId, patientId);
-      toast.success('Patient grant revoked');
+      toast.success('Direct patient access revoked');
       await loadAll(true);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Unable to revoke patient grant.',
+        err instanceof Error ? err.message : 'Unable to revoke direct patient access.',
       );
     } finally {
       setBusyKey(null);
@@ -991,7 +991,7 @@ export function AdminAccessManagementView({
               </h3>
               {policyMode === 'patient_grants' ? (
                 <span className="inline-flex items-center rounded-full border border-sky-500/35 bg-sky-500/15 px-2 py-0.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300">
-                  Patient &amp; group grants
+                  Groups &amp; direct access
                 </span>
               ) : (
                 <span className="inline-flex items-center rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
@@ -1001,7 +1001,7 @@ export function AdminAccessManagementView({
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
               {policyMode === 'patient_grants'
-                ? 'Non-admin users only see patients granted directly or via a shared group (e.g. ICU). Admins always keep full access.'
+                ? 'Non-admin users only see patients assigned directly or via a shared group (e.g. ICU). Admins always keep full access.'
                 : 'Every approved user (practitioners and researchers) can access all patients across web dashboards, Grafana, APIs and exports.'}
             </p>
           </div>
@@ -1039,7 +1039,7 @@ export function AdminAccessManagementView({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-semibold text-foreground">
-                    Patient &amp; group grants
+                    Groups &amp; direct access
                   </span>
                   {policyMode === 'patient_grants' ? (
                     <span className="rounded-full bg-primary/20 px-2 py-0.5 text-[11px] font-semibold text-primary">
@@ -1048,7 +1048,7 @@ export function AdminAccessManagementView({
                   ) : null}
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Non-admin users only see patients granted directly or via a shared group (e.g. ICU). Admins always keep full access.
+                  Non-admin users only see patients assigned directly or via a shared group (e.g. ICU). Admins always keep full access.
                 </p>
               </button>
 
@@ -1088,18 +1088,18 @@ export function AdminAccessManagementView({
                   <span>
                     {zeroAssignedNonAdminCount > 0 ? (
                       <>
-                        Switching to <strong>Patient &amp; group grants</strong> will immediately leave{' '}
+                        Switching to <strong>Groups &amp; direct access</strong> will immediately leave{' '}
                         <strong>
                           {zeroAssignedNonAdminCount}{' '}
                           {zeroAssignedNonAdminCount === 1
                             ? 'approved non-admin user'
                             : 'approved non-admin users'}
                         </strong>{' '}
-                        with 0 accessible patients until granted via a group or direct grant.
+                        with 0 accessible patients until assigned via a group or direct access.
                       </>
                     ) : (
                       <>
-                        Confirm switching to <strong>Patient &amp; group grants</strong>? Non-admin users will only see patients assigned via groups or direct grants.
+                        Confirm switching to <strong>Groups &amp; direct access</strong>? Non-admin users will only see patients assigned via groups or direct access.
                       </>
                     )}
                   </span>
@@ -1175,7 +1175,7 @@ export function AdminAccessManagementView({
               </h3>
             </div>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Live summary of what each approved user can access based on policy, groups and direct patient grants.
+              Live summary of what each approved user can access based on policy, groups and direct patient access.
             </p>
           </div>
 
@@ -1250,7 +1250,7 @@ export function AdminAccessManagementView({
                   <th className="px-3 py-2.5 font-semibold">Role</th>
                   <th className="px-3 py-2.5 font-semibold">Effective access</th>
                   <th className="px-3 py-2.5 font-semibold">Groups</th>
-                  <th className="px-3 py-2.5 font-semibold">Direct grants</th>
+                  <th className="px-3 py-2.5 font-semibold">Direct access</th>
                 </tr>
               </thead>
               <tbody>
@@ -1318,7 +1318,7 @@ export function AdminAccessManagementView({
                             </span>
                           ) : hasZeroAccessInRestrictedMode ? (
                             <span
-                              title="This user cannot view any patients while patient & group grants mode is active."
+                              title="This user cannot view any patients while groups & direct access mode is active."
                               className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-500/45 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300"
                             >
                               <AlertTriangle className="h-3 w-3" />
@@ -2132,18 +2132,18 @@ export function AdminAccessManagementView({
         )}
       </div>
 
-      {/* Section 4: Direct patient grants */}
+      {/* Section 4: Direct patient access */}
       <div className="rounded-xl border border-border/70 bg-muted/20 p-4">
         <div className="mb-3">
           <h3 className="text-sm font-semibold text-foreground">
-            Direct patient grants (
+            Direct patient access (
             {grantSearch.trim()
               ? `${filteredGrants.length}/${grants.length}`
               : grants.length}
             )
           </h3>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Grant an individual user access to a specific patient (independent of groups).
+            Give an individual user access to a specific patient (independent of groups).
           </p>
         </div>
 
@@ -2156,7 +2156,7 @@ export function AdminAccessManagementView({
                 value={grantSearch}
                 onChange={(e) => setGrantSearch(e.target.value)}
                 placeholder="Filter by user or patient..."
-                aria-label="Filter direct patient grants"
+                aria-label="Filter direct patient access"
                 className="field-input w-full pl-8 text-xs"
               />
             </div>
@@ -2170,7 +2170,7 @@ export function AdminAccessManagementView({
               onClick={() => setShowCreateGrantForm(true)}
             >
               <Plus className="mr-1 h-4 w-4" />
-              Grant access
+              Add direct access
             </Button>
           ) : null}
         </div>
@@ -2187,7 +2187,7 @@ export function AdminAccessManagementView({
                 onChange={setGrantUserId}
                 placeholder="Search user..."
                 emptyText="No approved users available"
-                ariaLabel="Select user for direct grant"
+                ariaLabel="Select user for direct access"
               />
 
               <SearchableSelect
@@ -2196,7 +2196,7 @@ export function AdminAccessManagementView({
                 onChange={setGrantPatientId}
                 placeholder="Search patient..."
                 emptyText="No patients available"
-                ariaLabel="Select patient for direct grant"
+                ariaLabel="Select patient for direct access"
               />
 
               <input
@@ -2220,7 +2220,7 @@ export function AdminAccessManagementView({
                   }
                 >
                   <Plus className="mr-1 h-4 w-4" />
-                  Grant
+                  Add
                 </Button>
                 <Button
                   type="button"
@@ -2245,11 +2245,11 @@ export function AdminAccessManagementView({
 
         {grants.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border/70 px-3 py-4 text-xs text-muted-foreground">
-            No active direct patient grants.
+            No active direct patient access entries.
           </div>
         ) : filteredGrants.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border/70 px-3 py-4 text-xs text-muted-foreground">
-            No direct patient grants match this filter.
+            No direct patient access entries match this filter.
           </div>
         ) : (
           <div className="max-h-80 overflow-auto rounded-lg border border-border/70 bg-background/70">
@@ -2258,7 +2258,7 @@ export function AdminAccessManagementView({
                 <tr className="border-b border-border/70 text-muted-foreground">
                   <th className="px-3 py-2 font-semibold">User</th>
                   <th className="px-3 py-2 font-semibold">Patient</th>
-                  <th className="px-3 py-2 font-semibold">Granted</th>
+                  <th className="px-3 py-2 font-semibold">Added</th>
                   <th className="px-3 py-2 font-semibold">Expires</th>
                   <th className="px-3 py-2 text-right font-semibold">Action</th>
                 </tr>

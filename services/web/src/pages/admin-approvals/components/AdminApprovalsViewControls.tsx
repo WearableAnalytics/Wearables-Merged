@@ -61,7 +61,7 @@ export function AdminApprovalsViewControls({
       ? accessGroupsCount === 0
         ? 'No groups yet'
         : `${accessGroupsCount} ${accessGroupsCount === 1 ? 'group' : 'groups'} configured`
-      : 'Policy, groups and grants';
+      : 'Policy, groups and direct access';
 
   const tabs: SectionTabMeta[] = [
     {

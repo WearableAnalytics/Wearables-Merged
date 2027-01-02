@@ -789,7 +789,7 @@ export function AdminAccessPreviewPage() {
         <div className="flex items-center gap-2 text-foreground">
           <FlaskConical className="h-4 w-4 shrink-0 text-primary" />
           <span>
-            Full User access local preview (no backend required). Approve/deny requests, edit roles, unblock accounts or configure patient groups and grants - changes sync across all 4 tabs.
+            Full User access local preview (no backend required). Approve/deny requests, edit roles, unblock accounts or configure patient groups and direct access - changes sync across all 4 tabs.
           </span>
         </div>
         <Button size="sm" variant="outline" onClick={handleReset}>
