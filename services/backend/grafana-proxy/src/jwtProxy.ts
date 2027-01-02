@@ -34,9 +34,161 @@ type SessionUser = {
   name?: string;
   role?: string;
 };
+export type UserPatientAccess = {
+  mode: 'approved_staff' | 'patient_grants';
+  unrestricted: boolean;
+  patientIds: Set<string>;
+};
 type SessionConfig = Pick<JwtProxyConfig, 'appJwtSecret' | 'authApiUrl'>;
 const currentUsers = new WeakMap<IncomingMessage, SessionUser>();
+const bufferedBodies = new WeakMap<IncomingMessage, Buffer>();
 let pendingChecks = 0;
+
+export const setBufferedRequestBody = (req: IncomingMessage, body: Buffer): void => {
+  bufferedBodies.set(req, body);
+};
+
+const UUID_GLOBAL_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const UNSAFE_TAG_FILTER_RE =
+  /(?:device[-_]?id|patient[-_]?id|subject_key)[\s"'`\]\\]*(?:!=|!~|=~)/i;
+
+export const resolveAuthApiBase = (authApiUrl: string): string | null => {
+  if (!authApiUrl) return null;
+  try {
+    const parsed = new URL(authApiUrl);
+    parsed.pathname = parsed.pathname.replace(/\/me\/?$/, '');
+    parsed.search = '';
+    parsed.hash = '';
+    return parsed.toString().replace(/\/+$/, '');
+  } catch {
+    return null;
+  }
+};
+
+export const fetchUserPatientAccess = async (
+  req: IncomingMessage,
+  config: SessionConfig,
+): Promise<UserPatientAccess | null> => {
+  const baseUrl = resolveAuthApiBase(config.authApiUrl);
+  if (!req.headers.cookie || !baseUrl || pendingChecks >= 32) return null;
+  pendingChecks++;
+  try {
+    const response = await fetch(`${baseUrl}/access/me`, {
+      headers: { Cookie: req.headers.cookie },
+      signal: AbortSignal.timeout(5000),
+      redirect: 'error',
+    });
+    if (!response.ok || Number(response.headers.get('content-length') ?? 0) > 262144) {
+      return null;
+    }
+    const data = (await response.json()) as {
+      mode?: unknown;
+      unrestricted?: unknown;
+      patientIds?: unknown;
+    };
+    if (
+      (data?.mode !== 'approved_staff' && data?.mode !== 'patient_grants') ||
+      typeof data.unrestricted !== 'boolean'
+    ) {
+      return null;
+    }
+    const ids = Array.isArray(data.patientIds)
+      ? data.patientIds
+          .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+          .map((id) => id.trim().toLowerCase())
+      : [];
+    return {
+      mode: data.mode,
+      unrestricted: data.unrestricted,
+      patientIds: new Set(ids),
+    };
+  } catch {
+    return null;
+  } finally {
+    pendingChecks--;
+  }
+};
+
+export const authorizePatientAccess = async (
+  req: IncomingMessage,
+  patientId: string,
+  config: SessionConfig,
+): Promise<boolean> => {
+  const baseUrl = resolveAuthApiBase(config.authApiUrl);
+  const trimmed = patientId.trim();
+  if (!req.headers.cookie || !baseUrl || !trimmed || pendingChecks >= 32) return false;
+  pendingChecks++;
+  try {
+    const response = await fetch(
+      `${baseUrl}/access/patients/${encodeURIComponent(trimmed)}`,
+      {
+        headers: { Cookie: req.headers.cookie },
+        signal: AbortSignal.timeout(5000),
+        redirect: 'error',
+      },
+    );
+    if (!response.ok || Number(response.headers.get('content-length') ?? 0) > 16384) {
+      return false;
+    }
+    const data = (await response.json()) as { allowed?: unknown };
+    return data?.allowed === true;
+  } catch {
+    return false;
+  } finally {
+    pendingChecks--;
+  }
+};
+
+const DEFAULT_CLICKHOUSE_DATASOURCE_UIDS = new Set(['wearables-telemetry']);
+
+export const validateDatasourceQueryPayload = (
+  rawBody: Buffer,
+  access: UserPatientAccess,
+  allowedClickhouseUids: ReadonlySet<string> = DEFAULT_CLICKHOUSE_DATASOURCE_UIDS,
+): boolean => {
+  if (access.unrestricted) return true;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawBody.toString('utf8'));
+  } catch {
+    return false;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+  const queries = (parsed as { queries?: unknown }).queries;
+  if (!Array.isArray(queries) || queries.length === 0) return false;
+
+  for (const query of queries) {
+    if (!query || typeof query !== 'object' || Array.isArray(query)) return false;
+    const record = query as Record<string, unknown>;
+    const ds =
+      record.datasource && typeof record.datasource === 'object'
+        ? (record.datasource as Record<string, unknown>)
+        : null;
+    const dsType = String(ds?.type ?? record.datasourceType ?? '').toLowerCase();
+    const dsUid = typeof ds?.uid === 'string' ? ds.uid.trim() : '';
+    // Only skip UUID check for allowlisted ClickHouse UIDs with no numeric datasourceId override
+    if (
+      record.datasourceId === undefined &&
+      dsType === 'grafana-clickhouse-datasource' &&
+      dsUid.length > 0 &&
+      allowedClickhouseUids.has(dsUid)
+    ) {
+      continue;
+    }
+    const serialized = JSON.stringify(record);
+    if (UNSAFE_TAG_FILTER_RE.test(serialized)) {
+      return false;
+    }
+    const uuids = serialized.match(UUID_GLOBAL_RE) ?? [];
+    if (uuids.length === 0) {
+      return false;
+    }
+    if (uuids.some((id) => !access.patientIds.has(id.toLowerCase()))) {
+      return false;
+    }
+  }
+  return true;
+};
 
 const stripHeader = (
   headers: Record<string, string | string[] | undefined>,
@@ -333,6 +485,13 @@ export const createJwtProxy = (config: JwtProxyConfig): RequestHandler => {
         );
         const bodyBytes = proxyReq.getHeader('content-length');
         const bodyInfo = bodyBytes ? ` bodyBytes=${bodyBytes}` : '';
+        const buffered = bufferedBodies.get(req);
+        if (buffered) {
+          bufferedBodies.delete(req);
+          proxyReq.setHeader('content-length', String(buffered.byteLength));
+          proxyReq.write(buffered);
+          proxyReq.end();
+        }
         // eslint-disable-next-line no-console
       },
       proxyReqWs: (proxyReq, req) => {

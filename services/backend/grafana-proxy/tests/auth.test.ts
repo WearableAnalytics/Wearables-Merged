@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { authorizeSession } from '../src/jwtProxy.js';
+import {
+  authorizeSession,
+  authorizePatientAccess,
+  fetchUserPatientAccess,
+  validateDatasourceQueryPayload,
+} from '../src/jwtProxy.js';
 import type { IncomingMessage } from 'node:http';
 const originalFetch = globalThis.fetch;
 test('private HTTP authority is limited to explicit development mode', () => {
@@ -174,5 +179,130 @@ test('production authority HTTP requires an explicit flag and a Kubernetes servi
     const result=spawnSync(process.execPath,['--import','tsx','--input-type=module','-e',"await import('./src/config.ts')"],
       {env:{...process.env,NODE_ENV:'production',AUTH_API_URL:String(url),ALLOW_PRIVATE_AUTHORITY_HTTP:String(flag)},encoding:'utf8'});
     assert.equal(result.status===0,accepted,String(url));
+  }
+});
+
+test('Grafana proxy patient access checks fail closed and validate non-ClickHouse queries', async () => {
+  const allowed = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+  const denied = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+
+  try {
+    globalThis.fetch = async (target) => {
+      const url = String(target);
+      if (url.endsWith(`/api/access/patients/${allowed}`)) {
+        return Response.json({ allowed: true, mode: 'patient_grants', unrestricted: false });
+      }
+      if (url.endsWith(`/api/access/patients/${denied}`)) {
+        return new Response(JSON.stringify({ code: 'PATIENT_ACCESS_DENIED' }), { status: 403 });
+      }
+      if (url.endsWith('/api/access/me')) {
+        return Response.json({
+          mode: 'patient_grants',
+          unrestricted: false,
+          patientIds: [allowed.toUpperCase()],
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    assert.equal(await authorizePatientAccess(request(), allowed, config), true);
+    assert.equal(await authorizePatientAccess(request(), denied, config), false);
+
+    const access = await fetchUserPatientAccess(request(), config);
+    assert.ok(access);
+    assert.equal(access.unrestricted, false);
+    assert.equal(access.patientIds.has(allowed), true);
+
+    // Allowlisted ClickHouse datasource UID allowed
+    assert.equal(
+      validateDatasourceQueryPayload(
+        Buffer.from(
+          JSON.stringify({
+            queries: [
+              {
+                datasource: { uid: 'wearables-telemetry', type: 'grafana-clickhouse-datasource' },
+                rawSql: 'SELECT 1',
+              },
+            ],
+          }),
+        ),
+        access,
+      ),
+      true,
+    );
+
+    // ClickHouse type with non-ClickHouse UID, missing UID, or datasourceId override rejected
+    for (const spoofedQuery of [
+      {
+        datasource: { uid: 'influxdb-ml', type: 'grafana-clickhouse-datasource' },
+        rawSql: 'SELECT 1',
+      },
+      {
+        datasource: { type: 'grafana-clickhouse-datasource' },
+        rawSql: 'SELECT 1',
+      },
+      {
+        datasourceId: 2,
+        datasource: { uid: 'wearables-telemetry', type: 'grafana-clickhouse-datasource' },
+        rawSql: 'SELECT 1',
+      },
+    ]) {
+      assert.equal(
+        validateDatasourceQueryPayload(
+          Buffer.from(JSON.stringify({ queries: [spoofedQuery] })),
+          access,
+        ),
+        false,
+        JSON.stringify(spoofedQuery),
+      );
+    }
+
+    // InfluxDB query scoped strictly to granted UUID allowed
+    assert.equal(
+      validateDatasourceQueryPayload(
+        Buffer.from(
+          JSON.stringify({
+            queries: [
+              {
+                datasource: { type: 'influxdb' },
+                query: `from(bucket: "wearables") |> filter(fn: (r) => r["device-id"] == "${allowed}")`,
+              },
+            ],
+          }),
+        ),
+        access,
+      ),
+      true,
+    );
+
+    // InfluxDB query targeting unauthorized UUID, wildcard, or negation rejected
+    for (const badQuery of [
+      `from(bucket: "wearables") |> filter(fn: (r) => r["device-id"] == "${denied}")`,
+      'from(bucket: "wearables") |> range(start: -24h)',
+      `from(bucket: "wearables") |> filter(fn: (r) => r["device-id"] != "${allowed}")`,
+      `from(bucket: "wearables") |> filter(fn: (r) => r["device-id"] =~ /${allowed}|.*/)`,
+    ]) {
+      assert.equal(
+        validateDatasourceQueryPayload(
+          Buffer.from(
+            JSON.stringify({
+              queries: [{ datasource: { type: 'influxdb' }, query: badQuery }],
+            }),
+          ),
+          access,
+        ),
+        false,
+        badQuery,
+      );
+    }
+
+    // Authority outage fails closed
+    globalThis.fetch = async () => {
+      throw new Error('BFF unreachable');
+    };
+    assert.equal(await authorizePatientAccess(request(), allowed, config), false);
+    assert.equal(await fetchUserPatientAccess(request(), config), null);
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 });

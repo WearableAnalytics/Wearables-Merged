@@ -1,7 +1,14 @@
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import { Socket } from 'node:net';
-import { createJwtProxy, authorizeSession } from './jwtProxy.js';
+import {
+  createJwtProxy,
+  authorizeSession,
+  authorizePatientAccess,
+  fetchUserPatientAccess,
+  setBufferedRequestBody,
+  validateDatasourceQueryPayload,
+} from './jwtProxy.js';
 import { config } from './config.js';
 
 const app = express();
@@ -10,6 +17,29 @@ const port = config.port;
 const DEFAULT_FROM = 'now-24h';
 const DEFAULT_TO = 'now';
 const MAX_DEVICE_ID_LENGTH = 1024;
+const MAX_DS_QUERY_BODY_BYTES = 262_144;
+
+const readRawBody = (req: express.Request, maxBytes: number): Promise<Buffer | null> =>
+  new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    let exceeded = false;
+    req.on('data', (chunk: Buffer | string) => {
+      if (exceeded) return;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      total += buf.byteLength;
+      if (total > maxBytes) {
+        exceeded = true;
+        resolve(null);
+        return;
+      }
+      chunks.push(buf);
+    });
+    req.on('end', () => {
+      if (!exceeded) resolve(Buffer.concat(chunks));
+    });
+    req.on('error', reject);
+  });
 
 const toPath = (prefix: string, suffix: string): string =>
   `${prefix}${suffix}` || '/';
@@ -121,6 +151,9 @@ if (
       /^[A-Za-z0-9_-]+$/.test(dashboardId),
     ),
   );
+  const allowedClickhouseDatasourceUids = new Set(
+    config.grafanaClickhouseDatasourceUids,
+  );
 
   app.get(embedPath, async (req, res) => {
     const sessionUser = await authorizeSession(req, config);
@@ -151,6 +184,15 @@ if (
         .json({
           error: 'deviceId must be a non-empty identifier without whitespace',
         });
+      return;
+    }
+
+    const hasPatientAccess = await authorizePatientAccess(req, resolvedDeviceId, config);
+    if (!hasPatientAccess) {
+      res.status(403).json({
+        error: 'You do not have access to this patient',
+        code: 'PATIENT_ACCESS_DENIED',
+      });
       return;
     }
 
@@ -204,6 +246,83 @@ if (
       res.status(401).json({ error: 'Missing or invalid session' });
       return;
     }
+
+    const varDeviceId = queryValue(req.query['var-deviceId']);
+    if (varDeviceId) {
+      const hasPatientAccess = await authorizePatientAccess(req, varDeviceId, config);
+      if (!hasPatientAccess) {
+        res.status(403).json({
+          error: 'You do not have access to this patient',
+          code: 'PATIENT_ACCESS_DENIED',
+        });
+        return;
+      }
+    } else if (req.path.startsWith('/d/')) {
+      const access = await fetchUserPatientAccess(req, config);
+      if (!access || !access.unrestricted) {
+        res.status(403).json({
+          error: 'You do not have access to this patient',
+          code: 'PATIENT_ACCESS_DENIED',
+        });
+        return;
+      }
+    }
+
+    // Block legacy Grafana datasource proxy endpoint in restricted access mode
+    if (
+      req.path === '/api/datasources/proxy' ||
+      req.path.startsWith('/api/datasources/proxy/')
+    ) {
+      const access = await fetchUserPatientAccess(req, config);
+      if (!access || !access.unrestricted) {
+        res.status(403).json({
+          error: 'Direct datasource proxy is not permitted in restricted patient access mode',
+          code: 'PATIENT_ACCESS_DENIED',
+        });
+        return;
+      }
+    }
+
+    if (
+      req.method === 'POST' &&
+      (req.path === '/api/ds/query' || req.path === '/api/tsdb/query')
+    ) {
+      const access = await fetchUserPatientAccess(req, config);
+      if (!access) {
+        res.status(403).json({
+          error: 'Patient access could not be verified',
+          code: 'PATIENT_ACCESS_DENIED',
+        });
+        return;
+      }
+      if (!access.unrestricted) {
+        try {
+          const bodyBuf = await readRawBody(req, MAX_DS_QUERY_BODY_BYTES);
+          if (!bodyBuf) {
+            res.status(413).json({ error: 'Query payload too large' });
+            return;
+          }
+          if (
+            !validateDatasourceQueryPayload(
+              bodyBuf,
+              access,
+              allowedClickhouseDatasourceUids,
+            )
+          ) {
+            res.status(403).json({
+              error: 'Query is not permitted in restricted patient access mode',
+              code: 'PATIENT_ACCESS_DENIED',
+            });
+            return;
+          }
+          setBufferedRequestBody(req, bodyBuf);
+        } catch {
+          res.status(400).json({ error: 'Invalid query payload' });
+          return;
+        }
+      }
+    }
+
     next();
   });
   app.use(mountPath, (req, _res, next) => {

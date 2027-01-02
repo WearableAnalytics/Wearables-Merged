@@ -58,6 +58,9 @@ export const config = {
   grafanaAllowedDashboardIds: parseCsvList(
     process.env.GRAFANA_ALLOWED_DASHBOARD_IDS ?? '',
   ),
+  grafanaClickhouseDatasourceUids: parseCsvList(
+    process.env.GRAFANA_CLICKHOUSE_DATASOURCE_UIDS ?? 'wearables-telemetry',
+  ),
   grafanaDashboardDatasource: process.env.GRAFANA_DASHBOARD_DATASOURCE ?? '',
   grafanaTlsSkipVerify: process.env.GRAFANA_TLS_SKIP_VERIFY === 'true',
   grafanaJwtHeader: process.env.GRAFANA_JWT_HEADER ?? 'X-JWT-Assertion',
