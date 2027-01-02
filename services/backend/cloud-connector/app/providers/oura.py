@@ -1,9 +1,11 @@
 import base64
+from bisect import bisect_left, bisect_right
 import hashlib
 import hmac
 import logging
 import re
 import secrets
+from statistics import median
 from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, Optional, List, Callable, Mapping
 from urllib.parse import urlencode
@@ -269,27 +271,8 @@ class OuraProvider(BaseCloudProvider):
                     except Exception as e:
                         logger.warning("Failed to fetch Oura readiness: %s", e)
 
-                # Continuous Heart Rate (always included on webhook pulls)
-                try:
-                    hr_data = await self._fetch_paginated(
-                        client,
-                        f"{self.base_url.rstrip('/')}/usercollection/heartrate",
-                        {"start_datetime": start_dt_str, "end_datetime": end_dt_str},
-                        headers,
-                    )
-                    if hr_data is not None:
-                        any_endpoint_succeeded = True
-                        inst = self._parse_heart_rate(hr_data)
-                        instantaneous_list.extend(inst)
-                except httpx.HTTPStatusError as e:
-                    status = e.response.status_code if e.response is not None else None
-                    if status == 429 or (status == 401 and not any_endpoint_succeeded):
-                        raise
-                    logger.warning("Failed to fetch Oura heart rate: %s", e)
-                except Exception as e:
-                    logger.warning("Failed to fetch Oura heart rate: %s", e)
-
-                # Workouts
+                # Workouts (fetched before HR for workout intervals)
+                workout_windows: List[tuple[float, float]] = []
                 if _should_fetch("workout", "session"):
                     try:
                         workout_data = await self._fetch_paginated(
@@ -303,6 +286,11 @@ class OuraProvider(BaseCloudProvider):
                             cum, dur = self._parse_workouts(workout_data)
                             cumulative_list.extend(cum)
                             duration_list.extend(dur)
+                            workout_windows = [
+                                (d.startTime.timestamp(), d.endTime.timestamp())
+                                for d in dur
+                                if d.type == "EXERCISE_TIME"
+                            ]
                     except httpx.HTTPStatusError as e:
                         status = e.response.status_code if e.response is not None else None
                         if status == 429 or (status == 401 and not any_endpoint_succeeded):
@@ -310,6 +298,26 @@ class OuraProvider(BaseCloudProvider):
                         logger.warning("Failed to fetch Oura workouts: %s", e)
                     except Exception as e:
                         logger.warning("Failed to fetch Oura workouts: %s", e)
+
+                # Continuous Heart Rate (always included on webhook pulls)
+                try:
+                    hr_data = await self._fetch_paginated(
+                        client,
+                        f"{self.base_url.rstrip('/')}/usercollection/heartrate",
+                        {"start_datetime": start_dt_str, "end_datetime": end_dt_str},
+                        headers,
+                    )
+                    if hr_data is not None:
+                        any_endpoint_succeeded = True
+                        inst = self._parse_heart_rate(hr_data, workout_windows=workout_windows)
+                        instantaneous_list.extend(inst)
+                except httpx.HTTPStatusError as e:
+                    status = e.response.status_code if e.response is not None else None
+                    if status == 429 or (status == 401 and not any_endpoint_succeeded):
+                        raise
+                    logger.warning("Failed to fetch Oura heart rate: %s", e)
+                except Exception as e:
+                    logger.warning("Failed to fetch Oura heart rate: %s", e)
 
                 # SpO2
                 if _should_fetch("daily_spo2", "sleep"):
@@ -503,13 +511,19 @@ class OuraProvider(BaseCloudProvider):
         if "daily_readiness" in bundle:
             inst.extend(self._parse_daily_readiness(bundle["daily_readiness"]))
 
-        if "heartrate" in bundle:
-            inst.extend(self._parse_heart_rate(bundle["heartrate"]))
-
+        workout_windows: List[tuple[float, float]] = []
         if "workout" in bundle:
             w_cum, w_dur = self._parse_workouts(bundle["workout"])
             cum.extend(w_cum)
             dur.extend(w_dur)
+            workout_windows = [
+                (d.startTime.timestamp(), d.endTime.timestamp())
+                for d in w_dur
+                if d.type == "EXERCISE_TIME"
+            ]
+
+        if "heartrate" in bundle:
+            inst.extend(self._parse_heart_rate(bundle["heartrate"], workout_windows=workout_windows))
 
         if "daily_spo2" in bundle:
             inst.extend(self._parse_spo2(bundle["daily_spo2"]))
@@ -713,10 +727,101 @@ class OuraProvider(BaseCloudProvider):
 
         return inst
 
-    def _parse_heart_rate(self, data: Any) -> List[InstantaneousMeasurement]:
-        inst: List[InstantaneousMeasurement] = []
+    # Priority for overlapping Oura /usercollection/heartrate streams
+    _HR_SOURCE_PRIORITY: Dict[str, int] = {
+        "workout": 4,
+        "live": 3,
+        "session": 2,
+        "awake": 1,
+        "rest": 1,
+        "sleep": 1,
+    }
+
+    @staticmethod
+    def _merge_intervals(raw_intervals: List[tuple[float, float]]) -> List[tuple[float, float]]:
+        if not raw_intervals:
+            return []
+        ordered = sorted(raw_intervals)
+        merged: List[tuple[float, float]] = [ordered[0]]
+        for start, end in ordered[1:]:
+            prev_start, prev_end = merged[-1]
+            if start <= prev_end:
+                merged[-1] = (prev_start, max(prev_end, end))
+            else:
+                merged.append((start, end))
+        return merged
+
+    @classmethod
+    def _build_stream_intervals(
+        cls,
+        timestamps: List[float],
+        extra_windows: Optional[List[tuple[float, float]]] = None,
+    ) -> List[tuple[float, float]]:
+        """Derive active-stream windows from observed sampling cadence and optional explicit workout bounds"""
+        if not timestamps:
+            return []
+        sorted_ts = sorted(timestamps)
+        diffs = [t2 - t1 for t1, t2 in zip(sorted_ts, sorted_ts[1:]) if t2 > t1]
+        if diffs:
+            step = float(median(diffs))
+            max_gap = 4.0 * step
+            pad = max(1.0, step)
+        else:
+            max_gap = 0.0
+            pad = 1.0
+
+        intervals: List[tuple[float, float]] = []
+        seg_start = sorted_ts[0]
+        seg_end = sorted_ts[0]
+        for ts in sorted_ts[1:]:
+            if ts - seg_end <= max_gap:
+                seg_end = ts
+            else:
+                intervals.append((seg_start - pad, seg_end + pad))
+                seg_start = ts
+                seg_end = ts
+        intervals.append((seg_start - pad, seg_end + pad))
+
+        # Only activate explicit workout bounds
+        if extra_windows:
+            for w_start, w_end in extra_windows:
+                if w_end <= w_start:
+                    continue
+                intervals.append((w_start - pad, w_end + pad))
+
+        return cls._merge_intervals(intervals)
+
+    @staticmethod
+    def _filter_active_workout_windows(
+        workout_windows: List[tuple[float, float]],
+        workout_ts: List[float],
+    ) -> List[tuple[float, float]]:
+        """Keep only workout intervals that actually contain workout-priority HR samples"""
+        if not workout_windows or not workout_ts:
+            return []
+        sorted_w_ts = sorted(workout_ts)
+        active: List[tuple[float, float]] = []
+        for w_start, w_end in workout_windows:
+            if w_end <= w_start:
+                continue
+            pos = bisect_left(sorted_w_ts, w_start)
+            if pos < len(sorted_w_ts) and sorted_w_ts[pos] <= w_end:
+                active.append((w_start, w_end))
+        return active
+
+    @staticmethod
+    def _ts_in_intervals(ts: float, intervals: List[tuple[float, float]], starts: List[float]) -> bool:
+        idx = bisect_right(starts, ts) - 1
+        return idx >= 0 and ts <= intervals[idx][1]
+
+    def _parse_heart_rate(
+        self,
+        data: Any,
+        workout_windows: Optional[List[tuple[float, float]]] = None,
+    ) -> List[InstantaneousMeasurement]:
         items = data.get("data", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
 
+        parsed: List[tuple[datetime, float, float, str, int]] = []
         for item in items:
             if not isinstance(item, dict):
                 continue
@@ -728,17 +833,55 @@ class OuraProvider(BaseCloudProvider):
 
             try:
                 ts = datetime.fromisoformat(ts_str.replace("Z", "+00:00"))
-                inst.append(
-                    InstantaneousMeasurement(
-                        type="HEART_RATE",
-                        timestamp=ts,
-                        value=float(bpm),
-                        unit="count/min",
-                        metadata={"provider": "oura", "source": item.get("source", "awake")},
-                    )
-                )
+                if ts.tzinfo is None:
+                    ts = ts.replace(tzinfo=timezone.utc)
+                source = str(item.get("source") or "awake").strip().lower() or "awake"
+                priority = self._HR_SOURCE_PRIORITY.get(source, 1)
+                parsed.append((ts, ts.timestamp(), float(bpm), source, priority))
             except Exception:
                 continue
+
+        if not parsed:
+            return []
+
+        distinct_priorities = {p[4] for p in parsed}
+        higher_windows_by_prio: Dict[int, tuple[List[tuple[float, float]], List[float]]] = {}
+        if len(distinct_priorities) > 1:
+            workout_prio = self._HR_SOURCE_PRIORITY["workout"]
+            active_workout_windows = self._filter_active_workout_windows(
+                workout_windows or [],
+                [p[1] for p in parsed if p[4] >= workout_prio],
+            )
+            for prio in distinct_priorities:
+                higher_ts = [p[1] for p in parsed if p[4] > prio]
+                if higher_ts:
+                    # Only attach explicit workout bounds to streams below workout priority
+                    extra = active_workout_windows if (active_workout_windows and prio < workout_prio) else None
+                    intervals = self._build_stream_intervals(higher_ts, extra_windows=extra)
+                    higher_windows_by_prio[prio] = (intervals, [iv[0] for iv in intervals])
+
+        inst: List[InstantaneousMeasurement] = []
+        dropped = 0
+        for ts, ts_epoch, bpm_val, source, priority in parsed:
+            window = higher_windows_by_prio.get(priority)
+            if window and self._ts_in_intervals(ts_epoch, window[0], window[1]):
+                dropped += 1
+                continue
+            inst.append(
+                InstantaneousMeasurement(
+                    type="HEART_RATE",
+                    timestamp=ts,
+                    value=bpm_val,
+                    unit="count/min",
+                    metadata={"provider": "oura", "source": source},
+                )
+            )
+
+        if dropped:
+            logger.debug(
+                "Filtered %d lower-priority overlapping Oura HR points during higher-priority stream windows",
+                dropped,
+            )
 
         return inst
 

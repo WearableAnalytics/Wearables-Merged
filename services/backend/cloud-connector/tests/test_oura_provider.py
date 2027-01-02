@@ -282,3 +282,95 @@ def test_oura_extract_webhook_pull_targets():
     assert targets[0].operation == "UPSERT"
     assert targets[1].provider_user_id == "u2"
     assert targets[1].operation == "DELETE"
+
+
+def test_oura_heart_rate_prefers_higher_priority_stream_in_overlapping_window():
+    provider = OuraProvider()
+    raw = {
+        "data": [
+            {"bpm": 68, "source": "awake", "timestamp": "2026-12-17T20:15:00Z"},
+            # Active workout stream (including sub-second updates)
+            {"bpm": 145, "source": "workout", "timestamp": "2026-12-17T20:23:00Z"},
+            {"bpm": 156, "source": "workout", "timestamp": "2026-12-17T20:23:03.800000Z"},
+            {"bpm": 120, "source": "awake", "timestamp": "2026-12-17T20:23:04.200000Z"},
+            {"bpm": 154, "source": "workout", "timestamp": "2026-12-17T20:23:04.500000Z"},
+            {"bpm": 120, "source": "rest", "timestamp": "2026-12-17T20:23:06.000000Z"},
+            {"bpm": 150, "source": "workout", "timestamp": "2026-12-17T20:23:09.000000Z"},
+            {"bpm": 74, "source": "awake", "timestamp": "2026-12-17T20:30:00Z"},
+        ]
+    }
+
+    parsed = provider._parse_heart_rate(raw)
+    assert [(m.value, m.metadata["source"]) for m in parsed] == [
+        (68.0, "awake"),
+        (145.0, "workout"),
+        (156.0, "workout"),
+        (154.0, "workout"),
+        (150.0, "workout"),
+        (74.0, "awake"),
+    ]
+
+
+def test_oura_heart_rate_isolated_live_point_does_not_drop_distant_awake_points():
+    provider = OuraProvider()
+    raw = {
+        "data": [
+            {"bpm": 62, "source": "awake", "timestamp": "2026-12-17T13:55:00Z"},
+            {"bpm": 70, "source": "live", "timestamp": "2026-12-17T14:00:00Z"},
+            {"bpm": 65, "source": "awake", "timestamp": "2026-12-17T14:00:00.500000Z"},
+            {"bpm": 64, "source": "awake", "timestamp": "2026-12-17T14:05:00Z"},
+        ]
+    }
+
+    parsed = provider._parse_heart_rate(raw)
+    assert [(m.value, m.metadata["source"]) for m in parsed] == [
+        (62.0, "awake"),
+        (70.0, "live"),
+        (64.0, "awake"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_oura_heart_rate_uses_explicit_workout_bounds_only_when_workout_hr_exists():
+    provider = OuraProvider()
+    mock_bundle = {
+        "workout": {
+            "data": [
+                {
+                    "activity": "housework",
+                    "start_datetime": "2026-12-17T20:05:00Z",
+                    "end_datetime": "2026-12-17T20:30:00Z",
+                },
+                # Manual workout without workout HR
+                {
+                    "activity": "walking",
+                    "start_datetime": "2026-12-17T15:00:00Z",
+                    "end_datetime": "2026-12-17T15:20:00Z",
+                },
+            ]
+        },
+        "heartrate": {
+            "data": [
+                {"bpm": 72, "source": "awake", "timestamp": "2026-12-17T15:10:00Z"},
+                {"bpm": 145, "source": "workout", "timestamp": "2026-12-17T20:10:00Z"},
+                {"bpm": 148, "source": "workout", "timestamp": "2026-12-17T20:10:05Z"},
+                # Awake point during a 90s gap in the workout HR stream
+                {"bpm": 120, "source": "awake", "timestamp": "2026-12-17T20:11:00Z"},
+                {"bpm": 152, "source": "workout", "timestamp": "2026-12-17T20:11:35Z"},
+                {"bpm": 70, "source": "awake", "timestamp": "2026-12-17T20:35:00Z"},
+            ]
+        },
+    }
+
+    payload = await provider.fetch_telemetry(
+        patient_id="p-oura-workout-bounds",
+        credentials={"token": "dummy", "mock_data": mock_bundle},
+    )
+    hrs = [m for m in payload.measurements.instantaneous if m.type == "HEART_RATE"]
+    assert [(m.value, m.metadata["source"]) for m in hrs] == [
+        (72.0, "awake"),
+        (145.0, "workout"),
+        (148.0, "workout"),
+        (152.0, "workout"),
+        (70.0, "awake"),
+    ]
