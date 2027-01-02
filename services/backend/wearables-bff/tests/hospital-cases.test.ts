@@ -44,6 +44,12 @@ let onPatientPost: (() => void) | undefined;
 // The limit itself is tested in db_lord. The stub only counts different numbers per user.
 let limitSeen: Json[] = [];
 let answerLimit: ((res: http.ServerResponse) => void) | undefined;
+let accessResponse: { mode: 'approved_staff' | 'patient_grants'; unrestricted: boolean; patient_ids: string[] } = {
+  mode: 'approved_staff',
+  unrestricted: true,
+  patient_ids: [],
+};
+let createdGrants: Json[] = [];
 const dbServer = http.createServer(async (req, res) => {
   const url = new URL(req.url!, 'http://stub');
   const body = await readBody(req);
@@ -55,6 +61,13 @@ const dbServer = http.createServer(async (req, res) => {
     const allowed = known.has(body!.case_hash) || known.size < 10;
     if (allowed) limitSeen.push(body!);
     return json(res, 200, { allowed, retry_after: allowed ? 0 : 1234 });
+  }
+  if (req.method === 'GET' && /^\/control\/access\/users\/[^/]+\/patients$/.test(url.pathname)) {
+    return json(res, 200, accessResponse);
+  }
+  if (req.method === 'POST' && url.pathname === '/control/access/grants') {
+    createdGrants.push(body!);
+    return json(res, 201, { ...body, created_at: '2026-01-01T00:00:00Z' });
   }
   if (req.method === 'POST') dbWrites.push({ method: 'POST', url, headers: req.headers, body });
   if (req.method === 'GET' && url.pathname === '/patients/') {
@@ -155,6 +168,8 @@ beforeEach(() => {
   onPatientPost = undefined;
   limitSeen = [];
   answerLimit = undefined;
+  accessResponse = { mode: 'approved_staff', unrestricted: true, patient_ids: [] };
+  createdGrants = [];
   userId = 'user-1';
   answerWith(patient(), encounter());
 });
@@ -616,4 +631,35 @@ test('if the limit cannot be checked, nothing is looked up', async () => {
 test('invalid numbers do not use up the limit', async () => {
   assert.equal((await lookup('C-1,C-2')).status, 400);
   assert.equal(limitSeen.length, 0);
+});
+
+test('patient_grants mode denies unauthorized existing patients and auto-grants newly enrolled patients', async () => {
+  accessResponse = { mode: 'patient_grants', unrestricted: false, patient_ids: [] };
+
+  // Existing patient without grant is denied on both lookup and create
+  patients = [{ id: 'existing-patient', charite_id: PATIENT_UUID, name: 'Max Mustermann' }];
+  cases = [{ id: 'existing-case', patient_id: 'existing-patient', status: 'PLANNED' }];
+
+  const deniedLookup = await lookup();
+  assert.equal(deniedLookup.status, 403);
+  assert.equal(deniedLookup.body.code, 'PATIENT_ACCESS_DENIED');
+
+  const deniedCreate = await create();
+  assert.equal(deniedCreate.status, 403);
+  assert.equal(deniedCreate.body.code, 'PATIENT_ACCESS_DENIED');
+  assert.equal(deniedCreate.body.caseToken, undefined);
+  assert.equal(dbWrites.length, 0);
+
+  // Brand-new patient created by a restricted practitioner gets an automatic direct patient grant
+  patients = [];
+  cases = [];
+  const created = await create();
+  assert.equal(created.status, 201);
+  assert.equal(createdGrants.length, 1);
+  assert.deepEqual(createdGrants[0], {
+    user_id: 'user-1',
+    patient_id: created.body.patientId,
+    granted_by: 'user-1',
+    expires_at: null,
+  });
 });

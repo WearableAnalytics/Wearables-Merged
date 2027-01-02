@@ -174,14 +174,37 @@ class CaseService {
     }
   }
 
+  async findExistingPatientForHospitalCase(
+    hospitalCase: HospitalCaseRecord,
+  ): Promise<{ patientId: string } | undefined> {
+    if (config.useMockData) {
+      const existingCase = mockData
+        .listCases()
+        .find((item) => item.hospitalCaseId === hospitalCase.hospitalCaseId);
+      if (existingCase) return { patientId: existingCase.patientId };
+      const existingPatient = mockData.listPatients().find(
+        (patient) =>
+          patient.firstName === hospitalCase.firstName &&
+          patient.lastName === hospitalCase.lastName &&
+          patient.birthDate?.toISOString().slice(0, 10) === hospitalCase.birthDate,
+      );
+      return existingPatient ? { patientId: existingPatient.patientId } : undefined;
+    }
+
+    const existing = await databaseApiClient.findPatientByChariteId(hospitalCase.chariteId);
+    return existing ? { patientId: existing.id } : undefined;
+  }
+
   async createCaseFromHospital(
     hospitalCaseId: string,
+    prefetchedHospitalCase?: HospitalCaseRecord,
   ): Promise<CaseCreationResult | undefined> {
     if (config.useMockData) {
       return mockData.createCaseFromHospital(hospitalCaseId);
     }
 
-    const hospitalCase = await hospitalCaseService.findHospitalCase(hospitalCaseId);
+    const hospitalCase =
+      prefetchedHospitalCase ?? (await hospitalCaseService.findHospitalCase(hospitalCaseId));
     if (!hospitalCase) {
       return undefined;
     }

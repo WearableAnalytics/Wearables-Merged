@@ -297,6 +297,7 @@ export const auth = {
   required: authenticate,
   practitionerOrAdmin: requirePractitionerOrAdmin,
   researcherOrAdmin: requireResearcherOrAdmin,
+  requireAdmin,
   adminOnly: [authenticate, requireAdmin],
 };
 

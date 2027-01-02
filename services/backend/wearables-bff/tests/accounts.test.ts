@@ -323,7 +323,11 @@ test('a truncated export fails the response and leaves the BFF serving requests'
   try {
     let source!: ReadableStreamDefaultController<Uint8Array>;
     globalThis.fetch = async (target) => {
-      if (!String(target).startsWith(process.env.EXTRACTION_API_URL!)) {
+      const urlStr = String(target);
+      if (urlStr.includes('/control/access/')) {
+        return Response.json({ mode: 'approved_staff', unrestricted: true, patient_ids: [] });
+      }
+      if (!urlStr.startsWith(process.env.EXTRACTION_API_URL!)) {
         return Response.json({ ...user, roles: ['researcher'] });
       }
       return new Response(new ReadableStream<Uint8Array>({

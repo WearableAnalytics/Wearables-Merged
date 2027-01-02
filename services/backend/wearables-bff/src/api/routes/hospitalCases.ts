@@ -5,6 +5,11 @@ import { DatabaseApiError } from '../../clients/databaseApi.js';
 import { FhirError } from '../../clients/fhirClient.js';
 import config from '../../config.js';
 import { logger } from '../../logger.js';
+import {
+  canAccessPatient,
+  getUserPatientAccess,
+  sendPatientAccessDenied,
+} from '../../services/accessControl.js';
 import { hospitalCaseService, isValidHospitalCaseId } from '../../services/hospitalCases.js';
 import { caseService } from '../../services/index.js';
 
@@ -74,8 +79,15 @@ router.get('/hospital/cases/:hospitalCaseId', async (req, res) => {
   if (!isValidHospitalCaseId(id)) return invalidId(res);
   try {
     if (!(await admitLookup(req, res, id))) return;
+    const access = await getUserPatientAccess(req.user);
     const found = await hospitalCaseService.findHospitalCase(id);
     if (!found) return sendError(res, 404, 'Hospital case not found', 'NOT_FOUND');
+    if (!access.unrestricted) {
+      const existing = await caseService.findExistingPatientForHospitalCase(found);
+      if (existing && !canAccessPatient(access, existing.patientId)) {
+        return sendPatientAccessDenied(res);
+      }
+    }
     // An unknown birth date is left out, not null: the web client turns null into 1 January 1970.
     const { hospitalCaseId, firstName, lastName, birthDate, patientNumber, sex } = found;
     return res.json({ hospitalCaseId, firstName, lastName, birthDate, patientNumber, sex });
@@ -92,9 +104,37 @@ router.post('/cases/from-hospital-case', async (req, res) => {
   if (!isValidHospitalCaseId(id)) return invalidId(res);
   try {
     if (!(await admitLookup(req, res, id))) return;
-    const result = await caseService.createCaseFromHospital(id);
+    const access = await getUserPatientAccess(req.user);
+    const found = await hospitalCaseService.findHospitalCase(id);
+    if (!found) return sendError(res, 404, 'Hospital case not found', 'NOT_FOUND');
+
+    let existingPatient: { patientId: string } | undefined;
+    if (!access.unrestricted) {
+      existingPatient = await caseService.findExistingPatientForHospitalCase(found);
+      if (existingPatient && !canAccessPatient(access, existingPatient.patientId)) {
+        return sendPatientAccessDenied(res);
+      }
+    }
+
+    const result = await caseService.createCaseFromHospital(id, found);
     if (!result) return sendError(res, 404, 'Hospital case not found', 'NOT_FOUND');
     const { created, caseRecord } = result;
+
+    if (!access.unrestricted) {
+      if (!created && !canAccessPatient(access, caseRecord.patientId)) {
+        return sendPatientAccessDenied(res);
+      }
+      // Direct Access when a restricted practitioner enrolls a brand-new patient/case
+      if (created && !existingPatient && req.user?.userId && !canAccessPatient(access, caseRecord.patientId)) {
+        await controlRequest('/access/grants', 'POST', {
+          user_id: req.user.userId,
+          patient_id: caseRecord.patientId,
+          granted_by: req.user.userId,
+          expires_at: null,
+        });
+      }
+    }
+
     return res.status(created ? 201 : 200).json({
       patientId: caseRecord.patientId,
       caseId: caseRecord.caseId,

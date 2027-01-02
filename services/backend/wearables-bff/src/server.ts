@@ -4,11 +4,13 @@ import config from './config.js';
 import authRouter from './api/routes/auth.js';
 import extractionRouter from './api/routes/extraction.js';
 import apiTokensRouter from './api/routes/apiTokens.js';
+import accessRouter from './api/routes/access.js';
 import fhirMappingRouter, { syncActiveFhirMappingOnStartup } from './api/routes/fhirMapping.js';
 import { clinicalRouter } from './api/routes/clinical.js';
 import hospitalCasesRouter from './api/routes/hospitalCases.js';
 import {
   auth,
+  getUserFromRequest,
   requestLogger,
   admitHttpRequest,
   requireCommandOrigin,
@@ -16,6 +18,12 @@ import {
 import { logger } from './logger.js';
 import { initializeUsers } from './services/userStore.js';
 import { patientService, caseService } from './services/index.js';
+import {
+  canAccessPatient,
+  getUserPatientAccess,
+  handleAccessControlError,
+  sendPatientAccessDenied,
+} from './services/accessControl.js';
 import { databaseApiClient, type TelemetryPoint } from './clients/databaseApi.js';
 import { liveTelemetryBus } from './services/liveTelemetryBus.js';
 import { tokenService } from './services/tokenService.js';
@@ -60,6 +68,7 @@ app.use(config.apiPrefix, auth.required);
 
 // Personal export API tokens: researchers manage their own, admins can revoke any.
 app.use(config.apiPrefix, apiTokensRouter);
+app.use(config.apiPrefix, accessRouter);
 app.use(config.apiPrefix, fhirMappingRouter);
 
 app.use(config.apiPrefix, auth.practitionerOrAdmin);
@@ -74,11 +83,18 @@ app.use(
 
 app.use(config.apiPrefix, hospitalCasesRouter);
 
-app.get(route('/patients'), async (_req, res) => {
+app.get(route('/patients'), async (req, res) => {
   try {
-    const patients = await patientService.listPatients();
-    return res.json(patients);
+    const [patients, access] = await Promise.all([
+      patientService.listPatients(),
+      getUserPatientAccess(req.user),
+    ]);
+    if (access.unrestricted) {
+      return res.json(patients);
+    }
+    return res.json(patients.filter((p) => canAccessPatient(access, p.patientId)));
   } catch (error) {
+    if (handleAccessControlError(res, error)) return;
     logger.error('Error listing patients', error as Error);
     return sendError(res, 500, 'Internal server error');
   }
@@ -86,6 +102,10 @@ app.get(route('/patients'), async (_req, res) => {
 
 app.get(route('/patients/:patientId'), async (req, res) => {
   try {
+    const access = await getUserPatientAccess(req.user);
+    if (!canAccessPatient(access, req.params.patientId)) {
+      return sendPatientAccessDenied(res);
+    }
     const patient = await patientService.getPatient(req.params.patientId);
     if (!patient) {
       return sendError(res, 404, 'Patient not found', 'NOT_FOUND');
@@ -93,6 +113,7 @@ app.get(route('/patients/:patientId'), async (req, res) => {
 
     return res.json(patient);
   } catch (error) {
+    if (handleAccessControlError(res, error)) return;
     logger.error('Error fetching patient', error as Error);
     return sendError(res, 500, 'Internal server error');
   }
@@ -100,6 +121,10 @@ app.get(route('/patients/:patientId'), async (req, res) => {
 
 app.get(route('/patients/:patientId/cases'), async (req, res) => {
   try {
+    const access = await getUserPatientAccess(req.user);
+    if (!canAccessPatient(access, req.params.patientId)) {
+      return sendPatientAccessDenied(res);
+    }
     const patient = await patientService.getPatient(req.params.patientId);
     if (!patient) {
       return sendError(res, 404, 'Patient not found', 'NOT_FOUND');
@@ -108,16 +133,24 @@ app.get(route('/patients/:patientId/cases'), async (req, res) => {
     const cases = await patientService.getPatientCases(req.params.patientId);
     return res.json(cases);
   } catch (error) {
+    if (handleAccessControlError(res, error)) return;
     logger.error('Error fetching patient cases', error as Error);
     return sendError(res, 500, 'Internal server error');
   }
 });
 
-app.get(route('/cases'), async (_req, res) => {
+app.get(route('/cases'), async (req, res) => {
   try {
-    const cases = await caseService.listCases();
-    return res.json(cases);
+    const [cases, access] = await Promise.all([
+      caseService.listCases(),
+      getUserPatientAccess(req.user),
+    ]);
+    if (access.unrestricted) {
+      return res.json(cases);
+    }
+    return res.json(cases.filter((c) => canAccessPatient(access, c.patientId)));
   } catch (error) {
+    if (handleAccessControlError(res, error)) return;
     logger.error('Error listing cases', error as Error);
     return sendError(res, 500, 'Internal server error');
   }
@@ -125,13 +158,20 @@ app.get(route('/cases'), async (_req, res) => {
 
 app.get(route('/cases/:caseId'), async (req, res) => {
   try {
-    const caseRecord = await caseService.getCase(req.params.caseId);
+    const [caseRecord, access] = await Promise.all([
+      caseService.getCase(req.params.caseId),
+      getUserPatientAccess(req.user),
+    ]);
     if (!caseRecord) {
       return sendError(res, 404, 'Case not found', 'NOT_FOUND');
+    }
+    if (!canAccessPatient(access, caseRecord.patientId)) {
+      return sendPatientAccessDenied(res);
     }
 
     return res.json(caseRecord);
   } catch (error) {
+    if (handleAccessControlError(res, error)) return;
     logger.error('Error fetching case', error as Error);
     return sendError(res, 500, 'Internal server error');
   }
@@ -139,9 +179,15 @@ app.get(route('/cases/:caseId'), async (req, res) => {
 
 app.get(route('/cases/:caseId/connections'), async (req, res) => {
   try {
-    const caseRecord = await caseService.getCase(req.params.caseId);
+    const [caseRecord, access] = await Promise.all([
+      caseService.getCase(req.params.caseId),
+      getUserPatientAccess(req.user),
+    ]);
     if (!caseRecord) {
       return sendError(res, 404, 'Case not found', 'NOT_FOUND');
+    }
+    if (!canAccessPatient(access, caseRecord.patientId)) {
+      return sendPatientAccessDenied(res);
     }
 
     if (!config.cloudConnectorUrl) {
@@ -201,6 +247,7 @@ app.get(route('/cases/:caseId/connections'), async (req, res) => {
       connections,
     });
   } catch (error) {
+    if (handleAccessControlError(res, error)) return;
     logger.warn('Error fetching cloud connections for case', {
       caseId: req.params.caseId,
       error: error instanceof Error ? error.message : String(error),
@@ -215,9 +262,15 @@ app.get(route('/cases/:caseId/connections'), async (req, res) => {
 
 app.get(route('/cases/:caseId/telemetry/latest'), async (req, res) => {
   try {
-    const caseRecord = await caseService.getCase(req.params.caseId);
+    const [caseRecord, access] = await Promise.all([
+      caseService.getCase(req.params.caseId),
+      getUserPatientAccess(req.user),
+    ]);
     if (!caseRecord) {
       return sendError(res, 404, 'Case not found', 'NOT_FOUND');
+    }
+    if (!canAccessPatient(access, caseRecord.patientId)) {
+      return sendPatientAccessDenied(res);
     }
 
     const latestTimestamp = await databaseApiClient.getLatestTelemetryTimestamp(
@@ -230,6 +283,7 @@ app.get(route('/cases/:caseId/telemetry/latest'), async (req, res) => {
       latestTimestamp,
     });
   } catch (error) {
+    if (handleAccessControlError(res, error)) return;
     logger.error('Error fetching latest case telemetry timestamp', error as Error);
     return sendError(res, 502, 'Unable to load telemetry from db-lord');
   }
@@ -263,9 +317,15 @@ app.post(route('/internal/telemetry-notify'), (req, res) => {
 
 app.get(route('/cases/:caseId/telemetry/live'), async (req, res) => {
   try {
-    const caseRecord = await caseService.getCase(req.params.caseId);
+    const [caseRecord, access] = await Promise.all([
+      caseService.getCase(req.params.caseId),
+      getUserPatientAccess(req.user),
+    ]);
     if (!caseRecord) {
       return sendError(res, 404, 'Case not found', 'NOT_FOUND');
+    }
+    if (!canAccessPatient(access, caseRecord.patientId)) {
+      return sendPatientAccessDenied(res);
     }
 
     res.setHeader('Content-Type', 'text/event-stream');
@@ -283,11 +343,41 @@ app.get(route('/cases/:caseId/telemetry/live'), async (req, res) => {
       }
     }, 25_000);
 
-    req.on('close', () => {
+    let checkingAccess = false;
+    const accessRecheck = setInterval(async () => {
+      if (checkingAccess || res.writableEnded) return;
+      checkingAccess = true;
+      try {
+        const currentUser = await getUserFromRequest(req);
+        if (!currentUser || currentUser.status !== 'approved') {
+          res.end();
+          return;
+        }
+        const currentAccess = await getUserPatientAccess(currentUser);
+        if (!canAccessPatient(currentAccess, caseRecord.patientId)) {
+          res.end();
+        }
+      } catch {
+        // Fail when access authority is unavailable
+        if (!res.writableEnded) res.end();
+      } finally {
+        checkingAccess = false;
+      }
+    }, 30_000);
+    accessRecheck.unref?.();
+
+    let cleanedUp = false;
+    const cleanup = () => {
+      if (cleanedUp) return;
+      cleanedUp = true;
       clearInterval(keepalive);
+      clearInterval(accessRecheck);
       unsubscribe();
-    });
+    };
+    req.on('close', cleanup);
+    res.on('close', cleanup);
   } catch (error) {
+    if (handleAccessControlError(res, error)) return;
     logger.error('Error opening live telemetry SSE stream', error as Error);
     if (!res.headersSent) {
       return sendError(res, 502, 'Unable to start live telemetry stream');
@@ -331,9 +421,8 @@ function extractNumericPointValue(pt: TelemetryPoint): number | null {
 }
 
 /**
- * Min-Max (M4) bucket decimation for dense continuous telemetry series.
- * Preserves local minima and maxima (with original timestamps) in every bucket so
- * curve shape and outliers remain intact while shrinking large multi-day payloads.
+ * Min-Max bucket decimation for dense continuous telemetry series.
+ * Preserves local minima and maxima (with original timestamps) socurve shape and outliers remain intact while shrinking large multi-day payloads
  */
 function downsampleTelemetryMinMax(
   items: TelemetryPoint[],
@@ -441,9 +530,15 @@ app.get(route('/cases/:caseId/telemetry'), async (req, res) => {
   res.on('close', handleClose);
 
   try {
-    const caseRecord = await caseService.getCase(req.params.caseId);
+    const [caseRecord, access] = await Promise.all([
+      caseService.getCase(req.params.caseId),
+      getUserPatientAccess(req.user, abortController.signal),
+    ]);
     if (!caseRecord) {
       return sendError(res, 404, 'Case not found', 'NOT_FOUND');
+    }
+    if (!canAccessPatient(access, caseRecord.patientId)) {
+      return sendPatientAccessDenied(res);
     }
 
     const now = new Date();
@@ -501,6 +596,7 @@ app.get(route('/cases/:caseId/telemetry'), async (req, res) => {
     if (abortController.signal.aborted) {
       return;
     }
+    if (handleAccessControlError(res, error)) return;
     logger.error('Error fetching case telemetry', error as Error);
     return sendError(res, 502, 'Unable to load telemetry from db-lord');
   } finally {
@@ -515,12 +611,18 @@ app.post(route('/cases/verify-token'), async (req: Request, res: Response) => {
   }
 
   try {
-    const verification = await caseService.verifyCaseToken(caseToken);
+    const [verification, access] = await Promise.all([
+      caseService.verifyCaseToken(caseToken),
+      getUserPatientAccess(req.user),
+    ]);
     if (!verification) {
       return sendError(res, 401, 'Invalid or expired token', 'INVALID_TOKEN');
     }
 
     const { caseRecord, patientVerifier } = verification;
+    if (!canAccessPatient(access, caseRecord.patientId)) {
+      return sendPatientAccessDenied(res);
+    }
     if (!patientVerifier) {
       return sendError(
         res,
@@ -535,6 +637,7 @@ app.post(route('/cases/verify-token'), async (req: Request, res: Response) => {
       status: caseRecord.status,
     });
   } catch (error) {
+    if (handleAccessControlError(res, error)) return;
     logger.error('Error verifying case token', error as Error);
     return sendError(res, 500, 'Internal server error');
   }
