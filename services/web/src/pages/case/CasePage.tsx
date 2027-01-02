@@ -9,6 +9,7 @@ import { useTheme } from '@/context/ThemeContext';
 import { formatDateDayMonthYear } from '@/lib/date';
 import { useMessageToast } from '@/lib/toast';
 import { appRuntimeConfig } from '@/config/runtimeConfig';
+import { AnalysisButtons } from '@/features/plugins/AnalysisButtons';
 import { CaseQrCard } from './components/CaseQrCard';
 import { CaseQrModal } from './components/CaseQrModal';
 import { CaseDataPanel, type CaseDisplayItem } from './components/CaseDataPanel';
@@ -384,6 +385,11 @@ export function CasePage() {
           activeGrafanaUrl={activeGrafanaUrl}
         />
       </section>
+
+      <AnalysisButtons
+        caseToken={caseData?.caseToken}
+        patientLabel={patient?.birthDate ? `${patientName}, ${formatDateDayMonthYear(patient.birthDate)}` : patientName}
+      />
 
       <CaseQrModal isOpen={isQrOpen} caseToken={caseData?.caseToken} onClose={() => setIsQrOpen(false)} />
     </>

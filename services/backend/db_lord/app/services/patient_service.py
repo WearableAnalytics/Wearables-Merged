@@ -3,6 +3,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 
+from app.core.config import settings
 from app.core.exceptions import EntityNotFoundError
 from app.db.postgres.orm import Case, Patient
 from app.db.postgres.repos.patient_repo import PatientRepo
@@ -20,6 +21,11 @@ class PatientService(BaseService[Patient, PatientCreate, PatientUpdate, PatientR
         if not patient:
             raise EntityNotFoundError("Patient", id)
         return list(patient.cases)
+
+    async def may_view(self, id: UUID, viewer: UUID) -> bool:
+        """Whether the dashboards show this patient's data to this user. Without a configured scope, nobody."""
+        scope = settings.TELEMETRY_SCOPE_ID
+        return scope is not None and await self.repo.may_view(id, viewer, scope)
 
     async def get_or_create_active_case(self, id: UUID, hospital_case_id: str) -> tuple[Case, bool]:
         async with self.db.begin():

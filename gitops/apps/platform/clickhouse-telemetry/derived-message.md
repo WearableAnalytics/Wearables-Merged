@@ -37,5 +37,10 @@ window identify a result. The message with the highest `computed_at_ns` wins, so
 and a recomputation replaces the old value. `plugin_version` does not identify a result: an update replaces results
 instead of duplicating them.
 
+**One computation, one `computed_at_ns`.** Send all `result` and `warning` messages of one computation of a window
+with the same `computed_at_ns`. When a window (`analysis_id` and `window_end_ns`) is computed again, dashboards and
+exports show only the rows with its newest `computed_at_ns`. So a warning disappears once late data allows a result,
+even if the start of the window changed. Values with independent times need different `analysis_id`s.
+
 **Rejected messages** are listed in `analytics.telemetry_sink_rejects` with topic, partition, offset and reason.
 Unknown fields are ignored.

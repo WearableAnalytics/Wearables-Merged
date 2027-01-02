@@ -12,10 +12,13 @@ ingress:
   host: wearables.charite.de
 
 server:
-  subPath: /proxy
+  subPath: /proxy/telemetry   # as grafana-proxy serves it (TELEMETRY_PATH in its server.ts)
 
 extraDashboardsConfigMap: telemetry-patient-dashboards
 extraDashboardsFromChart: true
+
+pluginDashboards:
+  enabled: true
 
 telemetryDatasource:
   enabled: true

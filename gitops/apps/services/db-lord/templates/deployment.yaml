@@ -2,9 +2,9 @@
 {{- fail "Set telemetryBackend instead of env.TELEMETRY_STORAGE_BACKEND" }}
 {{- end }}
 {{- $clickhouse := eq .Values.telemetryBackend "clickhouse" }}
-{{- $env := dict "TELEMETRY_STORAGE_BACKEND" .Values.telemetryBackend }}
+{{- /* The scope also decides who may see a patient's plugin pages, so it is set with either backend. */}}
+{{- $env := dict "TELEMETRY_STORAGE_BACKEND" .Values.telemetryBackend "TELEMETRY_SCOPE_ID" (required "clickhouse.scopeId is required" .Values.clickhouse.scopeId) }}
 {{- if $clickhouse }}
-{{- $_ := set $env "TELEMETRY_SCOPE_ID" (required "clickhouse.scopeId is required" .Values.clickhouse.scopeId) }}
 {{- $_ := set $env "CLICKHOUSE_URL" .Values.clickhouse.url }}
 {{- $_ := set $env "CLICKHOUSE_USER" .Values.clickhouse.user }}
 {{- $_ := set $env "SSL_CERT_FILE" "/etc/clickhouse-ca/ca.crt" }}

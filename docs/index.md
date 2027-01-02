@@ -33,6 +33,7 @@ Welcome to the documentation portal for the **Wearables** platform (Charité Ber
 - **[Services](services/index.md)**
     - [Cloud Connector](services/cloud-connector/index.md): OAuth 2.0 PKCE linking, provider webhooks, REST sync and provider limits
     - [FHIR Mapper + Validator](services/fhir-mapper-validator/index.md): `config/mapping.yaml`, internal admin API and [Active Mappings](services/fhir-mapper-validator/mappings.md)
+- **[Plugins](plugins/index.md)**: [chrono-wear](plugins/chrono-wear.md) and [chrono-icu](plugins/chrono-icu.md), analyses installed next to the platform
 - **[Benchmarking](benchmarking/index.md)**
     - [Datasets](benchmarking/datasets/index.md): External wearable datasets (such as [OpenMHC-XS](benchmarking/datasets/openmhc-xs.md)) for replay and load testing
 

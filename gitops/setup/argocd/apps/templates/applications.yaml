@@ -52,16 +52,29 @@ spec:
         {{- range (.valueFiles | default $.Values.valueFiles) }}
         - {{ . }}
         {{- end }}
-      {{- if .telemetryBackend }}
-      valuesObject:
-        telemetryBackend: {{ $.Values.telemetryBackend | quote }}
+      {{- $plugins := list }}
+      {{- if .plugins }}
+      {{- range $.Values.plugins }}
+      {{- if ne .enabled false }}
+      {{- $plugins = append $plugins (pick . "name" "title" "shortTitle" "icon" "revision" "api" "configRoles" "exportRoles" "dashboards" "clickhouse") }}
       {{- end }}
-      {{- if and .hospitalFhir (not $fhir.dummy) }}
+      {{- end }}
+      {{- end }}
+      {{- $realFhir := and .hospitalFhir (not $fhir.dummy) }}
+      {{- if or .telemetryBackend $plugins $realFhir }}
       valuesObject:
+        {{- if .telemetryBackend }}
+        telemetryBackend: {{ $.Values.telemetryBackend | quote }}
+        {{- end }}
+        {{- with $plugins }}
+        plugins: {{ toJson . }}
+        {{- end }}
+        {{- if $realFhir }}
         env:
           FHIR_BASE_URL: {{ $fhir.baseUrl | quote }}
           FHIR_CASE_ID_SYSTEM: {{ $fhir.caseIdSystem | quote }}
           FHIR_PATIENT_ID_SYSTEM: {{ $fhir.patientIdSystem | quote }}
+        {{- end }}
       {{- end }}
     {{- end }}
   destination:

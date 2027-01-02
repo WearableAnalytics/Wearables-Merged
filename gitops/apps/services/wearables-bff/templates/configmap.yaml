@@ -8,4 +8,7 @@ data:
   {{- range $key, $value := .Values.env }}
   {{ $key }}: {{ $value | quote }}
   {{- end }}
+  {{- with .Values.plugins }}
+  PLUGINS: {{ toJson . | quote }}
+  {{- end }}
 {{- end }}

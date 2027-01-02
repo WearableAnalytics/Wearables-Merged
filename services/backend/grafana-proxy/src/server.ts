@@ -5,11 +5,40 @@ import { createJwtProxy, authorizeSession } from './jwtProxy.js';
 import { config } from './config.js';
 
 const app = express();
-let upgradeProxy: ReturnType<typeof createJwtProxy> | undefined;
 const port = config.port;
 const DEFAULT_FROM = 'now-24h';
 const DEFAULT_TO = 'now';
 const MAX_DEVICE_ID_LENGTH = 1024;
+/** Below the proxy prefix. The ClickHouse Grafana serves itself under this path (server.subPath in its chart). */
+const TELEMETRY_PATH = '/telemetry';
+
+/**
+ * One Grafana behind the proxy. The requests a dashboard makes after loading (queries, scripts, WebSocket) do not
+ * name the dashboard, so each Grafana has its own path.
+ */
+type Grafana = {
+  mountPath: string;
+  dashboardIds: Set<string>;
+  /** only for administrators, and not about a patient */
+  adminDashboardIds: Set<string>;
+  embedParams: Record<string, string>;
+  proxy: ReturnType<typeof createJwtProxy>;
+};
+/** The most specific path first. */
+const grafanas: Grafana[] = [];
+
+const toDashboardIds = (ids: string[]): Set<string> =>
+  new Set(ids.filter((id) => /^[A-Za-z0-9_-]+$/.test(id)));
+
+/** Whether a path names one of these dashboards, as /d/<id>, /api/dashboards/uid/<id> or in another way. */
+const names = (path: string, ids: Set<string>): boolean =>
+  path.split('/').some((part) => {
+    try {
+      return ids.has(decodeURIComponent(part));
+    } catch {
+      return true;
+    }
+  });
 
 const toPath = (prefix: string, suffix: string): string =>
   `${prefix}${suffix}` || '/';
@@ -112,20 +141,66 @@ if (
   config.grafanaJwtPrivateKey &&
   config.appJwtSecret
 ) {
-  const jwtProxy = createJwtProxy(config);
-  upgradeProxy = jwtProxy;
   const mountPath = config.proxyPrefix || '/grafana-proxy';
   const embedPath = toPath(mountPath, '/embed');
-  const allowedDashboardIds = new Set(
-    config.grafanaAllowedDashboardIds.filter((dashboardId) =>
-      /^[A-Za-z0-9_-]+$/.test(dashboardId),
-    ),
-  );
+  if (config.grafanaTelemetryBaseUrl) {
+    const telemetryPath = `${mountPath}${TELEMETRY_PATH}`;
+    grafanas.push({
+      mountPath: telemetryPath,
+      dashboardIds: toDashboardIds(config.grafanaTelemetryDashboardIds),
+      adminDashboardIds: toDashboardIds(config.grafanaAdminDashboardIds),
+      embedParams: {},
+      proxy: createJwtProxy({
+        ...config,
+        proxyPrefix: telemetryPath,
+        grafanaBaseUrl: config.grafanaTelemetryBaseUrl,
+        grafanaPathPrefix: telemetryPath,
+      }),
+    });
+  }
+  grafanas.push({
+    mountPath,
+    dashboardIds: toDashboardIds(config.grafanaAllowedDashboardIds),
+    adminDashboardIds: new Set(),
+    embedParams: { 'var-DS_INFLUXDB': config.grafanaDashboardDatasource },
+    proxy: createJwtProxy(config),
+  });
 
   app.get(embedPath, async (req, res) => {
     const sessionUser = await authorizeSession(req, config);
     if (!sessionUser) {
       res.status(401).json({ error: 'Missing or invalid session' });
+      return;
+    }
+
+    const theme = toGrafanaThemeValue(req.query.theme);
+    // The only interval on offer, so that nobody can make Grafana query every second.
+    const refresh: Record<string, string> = req.query.refresh === '30s' ? { refresh: '30s' } : {};
+    const kiosk = {
+      '_dash.hideTimePicker': 'true',
+      '_dash.hideVariables': 'true',
+      '_dash.hideLinks': 'true',
+    };
+    const dashboardId = toGrafanaDashboardIdValue(req.query.dashboardUid);
+    const redirect = (grafana: Grafana, id: string, params: Record<string, string>) => {
+      const path = toPath(grafana.mountPath, `/d/${encodeURIComponent(id)}/${encodeURIComponent(id)}`);
+      res.setHeader('Cache-Control', 'no-store');
+      // Full kiosk mode is enforced by presence of the `kiosk` flag.
+      res.redirect(302, `${path}?${new URLSearchParams({ orgId: config.grafanaOrgId || '1', ...params, ...refresh, ...kiosk })}&kiosk`);
+    };
+
+    const adminGrafana = grafanas.find((candidate) => dashboardId && candidate.adminDashboardIds.has(dashboardId));
+    if (adminGrafana && dashboardId) {
+      if (sessionUser.role !== 'admin') {
+        res.status(403).json({ error: 'Only for administrators' });
+        return;
+      }
+      redirect(adminGrafana, dashboardId, {
+        from: toGrafanaTimeValue(req.query.from, DEFAULT_FROM),
+        to: toGrafanaTimeValue(req.query.to, DEFAULT_TO),
+        theme,
+        timezone: 'browser',
+      });
       return;
     }
 
@@ -136,7 +211,7 @@ if (
         .json({ error: 'Missing required query parameter: deviceId' });
       return;
     }
-    if (allowedDashboardIds.size === 0 || !config.grafanaDashboardDatasource) {
+    if (!config.grafanaDashboardDatasource || grafanas.every((grafana) => grafana.dashboardIds.size === 0)) {
       res.status(500).json({
         error:
           'Proxy is missing GRAFANA_ALLOWED_DASHBOARD_IDS and/or GRAFANA_DASHBOARD_DATASOURCE configuration',
@@ -156,15 +231,14 @@ if (
 
     let from = toGrafanaTimeValue(req.query.from, DEFAULT_FROM);
     const to = toGrafanaTimeValue(req.query.to, DEFAULT_TO);
-    const theme = toGrafanaThemeValue(req.query.theme);
-    const dashboardId = toGrafanaDashboardIdValue(req.query.dashboardUid);
     if (!dashboardId) {
       res
         .status(400)
         .json({ error: 'Missing required query parameter: dashboardUid' });
       return;
     }
-    if (!allowedDashboardIds.has(dashboardId)) {
+    const grafana = grafanas.find((candidate) => candidate.dashboardIds.has(dashboardId));
+    if (!grafana) {
       res.status(400).json({
         error:
           'Unsupported dashboardUid. Configure GRAFANA_ALLOWED_DASHBOARD_IDS to allow this dashboard.',
@@ -175,27 +249,14 @@ if (
       from = DEFAULT_FROM;
     }
 
-    const params = new URLSearchParams({
-      orgId: config.grafanaOrgId || '1',
+    redirect(grafana, dashboardId, {
       from,
       to,
       theme,
       timezone: 'browser',
-      'var-DS_INFLUXDB': config.grafanaDashboardDatasource,
+      ...grafana.embedParams,
       'var-deviceId': resolvedDeviceId,
-      '_dash.hideTimePicker': 'true',
-      '_dash.hideVariables': 'true',
-      '_dash.hideLinks': 'true',
     });
-    const dashboardPath = toPath(
-      mountPath,
-      `/d/${encodeURIComponent(dashboardId)}/${encodeURIComponent(dashboardId)}`,
-    );
-
-    // Full kiosk mode is enforced by presence of the `kiosk` flag.
-    const redirectUrl = `${dashboardPath}?${params.toString()}&kiosk`;
-    res.setHeader('Cache-Control', 'no-store');
-    res.redirect(302, redirectUrl);
   });
 
   app.use(mountPath, async (req, res, next) => {
@@ -204,45 +265,31 @@ if (
       res.status(401).json({ error: 'Missing or invalid session' });
       return;
     }
+    res.locals.isAdmin = sessionUser.role === 'admin';
     next();
   });
-  app.use(mountPath, (req, _res, next) => {
-    // eslint-disable-next-line no-console
-
-    next();
-  });
-  app.use(mountPath, (req, res, next) => {
-    if (!acceptsHtml(req.headers.accept)) {
-      next();
-      return;
-    }
-
-    const isAllowedDashboardPath = Array.from(allowedDashboardIds).some(
-      (dashboardId) => {
+  for (const { mountPath: grafanaPath, dashboardIds, adminDashboardIds, proxy } of grafanas) {
+    app.use(grafanaPath, (req, res, next) => {
+      if (!res.locals.isAdmin && names(req.path, adminDashboardIds)) {
+        res.status(403).send('Forbidden');
+        return;
+      }
+      const isDashboard = [...dashboardIds, ...adminDashboardIds].some((dashboardId) => {
         const dashboardPath = `/d/${encodeURIComponent(dashboardId)}`;
         return (
           req.path === dashboardPath || req.path.startsWith(`${dashboardPath}/`)
         );
-      },
-    );
-    if (isAllowedDashboardPath) {
-      next();
-      return;
-    }
+      });
+      if (!acceptsHtml(req.headers.accept) || isDashboard) {
+        next();
+        return;
+      }
 
-    // Block Grafana app-shell navigation to home/dashboards/explore/etc.
-    res.status(403).send('Forbidden');
-  });
-  app.use(mountPath, jwtProxy);
-  // eslint-disable-next-line no-console
-
-  // eslint-disable-next-line no-console
-
-  // eslint-disable-next-line no-console
-
-  // eslint-disable-next-line no-console
-
-  // eslint-disable-next-line no-console
+      // Block Grafana app-shell navigation to home/dashboards/explore/etc.
+      res.status(403).send('Forbidden');
+    });
+    app.use(grafanaPath, proxy);
+  }
 } else {
   // eslint-disable-next-line no-console
   console.warn(
@@ -264,9 +311,11 @@ server.on('upgrade', async (req, socket, head) => {
     socket.destroy();
     return;
   }
+  const grafana = grafanas.find(({ mountPath }) =>
+    req.url?.startsWith(`${mountPath}/`),
+  );
   if (
-    !upgradeProxy ||
-    !req.url?.startsWith((config.proxyPrefix || '/grafana-proxy') + '/') ||
+    !grafana ||
     !(await authorizeSession(req, config))
   ) {
     socket.destroy();
@@ -279,7 +328,7 @@ server.on('upgrade', async (req, socket, head) => {
   socket.once('close', () => clearInterval(timer));
   socket.once('error', () => clearInterval(timer));
   try {
-    upgradeProxy.upgrade?.(req, socket, head);
+    grafana.proxy.upgrade?.(req, socket, head);
   } catch {
     socket.destroy();
   }

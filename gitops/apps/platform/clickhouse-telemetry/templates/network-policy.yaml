@@ -16,6 +16,12 @@ spec:
         - namespaceSelector:
             matchLabels: {kubernetes.io/metadata.name: {{ . | quote }}}
         {{- end }}
+        {{- range $.Values.plugins }}
+        {{- if .clickhouse }}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: plugin-{{ .name }}}
+        {{- end }}
+        {{- end }}
       ports:
         - {port: 8443, protocol: TCP}
         - {port: 9440, protocol: TCP}

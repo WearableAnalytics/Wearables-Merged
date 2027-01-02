@@ -78,6 +78,10 @@ jobs:
               - 'gitops/apps/platform/plugin-base/**'
               - 'gitops/apps/platform/kafka/values.yaml'
               - 'examples/plugin-hello/**'
+              - 'gitops/apps/platform/clickhouse-telemetry/**'
+              - 'gitops/apps/monitoring/grafana/**'
+              - 'gitops/apps/monitoring/grafana-proxy/**'
+              - 'gitops/apps/services/wearables-bff/**'
               - 'services/backend/importservice/tests/test_plugin_deployment.py'
 
   ml-pipeline:

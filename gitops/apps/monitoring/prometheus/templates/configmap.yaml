@@ -54,6 +54,36 @@ data:
           - source_labels: [__meta_kubernetes_pod_name]
             target_label: pod
 
+      # Every plugin: pods in the namespaces plugin-* with a container port named
+      # "metrics" (gitops/ADDING-A-PLUGIN.md). Only the families that the dashboard
+      # "Plugin monitoring" uses are kept.
+      - job_name: 'plugins'
+        scrape_interval: {{ .Values.scrape.plugins.interval }}
+        kubernetes_sd_configs:
+          - role: pod
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_namespace]
+            regex: plugin-.+
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_container_port_name]
+            regex: metrics
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_phase]
+            regex: Running
+            action: keep
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          # "service" tells the workloads of one plugin apart and stays the same across restarts
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            target_label: service
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            regex: >-
+              kafka_streams_stream_(metrics_(alive_stream_threads|client_state|failed_stream_threads)|thread_metrics_(process_rate|commit_latency_avg)|task_metrics_dropped_records(_rate)?|processor_node_metrics_record_e2e_latency_(avg|max)|state_metrics_(total_sst_files_size|estimate_num_keys))|kafka_consumer_consumer_fetch_manager_metrics_records_(consumed_rate|lag_max)|kafka_producer_producer_metrics_record_send_rate|jvm_memory_used_bytes|jvm_gc_collection_seconds_sum|plugin_export_.+
+            action: keep
+
       # Device counts from db-lord's Postgres (gitops/apps/monitoring/db-stats-exporter).
       - job_name: 'db-stats'
         scrape_interval: {{ .Values.scrape.dbStats.interval }}

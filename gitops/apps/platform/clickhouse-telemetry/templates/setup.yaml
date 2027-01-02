@@ -12,6 +12,12 @@ data:
   grafana.sql: |
     {{- .Files.Get "sql/grafana.sql" | replace "__SCOPE_UUID__" $scope | replace "__DATASET_UUID__" $dataset | nindent 4 }}
   {{- end }}
+  {{- range .Values.plugins }}
+  {{- if .clickhouse }}
+  plugin-{{ .name }}.sql: |
+    {{- $.Files.Get "sql/plugin.sql" | replace "__SCOPE_UUID__" (required "set scopeId for plugins" $.Values.scopeId) | replace "__DATASET_UUID__" (required "set datasetId for plugins" $.Values.datasetId) | replace "__PLUGIN__" .name | replace "__LOGIN__" (printf "plugin_%s" (.name | replace "-" "_")) | nindent 4 }}
+  {{- end }}
+  {{- end }}
   client.xml: |
     <clickhouse>
       <openSSL>
@@ -45,22 +51,46 @@ spec:
           command: [/bin/bash, -ec]
           args:
             - |
-              exec clickhouse-client --config-file /setup/client.xml --secure \
-                --host "{{ .Release.Name }}.{{ .Release.Namespace }}.svc.cluster.local" --port 9440 \
-                --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" \
-                --param_reader="$TELEMETRY_READER_PASSWORD" --param_receipt="$TELEMETRY_RECEIPT_PASSWORD" \
+              client() {
+                clickhouse-client --config-file /setup/client.xml --secure \
+                  --host "{{ .Release.Name }}.{{ .Release.Namespace }}.svc.cluster.local" --port 9440 \
+                  --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" "$@"
+              }
+              client --param_reader="$TELEMETRY_READER_PASSWORD" --param_receipt="$TELEMETRY_RECEIPT_PASSWORD" \
                 {{- if $grafana }}
                 --param_grafana="$TELEMETRY_GRAFANA_PASSWORD" \
                 {{- end }}
                 --multiquery --queries-file /setup/users.sql{{ if $grafana }} /setup/grafana.sql{{ end }}
+              {{- $logins := list "''" }}
+              {{- range $index, $plugin := .Values.plugins }}
+              {{- if .clickhouse }}
+              if [ -n "${PLUGIN_{{ $index }}_PASSWORD:-}" ]; then
+                client --param_password="$PLUGIN_{{ $index }}_PASSWORD" --multiquery --queries-file /setup/plugin-{{ .name }}.sql
+              else
+                echo "no Secret plugin-{{ .name }}-clickhouse, so no login for {{ .name }}"
+              fi
+              {{- $logins = append $logins (printf "'plugin_%s'" (.name | replace "-" "_")) }}
+              {{- end }}
+              {{- end }}
+              # Logins of plugins that left the list
+              for login in $(client --query "SELECT name FROM system.users WHERE startsWith(name, 'plugin_') AND name NOT IN ({{ join ", " $logins }})"); do
+                client --query "DROP USER $login"
+              done
           envFrom:
             - secretRef: {name: {{ .Values.credentialsSecretName }}}
-          {{- if $grafana }}
           env:
+            {{- if $grafana }}
             - name: TELEMETRY_GRAFANA_PASSWORD
               valueFrom:
                 secretKeyRef: {name: {{ $grafana }}, key: grafana-password}
-          {{- end }}
+            {{- end }}
+            {{- range $index, $plugin := .Values.plugins }}
+            {{- if .clickhouse }}
+            - name: PLUGIN_{{ $index }}_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: plugin-{{ .name }}-clickhouse, key: password, optional: true}
+            {{- end }}
+            {{- end }}
           resources:
             requests: {cpu: 50m, memory: 128Mi}
             limits: {cpu: "1", memory: 512Mi}
